@@ -3085,7 +3085,15 @@ the hole's row is not known yet. All measured on 2026-11-06 by running
 programs against the pin.
 The verbs themselves, each run on pin b46b71133838 with its whole answer
 read (2026-11-09). `mentl teach src/main.mn` stops after 67 seconds
-saying memory is exhausted, at 4.2 GB. `mentl check` and `mentl teach`
+saying memory is exhausted, at 4.2 GB. The list of every open position
+stops the same way: `mentl src/main.mn:0` ran 57.5 seconds to 4.2 GB and
+stopped with its allocation under `enumerate_gradient_positions`, in
+`row_of_subtree`, the whole-subtree fold §11.6 names (pin 8a201af57d54,
+2026-11-25). The gate's `frontier` tool serves that read, and its server,
+started at this repository's root, closed its connection when the tool
+was called, so a session working on the compiler loses the gate. On
+lesson 7 the same read answers its eight positions in 0.34 seconds.
+`mentl check` and `mentl teach`
 with no path, run in a project folder that lies under this repository,
 judge the compiler and never the project. A bare `mentl` waits without a
 word while its input is open. `mentl --with` finds the handler it is
