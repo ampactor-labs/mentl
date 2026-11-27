@@ -583,11 +583,11 @@ fn claim_is_marked(pred) = match pred {
 // the declaration still owes it to any other caller, which the teach cell
 // beside it says.
 fn decided_cell(noted: (ClaimAt, ClaimVerdict)) = match noted {
-  (claim, verdict) => verdict_cell(verdict, claim.span, claim.pred),
+  (claim, verdict) => verdict_cell(verdict, graph_span_of(claim.said_at), claim.pred),
 }
 
 fn decided_mark(noted: (ClaimAt, ClaimVerdict)) = match noted {
-  (claim, verdict) => verdict_mark(verdict, claim.span, claim.pred),
+  (claim, verdict) => verdict_mark(verdict, graph_span_of(claim.said_at), claim.pred),
 }
 
 fn verdict_cell(verdict, span, pred) = match verdict {
@@ -606,9 +606,9 @@ fn verdict_mark(verdict, span, pred) = match verdict {
 
 fn handed_text(pred) = "{show_predicate(pred)}, at every call the program makes"
 
-fn owed_cell(claim: ClaimAt) = verdict_cell(ClaimOpen, claim.span, claim.pred)
+fn owed_cell(claim: ClaimAt) = verdict_cell(ClaimOpen, graph_span_of(claim.said_at), claim.pred)
 
-fn owed_mark(claim: ClaimAt) = verdict_mark(ClaimOpen, claim.span, claim.pred)
+fn owed_mark(claim: ClaimAt) = verdict_mark(ClaimOpen, graph_span_of(claim.said_at), claim.pred)
 
 // A diagnostic of the module, in the column of the aspect it speaks for: an
 // error refuses there, a narration narrates.
@@ -866,7 +866,7 @@ fn member_note(survivor) = match survivor {
 // the span, the predicate rendered as `mentl check` renders it.
 fn obligation_note(claim: ClaimAt) = {
   let m = graph_module_of(claim.node)
-  let span = claim.span
+  let span = graph_span_of(claim.said_at)
   NoteObligation(obligation_text(m, span, claim.pred), module_name_of_handle(m), span)
 }
 
@@ -1074,7 +1074,7 @@ fn module_tightenings(target: String) =
   filter({ (_, _, _, _, dmod) => dmod == target }, tightenables())
 
 fn debt_fact(target: String, claim: ClaimAt) = {
-  let span = claim.span
+  let span = graph_span_of(claim.said_at)
   let pred = claim.pred
   LedgerObligation(
     obligation_text(graph_module_of(claim.node), span, pred),

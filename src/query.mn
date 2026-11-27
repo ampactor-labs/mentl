@@ -1650,7 +1650,8 @@ fn unnoted(site) = match site {
   (m, s) => (m, s, None),
 }
 
-fn debt_site(claim: ClaimAt) = (module_name_of_handle(graph_module_of(claim.node)), claim.span)
+fn debt_site(claim: ClaimAt) =
+  (module_name_of_handle(graph_module_of(claim.node)), graph_span_of(claim.said_at))
 
 fn name_site(named) = match named {
   (name, site) => site,
@@ -3991,7 +3992,7 @@ fn with_trap_claim(s) = (s, trap_claim(s))
 // prove.
 fn trap_claim(s) = {
   let said =
-    [s.node] ++ node_children(s.node) |> flat_map(graph_verdicts_of) |> filter(claim_said_here(graph_span_of(s.node), ??))
+    [s.node] ++ node_children(s.node) |> flat_map(graph_verdicts_of) |> filter(claim_said_here(s.node, ??))
   if any(verdict_is(ClaimRefused, ??), said) {
     TrapRefused
   } else if any(is_owed, said) {
@@ -4009,7 +4010,7 @@ fn claim_said_here(here, noted) = match noted {
   (claim, _) => said_here(here, claim),
 }
 
-fn said_here(here, claim: ClaimAt) = claim.span == here
+fn said_here(here, claim: ClaimAt) = claim.said_at == here
 
 // The places in the program that no claim guards, as census sites, each
 // with its path into the library where it has one.

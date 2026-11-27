@@ -516,7 +516,7 @@ fn partiality_claim(handle, op, lh, rh, span: ValidSpan) = if ty_is_float(chase_
 } else {
   verify_claim(
     handle,
-    span,
+    handle,
     PTotalDiv(op, lh, rh),
     Located(span, Inferred("integer division is partial"))
   ) |> trap_where_stood(handle) ~> noting_stood
@@ -4983,7 +4983,7 @@ fn infer_expr(ref handle) = {
             // pays its guard here, where the performer, reading the
             // declaration, cannot. The continuation's cell holds the
             // shape, so the contract is the declaration the arm read.
-            claim_refinement(declared, val, span)
+            claim_refinement(declared, val, handle)
             graph_bind(handle, answer, Located(span, Inferred("resume yields the continuation answer")))
             // A HELD continuation is a record this resume CALLS, so its
             // remainder runs here, inside whatever frame holds the resume —
@@ -5598,7 +5598,7 @@ fn face_form(cname: String, pred, call, span: ValidSpan) = match predicate_decid
 // A proven one keeps no entry, because the call's link to the form beneath
 // the check already records it (`calls_form`).
 fn owe_face_claim(pred, call, span: ValidSpan) = {
-  verify_claim(call, span, pred, Located(span, Inferred("a sequence primitive's precondition")))
+  verify_claim(call, call, pred, Located(span, Inferred("a sequence primitive's precondition")))
   None
 }
 
@@ -6647,21 +6647,21 @@ fn inside_members(hs, h) = match graph_parent_of(h) {
 
 fn learned_call_owes(learned, r) = match applied_in_sight(r) {
   Some(args) => {
-    let span = match graph_parent_of(r) {
-      Some(call) => graph_span_of(call),
-      None => graph_span_of(r),
+    let said_at = match graph_parent_of(r) {
+      Some(call) => call,
+      None => r,
     }
-    learned |> each(learned_arg_owes(args, span, ??))
+    learned |> each(learned_arg_owes(args, said_at, ??))
   },
   None => (),
 }
 
-fn learned_arg_owes(args, span: ValidSpan, l) = match l {
+fn learned_arg_owes(args, said_at, l) = match l {
   (i, b, c) => if i < len(args) {
     let ah = list_index(args, i)
     match flow_param(ah) {
-      Some(a) => if a == b { () } else { learned_claim(c, ah, span) },
-      None => learned_claim(c, ah, span),
+      Some(a) => if a == b { () } else { learned_claim(c, ah, said_at) },
+      None => learned_claim(c, ah, said_at),
     }
   } else {
     ()
@@ -6670,10 +6670,10 @@ fn learned_arg_owes(args, span: ValidSpan, l) = match l {
 
 // A call judged after its callee published the precondition already claimed
 // it of the argument, where the claim is noted, so it is not claimed twice.
-fn learned_claim(c, ah, span: ValidSpan) = if any({ t => t == c }, graph_claims_of(ah)) {
+fn learned_claim(c, ah, said_at) = if any({ t => t == c }, graph_claims_of(ah)) {
   ()
 } else {
-  claim_refinement(c, ah, span)
+  claim_refinement(c, ah, said_at)
   ()
 }
 
@@ -9480,7 +9480,7 @@ fn check_nominal_record_loop(declared, provided, type_name, span: ValidSpan, i, 
         // built behind `fn mk()`, let `mk().f(0)` divide by zero under
         // `!Trap` (pin 852184886f52a848, S6).
         learn_precondition(pv, dt)
-        claim_refinement(dt, pv, graph_span_of(pv))
+        claim_refinement(dt, pv, pv)
         check_nominal_record_loop(declared, provided, type_name, span, i + 1, j + 1, ni, nj)
       } else if str_lt(dn, pn) {
         report(ERecordFieldMissing(dn, type_name, span))
@@ -9558,8 +9558,12 @@ fn infer_index_force(rh, ih, handle, span: ValidSpan) = {
   // to choose the read it emits (`claim_open_at`). A proven claim leaves the
   // Trap where its proof stood, as a proven division's does
   // (`trap_where_stood`).
-  let proven =
-    verify_claim(handle, span, PInBounds(rh, ih), Located(span, Inferred("a sequence read is partial"))) |> trap_where_stood(handle) ~> noting_stood
+  let proven = verify_claim(
+    handle,
+    handle,
+    PInBounds(rh, ih),
+    Located(span, Inferred("a sequence read is partial"))
+  ) |> trap_where_stood(handle) ~> noting_stood
   // The sugar calls what its lowering performs: `xs[i]` emits the read the
   // claim's verdict chose, so the node is linked to it and charges its
   // declared row (`sugar_calls`). The tuple-const route stays chargeless:
@@ -13818,7 +13822,7 @@ fn claim_shape(scrut, handle, witness: String, arm) = match arm {
     let at = graph_span_of(pat)
     let proven = match verify_claim(
       pat,
-      at,
+      pat,
       PPatternMatch(pat, scrut),
       Located(at, Inferred("a destructuring pattern is partial: `{witness}` escapes it"))
     ) {
@@ -15846,7 +15850,7 @@ fn claim_authored_return(ret_ann, body_node, name: String, span: ValidSpan) = ma
     (resolved_ann, _) => {
       // A label the return states is the declaration's statement — a source,
       // or an endorsement where it is negated — and never a claim of the body.
-      claim_refinement(ty_without_labels(resolved_ann), body_node, graph_span_of(ret_ann))
+      claim_refinement(ty_without_labels(resolved_ann), body_node, ret_ann)
       ()
     },
   },
@@ -16081,10 +16085,10 @@ fn discharge_arg(p, ah, span: ValidSpan, call_h) = {
   let contract = param_ty(p)
   learn_precondition(ah, contract)
   if guard_owes_nothing(param_row(p)) {
-    claim_refinement(contract, ah, span)
+    claim_refinement(contract, ah, call_h)
     ()
   } else {
-    claim_refinement(contract, ah, span) |> pay_guard(param_row(p), contract, call_h) ~> noting_stood
+    claim_refinement(contract, ah, call_h) |> pay_guard(param_row(p), contract, call_h) ~> noting_stood
   }
 }
 
@@ -16717,7 +16721,7 @@ fn apply_let_annotation(ann, ann_ty, value_handle, span: ValidSpan) = match quan
     // debt and never becomes a fact. It used to be rebound onto the value's
     // class whatever its verdict — `let k: Positive = e - 1` read Positive
     // at `100 / k` while `0 < e - 1` was still owed (P0).
-    claim_refinement(resolved, value_handle, span)
+    claim_refinement(resolved, value_handle, ann)
     // The base unify: the annotation is a real CONSTRAINT, not decoration —
     // `let x: Int = "hi"` refused here (measured passing clean before this
     // edge existed).
@@ -16741,8 +16745,8 @@ fn apply_let_annotation(ann, ann_ty, value_handle, span: ValidSpan) = match quan
 // a claim about a join is a claim about each value it takes. A later reader
 // stands on the claim where it was made: a hole's proposals must satisfy
 // it, a reader of a let's binder may lean on its annotation.
-fn claim_refinement(ty, value_handle, span: ValidSpan) = {
-  let verdict = apply_refinement_constraint(ty, value_handle, span)
+fn claim_refinement(ty, value_handle, said_at) = {
+  let verdict = apply_refinement_constraint(ty, value_handle, said_at)
   note_contract(ty, value_handle)
   verdict
 }
@@ -16760,7 +16764,7 @@ fn note_claim(ty, h) = {
   }
 }
 
-fn apply_refinement_constraint(ty, value_handle, span: ValidSpan) = match ty {
+fn apply_refinement_constraint(ty, value_handle, said_at) = match ty {
   // TYPED IDENTITY (refinement_admits' layering, at the accrual): a value
   // whose every leaf already NAMES the alias — a parameter's precondition,
   // a callee's declared return — carries that alias's obligation at its
@@ -16773,24 +16777,24 @@ fn apply_refinement_constraint(ty, value_handle, span: ValidSpan) = match ty {
   TAlias(aname, inner) => if value_carries_alias(value_handle, aname) {
     Some(true)
   } else {
-    apply_refinement_constraint(inner, value_handle, span)
+    apply_refinement_constraint(inner, value_handle, said_at)
   },
   // a provision states what a position is handed; it claims nothing
   TRefined(_, PProvides(_)) => Some(true),
   // a refined structure claims its predicate and its parts
   TRefined(base, pred) => and_decide(
-    verify_claim(value_handle, span, subst_self(pred, value_handle), Refinement(pred, PTrue)),
-    cross_parts(base, value_handle, span)
+    verify_claim(value_handle, said_at, subst_self(pred, value_handle), Refinement(pred, PTrue)),
+    cross_parts(base, value_handle, said_at)
   ),
   TFun(eps, eret, _) => {
-    fun_refinement_crossing(eps, eret, value_handle, span)
+    fun_refinement_crossing(eps, eret, value_handle, said_at)
     Some(true)
   },
-  TList(_) => cross_parts(ty, value_handle, span),
-  TTuple(_) => cross_parts(ty, value_handle, span),
-  TRecord(_) => cross_parts(ty, value_handle, span),
-  TRecordOpen(_, _) => cross_parts(ty, value_handle, span),
-  TName(_, _) => cross_parts(ty, value_handle, span),
+  TList(_) => cross_parts(ty, value_handle, said_at),
+  TTuple(_) => cross_parts(ty, value_handle, said_at),
+  TRecord(_) => cross_parts(ty, value_handle, said_at),
+  TRecordOpen(_, _) => cross_parts(ty, value_handle, said_at),
+  TName(_, _) => cross_parts(ty, value_handle, said_at),
   TVar(_) => {
     // A position whose contract is a variable states no use of what it is
     // handed. A function in sight carries its own contract on to wherever it
@@ -16824,17 +16828,19 @@ fn apply_refinement_constraint(ty, value_handle, span: ValidSpan) = match ty {
 // e23392f6 and 1a68ecc0 — and so did a tuple's part, a list's element taken
 // by a pattern, a nested record, and a record a `let` built or an
 // unannotated parameter filled.
-fn cross_parts(ty, value_handle, span: ValidSpan) =
-  and_decide(fn_parts_verdict(ty, value_handle, span), value_parts_verdict(ty, value_handle, span))
+fn cross_parts(ty, value_handle, said_at) = and_decide(
+  fn_parts_verdict(ty, value_handle, said_at),
+  value_parts_verdict(ty, value_handle, said_at)
+)
 
-fn fn_parts_verdict(ty, value_handle, span: ValidSpan) = if contract_holds_fn(ty) {
-  contract_parts(ty) |> fold(Some(true), cross_part(value_handle, span, ??, ??))
+fn fn_parts_verdict(ty, value_handle, said_at) = if contract_holds_fn(ty) {
+  contract_parts(ty) |> fold(Some(true), cross_part(value_handle, said_at, ??, ??))
 } else {
   Some(true)
 }
 
-fn value_parts_verdict(ty, value_handle, span: ValidSpan) = if ty_carries_refinement(ty) {
-  value_parts(ty) |> fold(Some(true), claim_value_part(value_handle, span, ??, ??))
+fn value_parts_verdict(ty, value_handle, said_at) = if ty_carries_refinement(ty) {
+  value_parts(ty) |> fold(Some(true), claim_value_part(value_handle, said_at, ??, ??))
 } else {
   Some(true)
 }
@@ -16903,11 +16909,11 @@ fn field_step(f) = match f {
   (n, t) => (PartField(n), t),
 }
 
-fn claim_value_part(value_handle, span: ValidSpan, acc, part) =
-  and_decide(acc, value_part_claim(value_handle, span, part))
+fn claim_value_part(value_handle, said_at, acc, part) =
+  and_decide(acc, value_part_claim(value_handle, said_at, part))
 
-fn claim_tail_part(span: ValidSpan, part, acc, tail) =
-  and_decide(acc, value_part_claim(tail, span, part))
+fn claim_tail_part(said_at, part, acc, tail) =
+  and_decide(acc, value_part_claim(tail, said_at, part))
 
 // One value part claimed. A join's part is that part of every value the join
 // can take, so it is claimed at each tail, as a claim about a whole join is
@@ -16916,19 +16922,19 @@ fn claim_tail_part(span: ValidSpan, part, acc, tail) =
 // the part. Where the whole was built in sight, the claim stands at every
 // node the part can be, and an unannotated parameter placed there learns the
 // contract, as one handed straight in does.
-fn value_part_claim(value_handle, span: ValidSpan, part) = match value_tails(value_handle) {
-  Some(tails) => tails |> fold(Some(true), claim_tail_part(span, part, ??, ??)),
+fn value_part_claim(value_handle, said_at, part) = match value_tails(value_handle) {
+  Some(tails) => tails |> fold(Some(true), claim_tail_part(said_at, part, ??, ??)),
   None => match part {
-    (step, pt) => match part_read(value_handle, step, claim_value_node(pt, span, ??)) {
+    (step, pt) => match part_read(value_handle, step, claim_value_node(pt, said_at, ??)) {
       Some(verdicts) => verdicts |> fold(Some(true), and_decide),
-      None => opaque_value_part(value_handle, [step], pt, span),
+      None => opaque_value_part(value_handle, [step], pt, said_at),
     },
   },
 }
 
-fn claim_value_node(pt, span: ValidSpan, n) = {
+fn claim_value_node(pt, said_at, n) = {
   learn_precondition(n, pt)
-  Some([claim_refinement(pt, n, span)])
+  Some([claim_refinement(pt, n, said_at)])
 }
 
 // A part of a whole built out of sight is read off the whole's leaves at the
@@ -16938,26 +16944,26 @@ fn claim_value_node(pt, span: ValidSpan, n) = {
 // is owed here. What can bring a label to the part can bring it to the
 // whole, so the part's labels are claimed of the whole. A structured part is
 // read the same way at each of its own.
-fn opaque_value_part(h, path, pt, span: ValidSpan) = and_decide(
-  opaque_surface(h, path, pt, span),
-  value_parts(pt) |> fold(Some(true), opaque_sub_part(h, path, span, ??, ??))
+fn opaque_value_part(h, path, pt, said_at) = and_decide(
+  opaque_surface(h, path, pt, said_at),
+  value_parts(pt) |> fold(Some(true), opaque_sub_part(h, path, said_at, ??, ??))
 )
 
-fn opaque_sub_part(h, path, span: ValidSpan, acc, part) = match part {
-  (step, sub) => and_decide(acc, opaque_value_part(h, path ++ [step], sub, span)),
+fn opaque_sub_part(h, path, said_at, acc, part) = match part {
+  (step, sub) => and_decide(acc, opaque_value_part(h, path ++ [step], sub, said_at)),
 }
 
-fn opaque_surface(h, path, pt, span: ValidSpan) = match demand_refinement(pt) {
+fn opaque_surface(h, path, pt, said_at) = match demand_refinement(pt) {
   Some(found) => match found {
     (aname, pred) => if leaves_carry_alias(path_leaves(h, path), aname) {
       Some(true)
     } else if pred_names_label(pred) {
       and_decide(
-        verify_claim(h, span, pred_without_labels(pred), Refinement(pred, PTrue)),
-        verify_claim(h, span, subst_self(pred_only_labels(pred), h), Refinement(pred, PTrue))
+        verify_claim(h, said_at, pred_without_labels(pred), Refinement(pred, PTrue)),
+        verify_claim(h, said_at, subst_self(pred_only_labels(pred), h), Refinement(pred, PTrue))
       )
     } else {
-      verify_claim(h, span, pred, Refinement(pred, PTrue))
+      verify_claim(h, said_at, pred, Refinement(pred, PTrue))
     },
   },
   None => Some(true),
@@ -17011,32 +17017,32 @@ fn field_has_fn(f) = match f {
   (_, t) => ty_has_fn(t),
 }
 
-fn cross_part(value_handle, span: ValidSpan, acc, part) = match part {
+fn cross_part(value_handle, said_at, acc, part) = match part {
   (step, pt) => and_decide(
     acc,
-    match part_read(value_handle, step, cross_node(pt, span, ??)) {
+    match part_read(value_handle, step, cross_node(pt, said_at, ??)) {
       Some(verdicts) => verdicts |> fold(Some(true), and_decide),
-      None => opaque_part(value_handle, [step], pt, span),
+      None => opaque_part(value_handle, [step], pt, said_at),
     }
   ),
 }
 
-fn cross_node(pt, span: ValidSpan, n) = Some([apply_refinement_constraint(pt, n, span)])
+fn cross_node(pt, said_at, n) = Some([apply_refinement_constraint(pt, n, said_at)])
 
 // A function part of a whole built out of sight: a learning parameter's part
 // learns it, any other is read off the class; the refinements beside the
 // functions in it are claimed off the whole's leaves as any value part is.
-fn opaque_part(h, path, pt, span: ValidSpan) = {
+fn opaque_part(h, path, pt, said_at) = {
   match learning_path(h) {
     Some(at) => match at {
       (b, lp) => teach_part(b, lp ++ path, pt),
     },
     None => match contract_at(chase_deep(TVar(h)), path) {
-      Some(ct) => class_part(ct, pt, h, span),
+      Some(ct) => class_part(ct, pt, h, said_at),
       None => (),
     },
   }
-  opaque_value_part(h, path, pt, span)
+  opaque_value_part(h, path, pt, said_at)
 }
 
 // A part of a learning parameter learns what its function parts cross into.
@@ -17049,11 +17055,11 @@ fn teach_part(b, path, pt) = match fn_usage(pt) {
 
 // A part read off a value's class crosses as the function contract the
 // class states there.
-fn class_part(ct, pt, h, span: ValidSpan) = match fn_usage(pt) {
+fn class_part(ct, pt, h, said_at) = match fn_usage(pt) {
   Some(usage) => match usage {
     (kps, kret) => match fn_usage(ct) {
       Some(stated) => match stated {
-        (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, h, span),
+        (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, h, said_at),
       },
       None => (),
     },
@@ -17081,18 +17087,18 @@ fn class_part(ct, pt, h, span: ValidSpan) = match fn_usage(pt) {
 // judged on its own, and a learning parameter handed on learns the
 // position's contract instead (`transport_at`) — the function its own
 // caller hands in meets that contract at that caller's crossing.
-fn fun_refinement_crossing(eps, eret, value_handle, span: ValidSpan) =
-  fn_leaves(value_handle) |> each(cross_leaf(eps, eret, value_handle, span, ??))
+fn fun_refinement_crossing(eps, eret, value_handle, said_at) =
+  fn_leaves(value_handle) |> each(cross_leaf(eps, eret, value_handle, said_at, ??))
 
 // One function crossing into a contract: its own type, read off its node —
 // never chased through its positions' cells, which hold what unification
 // met, not what this function demands.
-fn cross_leaf(eps, eret, value_handle, span: ValidSpan, leaf) = match learning_path(leaf) {
+fn cross_leaf(eps, eret, value_handle, said_at, leaf) = match learning_path(leaf) {
   Some(at) => match at {
     (b, path) => transport_at(b, path, eps, eret),
   },
   None => match graph_chase(leaf) {
-    GNode(NBound(TFun(aps, aret, _)), _) => cross_contract_at(aps, aret, eps, eret, lambda_body(leaf), value_handle, span),
+    GNode(NBound(TFun(aps, aret, _)), _) => cross_contract_at(aps, aret, eps, eret, lambda_body(leaf), value_handle, said_at),
     GNode(_, _) => (),
   },
 }
@@ -17102,13 +17108,13 @@ fn cross_leaf(eps, eret, value_handle, span: ValidSpan, leaf) = match learning_p
 // The positions are judged where the values arrive — contravariant — and
 // the result where it leaves, covariant: a lambda's body is judged as a
 // return is.
-fn cross_contract_at(aps, aret, eps, eret, body, value_handle, span: ValidSpan) = {
+fn cross_contract_at(aps, aret, eps, eret, body, value_handle, said_at) = {
   if len(aps) == len(eps) {
-    zip(aps, eps) |> each(cross_position(value_handle, span, ??))
+    zip(aps, eps) |> each(cross_position(value_handle, said_at, ??))
   } else {
     ()
   }
-  cross_result(aret, eret, body, value_handle, span)
+  cross_result(aret, eret, body, value_handle, said_at)
 }
 
 fn lambda_body(leaf) = match graph_node_body(leaf) {
@@ -17122,11 +17128,11 @@ fn lambda_body(leaf) = match graph_node_body(leaf) {
 // the function crosses unless the values handed prove it outright; a
 // FUNCTION position hands the function a function, whose own demands the
 // first function's usage of it must meet.
-fn cross_position(value_handle, span: ValidSpan, pair) = match pair {
+fn cross_position(value_handle, said_at, pair) = match pair {
   (ap, ep) => if fn_position(param_ty(ap)) || fn_position(param_ty(ep)) {
-    cross_fn_position(param_ty(ap), param_ty(ep), value_handle, span)
+    cross_fn_position(param_ty(ap), param_ty(ep), value_handle, said_at)
   } else {
-    match provision_verdict(param_ty(ep), param_ty(ap), value_handle, span) {
+    match provision_verdict(param_ty(ep), param_ty(ap), value_handle, said_at) {
       PvStrict => (),
       PvHeld => pay_crossing(param_row(ap), value_handle),
       PvOpen => pay_crossing(param_row(ap), value_handle),
@@ -17164,27 +17170,27 @@ fn fn_usage(t) = match t {
 // debt, raised here.
 type ProvidedVerdict = PvStrict | PvHeld | PvOpen
 
-fn provision_verdict(provided, demand, at, span: ValidSpan) = match demand_refinement(demand) {
+fn provision_verdict(provided, demand, at, said_at) = match demand_refinement(demand) {
   None => PvHeld,
   Some(found) => match found {
     (aname, pred) => match provided_of(provided) {
       Some(p) => match p {
-        ProvidedAt(ns) => provided_claims(demand, span, ns),
-        ProvidedBeyond(ns) => provided_meet(provided_claims(demand, span, ns), open_demand(pred, at, span)),
-        ProvidedNone => open_demand(pred, at, span),
+        ProvidedAt(ns) => provided_claims(demand, said_at, ns),
+        ProvidedBeyond(ns) => provided_meet(provided_claims(demand, said_at, ns), open_demand(pred, at, said_at)),
+        ProvidedNone => open_demand(pred, at, said_at),
       },
-      None => if refined_as(provided, aname) { PvHeld } else { open_demand(pred, at, span) },
+      None => if refined_as(provided, aname) { PvHeld } else { open_demand(pred, at, said_at) },
     },
   },
 }
 
-fn provided_claims(demand, span: ValidSpan, ns) =
-  ns |> map(provided_claim(demand, span, ??)) |> fold(PvStrict, provided_meet)
+fn provided_claims(demand, said_at, ns) =
+  ns |> map(provided_claim(demand, said_at, ??)) |> fold(PvStrict, provided_meet)
 
 // A demand decided against one value handed, at that value's node: the
 // claim's own verdict, then what it stood on.
-fn provided_claim(demand, span: ValidSpan, n) =
-  apply_refinement_constraint(demand, n, span) |> provided_verdict ~> noting_stood
+fn provided_claim(demand, said_at, n) =
+  apply_refinement_constraint(demand, n, said_at) |> provided_verdict ~> noting_stood
 
 // A claim that held on constants and lengths alone is strict. One whose
 // proof stood on a precondition or on a claim still owed is held, and its
@@ -17205,8 +17211,8 @@ fn provided_meet(a, b) = match a {
 
 // A demand nothing here can prove, owed as debt at the node it stands at: the
 // function value crossing, or the call that hands a source nothing names.
-fn open_demand(pred, at, span: ValidSpan) = {
-  verify_claim(at, span, pred, Refinement(pred, PTrue))
+fn open_demand(pred, at, said_at) = {
+  verify_claim(at, said_at, pred, Refinement(pred, PTrue))
   PvOpen
 }
 
@@ -17227,25 +17233,25 @@ fn demand_refinement(t) = match surface_refinement(t) {
 // usage the crossing function states of what it is handed — the receiver's
 // provision names them by their nodes (each read along its edges), or by a
 // contract it states.
-fn cross_fn_position(a_t, e_t, value_handle, span: ValidSpan) = match provided_of(e_t) {
+fn cross_fn_position(a_t, e_t, value_handle, said_at) = match provided_of(e_t) {
   Some(p) => match p {
-    ProvidedAt(ns) => ns |> flat_map(fn_leaves) |> each(cross_provided(fn_usage(a_t), value_handle, span, ??)),
+    ProvidedAt(ns) => ns |> flat_map(fn_leaves) |> each(cross_provided(fn_usage(a_t), value_handle, said_at, ??)),
     ProvidedBeyond(ns) => {
-      ns |> flat_map(fn_leaves) |> each(cross_provided(fn_usage(a_t), value_handle, span, ??))
-      usage_of_unknown(fn_usage(a_t), value_handle, span)
+      ns |> flat_map(fn_leaves) |> each(cross_provided(fn_usage(a_t), value_handle, said_at, ??))
+      usage_of_unknown(fn_usage(a_t), value_handle, said_at)
     },
-    ProvidedNone => usage_of_unknown(fn_usage(a_t), value_handle, span),
+    ProvidedNone => usage_of_unknown(fn_usage(a_t), value_handle, said_at),
   },
   None => match fn_usage(e_t) {
     Some(stated) => match stated {
       (sps, sret) => match fn_usage(a_t) {
         Some(usage) => match usage {
-          (kps, kret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, span),
+          (kps, kret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, said_at),
         },
-        None => applied_unknowingly(sps, value_handle, span),
+        None => applied_unknowingly(sps, value_handle, said_at),
       },
     },
-    None => usage_of_unknown(fn_usage(a_t), value_handle, span),
+    None => usage_of_unknown(fn_usage(a_t), value_handle, said_at),
   },
 }
 
@@ -17253,16 +17259,16 @@ fn cross_fn_position(a_t, e_t, value_handle, span: ValidSpan) = match provided_o
 // parameter of the RECEIVER's body is a value its own callers chose: the
 // crossing that would judge it is theirs
 // (Hβ.verify.relational-provision).
-fn cross_provided(usage, value_handle, span: ValidSpan, leaf) = if learning_param(leaf) {
+fn cross_provided(usage, value_handle, said_at, leaf) = if learning_param(leaf) {
   ()
 } else {
   match provided_contract(leaf) {
     Some(found) => match found {
       (aps, aret, body) => match usage {
         Some(u) => match u {
-          (kps, kret) => cross_contract_at(aps, aret, kps, kret, body, value_handle, span),
+          (kps, kret) => cross_contract_at(aps, aret, kps, kret, body, value_handle, said_at),
         },
-        None => applied_unknowingly(aps, value_handle, span),
+        None => applied_unknowingly(aps, value_handle, said_at),
       },
     },
     None => (),
@@ -17281,14 +17287,14 @@ fn provided_contract(leaf) = match graph_chase(leaf) {
 
 // A function applied with values nothing here can name: each demand is
 // debt, and its guard is paid where the function crosses.
-fn applied_unknowingly(aps, value_handle, span: ValidSpan) = aps |> each({
+fn applied_unknowingly(aps, value_handle, said_at) = aps |> each({
   ap => if fn_position(param_ty(ap)) {
     ()
   } else {
     match demand_refinement(param_ty(ap)) {
       Some(found) => match found {
         (_, pred) => {
-          open_demand(pred, value_handle, span)
+          open_demand(pred, value_handle, said_at)
           pay_crossing(param_row(ap), value_handle)
         },
       },
@@ -17299,12 +17305,12 @@ fn applied_unknowingly(aps, value_handle, span: ValidSpan) = aps |> each({
 
 // A function nothing here can name, handed where a usage demands of its
 // result: the demand is debt, owed at the node that hands it.
-fn usage_of_unknown(usage, at, span: ValidSpan) = match usage {
+fn usage_of_unknown(usage, at, said_at) = match usage {
   Some(found) => match found {
     (_, kret) => match demand_refinement(kret) {
       Some(d) => match d {
         (_, pred) => {
-          open_demand(pred, at, span)
+          open_demand(pred, at, said_at)
           ()
         },
       },
@@ -17319,13 +17325,13 @@ fn usage_of_unknown(usage, at, span: ValidSpan) = match usage {
 // other function's result is covered only by a return naming the same
 // refinement; a FUNCTION demand — the receiver applies the result — judges
 // the functions the result can be against that usage.
-fn cross_result(aret, eret, body, value_handle, span: ValidSpan) = match fn_usage(eret) {
+fn cross_result(aret, eret, body, value_handle, said_at) = match fn_usage(eret) {
   Some(usage) => match usage {
     (kps, kret) => match body {
-      Some(b) => fun_refinement_crossing(kps, kret, b, span),
+      Some(b) => fun_refinement_crossing(kps, kret, b, said_at),
       None => match fn_usage(aret) {
         Some(stated) => match stated {
-          (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, span),
+          (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, said_at),
         },
         None => (),
       },
@@ -17339,11 +17345,11 @@ fn cross_result(aret, eret, body, value_handle, span: ValidSpan) = match fn_usag
         } else {
           match body {
             Some(b) => {
-              claim_refinement(eret, b, graph_span_of(b))
+              claim_refinement(eret, b, b)
               ()
             },
             None => {
-              verify_claim(value_handle, span, pred, Refinement(pred, PTrue))
+              verify_claim(value_handle, said_at, pred, Refinement(pred, PTrue))
               ()
             },
           }
@@ -17352,7 +17358,7 @@ fn cross_result(aret, eret, body, value_handle, span: ValidSpan) = match fn_usag
       None => (),
     }
     if ty_has_fn(eret) {
-      cross_result_fns(aret, chase_deep(eret), body, value_handle, span)
+      cross_result_fns(aret, chase_deep(eret), body, value_handle, said_at)
     } else {
       ()
     }
@@ -17367,19 +17373,19 @@ fn cross_result(aret, eret, body, value_handle, span: ValidSpan) = match fn_usag
 // divided by zero under `!Trap` while the declaration handed in published,
 // at its result's `.f`, a function demanding a Positive refinement (pin
 // 852184886f52a848).
-fn cross_result_fns(aret, eret, body, value_handle, span: ValidSpan) =
-  fn_positions(0, eret, []) |> each(cross_result_fn(aret, eret, body, value_handle, span, ??))
+fn cross_result_fns(aret, eret, body, value_handle, said_at) =
+  fn_positions(0, eret, []) |> each(cross_result_fn(aret, eret, body, value_handle, said_at, ??))
 
-fn cross_result_fn(aret, eret, body, value_handle, span: ValidSpan, pos) = match pos {
+fn cross_result_fn(aret, eret, body, value_handle, said_at, pos) = match pos {
   (_, path, _) => match contract_at(eret, path) {
     Some(ept) => match fn_usage(ept) {
       Some(usage) => match usage {
         (kps, kret) => match body {
-          Some(b) => sources_at(b, path) |> each(cross_result_source(kps, kret, value_handle, span, ??)),
+          Some(b) => sources_at(b, path) |> each(cross_result_source(kps, kret, value_handle, said_at, ??)),
           None => match contract_at(chase_deep(aret), path) {
             Some(apt) => match fn_usage(apt) {
               Some(stated) => match stated {
-                (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, span),
+                (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, said_at),
               },
               None => (),
             },
@@ -17396,8 +17402,8 @@ fn cross_result_fn(aret, eret, body, value_handle, span: ValidSpan, pos) = match
 // One function a lambda's body returns at the path: a function in sight
 // crosses as an argument does, a learning parameter's part learns the usage,
 // and a part out of sight crosses as the contract its class states.
-fn cross_result_source(kps, kret, value_handle, span: ValidSpan, src) = match src {
-  SrcLeaf(leaf) => cross_leaf(kps, kret, value_handle, span, leaf),
+fn cross_result_source(kps, kret, value_handle, said_at, src) = match src {
+  SrcLeaf(leaf) => cross_leaf(kps, kret, value_handle, said_at, leaf),
   SrcPart(_, _) | SrcContract(_, _) | SrcUnknown => match source_learning(src) {
     Some(at) => match at {
       (b, path) => transport_at(b, path, kps, kret),
@@ -17405,7 +17411,7 @@ fn cross_result_source(kps, kret, value_handle, span: ValidSpan, src) = match sr
     None => match source_fn_type(src) {
       Some(t) => match fn_usage(t) {
         Some(stated) => match stated {
-          (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, span),
+          (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, said_at),
         },
         None => (),
       },
@@ -17869,18 +17875,18 @@ fn usage_at(aps, j, sub) = match aps {
 fn source_into(usage, call_h, span: ValidSpan, src) = match usage {
   Some(found) => match found {
     (kps, kret) => match src {
-      SrcLeaf(leaf) => cross_leaf(kps, kret, leaf, span, leaf),
+      SrcLeaf(leaf) => cross_leaf(kps, kret, leaf, call_h, leaf),
       SrcPart(h, path) => match learning_path(h) {
         Some(at) => match at {
           (b, lp) => transport_at(b, lp ++ path, kps, kret),
         },
         None => match contract_at(chase_deep(TVar(h)), path) {
-          Some(ct) => class_part(ct, TFun(kps, kret, mk_ef_pure()), h, span),
+          Some(ct) => class_part(ct, TFun(kps, kret, mk_ef_pure()), h, call_h),
           None => (),
         },
       },
-      SrcContract(c, at) => class_part(c, TFun(kps, kret, mk_ef_pure()), at, span),
-      SrcUnknown => usage_of_unknown(usage, call_h, span),
+      SrcContract(c, at) => class_part(c, TFun(kps, kret, mk_ef_pure()), at, call_h),
+      SrcUnknown => usage_of_unknown(usage, call_h, call_h),
     },
   },
   None => source_unknowingly(call_h, span, src),
@@ -17893,13 +17899,13 @@ fn source_unknowingly(call_h, span: ValidSpan, src) = match source_learning(src)
   Some(at) => learn_unknown_use(at),
   None => match src {
     SrcLeaf(leaf) => match graph_chase(leaf) {
-      GNode(NBound(TFun(aps, _, _)), _) => applied_unknowingly(aps, leaf, span),
+      GNode(NBound(TFun(aps, _, _)), _) => applied_unknowingly(aps, leaf, call_h),
       GNode(_, _) => (),
     },
     SrcPart(_, _) => (),
     SrcContract(c, at) => match fn_usage(c) {
       Some(stated) => match stated {
-        (sps, _) => applied_unknowingly(sps, at, span),
+        (sps, _) => applied_unknowingly(sps, at, call_h),
       },
       None => (),
     },

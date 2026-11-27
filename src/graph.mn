@@ -140,21 +140,21 @@ fn col_all(h, col, seed: Version, pick) = {
 fn col_push(h, col, seed: Version, pick, v) = pt_set(col, h, push(col_all(h, col, seed, pick), v))
 
 // A claim's verdict, in place of the one written earlier for the same claim
-// (said at the same span, claiming the same), so a settle's later decision
+// (said at the same node, claiming the same), so a settle's later decision
 // stands alone and a reader meets one verdict for each claim.
 fn col_put_verdict(h, col, seed: Version, decided: (ClaimAt, ClaimVerdict)) = match decided {
   (claim, _) => pt_set(
     col,
     h,
     push(
-      col_all(h, col, seed, version_verdicts) |> filter(other_claim(claim.span, claim.pred, ??)),
+      col_all(h, col, seed, version_verdicts) |> filter(other_claim(claim.said_at, claim.pred, ??)),
       decided
     )
   ),
 }
 
-fn other_claim(span, pred, noted: (ClaimAt, ClaimVerdict)) = match noted {
-  (claim, _) => claim.span != span || claim.pred != pred,
+fn other_claim(said_at, pred, noted: (ClaimAt, ClaimVerdict)) = match noted {
+  (claim, _) => claim.said_at != said_at || claim.pred != pred,
 }
 
 fn col_newest(h, col, seed: Version, pick) = {

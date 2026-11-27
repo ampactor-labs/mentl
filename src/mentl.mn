@@ -724,7 +724,8 @@ fn trap_leaves(f, paid) = match effect_entries_of(f.handle) |> filter(chain_ente
 
 fn chain_paid(paid, chain) = chain_sites(chain) |> any({ site => any(pays(site, ??), paid) })
 
-fn pays(site, claim: ClaimAt) = span_overlaps(graph_span_of(site), claim.span)
+fn pays(site, claim: ClaimAt) =
+  claim.said_at == site || span_overlaps(graph_span_of(site), graph_span_of(claim.said_at))
 
 // The site a chain ends at — the construct that charges the effect itself —
 // as a list, empty for a reason that is no chain.
@@ -806,11 +807,11 @@ fn claim_at_call(contract, i, app_h) = {
   if i < len(args) { dry_claim(contract, args[i]) } else { Some(true) }
 }
 
-fn dry_claim(contract, arg) = learn_then_claim(contract, arg, graph_span_of(arg)) ~> diag_quiet
+fn dry_claim(contract, arg) = learn_then_claim(contract, arg) ~> diag_quiet
 
-fn learn_then_claim(contract, ah, sp: ValidSpan) = {
+fn learn_then_claim(contract, ah) = {
   learn_precondition(ah, contract)
-  claim_refinement(contract, ah, sp)
+  claim_refinement(contract, ah, ah)
 }
 
 // ── The return contract: callers' open claims discharged ───────────────
@@ -910,8 +911,7 @@ fn return_proven(counted) = match counted {
   },
 }
 
-fn dry_return_claim(contract, body) =
-  claim_refinement(contract, body, graph_span_of(body)) ~> diag_quiet
+fn dry_return_claim(contract, body) = claim_refinement(contract, body, body) ~> diag_quiet
 
 fn rest_on_contract(contract, r) = match r {
   (_, chs) => chs |> each(return_as(contract, ??)),
@@ -1179,7 +1179,7 @@ fn has_need(f, owed) = len(owed |> flat_map(need_of(f, ??))) > 0
 fn need_of(f, claim: ClaimAt) = match own_leans(f, claim) {
   [] => [],
   [lean, ..._] => match lean {
-    (_, name, _) => [TeachNeed(name, claim.pred, claim.span)],
+    (_, name, _) => [TeachNeed(name, claim.pred, graph_span_of(claim.said_at))],
   },
 }
 

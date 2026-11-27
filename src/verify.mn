@@ -126,7 +126,10 @@ fn reasked_noted(claim: ClaimAt, asked) = match asked {
   ReaskDecided(true) => graph_verdict_note(claim.node, (claim, ClaimProven)),
   ReaskDecided(false) => {
     graph_verdict_note(claim.node, (claim, ClaimRefused))
-    report_at(graph_module_of(claim.node), ERefinementRejected(claim.pred, claim.span, claim.why))
+    report_at(
+      graph_module_of(claim.node),
+      ERefinementRejected(claim.pred, graph_span_of(claim.said_at), claim.why)
+    )
   },
   ReaskHanded => graph_verdict_note(claim.node, (claim, ClaimHanded)),
   ReaskOpen => (),
@@ -5664,7 +5667,7 @@ fn label_fact(op, noted: (ClaimAt, ClaimVerdict)) = match noted {
 }
 
 fn fact_line(verdict, c: ClaimAt) = {
-  let said = "{show_predicate(c.pred)} at {show_span(c.span)}"
+  let said = "{show_predicate(c.pred)} at {show_span(graph_span_of(c.said_at))}"
   match verdict {
     ClaimProven => "proven: {said}",
     ClaimRefused => "refused: {said}",
@@ -5873,7 +5876,7 @@ fn settled_noted(claim: ClaimAt, verdict, why) = {
   let node = claim.node
   graph_verdict_note(node, (claim, settled_verdict(verdict)))
   match verdict {
-    Some(false) => report_at(graph_module_of(node), ERefinementRejected(claim.pred, claim.span, why)),
+    Some(false) => report_at(graph_module_of(node), ERefinementRejected(claim.pred, graph_span_of(claim.said_at), why)),
     Some(true) | None => (),
   }
 }
@@ -5896,7 +5899,10 @@ fn settle_claim(claim: ClaimAt) = {
     Some(c) => c,
     None => claim.why,
   }
-  {entry: (ClaimAt{node: claim.node, pred: claim.pred, span: claim.span, why}, out.verdict), why}
+  {
+    entry: (ClaimAt{node: claim.node, pred: claim.pred, said_at: claim.said_at, why}, out.verdict),
+    why,
+  }
 }
 
 fn escapes(r) = match graph_parent_of(r) {
@@ -6363,10 +6369,10 @@ fn not_decide(ref e) = match e {
 // walk reads the declaration as a source instead. Only the label's absence
 // is owed. The settle writes what it decides later over the verdict written
 // here (`reask_settle`, `flow_settle`).
-fn verify_claim(node, span, pred, reason) = match owed_of(pred) {
+fn verify_claim(node, said_at, pred, reason) = match owed_of(pred) {
   None => Some(true),
   Some(owed) => {
-    let claim = ClaimAt{node, pred: owed, span, why: reason}
+    let claim = ClaimAt{node, pred: owed, said_at, why: reason}
     match decide_noting(owed) {
       (Some(true), _) => {
         graph_verdict_note(node, (claim, ClaimProven))
@@ -6374,7 +6380,7 @@ fn verify_claim(node, span, pred, reason) = match owed_of(pred) {
       },
       (Some(false), _) => {
         graph_verdict_note(node, (claim, ClaimRefused))
-        report_refinement_rejected(owed, span, reason)
+        report_refinement_rejected(owed, graph_span_of(said_at), reason)
         Some(false)
       },
       (None, met) => {
@@ -6460,7 +6466,7 @@ fn report_verify_debt(debt) = {
   // judgment entered last.
   match heard {
     [] => (),
-    [first, ..._] => report_at(graph_module_of(first.node), VPending(len(heard), first.span)),
+    [first, ..._] => report_at(graph_module_of(first.node), VPending(len(heard), graph_span_of(first.said_at))),
   }
 }
 
@@ -6476,7 +6482,7 @@ fn debt_said(claim) = said(debt_text(claim))
 // One open obligation's line, as check and compile print it and the gate's
 // verdict carries it: the span is the developer's own coordinate.
 fn debt_text(claim: ClaimAt) =
-  "verify: {obligation_text(graph_module_of(claim.node), claim.span, claim.pred)}\n"
+  "verify: {obligation_text(graph_module_of(claim.node), graph_span_of(claim.said_at), claim.pred)}\n"
 
 // One open obligation said once: `mentl check`'s lines and the Verify facet
 // at a caret read the same sentence.

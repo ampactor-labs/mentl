@@ -1,0 +1,13 @@
+// transcript
+// A claim names the node where it is stated, never a copied span: 1 / n is
+// proven through f(2) while the Positive annotation stays pending, so traps
+// reports the division as proven by its calls rather than conflating it with
+// the annotation's open claim.
+type Positive = Int where self > 0
+
+fn f(n) = {
+  let x: Positive = 1 / n
+  x
+}
+
+fn main() = f(2)

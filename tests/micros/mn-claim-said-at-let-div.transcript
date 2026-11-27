@@ -1,0 +1,4 @@
+$ mentl query tests/micros/mn-claim-said-at-let-div.mn traps
+  → 1 place(s) where the program can stop with a trap
+    tests/micros/mn-claim-said-at-let-div:9:21-9:26: its claim is proven only through what the program's calls hand it
+  1 place(s) can trap: 0 proven by their operands, 1 proven only through the program's calls, 0 pending, 0 refused, 0 with no claim

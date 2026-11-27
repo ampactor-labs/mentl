@@ -294,7 +294,7 @@ fn span_to_location(uri, span) = match span {
 // One owed claim as an LSP diagnostic at the span it is said at: severity 1,
 // an error, since the program leaves the refinement unproven there. The
 // predicate's text is the message, with the reason it was raised.
-fn claim_diagnostic(claim: ClaimAt) with !Mutate = match claim.span {
+fn claim_diagnostic(claim: ClaimAt) with !Mutate = match graph_span_of(claim.said_at) {
   Span(sl, sc, el, ec) => LspDiagnostic(
     sl,
     sc,

@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `8a201af57d54`, on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `7ce245201fd2`, on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
@@ -152,6 +152,13 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   so P5 moves the gates to the newest engine with lesson 10 unchanged.
   Every command README quotes was run again on the pin; one answer had
   gained a line and is updated.
+- F1 landed on 2026-11-27 (pin 675 · 7ce245201fd2): a claim names the node
+  where it is stated (`ClaimAt.said_at`), so no reader compares spans to find
+  a node's claims and a `let` annotation attributes its claim to its
+  annotation node (matching return annotations). `mentl query
+  tests/micros/mn-claim-said-at-let-div.mn traps` reports the division as
+  proven through calls instead of conflating it with the `let` annotation's
+  open claim, and the values the walk cannot place fell from 30,404 to 30,392.
 - F3b landed on 2026-11-21 (pin 8a201af57d54): an element read out of a list
   is a part of the list. `mentl query src/main.mn "claim of list_index"`
   answers `returns: part of parameters 0` where it answered `older`, and
@@ -1758,8 +1765,11 @@ leave, and the landing deletes them.
    P3's later batches are cut into boxes as their groundwork comes. Then P4, P7
    and P5, the newest engine, which T4 needs for exception handling and M5
    for multiple memories.
-3. Leaves that read only carried facts. F1: a claim names the node where
-   it is stated, so no reader compares spans (§11.10). F2: a column that
+3. Leaves that read only carried facts. F1 landed on 2026-11-27 (pin 675 ·
+   7ce245201fd2): a claim names the node where it is stated (`ClaimAt.said_at`),
+   so `col_put_verdict` and `trap_claim` compare handles instead of spans and
+   `let` annotations attribute claims to their annotation node (§11.10). F2: a
+   column that
    holds a fact at few handles costs memory in proportion to those
    handles, not to the range they fall in (the column part of
    MENTL_MEMORY's M9). Every later landing that adds a column waits for
@@ -2677,10 +2687,6 @@ comes.
   that claim and multiplied the self-compile's peak memory by five
   (1,597,101 KB against the pin's 287,047 KB), so the bound is a column
   written once where the value is judged, after F2.
-- F1. A claim names the node where it is stated. Today a claim carries the
-  span it is said at, so a place finds its own claims by comparing spans,
-  and two nodes that share a span cannot be told apart. The claim's span
-  becomes that node, read where the claim is printed (§11.10).
 - R3. The host's clock, randomness and sleep are real (§11.11). With it comes
   the first run of the whole medium on a small Linux machine: the engine's
   probe (`bash tools/wasmtime-get.sh probe <engine>`), the compiler
@@ -3531,11 +3537,11 @@ caller holds it in an arena, because no face lists a declaration's claims
 and no reach walks the program. K2 in §11.B's order removes it, with
 `in_link_now`, `link_held` and the read arenas.
 
-Open, as F1 in §11.B's order: a claim names the node where it is stated.
-A claim still carries the span it is said at, so a place finds its own
-claims by comparing that span with its own (`trap_claim`, src/query.mn),
-and two nodes that share a span cannot be told apart. The claim's span
-becomes that node, read where the claim is printed.
+Built 2026-11-27 (F1, pin 675 · 7ce245201fd2): a claim names the node where it
+is stated (`ClaimAt.said_at`), read through `graph_span_of` only where the
+claim is printed, so `col_put_verdict` (`src/graph.mn`) and `trap_claim`
+(`src/query.mn`) match claims by node handle rather than comparing spans, and
+`let` annotations attribute claims to their annotation node.
 
 ### §11.11 · The host's clock, randomness and sleep are real
 

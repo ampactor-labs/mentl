@@ -2117,11 +2117,11 @@ fn battery_check_pending_step(stem: String, module: String, line, col) = match b
   },
 }
 
-fn claim_starts_at(line, col, claim: ClaimAt) = match claim.span {
+fn claim_starts_at(line, col, span: Span) = match span {
   Span(l, c, _, _) => l == line && c == col,
 }
 
-fn claim_start(claim: ClaimAt) = match claim.span {
+fn claim_start(span: Span) = match span {
   Span(l, c, _, _) => "{int_to_str(l)}:{int_to_str(c)}",
 }
 
@@ -2139,10 +2139,13 @@ fn battery_check(module: String) = {
 fn battery_pending(entry) = match entry {
   Some(mh) => {
     let scope = ScopeProject(module_layer_of_handle(mh))
-    owed_claims() |> filter(claim_heard(scope, ??))
+    owed_claims() |> flat_map(heard_span(scope, ??))
   },
   None => [],
 }
+
+fn heard_span(scope, claim: ClaimAt) =
+  if claim_heard(scope, claim) { [graph_span_of(claim.said_at)] } else { [] }
 
 // TRANSCRIPTS: what a command prints, reads and writes, as a fixture's
 // contract. A transcript, a file `<name>.transcript` beside a battery's

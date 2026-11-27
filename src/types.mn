@@ -5545,13 +5545,14 @@ effect LowerScope {
   ls_judgment_note(Int, ([Int], Ty))
 }
 
-// One claim the judgment raised: the node it stands at, the span it is said
-// at, what it claims and why it was raised. The node is the value a
+// One claim the judgment raised: the node it stands at, the node where it is
+// stated, what it claims and why it was raised. The node is the value a
 // refinement is claimed of, the operation a partial operation's claim
 // guards, the pattern a shape claim guards, or the function value a
 // crossing demand is made of. The module a claim was raised in is its
-// node's (`graph_module_of`), read where the claim is printed.
-type ClaimAt = {node: Int, pred: Predicate, span: Span, why: Reason}
+// node's (`graph_module_of`), and its span is its stating node's
+// (`graph_span_of`), read where the claim is printed.
+type ClaimAt = {node: Int, pred: Predicate, said_at: Int, why: Reason}
 
 // What the judgment or the settle decided of a claim, written at its node
 // (`graph_verdict_note`), the only record of the claim. Open: the verifier
