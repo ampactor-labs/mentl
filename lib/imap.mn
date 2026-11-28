@@ -133,7 +133,12 @@ fn smap_pair_named(pair, name: String) = match pair {
 // stays the object it was, so a purge allocates only where it removes —
 // what lets a column drop one module's entries at the moment that module is
 // superseded rather than filtering itself at every read.
-fn smap_retain(idx, keep) = fold(idx, smap_bucket_retain(keep, ??, ??), range(0, len(idx)))
+fn smap_retain(idx, keep) = smap_retain_walk(idx, keep, range(0, len(idx)))
+
+fn smap_retain_walk(idx, keep, bs: [Int]) = match bs {
+  [] => idx,
+  [b, ...more] => smap_retain_walk(smap_bucket_retain(keep, idx, b), keep, more),
+}
 
 fn smap_bucket_retain(keep, idx, b) = {
   let bucket = list_index(idx, b)
@@ -255,54 +260,86 @@ let pt_digits = range(0, 64)
 
 // The keys below `below` whose cells the column holds, ascending: an
 // instance's own column read this way is the set of cells it wrote.
-fn pt_keys_below(ref root, below) = fold([], pt_keys_root(root, below, ??, ??), range(0, len(root)))
+fn pt_keys_below(ref root, below) = pt_keys_roots(root, range(0, len(root)), below, [])
 
-fn pt_keys_root(ref root, below, acc, i) = if i32_shl(i, 18) >= below {
-  acc
-} else {
-  pt_keys3(list_index(root, i), below, i32_shl(i, 18), acc)
+fn pt_keys_roots(ref root, idxs: [Int], below, acc: [Int]) = match idxs {
+  [] => acc,
+  [i, ...more] => if i32_shl(i, 18) >= below {
+    acc
+  } else {
+    pt_keys_roots(root, more, below, pt_keys3(list_index(root, i), below, i32_shl(i, 18), acc))
+  },
 }
 
-fn pt_keys3(n, below, base, acc) =
-  if slot_present(n) { fold(acc, pt_keys3_at(n, below, base, ??, ??), pt_digits) } else { acc }
+fn pt_keys3(n, below, base, acc: [Int]) =
+  if slot_present(n) { pt_keys3_walk(n, pt_digits, below, base, acc) } else { acc }
 
-fn pt_keys3_at(n, below, base, acc, i) = if base + i32_shl(i, 12) >= below {
-  acc
-} else {
-  pt_keys2(list_index(n, i), below, base + i32_shl(i, 12), acc)
+fn pt_keys3_walk(n, ds: [Int], below, base, acc: [Int]) = match ds {
+  [] => acc,
+  [i, ...more] => if base + i32_shl(i, 12) >= below {
+    acc
+  } else {
+    pt_keys3_walk(n, more, below, base, pt_keys2(list_index(n, i), below, base + i32_shl(i, 12), acc))
+  },
 }
 
-fn pt_keys2(n, below, base, acc) =
-  if slot_present(n) { fold(acc, pt_keys2_at(n, below, base, ??, ??), pt_digits) } else { acc }
+fn pt_keys2(n, below, base, acc: [Int]) =
+  if slot_present(n) { pt_keys2_walk(n, pt_digits, below, base, acc) } else { acc }
 
-fn pt_keys2_at(n, below, base, acc, i) = if base + i32_shl(i, 6) >= below {
-  acc
-} else {
-  pt_keys_leaf(list_index(n, i), below, base + i32_shl(i, 6), acc)
+fn pt_keys2_walk(n, ds: [Int], below, base, acc: [Int]) = match ds {
+  [] => acc,
+  [i, ...more] => if base + i32_shl(i, 6) >= below {
+    acc
+  } else {
+    pt_keys2_walk(
+      n,
+      more,
+      below,
+      base,
+      pt_keys_leaf(list_index(n, i), below, base + i32_shl(i, 6), acc)
+    )
+  },
 }
 
-fn pt_keys_leaf(l, below, base, acc) =
-  if slot_present(l) { fold(acc, pt_keys_cell(l, below, base, ??, ??), pt_digits) } else { acc }
+fn pt_keys_leaf(l, below, base, acc: [Int]) =
+  if slot_present(l) { pt_keys_leaf_walk(l, pt_digits, below, base, acc) } else { acc }
 
-fn pt_keys_cell(l, below, base, acc, i) =
-  if base + i >= below || !slot_present(list_index(l, i)) { acc } else { push(acc, base + i) }
+fn pt_keys_leaf_walk(l, ds: [Int], below, base, acc: [Int]) = match ds {
+  [] => acc,
+  [i, ...more] => if base + i >= below {
+    acc
+  } else if slot_present(list_index(l, i)) {
+    pt_keys_leaf_walk(l, more, below, base, push(acc, base + i))
+  } else {
+    pt_keys_leaf_walk(l, more, below, base, acc)
+  },
+}
 
 // The number of leaf lists a column holds: the fourth-level lists of 64
 // cells, each minted when a key below it was first written. A column's
 // resident size is this count times a leaf's 64 words plus its header.
-fn pt_leaves(ref root) = fold(0, pt_leaves_root(root, ??, ??), range(0, len(root)))
+fn pt_leaves(ref root) = pt_leaves_roots(root, range(0, len(root)), 0)
 
-fn pt_leaves_root(ref root, acc, i) = pt_leaves3(list_index(root, i), acc)
+fn pt_leaves_roots(ref root, idxs: [Int], acc: Int) -> Int = match idxs {
+  [] => acc,
+  [i, ...more] => pt_leaves_roots(root, more, pt_leaves3(list_index(root, i), acc)),
+}
 
-fn pt_leaves3(n, acc) =
-  if slot_present(n) { fold(acc, pt_leaves3_at(n, ??, ??), pt_digits) } else { acc }
+fn pt_leaves3(n, acc: Int) -> Int =
+  if slot_present(n) { pt_leaves3_walk(n, pt_digits, acc) } else { acc }
 
-fn pt_leaves3_at(n, acc, i) = pt_leaves2(list_index(n, i), acc)
+fn pt_leaves3_walk(n, ds: [Int], acc: Int) -> Int = match ds {
+  [] => acc,
+  [i, ...more] => pt_leaves3_walk(n, more, pt_leaves2(list_index(n, i), acc)),
+}
 
-fn pt_leaves2(n, acc) =
-  if slot_present(n) { fold(acc, pt_leaves2_at(n, ??, ??), pt_digits) } else { acc }
+fn pt_leaves2(n, acc: Int) -> Int =
+  if slot_present(n) { pt_leaves2_walk(n, pt_digits, acc) } else { acc }
 
-fn pt_leaves2_at(n, acc, i) = if slot_present(list_index(n, i)) { acc + 1 } else { acc }
+fn pt_leaves2_walk(n, ds: [Int], acc: Int) -> Int = match ds {
+  [] => acc,
+  [i, ...more] => pt_leaves2_walk(n, more, if slot_present(list_index(n, i)) { acc + 1 } else { acc }),
+}
 
 // Keep, in every cell, the values `keep` holds — in place: the purge runs at
 // the outermost boundary, on the root's own column, and a cell with nothing
@@ -389,4 +426,186 @@ fn pt_merge_leaf(into, l, base) = if slot_present(l) {
   })
 } else {
   ()
+}
+
+// SparseCol: a column sized by its written entries (PLAN §11.B, F2).
+//
+// A dense persistent-trie column pays one 64-word leaf per 64-handle window
+// touched, whether one handle or all sixty-four carry a fact. SparseCol pays
+// in proportion to the entries written: `SparseEmpty` is the nullary zero word
+// (no allocation for an untouched column or fork), and `SparseMap` holds an
+// open-addressed table of two flat lists — a value array of power-of-two
+// length and a key array one slot longer whose last word holds the entry count
+// and whose other slots hold key + 1 (0 = empty for every non-negative handle).
+// Load stays at or below 1/2, so a miss stops at one load, an overwrite writes
+// the value slot in place with zero allocation, and every store into the value
+// array stands directly inside a generic function that owns the element type
+// so an arena exit moves it cleanly (0 kept regions).
+type SparseCol = SparseEmpty | SparseMap([Int], [a])
+
+fn sp_empty() = SparseEmpty
+
+fn sp_hash(k: Int) = {
+  let h = k * -1640531535
+  i32_xor(h, i32_shr_u(h, 16))
+}
+
+fn sp_find_slot(ref keys: [Int], tag: Int, slot: Int, mask: Int) = if 0 <= slot && slot < len(keys) {
+  let cur = keys[slot]
+  if cur == 0 || cur == tag { slot } else { sp_find_slot(keys, tag, i32_and(slot + 1, mask), mask) }
+} else {
+  0
+}
+
+fn sp_get(ref col, k: Int) = match col {
+  SparseEmpty => pt_absent(),
+  SparseMap(keys, vals) => sp_lookup(keys, vals, k),
+}
+
+fn sp_lookup(ref keys: [Int], ref vals, k: Int) = {
+  let cap = len(vals)
+  let tag = k + 1
+  let slot = sp_find_slot(keys, tag, i32_and(sp_hash(k), cap - 1), cap - 1)
+  if 0 <= slot && slot < len(keys) && slot < cap && keys[slot] == tag {
+    vals[slot]
+  } else {
+    pt_absent()
+  }
+}
+
+fn sp_entries(ref col) = match col {
+  SparseEmpty => 0,
+  SparseMap(keys, _) => sp_entries_keys(keys),
+}
+
+fn sp_entries_keys(ref keys: [Int]) = {
+  let cap = len(keys) - 1
+  if 0 <= cap && cap < len(keys) { keys[cap] } else { 0 }
+}
+
+fn sp_cap_for(cap: Int, need: Int) -> Int =
+  if need * 2 <= cap { cap } else { sp_cap_for(cap * 2, need) }
+
+fn sp_copy(fkeys: [Int], fvals, gkeys: [Int], gvals, gcap: Int, idxs: [Int]) = match idxs {
+  [] => (),
+  [i, ...more] => {
+    if 0 <= i && i < len(fkeys) && i < len(fvals) {
+      let tag = fkeys[i]
+      if tag != 0 {
+        let slot = sp_find_slot(gkeys, tag, i32_and(sp_hash(tag - 1), gcap - 1), gcap - 1)
+        if 0 <= slot && slot < len(gkeys) {
+          if gkeys[slot] == 0 {
+            list_set(gkeys, slot, tag)
+            if 0 <= gcap && gcap < len(gkeys) { list_set(gkeys, gcap, gkeys[gcap] + 1) } else { gkeys }
+            ()
+          } else {
+            ()
+          }
+        } else {
+          ()
+        }
+        list_set(gvals, slot, fvals[i])
+        ()
+      } else {
+        ()
+      }
+    } else {
+      ()
+    }
+    sp_copy(fkeys, fvals, gkeys, gvals, gcap, more)
+  },
+}
+
+fn sp_set(col, k: Int, v) = match col {
+  SparseEmpty => {
+    let keys = make_list(9)
+    let vals = make_list(8)
+    let slot = i32_and(sp_hash(k), 7)
+    list_set(keys, slot, k + 1)
+    list_set(vals, slot, v)
+    list_set(keys, 8, 1)
+    SparseMap(keys, vals)
+  },
+  SparseMap(keys, vals) => sp_set_in(col, keys, vals, k, v),
+}
+
+fn sp_set_in(col, keys: [Int], vals, k: Int, v) = {
+  let cap = len(vals)
+  let mask = cap - 1
+  let tag = k + 1
+  let slot = sp_find_slot(keys, tag, i32_and(sp_hash(k), mask), mask)
+  if 0 <= slot && slot < len(keys) && keys[slot] == tag {
+    list_set(vals, slot, v)
+    col
+  } else {
+    let count = if 0 <= cap && cap < len(keys) { keys[cap] } else { 0 }
+    if (count + 1) * 2 > cap {
+      let next_cap = cap * 2
+      let nkeys = make_list(next_cap + 1)
+      let nvals = make_list(next_cap)
+      sp_copy(keys, vals, nkeys, nvals, next_cap, range(0, cap))
+      let nslot = sp_find_slot(nkeys, tag, i32_and(sp_hash(k), next_cap - 1), next_cap - 1)
+      list_set(nkeys, nslot, tag)
+      list_set(nvals, nslot, v)
+      list_set(nkeys, next_cap, count + 1)
+      SparseMap(nkeys, nvals)
+    } else {
+      list_set(keys, slot, tag)
+      list_set(vals, slot, v)
+      list_set(keys, cap, count + 1)
+      col
+    }
+  }
+}
+
+fn sp_merge(into, from) = match from {
+  SparseEmpty => into,
+  SparseMap(fkeys, fvals) => sp_merge_from(into, fkeys, fvals),
+}
+
+fn sp_merge_from(into, fkeys: [Int], fvals) = {
+  let fcount = sp_entries_keys(fkeys)
+  if fcount == 0 {
+    into
+  } else {
+    let target = sp_cap_for(8, sp_entries(into) + fcount)
+    match into {
+      SparseEmpty => {
+        let nkeys = make_list(target + 1)
+        let nvals = make_list(target)
+        sp_copy(fkeys, fvals, nkeys, nvals, target, range(0, len(fvals)))
+        SparseMap(nkeys, nvals)
+      },
+      SparseMap(ikeys, ivals) => sp_merge_into(into, ikeys, ivals, fkeys, fvals, target),
+    }
+  }
+}
+
+fn sp_merge_into(into, ikeys: [Int], ivals, fkeys: [Int], fvals, target: Int) = {
+  let icap = len(ivals)
+  if icap >= target {
+    sp_copy(fkeys, fvals, ikeys, ivals, icap, range(0, len(fvals)))
+    into
+  } else {
+    let nkeys = make_list(target + 1)
+    let nvals = make_list(target)
+    sp_copy(ikeys, ivals, nkeys, nvals, target, range(0, icap))
+    sp_copy(fkeys, fvals, nkeys, nvals, target, range(0, len(fvals)))
+    SparseMap(nkeys, nvals)
+  }
+}
+
+fn sp_keys_below(ref col, below: Int) -> [Int] = match col {
+  SparseEmpty => [],
+  SparseMap(keys, _) => sort(sp_keys_scan(keys, below, range(0, len(keys) - 1), [])),
+}
+
+fn sp_keys_scan(ref keys: [Int], below: Int, idxs: [Int], acc: [Int]) -> [Int] = match idxs {
+  [] => acc,
+  [i, ...more] => if 0 <= i && i < len(keys) {
+    let tag = keys[i]
+    sp_keys_scan(keys, below, more, if tag != 0 && tag - 1 < below { push(acc, tag - 1) } else { acc })
+  } else {
+    sp_keys_scan(keys, below, more, acc)
+  },
 }

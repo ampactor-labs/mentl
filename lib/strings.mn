@@ -43,22 +43,24 @@ fn byte_len(s) = len(s)
 
 fn byte_at(s, i) = list_index(s, i)
 
-// Equality and ordering — walk via byte_at so view/flat dispatch is
-// transparent at observer sites. byte_len gives the comparable length.
-fn str_eq_loop(a, b, slen, i) -> Bool = if i >= slen {
+// Equality and ordering — walk via index checks so view/flat dispatch is
+// transparent at observer sites and str_eq proves its bounds without Trap.
+fn str_eq_loop(a: String, b: String, i) -> Bool = if i < 0 || i >= len(a) || i >= len(b) {
   true
+} else if a[i] != b[i] {
+  false
 } else {
-  if byte_at(a, i) != byte_at(b, i) { false } else { str_eq_loop(a, b, slen, i + 1) }
+  str_eq_loop(a, b, i + 1)
 }
 
 // str_eq — byte-exact equality: the [byte] INSTANCE of the one structural
 // `==` derivation (SYNTAX §Equality). Surface `==` on strings lowers HERE
 // (emit_eq_for_ty's byte-sequence arm) — pointer comparison is unsayable.
 // The name survives for the runtime's own walkers; user code writes `==`.
-fn str_eq(a, b) -> Bool = {
+fn str_eq(a: String, b: String) -> Bool = {
   let la = byte_len(a)
   let lb = byte_len(b)
-  if la != lb { false } else { str_eq_loop(a, b, la, 0) }
+  if la != lb { false } else { str_eq_loop(a, b, 0) }
 }
 
 // str_eq_at — a[0..len(a)) == src[s..e) without minting the slice: the

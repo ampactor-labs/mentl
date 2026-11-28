@@ -462,13 +462,14 @@ fn peak_site_text(site) = if site == 0 {
   site |> word_addr |> str_of_buf
 }
 
-// The graph's columns, each with the leaf lists it holds, on one line beside
-// the arena line, so a column that grows shows by name. The last pair is the
-// node count, which is a count of handles and not of leaves.
+// The graph's columns, each with the leaf lists or sparse entries it holds,
+// on one line beside the arena line, so a column that grows shows by name.
 fn column_sizes_line(sizes) = "columns: {join(", ", map(column_size_text, sizes))}\n"
 
-fn column_size_text(pair) = match pair {
-  (name, n) => if name == "nodes-next" { "{name} {int_to_str(n)}" } else { "{name} {int_to_str(n)} leaves" },
+fn column_size_text(size) = match size {
+  DenseLeaves(name, n) => "{name} {int_to_str(n)} leaves",
+  SparseEntries(name, n) => "{name} {int_to_str(n)} entries",
+  HandleCount(name, n) => "{name} {int_to_str(n)}",
 }
 
 // `mentl resume <img>` — the image IS the process: swap it in and run

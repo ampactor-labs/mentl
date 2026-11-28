@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `187f32d249fb`, on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `9cc38a0aca32`, on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
@@ -1773,15 +1773,16 @@ leave, and the landing deletes them.
 3. Leaves that read only carried facts. F1 landed on 2026-11-27 (pin 675 ·
    7ce245201fd2): a claim names the node where it is stated (`ClaimAt.said_at`),
    so `col_put_verdict` and `trap_claim` compare handles instead of spans and
-   `let` annotations attribute claims to their annotation node (§11.10). F2: a
-   column that
-   holds a fact at few handles costs memory in proportion to those
-   handles, not to the range they fall in (the column part of
-   MENTL_MEMORY's M9). Every later landing that adds a column waits for
-   F2. Four allowances between 2026-11-06 and 2026-11-13 (141, 15, 10 and
-   186 KB) paid for facts kept in columns, each closed into the baseline;
-   the last was the verdict column's 687 pages of 64 cells, one cell for
-   each handle in a page's range whether a claim stands there or not. F3
+   `let` annotations attribute claims to their annotation node (§11.10). F2
+   landed on 2026-11-27 (pin 677 · 9cc38a0aca32): fourteen sparse graph
+   columns (`arena_roots`, `births`, `boundaries`, `canon`, `claims`,
+   `comments`, `demands`, `gates`, `instances`, `late`, `perform_installs`,
+   `store_claims`, `superseded`, `verdicts`) live on open-addressed
+   `SparseCol` (`lib/imap.mn`) sized by written entries rather than 64-word
+   trie pages (the column part of MENTL_MEMORY's M9), dropping the
+   self-compile line peak from 288,416 KB to 286,324 KB (0 kept arenas) and
+   shrinking resident session image edits; `F8` and `F3c` can now add their
+   sparse columns on `SparseCol`. F3
    starts from the count of unplaced values by what stopped the walk,
    which no verb gives yet and which F3 grows as a census facet. Tallied
    by hand from `census unplaced` on pin 476f3912620b, of 32,055 values:

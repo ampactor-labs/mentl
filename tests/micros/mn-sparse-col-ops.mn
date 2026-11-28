@@ -1,0 +1,28 @@
+// expect: 42
+import imap
+
+fn fill_range_sp(col, cur, stop) =
+  if cur >= stop { col } else { fill_range_sp(sp_set(col, cur * 97, cur * 3 + 1), cur + 1, stop) }
+
+fn main() = {
+  let c0 = sp_empty()
+  let empty_ok =
+    !slot_present(sp_get(c0, 0)) && !slot_present(sp_get(c0, 500000)) && sp_entries(c0) == 0
+  // Key 0 (must not collide with empty slot 0) and distant sparse keys.
+  let c1 = c0 |> sp_set(??, 0, [10]) |> sp_set(??, 100000, [20, 21]) |> sp_set(??, 500000, [30])
+  // Overwrite key 0 in place without growing entry count.
+  let c2 = sp_set(c1, 0, [11, 12])
+  let basic_ok =
+    sp_entries(c2) == 3 && len(sp_get(c2, 0)) == 2 && len(sp_get(c2, 100000)) == 2 && !slot_present(sp_get(c2, 99999))
+  // Grow across several doublings (8 -> 16 -> 32 -> 64 -> 128).
+  let grown = fill_range_sp(sp_empty(), 0, 50)
+  let grow_ok =
+    sp_entries(grown) == 50 && sp_get(grown, 0) == 1 && sp_get(grown, 49 * 97) == 148 && !slot_present(sp_get(grown, 49 * 97 + 1))
+  // Merge into an existing table and keep ascending key order in sp_keys_below.
+  let right = sp_empty() |> sp_set(??, 10, 100) |> sp_set(??, 2, 200) |> sp_set(??, 500, 300)
+  let merged = sp_merge(sp_empty() |> sp_set(??, 2, 999) |> sp_set(??, 7, 700), right)
+  let ks = sp_keys_below(merged, 100)
+  let merge_ok =
+    sp_entries(merged) == 4 && sp_get(merged, 2) == 200 && sp_get(merged, 7) == 700 && ks == [2, 7, 10]
+  if empty_ok && basic_ok && grow_ok && merge_ok { 42 } else { 1 }
+}

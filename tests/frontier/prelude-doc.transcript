@@ -151,7 +151,7 @@ $ mentl doc lib/prelude.mn
   unwords(ref ws: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite + Trap
   lines(own s: String) -> [String] with Memory + Alloc + Trap + MemoryWrite + Address + Diverge
   unlines(ref ls: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite + Trap
-  starts_with(ref s: String, ref prefix: String) -> Bool with Memory + Address + Alloc + MemoryWrite + Trap + Diverge
+  starts_with(ref s: String, ref prefix: String) -> Bool with Memory + Address + Alloc + MemoryWrite + Diverge
       A string is read here through its byte-level view, `str_slice`, and
       compared byte by byte, `str_eq`.
   ends_with(ref s: String, ref suffix: String) -> Bool with Memory + Trap + Address + Alloc + MemoryWrite + Diverge

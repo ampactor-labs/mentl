@@ -2875,28 +2875,28 @@ fn applicability_text(a) = match a {
 // (the graph module's root version) at the verb entries.
 type Version = {
   accepted: [(String, Span, String, Reason)],
-  arena_roots: [[[[ArenaRoots]]]],
+  arena_roots: SparseCol(ArenaRoots),
   below: Option(Version),
   binders: [[[[[BinderFact]]]]],
-  births: [[[[Int]]]],
-  boundaries: [[[[ExecutableBoundary]]]],
-  canon: [[[[Int]]]],
-  claims: [[[[[Ty]]]]],
-  comments: [[[[(String, Span)]]]],
+  births: SparseCol(Int),
+  boundaries: SparseCol(ExecutableBoundary),
+  canon: SparseCol(Int),
+  claims: SparseCol([Ty]),
+  comments: SparseCol((String, Span)),
   cur_module: Int,
   decls_col: [Int],
-  demands: [[[[[TypeDemand]]]]],
+  demands: SparseCol([TypeDemand]),
   emitfns_col: [EmitFnEntry],
   emitfns_idx: [[(String, EmitFnEntry)]],
   emitfns_idx_covers: Int,
   epoch: Int,
-  gates: [[[[[Gate]]]]],
+  gates: SparseCol([Gate]),
   guard_diags: [(DiagKind, Int)],
   holes_col: [Int],
   holes_pend: [Int],
   in_edges: [[[[[InEdge]]]]],
-  instances: [[[[[Int]]]]],
-  late: [[[[[Int]]]]],
+  instances: SparseCol([Int]),
+  late: SparseCol([Int]),
   let_order: [Int],
   link_now: Option(Int),
   links: [[[[Int]]]],
@@ -2905,7 +2905,7 @@ type Version = {
   next: Int,
   nodes: [[[[GNode]]]],
   parent: [[[[Int]]]],
-  perform_installs: [[[[Option(Int)]]]],
+  perform_installs: SparseCol(Option(Int)),
   products: [[[[CallProduct]]]],
   program: [[[[NodeBody]]]],
   published: [[[[[(Binding, Reason, SchemeKind)]]]]],
@@ -2913,10 +2913,10 @@ type Version = {
   sigs_col: [[(String, EmitSig)]],
   span_index: [(Span, Int)],
   spans: [[[[ValidSpan]]]],
-  store_claims: [[[[StoreClaim]]]],
-  superseded: [[[[Int]]]],
+  store_claims: SparseCol(StoreClaim),
+  superseded: SparseCol(Int),
   tails_idx: [[(String, [Int])]],
-  verdicts: [[[[[(ClaimAt, ClaimVerdict)]]]]],
+  verdicts: SparseCol([(ClaimAt, ClaimVerdict)]),
 }
 
 // Newlines in a flat string — a module's own extent, sized at its parse.
@@ -3938,6 +3938,11 @@ effect Intern {
 // module's forking handlers are their one performer: a resumption of a
 // choice runs in an instance seeded with the version, and the instance
 // below keeps its final version or lets it die with the resumption's arena.
+// One entry of the column-size telemetry (`graph_column_sizes`): dense trie
+// columns report leaf count, sparse columns report entry count, and the node
+// counter reports total handles minted.
+type ColumnSize = DenseLeaves(String, Int) | SparseEntries(String, Int) | HandleCount(String, Int)
+
 effect GraphRead {
   graph_chase(Int) -> GNode
   // the canonical ROOT handle of a TVar chain (union-find find)
@@ -3953,8 +3958,8 @@ effect GraphRead {
   // the handle's OWN reason cell, unchased — a bind's VarLookup survives here even when the bound type is a var the chase would follow; the stmt-layer projection reads reference edges through it
   graph_reason_at(Int) -> Reason
   graph_snapshot() -> Graph
-  // each column of the graph by name with the leaf lists it holds, and the node count under the name nodes-next
-  graph_column_sizes() -> [(String, Int)]
+  // each column of the graph by name with its leaves or entries, and the node count under nodes-next
+  graph_column_sizes() -> [ColumnSize]
   // resolve a node's body by its handle from the parallel program weave — every AST node is registered there at construction (NHole if absent)
   graph_node_body(Int) -> NodeBody
   // the birth-span by HANDLE — the spans spine column's O(1) read (the
