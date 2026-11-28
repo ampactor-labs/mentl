@@ -1,0 +1,4 @@
+// expect: 6
+let a = b + 1
+let b = 5
+fn main() = a

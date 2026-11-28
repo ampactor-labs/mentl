@@ -76,6 +76,7 @@ fn root_version() = Version{
   in_edges: pt_empty(),
   instances: pt_empty(),
   late: pt_empty(),
+  let_order: [],
   link_now: None,
   links: pt_empty(),
   module: pt_empty(),
@@ -1072,7 +1073,7 @@ fn turnover_is_outermost(seed: Version) = if seed.next > 0 { trap() }
 // same live graph through the same effect discipline. State is internal to
 // the handler; callers never see the columns as a value except as a
 // Version they hand back; access is only through perform.
-handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty(), comments = pt_empty(), canon = pt_empty(), boundaries = pt_empty(), arena_roots = pt_empty(), perform_installs = pt_empty(), links = pt_empty(), module = pt_empty(), parent = pt_empty(), products = pt_empty(), spans = pt_empty(), gates = pt_empty(), instances = pt_empty(), demands = pt_empty(), rows = pt_empty(), binders = pt_empty(), births = pt_empty(), late = pt_empty(), claims = pt_empty(), verdicts = pt_empty(), in_edges = pt_empty(), published = pt_empty(), store_claims = pt_empty(), next = seed.next, span_index = seed.span_index, epoch = seed.epoch, cur_module = seed.cur_module, decls_col = seed.decls_col, emitfns_col = seed.emitfns_col, emitfns_idx = seed.emitfns_idx, emitfns_idx_covers = seed.emitfns_idx_covers, sigs_col = seed.sigs_col, holes_pend = seed.holes_pend, holes_col = seed.holes_col, guard_diags = seed.guard_diags, accepted = seed.accepted, modules_now = seed.modules_now, superseded = pt_empty(), link_now = seed.link_now, tails_idx = seed.tails_idx {
+handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty(), comments = pt_empty(), canon = pt_empty(), boundaries = pt_empty(), arena_roots = pt_empty(), perform_installs = pt_empty(), links = pt_empty(), module = pt_empty(), parent = pt_empty(), products = pt_empty(), spans = pt_empty(), gates = pt_empty(), instances = pt_empty(), demands = pt_empty(), rows = pt_empty(), binders = pt_empty(), births = pt_empty(), late = pt_empty(), claims = pt_empty(), verdicts = pt_empty(), in_edges = pt_empty(), published = pt_empty(), store_claims = pt_empty(), next = seed.next, span_index = seed.span_index, epoch = seed.epoch, cur_module = seed.cur_module, decls_col = seed.decls_col, emitfns_col = seed.emitfns_col, emitfns_idx = seed.emitfns_idx, emitfns_idx_covers = seed.emitfns_idx_covers, sigs_col = seed.sigs_col, holes_pend = seed.holes_pend, holes_col = seed.holes_col, guard_diags = seed.guard_diags, accepted = seed.accepted, modules_now = seed.modules_now, superseded = pt_empty(), link_now = seed.link_now, tails_idx = seed.tails_idx, let_order = seed.let_order {
   graph_chase(handle) => resume(chase_node(nodes, seed, handle, 0)),
   graph_chase_handle(handle) => resume(chase_handle(nodes, seed, handle, 0)),
   graph_epoch() => resume(epoch),
@@ -1152,6 +1153,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     in_edges,
     instances,
     late,
+    let_order,
     link_now,
     links,
     module,
@@ -1178,7 +1180,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // (lib/imap.mn's pt_merge), and every other fact is the kept instance's
   // as it left it. O(what the kept instance wrote); FV's columns die with
   // the extent that built them.
-  resume() with nodes = pt_merge(nodes, fv.nodes), program = pt_merge(program, fv.program), comments = pt_merge(comments, fv.comments), canon = pt_merge(canon, fv.canon), boundaries = pt_merge(boundaries, fv.boundaries), arena_roots = pt_merge(arena_roots, fv.arena_roots), perform_installs = pt_merge(perform_installs, fv.perform_installs), links = pt_merge(links, fv.links), module = pt_merge(module, fv.module), parent = pt_merge(parent, fv.parent), products = pt_merge(products, fv.products), spans = pt_merge(spans, fv.spans), gates = pt_merge(gates, fv.gates), instances = pt_merge(instances, fv.instances), demands = pt_merge(demands, fv.demands), rows = pt_merge(rows, fv.rows), binders = pt_merge(binders, fv.binders), births = pt_merge(births, fv.births), late = pt_merge(late, fv.late), claims = pt_merge(claims, fv.claims), verdicts = pt_merge(verdicts, fv.verdicts), in_edges = pt_merge(in_edges, fv.in_edges), published = pt_merge(published, fv.published), store_claims = pt_merge(store_claims, fv.store_claims), next = fv.next, span_index = fv.span_index, epoch = fv.epoch, cur_module = fv.cur_module, decls_col = fv.decls_col, emitfns_col = fv.emitfns_col, emitfns_idx = fv.emitfns_idx, emitfns_idx_covers = fv.emitfns_idx_covers, sigs_col = fv.sigs_col, holes_pend = fv.holes_pend, holes_col = fv.holes_col, guard_diags = fv.guard_diags, accepted = fv.accepted, modules_now = fv.modules_now, superseded = pt_merge(superseded, fv.superseded), link_now = fv.link_now, tails_idx = fv.tails_idx,
+  resume() with nodes = pt_merge(nodes, fv.nodes), program = pt_merge(program, fv.program), comments = pt_merge(comments, fv.comments), canon = pt_merge(canon, fv.canon), boundaries = pt_merge(boundaries, fv.boundaries), arena_roots = pt_merge(arena_roots, fv.arena_roots), perform_installs = pt_merge(perform_installs, fv.perform_installs), links = pt_merge(links, fv.links), module = pt_merge(module, fv.module), parent = pt_merge(parent, fv.parent), products = pt_merge(products, fv.products), spans = pt_merge(spans, fv.spans), gates = pt_merge(gates, fv.gates), instances = pt_merge(instances, fv.instances), demands = pt_merge(demands, fv.demands), rows = pt_merge(rows, fv.rows), binders = pt_merge(binders, fv.binders), births = pt_merge(births, fv.births), late = pt_merge(late, fv.late), claims = pt_merge(claims, fv.claims), verdicts = pt_merge(verdicts, fv.verdicts), in_edges = pt_merge(in_edges, fv.in_edges), published = pt_merge(published, fv.published), store_claims = pt_merge(store_claims, fv.store_claims), next = fv.next, span_index = fv.span_index, epoch = fv.epoch, cur_module = fv.cur_module, decls_col = fv.decls_col, emitfns_col = fv.emitfns_col, emitfns_idx = fv.emitfns_idx, emitfns_idx_covers = fv.emitfns_idx_covers, sigs_col = fv.sigs_col, holes_pend = fv.holes_pend, holes_col = fv.holes_col, guard_diags = fv.guard_diags, accepted = fv.accepted, modules_now = fv.modules_now, superseded = pt_merge(superseded, fv.superseded), link_now = fv.link_now, tails_idx = fv.tails_idx, let_order = fv.let_order,
   graph_fresh_ty(reason) => // ─── Write ops ───────────────────────────────────────────────────
   // Each write rebinds the column it wrote: pt_set answers the root as it
   // stands when the path was this version's own, else the copied root.
@@ -1487,6 +1489,8 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   },
   graph_tails_note(tails) => resume() with tails_idx = smap_build_from(tails, len(tails) - 1, tails_idx),
   graph_tails() => resume(tails_idx),
+  graph_let_order_note(order) => resume() with let_order = order,
+  graph_let_order() => resume(let_order),
   graph_module_now(file) => resume(smap_get(modules_now, file)),
   graph_link() => resume(link_now),
   graph_hole_note(h) => // The value-holes column's pending half: lower's authored-hole arm is
@@ -2741,6 +2745,161 @@ fn expr_at(h) with !Mutate = match graph_node_body(h) {
 fn stmt_at(h) with !Mutate = match graph_node_body(h) {
   NStmt(s) => Some(s),
   NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
+}
+
+// The pattern and initializer expression of a let statement, or None for any
+// other node.
+fn let_stmt_parts(h) with !Mutate = match stmt_at(h) {
+  Some(LetStmt(pat, val, _)) => Some((pat, val)),
+  Some(FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _)
+  | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ImportStmt(_) | RefineStmt(_, _, _)
+  | AliasStmt(_, _) | RowAliasStmt(_, _) | ExprStmt(_)) => None,
+  None => None,
+}
+
+// The op an arm serves, as written at its node.
+fn handler_arm_op_name(a: {args: [Node], body: Node, op: Node}) -> String = match graph_node_body(a.op) {
+  NName(ArmOp(name)) => name,
+  NName(RowEffect(_)) | NName(StateWrite(_)) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_)
+  | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => trap(),
+}
+
+// The effect an op name performs; None for a name that is not an op (a
+// pipe or fanout boundary stages under its own operator's name).
+fn op_effect_of(cname: String) = match env_lookup(cname) {
+  Some(entry) => match entry {
+    (_, _, kind) => match kind {
+      EffectOpScheme(en, _, _) => Some(en),
+      FnScheme => None,
+      ConstructorScheme(_, _) => None,
+      RecordSchemeKind(_) => None,
+      EffectDeclKind(_, _) => None,
+      HandlerKind(_, _, _, _, _) => None,
+      HandlerChainKind(_) => None,
+      ParamScheme(_) => None,
+      RowAliasKind(_) => None,
+      TypeVariants(_) => None,
+      ValueScheme => None,
+      PrimitiveKind(_) => None,
+    },
+  },
+  None => None,
+}
+
+// The distinct effects a handler's arms answer, in arm order.
+fn handler_effect_names(arms) = handler_effect_names_walk(arms, [])
+
+fn handler_effect_names_walk(arms, acc) = match arms {
+  [] => acc,
+  [arm, ...more] => match op_effect_of(handler_arm_op_name(arm)) {
+    Some(en) => handler_effect_names_walk(more, if string_in_list(acc, en) { acc } else { acc ++ [en] }),
+    None => handler_effect_names_walk(more, acc),
+  },
+}
+
+// The worklist: pop a declaration, mark it, push what its references reach —
+// except a DISPATCHED handler's arms, which run only when something reached
+// performs their operation: each arm's reach parks under its op's declaration
+// and is released when a reached reference performs that op. Walking every
+// arm of a reached handler kept two Format operations nothing performs alive,
+// with the whole-graph parent scan one of them carried (measured 2026-10-02).
+// A schedule class's arms stay reached with the handler — the lowering
+// performs them on a fanout's behalf, and no source name ever does — read off
+// the one roster the judgment and the lowering classify an install by.
+fn ur_walk(work, reached, parked) = match work {
+  [] => reached,
+  [d, ...more] => match wmap_get(reached, d) {
+    Some(_) => ur_walk(more, reached, parked),
+    None => {
+      wmap_add(reached, d, 1)
+      let released = ur_flatten(wmap_get_all(parked, d), [])
+      match ur_decl_edges(d, Some(reached)) {
+        (now, park) => ur_walk(more ++ released ++ now, reached, ur_park_all(parked, park)),
+      }
+    },
+  },
+}
+
+fn ur_flatten(xss, acc) = match xss {
+  [] => acc,
+  [xs, ...more] => ur_flatten(more, acc ++ xs),
+}
+
+// A declaration's reach to walk now, and the arms it parks as (op, reach).
+// When REACHED is None (cycle-path search), every arm of a handler walks now.
+// A parameter's default and a handler's config default are its parts though
+// no child projection holds them.
+fn ur_decl_edges(d, reached) = match graph_node_body(d) {
+  NStmt(HandlerDeclStmt(_, _, config, state, arms, _)) => match reached {
+    Some(seen) => match projection_of_effects(handler_effect_names(arms)) {
+      PDispatch => ur_arms(seen, d, arms, ur_targets_each(d, ur_defaults(config) ++ ur_state_inits(state, []), []), []),
+      PSchedule(_) | PDerivative | PArena => (ur_targets(d, d) ++ ur_targets_each(d, ur_defaults(config), []), []),
+    },
+    None => (ur_targets(d, d) ++ ur_targets_each(d, ur_defaults(config), []), []),
+  },
+  NStmt(FnStmt(_, params, _, _, _)) => (ur_targets(d, d) ++ ur_targets_each(d, ur_defaults(params), []), []),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => (ur_targets(d, d), []),
+}
+
+fn ur_defaults(params) = match params {
+  [] => [],
+  [p, ...more] => match param_dflt(p) {
+    Some(n) => [n] ++ ur_defaults(more),
+    None => ur_defaults(more),
+  },
+}
+
+fn ur_state_inits(state, acc) = match state {
+  [] => acc,
+  [st, ...more] => ur_state_inits(more, acc ++ [st.init]),
+}
+
+fn ur_targets_each(self, hs, acc) = match hs {
+  [] => acc,
+  [h, ...more] => ur_targets_each(self, more, acc ++ ur_targets(self, h)),
+}
+
+// An arm's op is a spelling with no node (`Hβ.graph.positions-are-cells`), so
+// it resolves at the link's own scope, the text boundary.
+fn ur_arms(reached, self, arms, now, park) = match arms {
+  [] => (now, park),
+  [arm, ...more] => {
+    let reach = ur_targets(self, arm.body)
+    match env_resolve_linked(handler_arm_op_name(arm)) {
+      Some(op) => match wmap_get(reached, op) {
+        Some(_) => ur_arms(reached, self, more, now ++ reach, park),
+        None => ur_arms(reached, self, more, now, park ++ [(op, reach)]),
+      },
+      None => ur_arms(reached, self, more, now ++ reach, park),
+    }
+  },
+}
+
+fn ur_park_all(parked, park) = match park {
+  [] => parked,
+  [(op, reach), ...more] => ur_park_all(wmap_add(parked, op, reach), more),
+}
+
+// What the references under H reach, past SELF's own declarations: a perform
+// reaches its op's declaration, which releases the arms parked under it, and
+// every other reference the top-level declaration holding what it names. A
+// binder no module holds (a lambda's parameter, an arm's argument) reaches
+// nothing to walk.
+fn ur_targets(self, h) = {
+  let here = match graph_ref_decl(h) {
+    Some(t) => match ref_op_effect(h) {
+      Some(_) => [t],
+      None => ur_holder(self, t),
+    },
+    None => [],
+  }
+  ur_targets_each(self, body_child_handles(graph_node_body(h)), here)
+}
+
+fn ur_holder(self, t) = match enclosing_decl(t) {
+  Some(s) => if s == self { [] } else { [s] },
+  None => [],
 }
 
 // The program's declarations, every module's in the link's order: what a

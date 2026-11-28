@@ -4413,7 +4413,8 @@ fn emit_build_key(table_all, string_entries, slots) = {
 fn image_key_mix(h, s) = i32_xor(h * 16777619, str_hash(s))
 
 // The module init fn — every top-level value let's init expression runs in
-// SOURCE ORDER, each result stored to its global, before _start invokes
+// initialization order (each value after every value its initializer reaches,
+// ties in source order), each result stored to its global, before _start invokes
 // main (effectful initializers still run for library-shape modules). The
 // pairs are iterated directly — the top-level LLet node itself never
 // reaches emit_expr (its arm emits local.set, wrong at module level).

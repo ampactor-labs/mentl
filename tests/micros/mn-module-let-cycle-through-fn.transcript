@@ -1,0 +1,9 @@
+$ mentl check tests/micros/mn-module-let-cycle-through-fn.mn
+! infer: E_ModuleValueCycle error: module value cycle: a -> read_b -> b -> a — each initializer runs before main, so no value can read itself through another initializer at tests/micros/mn-module-let-cycle-through-fn:3:1-3:17
+[exit 1]
+$ mentl check tests/micros/mn-module-let-cycle-refuses.mn
+! infer: E_ModuleValueCycle error: module value cycle: a -> b -> a — each initializer runs before main, so no value can read itself through another initializer at tests/micros/mn-module-let-cycle-refuses:2:1-2:14
+[exit 1]
+$ mentl check tests/micros/mn-module-let-self-cycle.mn
+! infer: E_ModuleValueCycle error: module value cycle: a -> a — each initializer runs before main, so no value can read itself through another initializer at tests/micros/mn-module-let-self-cycle:2:1-2:14
+[exit 1]

@@ -1,0 +1,4 @@
+// expect: refuse E_ModuleValueCycle
+let a = b + 1
+let b = a + 1
+fn main() = a

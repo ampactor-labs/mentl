@@ -1633,14 +1633,16 @@ fn claim_on_path(verdict, op, lh, rh, bind) = match bind {
 // this is a pure read-and-fold at the proof gate). Carry the handle, read live.
 fn node_const(handle) = node_const_at(handle, NoSelf)
 
-fn node_const_at(handle, bind) = match graph_node_body(handle) {
+fn node_const_at(handle, bind) = node_const_in(handle, bind, [])
+
+fn node_const_in(handle, bind, seen) = match graph_node_body(handle) {
   NExpr(LitInt(n)) => Some(LVInt(n)),
   NExpr(LitFloat(f)) => Some(LVFloat(f)),
   NExpr(LitString(s)) => Some(LVString(s)),
   NExpr(LitBool(b)) => Some(LVBool(b)),
-  NExpr(VarRef(name)) => resolve_self_operand(handle, name, bind),
-  NExpr(BinOpExpr(op, l, r)) => litval_arith_opt(op, node_const_at(l, bind), node_const_at(r, bind)),
-  NExpr(UnaryOpExpr(op, x)) => litval_unary_opt(op, node_const_at(x, bind)),
+  NExpr(VarRef(name)) => resolve_self_operand(handle, name, bind, seen),
+  NExpr(BinOpExpr(op, l, r)) => litval_arith_opt(op, node_const_in(l, bind, seen), node_const_in(r, bind, seen)),
+  NExpr(UnaryOpExpr(op, x)) => litval_unary_opt(op, node_const_in(x, bind, seen)),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => None,
 }
@@ -1650,26 +1652,35 @@ fn node_const_at(handle, bind) = match graph_node_body(handle) {
 // name is a constant exactly when it is a MODULE VALUE bound to one
 // (`module_let_const`): `let lanes = 4` is a fact the graph holds at the
 // let's own node, and a division by it is total for that reason.
-fn resolve_self_operand(r, name: String, bind) = if name == "self" {
+fn resolve_self_operand(r, name: String, bind, seen) = if name == "self" {
   match bind {
     NoSelf => None,
-    SelfNode(h) => node_const_at(h, NoSelf),
+    SelfNode(h) => node_const_in(h, NoSelf, seen),
     SelfVal(v) => Some(v),
   }
 } else {
-  module_let_const(r)
+  module_let_const(r, seen)
+}
+
+fn seen_contains(xs, target) = match xs {
+  [] => false,
+  [x, ...more] => x == target || seen_contains(more, target),
 }
 
 // A module-level `let` bound to a constant: the reference's edge reaches the
 // value the let binds (a `let`'s binder IS its value's cell), and that value
 // is the let's own at module level. A local let — or a local of the same
 // name, which the edge reaches instead — is path-sensitive and stays honest
-// debt.
-fn module_let_const(r) = match binder_read_by(r) {
+// debt. Cyclic module lets stop at the first revisit.
+fn module_let_const(r, seen) = match binder_read_by(r) {
   Some(v) => match graph_parent_of(v) {
     Some(s) => match graph_node_body(s) {
       NStmt(LetStmt(pat, value, _)) => match pat_of(pat) {
-        PVar(_) => if value == v && at_module_level(s) { node_const_at(v, NoSelf) } else { None },
+        PVar(_) => if value == v && at_module_level(s) && !seen_contains(seen, s) {
+          node_const_in(v, NoSelf, [s] ++ seen)
+        } else {
+          None
+        },
         PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) | PAs(_, _) => None,
       },
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -2044,7 +2055,11 @@ fn leaves_at_binder(b) = match graph_binder_of(b) {
     StateFact(f) => state_leaves(b, f.writes),
   },
   None => match graph_node_body(b) {
-    NExpr(_) => graph_claims_of(b) |> fold(value_leaves(b, NoSelf), claimed_under),
+    NExpr(_) => if walking_state(b) {
+      leaves_unknown
+    } else {
+      graph_claims_of(b) |> fold(value_leaves(b, NoSelf) ~> walking_state_of(b), claimed_under)
+    },
     NParam(_) => entered_or(b, leaves_unknown),
     NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => leaves_unknown,
   },
@@ -4676,7 +4691,7 @@ fn decl_roots(memo, r, d) = if ref_is_constructor(r) {
 } else {
   match graph_node_body(d) {
     NStmt(FnStmt(_, _, _, _, _)) => RootsAt([d]),
-    NStmt(LetStmt(_, value, _)) => roots_read(memo, value),
+    NStmt(LetStmt(_, value, _)) => if walking_state(d) { RootsBeyond(r) } else { roots_read(memo, value) ~> walking_state_of(d) },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => RootsBeyond(r),
   }
@@ -4711,20 +4726,29 @@ fn placed_or_self(b, roots) = match roots {
   RootsBeyond(_) => RootsAt([b]),
 }
 
-// A part of another value, bound at `b` by taking `whole` apart: where the
-// whole was built in sight (a tuple, a list literal, a record, a constructor
-// call, through a let's value and every tail of a join), the part is the
-// value put at its position, read as any value is; where it was not, any
-// memory beyond the binder. A constructor the pattern does not name holds no
-// such part and contributes nothing.
+// A part of another value, bound at `b` by taking `whole` apart: a rest
+// pattern (`[x, ...more]` or `{a, ...more}`) is a fresh slice or record
+// viewing `whole`'s memory, read under `b`'s walk guard so recursive matches
+// terminate; any other part is the value put at its position where the whole
+// was built in sight (a tuple, a list literal, a record, a constructor call,
+// through a let's value and every tail of a join), and any memory beyond the
+// binder otherwise. A constructor the pattern does not name holds no such
+// part and contributes nothing.
 fn part_roots(memo, b, whole) = match graph_binder_of(b) {
-  Some(PartFact(f)) => {
-    let built = construction_stops(whole)
-    if len(built) == 0 {
-      RootsBeyond(b)
+  Some(PartFact(f)) => match f.step {
+    PartRest => if walking_state(b) {
+      RootsAt([b])
     } else {
-      built |> map(part_of_stop(memo, b, f.step, ??)) |> fold(RootsAt([]), roots_join)
-    }
+      roots_join(RootsAt([b]), roots_read(memo, whole)) ~> walking_state_of(b)
+    },
+    PartIndex(_) | PartField(_) | PartCtor(_, _) | PartElem | PartTypeArg(_) => {
+      let built = construction_stops(whole)
+      if len(built) == 0 {
+        RootsBeyond(b)
+      } else {
+        built |> map(part_of_stop(memo, b, f.step, ??)) |> fold(RootsAt([]), roots_join)
+      }
+    },
   },
   Some(ParamFact(_)) | Some(StateFact(_)) | None => RootsBeyond(b),
 }

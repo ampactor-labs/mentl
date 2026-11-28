@@ -1,0 +1,4 @@
+// expect: 3
+let first = len(later)
+let later = [1, 2, 3]
+fn main() = first

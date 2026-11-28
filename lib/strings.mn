@@ -167,23 +167,22 @@ fn str_concat(a: String, b: String) = a ++ b
 // first ladder run measured); the pairwise `++` rope stays the right shape
 // for CHAINS, the packer for N-ary joins.
 fn str_concat_all(xs: [String]) = {
-  let n = len(xs)
-  let total = sum_byte_lens(xs, 0, n, 0)
+  let total = sum_byte_lens(xs, 0, 0)
   let dest = bytes_buf(total)
-  fill_concat_all(xs, 0, n, dest, 0)
+  fill_concat_all(xs, 0, dest, 0)
   str_of_buf(dest)
 }
 
-fn sum_byte_lens(xs: [String], i, n, acc) =
-  if i >= n { acc } else { sum_byte_lens(xs, i + 1, n, acc + byte_len(list_index(xs, i))) }
+fn sum_byte_lens(xs: [String], i, acc) =
+  if i < 0 || i >= len(xs) { acc } else { sum_byte_lens(xs, i + 1, acc + byte_len(xs[i])) }
 
-fn fill_concat_all(xs: [String], i, n, dest, w) = if i >= n {
+fn fill_concat_all(xs: [String], i, dest, w) = if i < 0 || i >= len(xs) {
   ()
 } else {
-  let s = list_index(xs, i)
+  let s = xs[i]
   let m = byte_len(s)
   mem_copy(addr_at(dest, 8 + w), str_payload(s), m)
-  fill_concat_all(xs, i + 1, n, dest, w + m)
+  fill_concat_all(xs, i + 1, dest, w + m)
 }
 
 fn str_slice(s, start, end) = slice(s, start, end)

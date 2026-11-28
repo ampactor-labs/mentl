@@ -1738,13 +1738,6 @@ fn handler_arm_op_decl(a: {args: [Node], body: Node, op: Node}) = graph_ref_decl
 // The node an arm's op name is written at.
 fn handler_arm_op(a: {args: [Node], body: Node, op: Node}) -> Node = a.op
 
-// The op an arm serves, as written at its node.
-fn handler_arm_op_name(a: {args: [Node], body: Node, op: Node}) -> String = match graph_node_body(a.op) {
-  NName(ArmOp(name)) => name,
-  NName(RowEffect(_)) | NName(StateWrite(_)) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_)
-  | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => trap(),
-}
-
 fn handler_arm_arity(a: {args: [Node], body: Node, op: Node}) -> Int = len(a.args)
 
 // The arm's body node — the typed projection draw_op_edges folds the resume

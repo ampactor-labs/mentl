@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `7ce245201fd2`, on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `187f32d249fb`, on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
@@ -152,6 +152,21 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   so P5 moves the gates to the newest engine with lesson 10 unchanged.
   Every command README quotes was run again on the pin; one answer had
   gained a line and is updated.
+- F5a landed on 2026-11-27 (pin 676 · 187f32d249fb): module values initialize
+  in dependency order along the shared reference reach walk moved into
+  src/graph.mn (`ur_walk`, K1 step 1), ties kept in source order, and cycles
+  are refused at judgment end with `E_ModuleValueCycle` naming every step of
+  the path (`tests/micros/mn-module-let-order-*.mn`,
+  `mn-module-let-closure-no-cycle.mn`, `mn-module-let-cycle-*.mn`,
+  `mn-module-let-self-cycle.mn`, and
+  `mn-module-let-cycle-through-fn.transcript`). Rest patterns (`PartRest`)
+  place as their own allocation joined with their whole's memory
+  (`part_roots`), `str_concat_all` proves its index reads through `xs[i]` and
+  stops using `Trap` (upgrading `tests/frontier/mcp.transcript`'s library
+  proposal from `PENDING` to `PROVEN`), and `compute_value_let_order` and
+  `root_settle` reclaim their scratch in root-free arenas (`CsCallClaim`
+  644 -> 642, `CsSilentTrap` 3,088 -> 3,068, `CsUnplaced` 30,392 -> 30,200,
+  line peak 288,494 KB against boot 288,586 KB).
 - F1 landed on 2026-11-27 (pin 675 · 7ce245201fd2): a claim names the node
   where it is stated (`ClaimAt.said_at`), so no reader compares spans to find
   a node's claims and a `let` annotation attributes its claim to its
@@ -1115,16 +1130,6 @@ program and `mentl run` shows the break.
   tests/micros/mn-sum-that-wraps-stays-open.mn prints its claim as
   pending, builds, and `mentl run` exits 4 after reading its list at the
   index -2147483648.
-- A module value that reads a module value written after it reads it
-  before it is set, and `mentl check` says nothing. `let first =
-  len(later)`, then `let later = [1, 2, 3]` and `fn main() = first`: the
-  check exits 0 and `mentl run` exits 0, where the answer is 3 (measured
-  2026-11-21 on pin 087e88858d71). The compiler's own source met it while
-  F3b was built: two shared answers read a later list, the probe read them
-  as no memory, and it refused fourteen of its own functions as mutating.
-  F3a's `no_memory` read `no_positions` the same way and was right only
-  because an unset list reads as empty; F3b moved it below (§11.4, a module
-  is a scope, whose values are read in the order their reads require).
 - The judgment's proof that an arena's exit needs no journal is still
   wrong in one shape, found on 2026-11-20 by programs written to break
   F3a's probe, and older than F3a: it fails the same way on pin
@@ -1724,10 +1729,10 @@ leave, and the landing deletes them.
    constructors, and `mentl check src/lexer.mn` prints one open position
    claim where it printed twelve. The one left needs the bound a `let` has
    by its value inside the path's proof, which F8 brings.
-   A false proof that a real program hits comes next, after the host
-   turn F3b's landing owes: F5a, a module value read before it is set
-   (§7), which the compiler's own source met on 2026-11-21. It is written
-   as a box from probes before F3c.
+   F5a landed on 2026-11-27 (pin 676 · 187f32d249fb): module values initialize
+   in dependency order along the shared reference reach walk moved into
+   src/graph.mn (K1 step 1), and cycles are refused with `E_ModuleValueCycle`
+   naming every step of the path.
    Two false proofs were found on 2026-11-20 (§7). The fanout branch's
    landed the same day (pin 087e88858d71): a closure called from a `><`
    or `<|` branch inside an arena roots the arena its write predates, since
@@ -2571,65 +2576,6 @@ first two.
 
    Proves it. tests/frontier/mcp.transcript gains the three requests above,
    each red on the pin, and `mentl land`.
-
-4. **F5a · A module value is set before anything reads it.** Written
-   2026-11-21 from probes on pin 674 · 8a201af57d54.
-
-   What a person sees. Module values may be declared in any order, as
-   functions and aliases already may (F6): each initializer runs after
-   every module value it reads, directly or through the functions it calls.
-   Two initializers that read each other are refused, and the refusal names
-   the path from one to the other.
-
-   Fails today, each `mentl check` exiting 0:
-   - `let first = len(later)`, then `let later = [1, 2, 3]` and `fn main()
-     = first`: `mentl run` exits 0, where the answer is 3.
-   - The same read through a function, `fn count_later() = len(later)` and
-     `let first = count_later()`: exit 0.
-   - `let a = b + 1` above `let b = 5`: exit 1, where the answer is 6. A
-     word is read as 0 before it is set, so the fault is not only lists.
-   - The compiler's own source met it on 2026-11-21 (§7), and F3a's
-     `no_memory` was right only because an unset list reads as empty.
-
-   Where it happens. The lowering seeds module value lets in source order
-   (`reach_seed`, src/lower.mn), and the emitted start runs their
-   initializers in that order (`__init_lets`, src/backends/wasm.mn). Each
-   value is a global that reads 0 until its initializer runs.
-
-   The form, made exact on 2026-11-21.
-   - The reads of an initializer are the module values reachable from it
-     along the reference edges the judgment drew, through the bodies of the
-     functions it calls. One walk already follows those edges:
-     `ur_walk`, `ur_decl_edges` and `ur_targets` in src/query.mn, which
-     `mentl query FILE unreachable` runs from `main` and from every module
-     value. Only that verb can read it there, since neither the judgment
-     nor the lowering imports src/query.mn, and a second walk beside it
-     would be drift. So F5a's first step moves the walk, unchanged, into
-     src/graph.mn, and `unreachable` reads it from there. That is the first
-     part of K1, the reach as one walk.
-   - At the judgment's end, each module's value lets are put in an order
-     where each follows every value its initializer reaches, ties kept in
-     source order, and the order is written into the graph as the module's
-     fact. The lowering's seed (`reach_seed`) and the start read it.
-   - Two initializers that reach each other are refused at the judgment's
-     end with `E_ModuleValueCycle`, a class of its own in the pattern of
-     `E_RowAliasCycle`, naming each step of the path, so `mentl check`
-     refuses what no order can run.
-
-   Measured on 2026-11-21: the wheel declares 43 module values, so the walk
-   runs 43 times on a self-compile, most of them over a literal; and on the
-   pin no initializer of the wheel reaches a value set after it (each
-   initializer in the self-compile's `__init_lets`, followed through the
-   functions it calls).
-
-   Edge cases. An initializer that only names a function, a closure kept
-   for later, reads nothing until it is called, so it adds no order. A
-   value read only inside a function that no initializer calls adds none.
-   A handler or a type declaration is not a value.
-
-   Proves it. The three programs above as fixtures in tests/micros, each
-   exiting as its first line states, red on the pin; a cycle fixture that
-   must refuse; and `mentl land`.
 
 **What some landings must make true.** Until 2026-11-13 this was a list of
 what came next, in an order of its own. Each item now stands in the order

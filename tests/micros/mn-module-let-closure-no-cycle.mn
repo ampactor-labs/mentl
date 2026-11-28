@@ -1,0 +1,4 @@
+// expect: 5
+let read_later = () => later
+let later = 5
+fn main() = read_later()

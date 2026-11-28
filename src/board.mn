@@ -296,8 +296,11 @@ fn board_bounds() = [
   // and reversing what it gathered; each walk became a map, and its read by
   // index left with it. 645 -> 644 (2026-11-20): the judgment's two readers
   // of what a call handed a slot, each reading the slot by index, became one
-  // reader of both ways a write reaches into it (`arg_age`).
-  Bound({ceiling: 644, question: QCensus(CsCallClaim)}),
+  // reader of both ways a write reaches into it (`arg_age`). 644 -> 642
+  // (2026-11-27): `sum_byte_lens` and `fill_concat_all` guard their index
+  // against the list's length and read through `xs[i]`, so both calls of
+  // `list_index` leave the strings module.
+  Bound({ceiling: 642, question: QCensus(CsCallClaim)}),
   // THE PLACES THAT CAN TRAP WITH NO CLAIM CHECKED THERE (`mentl query
   // src/main.mn "census silent-trap"`): a place in the program's own modules
   // whose `Trap` reaches main's row while no claim stands at it, most of them
@@ -369,8 +372,13 @@ fn board_bounds() = [
   // eight calls of list stages read them, and a callee's writes join into
   // its caller's claim with one fold for each parameter it writes; three
   // calls of list stages came with what a write reaches through a parameter's
-  // parts.
-  Bound({ceiling: 3088, question: QCensus(CsSilentTrap)}),
+  // parts. 3,088 -> 3,068 (2026-11-27): `str_concat_all` proves its index
+  // reads through `xs[i]` and stops using `Trap`, taking 26 call sites off the
+  // count; the shared reference reach walk and `handler_effect_names` moved
+  // into the graph module with their list stages written as list matches, and
+  // the new module-value ordering and reach walk add eight calls into the word
+  // map.
+  Bound({ceiling: 3068, question: QCensus(CsSilentTrap)}),
   // THE ARENAS WHOSE ROOTS THE JUDGMENT CANNOT PLACE (`ArenaRoots`, PLAN
   // §4⑨): an install whose body applies a function nothing names (a field
   // of a parameter, a value out of sight), writes memory nothing names, or
@@ -547,7 +555,12 @@ fn board_bounds() = [
   // a claim is stated instead of a copied span (F1), so verdict writes and
   // trap lookups compare handles rather than spans, and the battery projects
   // heard spans inside one flat_map.
-  Bound({ceiling: 30392, question: QCensus(CsUnplaced)}),
+  // 30,392 -> 30,200 (2026-11-27): a rest pattern (`[x, ...more]` or
+  // `{a, ...more}`) is read as its own allocation joined with the memory of
+  // the value it takes apart (`part_roots`), placing rest binders across the
+  // wheel; the module-value ordering walk and its lowered order add their own
+  // sites net of that fall.
+  Bound({ceiling: 30200, question: QCensus(CsUnplaced)}),
   // THE OPS OF A READ EFFECT READ (PLAN §11.1(b)): a resume that writes a
   // handler's state in the arm of an op whose effect's name says it reads
   // is a write a `!...Write` clause cannot see. Born 2026-10-30 at 4 and

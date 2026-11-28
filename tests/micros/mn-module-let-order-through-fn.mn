@@ -1,0 +1,5 @@
+// expect: 3
+fn count_later() = len(later)
+let first = count_later()
+let later = [1, 2, 3]
+fn main() = first

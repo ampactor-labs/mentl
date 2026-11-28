@@ -1266,6 +1266,22 @@ fn pre_register_stmt(seen, ref node) = match graph_node_body(node) {
     env_extend(name, Frozen([], TUnit), Declared(name), HandlerChainKind(chain), node)
     seen
   },
+  NStmt(LetStmt(pat, _, _)) => {
+    // A module value's binder registers before the binding groups walk so
+    // initializers that reach each other resolve their references and the
+    // end-of-judgment order check reports E_ModuleValueCycle with the path.
+    match pat_of(pat) {
+      PVar(name) => env_extend(
+        name,
+        Frozen(no_positions, TVar(pat)),
+        Located(graph_span_of(pat), Declared(name)),
+        ValueScheme,
+        pat
+      ),
+      PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) | PAs(_, _) => (),
+    }
+    seen
+  },
   // EffectDeclStmt registered in the pre_register_effect phase above —
   // every handler sig in THIS fold reads a complete effect env.
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -1536,7 +1552,8 @@ fn infer_program_once(stmts, parse_start, parse_end) = {
   // publishes what the re-ask does, the verdicts and the refusals, so its
   // read of the column and its walks of the flow die at the exit.
   flow_settle() ~> arena
-  root_settle(stmts)
+  module_value_order_settle(stmts)
+  root_settle(stmts) ~> arena
   step_ended()
 } ~> judgment_core
 
@@ -1553,6 +1570,201 @@ fn infer_program_once(stmts, parse_start, parse_end) = {
 // op is an instruction (Memory, WASI, Cast) ground vacuously. The row is the
 // whole authority: a declared positive the body never performs is not
 // published, so no census of the emitted performs stands beside this read.
+// How a module let's initializer runs before main: a lambda constructs a
+// closure at lowering and never runs in __init_lets; a bare reference to a
+// function or handler reads a static value without calling it; anything else
+// evaluates before main and must follow every module value it reaches.
+type InitKind = InitLambda | InitFnRef | InitEval
+
+fn init_kind(val) = match expr_at(val) {
+  Some(LambdaExpr(_, _)) => InitLambda,
+  Some(VarRef(_)) => match graph_ref_decl(val) {
+    Some(t) => match enclosing_decl(t) {
+      Some(d) => match let_stmt_parts(d) {
+        Some(_) => InitEval,
+        None => InitFnRef,
+      },
+      None => InitFnRef,
+    },
+    None => InitEval,
+  },
+  Some(LitInt(_) | LitFloat(_) | LitString(_) | LitBool(_) | LitUnit | BinOpExpr(_, _, _)
+  | UnaryOpExpr(_, _) | CallExpr(_, _) | LabeledArg(_, _) | IfExpr(_, _, _) | BlockExpr(_, _)
+  | MatchExpr(_, _) | ResumeExpr(_, _) | MakeListExpr(_) | MakeTupleExpr(_) | MakeRecordExpr(_)
+  | RecordUpdateExpr(_, _) | NamedRecordExpr(_, _) | IndexExpr(_, _) | MakeStringExpr(_) | ShowExpr(_)
+  | FieldExpr(_, _) | PipeExpr(_, _, _) | FanoutExpr(_) | RestExpr(_) | ExprPlaceholder) => InitEval,
+  None => InitEval,
+}
+
+fn is_value_let(h) = match let_stmt_parts(h) {
+  Some((_, val)) => match init_kind(val) {
+    InitLambda => false,
+    InitFnRef | InitEval => true,
+  },
+  None => false,
+}
+
+fn handle_in(xs: [Int], target: Int) = match xs {
+  [] => false,
+  [x, ...more] => x == target || handle_in(more, target),
+}
+
+fn all_handles_in(xs: [Int], seen: [Int]) = match xs {
+  [] => true,
+  [x, ...more] => handle_in(seen, x) && all_handles_in(more, seen),
+}
+
+fn refs_binder_list(pat, hs) = match hs {
+  [] => false,
+  [h, ...more] => refs_binder(pat, h) || refs_binder_list(pat, more),
+}
+
+fn refs_binder(pat, h) = match graph_ref_decl(h) {
+  Some(t) => t == pat || refs_binder_list(pat, body_child_handles(graph_node_body(h))),
+  None => refs_binder_list(pat, body_child_handles(graph_node_body(h))),
+}
+
+fn value_let_direct(d) = match let_stmt_parts(d) {
+  Some((pat, val)) => match init_kind(val) {
+    InitLambda | InitFnRef => [],
+    InitEval => {
+      let base = ur_targets(d, val)
+      if refs_binder(pat, val) { [d] ++ base } else { base }
+    },
+  },
+  None => [],
+}
+
+fn collect_value_lets(stmts, acc) = match stmts {
+  [] => acc,
+  [s, ...more] => collect_value_lets(more, if is_value_let(s) { acc ++ [s] } else { acc }),
+}
+
+fn filter_in_reached(lets, reached, acc) = match lets {
+  [] => acc,
+  [v, ...more] => match wmap_get(reached, v) {
+    Some(_) => filter_in_reached(more, reached, acc ++ [v]),
+    None => filter_in_reached(more, reached, acc),
+  },
+}
+
+fn build_value_let_entries(all_lets, rem, acc) = match rem {
+  [] => acc,
+  [d, ...more] => {
+    let direct = value_let_direct(d)
+    let deps = if len(direct) == 0 {
+      []
+    } else {
+      let reached = ur_walk(direct, wmap_new(64), wmap_new(16))
+      filter_in_reached(all_lets, reached, [])
+    }
+    build_value_let_entries(all_lets, more, acc ++ [(d, deps)])
+  },
+}
+
+fn entries_already_ordered(entries, seen) = match entries {
+  [] => true,
+  [(d, deps), ...more] => if all_handles_in(deps, seen) { entries_already_ordered(more, [d] ++ seen) } else { false },
+}
+
+fn kahn_value_lets(remaining, done, ordered) = match pick_ready_let(remaining, done, []) {
+  None => (ordered, remaining),
+  Some((d, rest)) => kahn_value_lets(rest, [d] ++ done, ordered ++ [d]),
+}
+
+fn pick_ready_let(remaining, done, skipped) = match remaining {
+  [] => None,
+  [entry, ...more] => match entry {
+    (d, deps) => if all_handles_in(deps, done) {
+      Some((d, skipped ++ more))
+    } else {
+      pick_ready_let(more, done, skipped ++ [entry])
+    },
+  },
+}
+
+fn cycle_step_edges(d) = match ur_decl_edges(d, None) {
+  (now, _) => now,
+}
+
+fn prepend_step(nexts: [Int], rev_path: [Int], acc) = match nexts {
+  [] => acc,
+  [n, ...more] => prepend_step(more, rev_path, acc ++ [(n, [n] ++ rev_path)]),
+}
+
+fn reverse_handles(xs: [Int], acc: [Int]) = match xs {
+  [] => acc,
+  [x, ...more] => reverse_handles(more, [x] ++ acc),
+}
+
+fn cycle_path_of(start: Int) =
+  cycle_bfs(start, prepend_step(value_let_direct(start), [start], []), [])
+
+fn cycle_bfs(target: Int, queue, visited: [Int]) = match queue {
+  [] => [target, target],
+  [(cur, rev_path), ...more] => if cur == target {
+    reverse_handles(rev_path, [])
+  } else if handle_in(visited, cur) {
+    cycle_bfs(target, more, visited)
+  } else {
+    cycle_bfs(target, more ++ prepend_step(cycle_step_edges(cur), rev_path, []), [cur] ++ visited)
+  },
+}
+
+fn decl_names_of(hs, acc) = match hs {
+  [] => acc,
+  [h, ...more] => decl_names_of(more, acc ++ [stmt_decl_name(h)]),
+}
+
+fn collect_value_let_cycles(stuck, reported, acc) = match stuck {
+  [] => acc,
+  [(d, deps), ...more] => if handle_in(reported, d) || !handle_in(deps, d) {
+    collect_value_let_cycles(more, reported, acc)
+  } else {
+    let path = cycle_path_of(d)
+    collect_value_let_cycles(more, path ++ reported, acc ++ [(d, decl_names_of(path, []))])
+  },
+}
+
+fn compute_value_let_order(stmts) = {
+  let all = match graph_link() {
+    Some(_) => link_program(),
+    None => stmts,
+  }
+  let lets = collect_value_lets(all, [])
+  if len(lets) == 0 {
+    ([], [])
+  } else {
+    let entries = build_value_let_entries(lets, lets, [])
+    if entries_already_ordered(entries, []) {
+      ([], [])
+    } else {
+      match kahn_value_lets(entries, [], []) {
+        (ordered, stuck) => (ordered, collect_value_let_cycles(stuck, [], [])),
+      }
+    }
+  }
+}
+
+fn report_value_let_cycles(cycles) = match cycles {
+  [] => (),
+  [(d, names), ...more] => {
+    report_at(d, EModuleValueCycle(names, graph_span_of(d)))
+    report_value_let_cycles(more)
+  },
+}
+
+// Order the module value lets of the link so each initializer runs after
+// every module value it reaches along the reference edges, keeping ties in
+// source order, and refuse any cycle naming every step of the path. The walk
+// runs in an arena of its own so its maps and reach lists reclaim at exit.
+fn module_value_order_settle(stmts) = match compute_value_let_order(stmts) ~> arena {
+  (ordered, cycles) => {
+    report_value_let_cycles(cycles)
+    if len(ordered) > 0 { graph_let_order_note(ordered) } else { () }
+  },
+}
+
 fn root_settle(stmts) = {
   match env_resolve("main") {
     Some(dh) => match graph_node_body(dh) {
@@ -2880,10 +3092,10 @@ fn held_has_poly(held, name: String) = any(
       | EResumeWorldMismatch(_, _, _) | EUnknownArgLabel(_, _) | EZeroDelayFeedback(_)
       | EInitPerformsOwnOp(_, _, _, _) | EHandlerInexhaustive(_, _, _, _) | EResumeOfNever(_, _, _)
       | EComputedDelayDepth(_) | ERestOutsideDestructure(_) | ERowAliasCycle(_, _)
-      | EDeclaredRowContradiction(_, _) | EMalformedNumericLiteral(_, _, _) | ERowAliasNegation(_, _)
-      | ERecordFieldExtra(_, _, _) | ERecordFieldMissing(_, _, _) | EPatternInexhaustive(_, _)
-      | ECatchAllOverSum(_, _, _) | EPatternAlternationBindingMismatch(_, _) | EIfMissingElse(_)
-      | TOverDeclared(_, _, _, _) | TRowInventory(_, _, _, _) | TWordSlotBox(_, _, _)
+      | EModuleValueCycle(_, _) | EDeclaredRowContradiction(_, _) | EMalformedNumericLiteral(_, _, _)
+      | ERowAliasNegation(_, _) | ERecordFieldExtra(_, _, _) | ERecordFieldMissing(_, _, _)
+      | EPatternInexhaustive(_, _) | ECatchAllOverSum(_, _, _) | EPatternAlternationBindingMismatch(_, _)
+      | EIfMissingElse(_) | TOverDeclared(_, _, _, _) | TRowInventory(_, _, _, _) | TWordSlotBox(_, _, _)
       | TOwnUnconsumed(_, _) | TOwnAcrossReplay(_, _) | EUseAfterMove(_, _) | EEffectMismatch(_, _, _, _)
       | EPurityViolated(_, _) | EFootprintExceeded(_, _, _, _, _) | ERefinementRejected(_, _, _)
       | EVerifyUnencodable(_) | VPending(_, _) | EOwnershipViolation(_, _) | ERegionEscape(_, _)
@@ -7935,28 +8147,6 @@ fn mark_answering(name: Int, found: Option(Int), mark: InstallMark) =
 // offset is a refusal (E_FieldOffsetUnprovable), never a read.
 fn frame_owns(frame: {accumulated_row: EffRow, declared: [(RowTerm, Bool, EConn)], fn_span: Span, owner: Bool, params: [Int], reentries: [Reentry], row_handle: Int, spills: [(Int, Int)]}) =
   frame.owner
-
-// The effect an op name performs; None for a name that is not an op (a
-// pipe or fanout boundary stages under its own operator's name).
-fn op_effect_of(cname: String) = match env_lookup(cname) {
-  Some(entry) => match entry {
-    (_, _, kind) => match kind {
-      EffectOpScheme(en, _, _) => Some(en),
-      FnScheme => None,
-      ConstructorScheme(_, _) => None,
-      RecordSchemeKind(_) => None,
-      EffectDeclKind(_, _) => None,
-      HandlerKind(_, _, _, _, _) => None,
-      HandlerChainKind(_) => None,
-      ParamScheme(_) => None,
-      RowAliasKind(_) => None,
-      TypeVariants(_) => None,
-      ValueScheme => None,
-      PrimitiveKind(_) => None,
-    },
-  },
-  None => None,
-}
 
 // The handler's authored row at its exit — the fn path's own steps (the
 // pure collapse, the instance resolution and its argument check, the
@@ -13437,10 +13627,19 @@ fn constrain_scrutinee(pat, scrutinee_h, ty, span: ValidSpan, reason) = if pat =
 
 // A pattern that asks nothing of its value's shape is that value: its node
 // is bound to the scrutinee's cell, and a sub-pattern's node is its part's.
-fn pat_is_value(pat, handle) = if pat == handle {
-  ()
-} else {
-  graph_bind(pat, TVar(handle), Located(graph_span_of(pat), Inferred("pattern")))
+// When a pre-registered module binder already learned a constraint from a
+// forward reference, meet it with the initializer's cell rather than drop it.
+fn pat_is_value(pat, handle) = {
+  let pr = graph_chase_handle(pat)
+  let hr = graph_chase_handle(handle)
+  if pr == hr {
+    ()
+  } else {
+    match graph_chase(pr) {
+      GNode(NFree(_), _) => graph_bind(pr, TVar(hr), Located(graph_span_of(pat), Inferred("pattern"))),
+      GNode(NBound(_) | NRowFree(_) | NRowBound(_) | NRecordRowBound(_, _) | NErrorHole(_), _) => unify(pr, hr, graph_span_of(pat), Inferred("pattern")),
+    }
+  }
 }
 
 // Every pattern node is judged here, once: the shape it asks of the value
@@ -18762,14 +18961,6 @@ fn handler_exhaustive_check(hname: String, arms, span: ValidSpan) = each(
   },
   handler_effect_names(arms)
 )
-
-// The distinct effects a handler's arms answer, in arm order.
-fn handler_effect_names(arms) = fold([], handler_effect_names_step, arms)
-
-fn handler_effect_names_step(acc, arm) = match op_effect_of(handler_arm_op_name(arm)) {
-  Some(en) => if string_in_list(acc, en) { acc } else { push(acc, en) },
-  None => acc,
-}
 
 // The effect's declared ops no arm answers.
 fn handler_missing_ops(en: String, arms) = filter(

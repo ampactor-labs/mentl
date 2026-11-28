@@ -8081,14 +8081,55 @@ fn spec_wide_family() = ["float_to_str"]
 // 8.2 MB past their own arenas while the walk's scratch stood at 56 MB of
 // the heap with nothing to reclaim it, 8 MB more than on the source before
 // the landing, and the cost ratchet refused the pin.
+// Put the module value lets of STMTS into the initialization order the
+// judgment wrote (graph_let_order), keeping every other statement in its
+// place and returning STMTS unchanged when the lets already stand in order.
+fn order_value_lets(stmts, order) = if len(order) == 0 {
+  stmts
+} else if value_lets_in_order(stmts, order, order) {
+  stmts
+} else {
+  replace_let_slots(stmts, order, order, [])
+}
+
+fn order_has_let(order, s) = match let_stmt_parts(s) {
+  Some(_) => handle_in(order, s),
+  None => false,
+}
+
+fn value_lets_in_order(stmts, order, rem) = match stmts {
+  [] => len(rem) == 0,
+  [s, ...more] => if order_has_let(order, s) {
+    match rem {
+      [h, ...rest] => h == s && value_lets_in_order(more, order, rest),
+      [] => false,
+    }
+  } else {
+    value_lets_in_order(more, order, rem)
+  },
+}
+
+fn replace_let_slots(stmts, order, rem, acc) = match stmts {
+  [] => acc,
+  [s, ...more] => if order_has_let(order, s) {
+    match rem {
+      [h, ...rest] => replace_let_slots(more, order, rest, acc ++ [h]),
+      [] => replace_let_slots(more, order, [], acc ++ [s]),
+    }
+  } else {
+    replace_let_slots(more, order, rem, acc ++ [s])
+  },
+}
+
 fn reachable_from_main(stmts) = {
-  let has_main = any(stmt_is_main_fn, stmts)
+  let ordered = order_value_lets(stmts, graph_let_order())
+  let has_main = any(stmt_is_main_fn, ordered)
   // THE LIBRARY PATH seeds ALL decls: every stmt constructs, source
   // order — the whole module emits (narrowing would shift the
   // installed-effect census on programs that compile today; refused,
   // the written decision), and every hole it carries is the gate's.
   if !has_main {
-    let lowered = lower_stmt_list(stmts)
+    let lowered = lower_stmt_list(ordered)
     graph_holes_publish(graph_hole_drain())
     lowered
   } else {
@@ -8098,11 +8139,11 @@ fn reachable_from_main(stmts) = {
     let roots = reach_enqueue(
       w,
       map(RefName, emit_runtime_contract() ++ argv_root ++ ["env_demand_check"]),
-      reach_push(w, [], find(stmt_is_main_fn, stmts))
+      reach_push(w, [], find(stmt_is_main_fn, ordered))
     )
-    reach_drain(w, reach_seed(stmts, 0, w, roots))
+    reach_drain(w, reach_seed(ordered, 0, w, roots))
     graph_holes_publish(reach_holes(stmts, w))
-    reach_collect(stmts, w, 0, make_list(len(stmts)), 0)
+    reach_collect(ordered, w, 0, make_list(len(ordered)), 0)
   }
 } ~> arena
 

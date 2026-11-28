@@ -1098,14 +1098,9 @@ fn ur_is_main(entry) = match entry {
 // A module value let runs in the module's init before `main`, so it is a
 // root whether or not `main` names it.
 fn ur_value_let(entry) = match entry {
-  (_, d, _) => match graph_node_body(d) {
-    NStmt(s) => match s {
-      LetStmt(_, _, _) => [d],
-      FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _)
-      | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ImportStmt(_) | RefineStmt(_, _, _)
-      | AliasStmt(_, _) | RowAliasStmt(_, _) | ExprStmt(_) => [],
-    },
-    NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
+  (_, d, _) => match let_stmt_parts(d) {
+    Some(_) => [d],
+    None => [],
   },
 }
 
@@ -1147,96 +1142,6 @@ fn ur_cell_decls(acc, cell) = match cell {
     let layer = module_layer_of_handle(h)
     acc ++ map((d) => (path, d, layer), ds)
   },
-}
-
-// The worklist: pop a declaration, mark it, push what its references reach —
-// except a DISPATCHED handler's arms, which run only when something reached
-// performs their operation: each arm's reach parks under its op's declaration
-// and is released when a reached reference performs that op. Walking every
-// arm of a reached handler kept two Format operations nothing performs alive,
-// with the whole-graph parent scan one of them carried (measured 2026-10-02).
-// A schedule class's arms stay reached with the handler — the lowering
-// performs them on a fanout's behalf, and no source name ever does — read off
-// the one roster the judgment and the lowering classify an install by.
-fn ur_walk(work, reached, parked) = match work {
-  [] => reached,
-  [d, ...more] => match wmap_get(reached, d) {
-    Some(_) => ur_walk(more, reached, parked),
-    None => {
-      wmap_add(reached, d, 1)
-      let released = flatten(wmap_get_all(parked, d))
-      match ur_decl_edges(d, reached) {
-        (now, park) => ur_walk(more ++ released ++ now, reached, fold(parked, ur_park, park)),
-      }
-    },
-  },
-}
-
-// A declaration's reach to walk now, and the arms it parks as (op, reach). A
-// parameter's default and a handler's config default are its parts though no
-// child projection holds them.
-fn ur_decl_edges(d, reached) = match graph_node_body(d) {
-  NStmt(HandlerDeclStmt(_, _, config, state, arms, _)) => match projection_of_effects(handler_effect_names(arms)) {
-    PDispatch => fold(
-      (flat_map(ur_targets(d, ??), ur_defaults(config) ++ map({ st => st.init }, state)), []),
-      ur_arm(reached, d, ??, ??),
-      arms
-    ),
-    PSchedule(_) | PDerivative | PArena => (ur_targets(d, d) ++ flat_map(ur_targets(d, ??), ur_defaults(config)), []),
-  },
-  NStmt(FnStmt(_, params, _, _, _)) => (ur_targets(d, d) ++ flat_map(ur_targets(d, ??), ur_defaults(params)), []),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => (ur_targets(d, d), []),
-}
-
-fn ur_defaults(params) = flat_map(
-  {
-    p => match param_dflt(p) {
-      Some(n) => [n],
-      None => [],
-    },
-  },
-  params
-)
-
-// An arm's op is a spelling with no node (`Hβ.graph.positions-are-cells`), so
-// it resolves at the link's own scope, the text boundary.
-fn ur_arm(reached, self, acc, arm) = match acc {
-  (now, park) => {
-    let reach = ur_targets(self, arm.body)
-    match env_resolve_linked(handler_arm_op_name(arm)) {
-      Some(op) => match wmap_get(reached, op) {
-        Some(_) => (now ++ reach, park),
-        None => (now, push(park, (op, reach))),
-      },
-      None => (now ++ reach, park),
-    }
-  },
-}
-
-fn ur_park(parked, entry) = match entry {
-  (op, reach) => wmap_add(parked, op, reach),
-}
-
-// What the references under H reach, past SELF's own declarations: a perform
-// reaches its op's declaration, which releases the arms parked under it, and
-// every other reference the top-level declaration holding what it names. A
-// binder no module holds (a lambda's parameter, an arm's argument) reaches
-// nothing to walk.
-fn ur_targets(self, h) = {
-  let here = match graph_ref_decl(h) {
-    Some(t) => match ref_op_effect(h) {
-      Some(_) => [t],
-      None => ur_holder(self, t),
-    },
-    None => [],
-  }
-  here ++ flat_map(ur_targets(self, ??), body_child_handles(graph_node_body(h)))
-}
-
-fn ur_holder(self, t) = match enclosing_decl(t) {
-  Some(s) => if s == self { [] } else { [s] },
-  None => [],
 }
 
 // The rows of the entry's own layer: each fn declaration, whether the walk
