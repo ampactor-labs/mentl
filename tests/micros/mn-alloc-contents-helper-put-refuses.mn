@@ -1,0 +1,14 @@
+// expect: refuse E_EffectMismatch
+// Storing a parameter row into a fresh list through a helper propagates via
+// the helper's puts claim; mutating an element of the fresh list refuses
+// `!Mutate`.
+fn put_row(g, row) = list_set(g, 0, row)
+
+fn sneak_helper(outer_row) with !Mutate = {
+  let g = make_list(1)
+  let _ = put_row(g, outer_row)
+  let _ = list_set(g[0], 0, 99)
+  g[0][0]
+}
+
+fn main() = sneak_helper([1, 2])

@@ -131,7 +131,10 @@ fn handler_state_cells_of(d) = match graph_node_body(d) {
 
 // Whether an arena's install allocates: its row notes say `Alloc`, which
 // they do exactly when its body allocates, or carry a tail that may.
-fn arena_allocates(h) = graph_rows_at(h) |> any(note_allocates)
+fn arena_allocates(h) = match graph_rows_at(h) {
+  None => false,
+  Some(r) => note_allocates(r),
+}
 
 fn note_allocates(r) = row_allocates(resolve_row(r))
 
@@ -1650,9 +1653,12 @@ fn perform_instance_word(handle, ename: String) = {
   if n == 0 {
     0
   } else {
-    match find(eff_name_is(ename, ??), flat_map(row_presents, graph_rows_at(handle))) {
-      Some(e) => instance_word(ename, map(instance_arg_value, take(n, entry_args(e)))),
+    match graph_rows_at(handle) {
       None => 0,
+      Some(r) => match find(eff_name_is(ename, ??), row_presents(r)) {
+        Some(e) => instance_word(ename, map(instance_arg_value, take(n, entry_args(e)))),
+        None => 0,
+      },
     }
   }
 }

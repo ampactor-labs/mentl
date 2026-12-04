@@ -1,0 +1,12 @@
+// expect: refuse E_EffectMismatch
+// Storing a fresh list that holds a parameter row into another fresh list
+// propagates transitively through allocation contents; mutating an element two
+// levels down reaches `outer_row` and refuses `!Mutate`.
+fn sneak_nested(outer_row) with !Mutate = {
+  let g = make_list(1)
+  let _ = list_set(g, 0, [outer_row])
+  let _ = list_set(g[0][0], 0, 99)
+  g[0][0][0]
+}
+
+fn main() = sneak_nested([1, 2])

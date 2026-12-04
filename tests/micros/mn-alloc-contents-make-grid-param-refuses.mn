@@ -1,0 +1,19 @@
+// expect: refuse E_EffectMismatch
+// A helper that builds fresh outer and inner lists and stores its parameter
+// two levels deep publishes that parameter in its holds claim, so mutating
+// an element two levels down in the caller refuses `!Mutate`.
+fn make_grid(outer_row) = {
+  let g = make_list(1)
+  let r = make_list(1)
+  let _ = list_set(r, 0, outer_row)
+  let _ = list_set(g, 0, r)
+  g
+}
+
+fn caller(outer_row) with !Mutate = {
+  let g = make_grid(outer_row)
+  let _ = list_set(g[0][0], 0, 99)
+  g[0][0][0]
+}
+
+fn main() = caller([1, 2])

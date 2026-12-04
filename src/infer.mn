@@ -7856,8 +7856,8 @@ fn entered_once(d, body, walk, step) = match wmap_get(walk.seen, d) {
 // Whether a call's charge carries one of the effects, or may, where the
 // call charged nothing a reader can see or its row is still open.
 fn site_carries(site, effs) = match graph_rows_at(site) {
-  [] => true,
-  notes => any(note_carries(effs, ??), notes),
+  None => true,
+  Some(note) => note_carries(effs, note),
 }
 
 fn note_carries(effs, note) = match resolve_row(note) {
@@ -10302,11 +10302,11 @@ fn reentry_node(r: Reentry) = match r.use {
 // is.
 fn diverge_noted(r: Reentry) = {
   let node = reentry_node(r)
-  if graph_rows_at(node) |> any(row_names_diverge) {
-    ()
-  } else {
-    graph_row_note(node, diverge_only_row)
+  let already = match graph_rows_at(node) {
+    None => false,
+    Some(row) => row_names_diverge(row),
   }
+  if already { () } else { graph_row_note(node, diverge_only_row) }
 }
 
 fn pays_construction(row) = match (row, construction_row()) {
@@ -10654,10 +10654,11 @@ fn rows_copy_rest(eb, ec, names, span: ValidSpan, reason) = match eb {
 // The answer of a call into a member of the group being judged (`TgAnswer`,
 // the call's node) and a part of that answer (`TgAnswerPart`) are read when
 // the group ends, when every member has said what it answers.
-// Memory the view's extent allocated (`TgFresh`) is no older memory: a store
-// into it changes nothing that existed before the extent, and needs no
-// barrier. It is named, and not left out, because a part of it is whatever a
-// store has put there, which this walk reads as older memory.
+// Memory the view's extent allocated (`TgFresh(n)`) carries the allocation
+// node handle `n` (`0` for anonymous fresh memory): a store into it changes
+// nothing that existed before the extent and needs no barrier, and a part of
+// it reads what `alloc_contents` recorded for `n` (or older memory when `n`
+// is `0`).
 type StoreTarget
   = TgParam(Int, WriteReach)
   | TgState(Int)
@@ -10667,11 +10668,7 @@ type StoreTarget
   | TgAnswer(Int)
   | TgAnswerPart(Int)
   | TgStatic(Int)
-  | TgFresh
-
-// How far into a value a store or a write reaches: the value's own memory, or
-// memory its parts reach.
-type WriteReach = ReachValue | ReachParts
+  | TgFresh(Int)
 
 // What a scope is to a store: a declared function with its parameters, a
 // closure with its own (whose captures predate any call of it), or a
@@ -10690,17 +10687,18 @@ type AgeScopeKind = AgeFn([Int]) | AgeClosure([Int]) | AgeArm(String, [Int], [In
 // arena depth it stood at, the calls it made into members of its own
 // group, read when the group ends, and the calls into the group whose
 // answers the scope stores into. Each deferred call is its
-// node, its callee and, per argument, the argument's targets read at the
-// call against the frame (the `ToFrame` view). Its parts are the positions
+// node, its callee and, per argument, `(val_targets, holds_targets)` read at
+// the call against the frame (the `ToFrame` view). Its parts are the positions
 // of its own parameters that a store or a write reached through their parts
-// (`StoreClaim.parts`).
+// (`StoreClaim.parts`), and `puts` records what the scope stored into each
+// parameter binder.
 type AgeScope = {
   answer_writes: [Int],
   applies: [(ApplyPath, [Handed])],
   arenas: [ArenaRoots],
   branches: [(Int, [Int])],
   captures: [Int],
-  deferred: [(Int, Int, [[StoreTarget]])],
+  deferred: [(Int, Int, [([StoreTarget], [StoreTarget])])],
   installs: [(Int, Int)],
   kind: AgeScopeKind,
   lets: [(Int, Int)],
@@ -10708,20 +10706,23 @@ type AgeScope = {
   older: Beyond,
   opaque: Bool,
   parts: [Int],
+  puts: [(Int, WriteReach, [StoreTarget])],
   record: Bool,
   stores: [(Int, [Int])],
 }
 
 // What a member of a group leaves for the group's close to read: what its
 // body may answer, the calls it made into the group with what it handed
-// each, what a store into a part of its answer reaches, its parameters, and
-// the answers of such calls it stored into.
+// each, what a store into a part of its answer reaches, what it stored into
+// its parameters, its parameters, and the answers of such calls it stored into.
 type MemberPending = {
   answer: [StoreTarget],
-  calls: [(Int, Int, [[StoreTarget]])],
+  calls: [(Int, Int, [([StoreTarget], [StoreTarget])])],
   decl: Int,
+  deep_holds: [StoreTarget],
   holds: [StoreTarget],
   params: [Int],
+  puts: [(Int, WriteReach, [StoreTarget])],
   written: [Int],
 }
 
@@ -10749,7 +10750,7 @@ effect StoreAges {
   // A closure's deferred calls into the group, handed to the scope around
   // it as it closes: the function declaring the closure settles them as its
   // own, since the closure's claim is read before the group ends.
-  ages_defer_up([(Int, Int, [[StoreTarget]])])
+  ages_defer_up([(Int, Int, [([StoreTarget], [StoreTarget])])])
   ages_group_close() -> ([Int], [MemberPending])
   // The instance's state as a value: a fork installs an instance seeded with
   // the state of the instance below it, so the scopes its option opens and
@@ -10783,6 +10784,7 @@ fn scope_of_kind(kind) = AgeScope({
   older: WritesNothingOlder,
   opaque: false,
   parts: no_positions,
+  puts: [],
   record: false,
   stores: [],
 })
@@ -10895,6 +10897,7 @@ fn ages_close_scope(decl, scope, body_h, param_handles, beyond) = match scope {
     let stores = map(store_at_index(param_handles, ??), r.stores)
     let mutated = r.mutated |> map(handle_position(param_handles, ??)) |> filter(is_position)
     if len(mutated) > 0 { inf_add_row(mutate_row()) } else { () }
+    let puts = seq_face_puts(decl, mutated, puts_of(r.puts, param_handles))
     let summary = {
       applies: r.applies,
       beyond,
@@ -10903,6 +10906,7 @@ fn ages_close_scope(decl, scope, body_h, param_handles, beyond) = match scope {
       mutated,
       opaque: r.opaque,
       parts: r.parts,
+      puts,
       record: r.record,
       returned: returned_fns(body_h),
       returns: no_memory,
@@ -10913,16 +10917,20 @@ fn ages_close_scope(decl, scope, body_h, param_handles, beyond) = match scope {
       // and that its answer's parts hold older memory, while the group is
       // open: inside the group only the verifier and the arms read that
       // answer, and older is their safe reading. What its body answers and
-      // holds, the calls it made into the group and the answers it stored
-      // into go to the group's close (`settle_unit_writes`).
+      // holds, what it stores into its parameters, the calls it made into the
+      // group and the answers it stored into go to the group's close
+      // (`settle_unit_writes`).
       AgeFn(_) => if ages_in_group(decl) {
         graph_store_claim_note(decl, StoreClaim({...summary, holds: ReturnsOlder, returns: ReturnsOlder}))
+        let (holds, deep_holds) = answer_holds_pair(body_h, scope, ToArena)
         ages_defer(MemberPending{
           answer: targets_of(body_h, scope, ToArena),
           calls: r.deferred,
           decl,
-          holds: answer_holds(body_h, scope, ToArena),
+          deep_holds,
+          holds,
           params: param_handles,
+          puts: r.puts,
           written: r.answer_writes,
         })
       } else {
@@ -10971,6 +10979,7 @@ fn ages_close_arms(decl, config_cells) = match ages_top() {
           mutated,
           opaque: r.opaque,
           parts: r.parts,
+          puts: no_puts,
           record: false,
           returned: no_positions,
           returns: ReturnsOlder,
@@ -10991,8 +11000,19 @@ fn is_position(i) = i >= 0
 // changes.
 fn ages_claim_fixpoint(decl, scope, body_h, params, summary) = {
   graph_store_claim_note(decl, StoreClaim(summary))
-  let next = returns_of(targets_of(body_h, scope, ToArena), params)
-  let next_holds = returns_of(answer_holds(body_h, scope, ToArena), params)
+  let next = join_puts_into_returns(
+    seq_face_returns(decl, returns_of(targets_of(body_h, scope, ToArena), params)),
+    summary.puts
+  )
+  let (shallow_ts, deep_ts) = answer_holds_pair(body_h, scope, ToArena)
+  let shallow_h = returns_of(shallow_ts, params)
+  let raw_holds = match shallow_h {
+    ReturnsFresh | ReturnsDeepFresh => combine_holds(shallow_h, returns_of(deep_ts, params)),
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => shallow_h,
+    ReturnsMix(_, _, _) | ReturnsStatic(_) => shallow_h,
+    ReturnsOlder => shallow_h,
+  }
+  let next_holds = join_puts_into_returns(seq_face_holds(decl, raw_holds), summary.puts)
   if same_claim(next, summary.returns) && same_claim(next_holds, summary.holds) {
     ()
   } else {
@@ -11000,26 +11020,89 @@ fn ages_claim_fixpoint(decl, scope, body_h, params, summary) = {
   }
 }
 
+// Combine depth-1 holds (`shallow`) with transitively-expanded holds (`deep`):
+// only when depth 1 is purely fresh (`ReturnsFresh`) do we promote using
+// `deep` (which stays `ReturnsFresh` if depth 2+ widened to older, or promotes
+// fresh parts to `DeepFresh` when all deeper allocations are tracked). When
+// depth 1 already names a parameter or literal, keep `shallow` so depth-2
+// elements of a returned buffer never contaminate depth-1 tuple/record parts;
+// any `ShallowFresh` part still widens depth 2+ to older via `TgFresh(0)`.
+fn combine_holds(shallow, deep) = match shallow {
+  ReturnsFresh | ReturnsDeepFresh => match deep {
+    ReturnsOlder => ReturnsFresh,
+    ReturnsFresh | ReturnsDeepFresh => ReturnsDeepFresh,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => promote_deep(deep),
+    ReturnsMix(_, _, _) | ReturnsStatic(_) => promote_deep(deep),
+  },
+  ReturnsParams(_, _) | ReturnsPartOf(_, _) => shallow,
+  ReturnsMix(_, _, _) | ReturnsStatic(_) => shallow,
+  ReturnsOlder => shallow,
+}
+
+fn promote_fresh(f: Freshness) = match f {
+  NoFresh => NoFresh,
+  ShallowFresh | DeepFresh => DeepFresh,
+}
+
+fn promote_deep(r: Returns) = match r {
+  ReturnsFresh | ReturnsDeepFresh => ReturnsDeepFresh,
+  ReturnsParams(ps, f) => ReturnsParams(ps, promote_fresh(f)),
+  ReturnsPartOf(ps, f) => ReturnsPartOf(ps, promote_fresh(f)),
+  ReturnsMix(ws, ps, f) => ReturnsMix(ws, ps, promote_fresh(f)),
+  ReturnsStatic(_) | ReturnsOlder => r,
+}
+
+fn join_fresh(a: Freshness, b: Freshness) = match a {
+  NoFresh => b,
+  ShallowFresh => ShallowFresh,
+  DeepFresh => match b {
+    NoFresh | DeepFresh => DeepFresh,
+    ShallowFresh => ShallowFresh,
+  },
+}
+
 fn same_claim(a, b) = match a {
   ReturnsFresh => match b {
     ReturnsFresh => true,
-    ReturnsParams(_, _) | ReturnsPartOf(_, _) | ReturnsStatic(_) | ReturnsOlder => false,
+    ReturnsDeepFresh | ReturnsOlder => false,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => false,
+    ReturnsMix(_, _, _) | ReturnsStatic(_) => false,
+  },
+  ReturnsDeepFresh => match b {
+    ReturnsDeepFresh => true,
+    ReturnsFresh | ReturnsOlder => false,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => false,
+    ReturnsMix(_, _, _) | ReturnsStatic(_) => false,
   },
   ReturnsOlder => match b {
     ReturnsOlder => true,
-    ReturnsFresh | ReturnsParams(_, _) | ReturnsPartOf(_, _) | ReturnsStatic(_) => false,
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => false,
+    ReturnsMix(_, _, _) | ReturnsStatic(_) => false,
   },
   ReturnsParams(xs, fx) => match b {
     ReturnsParams(ys, fy) => fx == fy && same_handles(xs, ys),
-    ReturnsFresh | ReturnsPartOf(_, _) | ReturnsStatic(_) | ReturnsOlder => false,
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsPartOf(_, _) | ReturnsMix(_, _, _) => false,
+    ReturnsStatic(_) | ReturnsOlder => false,
   },
   ReturnsPartOf(xs, fx) => match b {
     ReturnsPartOf(ys, fy) => fx == fy && same_handles(xs, ys),
-    ReturnsFresh | ReturnsParams(_, _) | ReturnsStatic(_) | ReturnsOlder => false,
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsParams(_, _) | ReturnsMix(_, _, _) => false,
+    ReturnsStatic(_) | ReturnsOlder => false,
+  },
+  ReturnsMix(wx, px, fx) => match b {
+    ReturnsMix(wy, py, fy) => fx == fy && same_handles(wx, wy) && same_handles(px, py),
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => false,
+    ReturnsStatic(_) | ReturnsOlder => false,
   },
   ReturnsStatic(xs) => match b {
     ReturnsStatic(ys) => same_handles(xs, ys),
-    ReturnsFresh | ReturnsParams(_, _) | ReturnsPartOf(_, _) | ReturnsOlder => false,
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => false,
+    ReturnsMix(_, _, _) | ReturnsOlder => false,
   },
 }
 
@@ -11042,36 +11125,62 @@ fn returns_of(targets, params) =
 // the order written.
 let no_positions = []
 
+// The empty list of parameter puts, shared by every claim that stores nothing
+// into its parameters.
+let no_puts = []
+
+// Shared opaque `AllocContents` value, so marking an allocation opaque
+// allocates nothing of its own.
+let opaque_contents = ContentsOf(no_positions, no_positions, NoFresh, true)
+
 // No memory at all: no parameter and never fresh. One value, shared by every
 // claim of a function that answers a word, so such a claim keeps nothing of
 // its own in the graph.
-let no_memory = ReturnsParams(no_positions, false)
+let no_memory = ReturnsParams(no_positions, NoFresh)
 
 fn returns_join(params, acc, t) = match t {
-  TgFresh => returns_or_fresh(acc),
+  TgFresh(_) => returns_with_fresh(acc, ShallowFresh),
   TgParam(b, reach) => returns_with_param(acc, handle_position(params, b), reach),
   TgStatic(n) => returns_with_static(acc, n),
-  TgState(_) | TgCapture(_) | TgOlder(_) | TgChain(_) | TgAnswer(_) | TgAnswerPart(_) => ReturnsOlder,
+  TgState(_) | TgCapture(_) => ReturnsOlder,
+  TgOlder(_) | TgChain(_) => ReturnsOlder,
+  TgAnswer(_) | TgAnswerPart(_) => ReturnsOlder,
 }
 
-fn returns_or_fresh(acc) = match acc {
-  ReturnsParams(xs, _) => ReturnsParams(xs, true),
-  ReturnsPartOf(xs, _) => ReturnsPartOf(xs, true),
-  ReturnsFresh | ReturnsStatic(_) | ReturnsOlder => acc,
+fn returns_with_fresh(acc, f: Freshness) = match acc {
+  ReturnsParams(xs, fa) => ReturnsParams(xs, join_fresh(fa, f)),
+  ReturnsPartOf(xs, fa) => ReturnsPartOf(xs, join_fresh(fa, f)),
+  ReturnsMix(ws, ps, fa) => ReturnsMix(ws, ps, join_fresh(fa, f)),
+  ReturnsFresh => ReturnsFresh,
+  ReturnsDeepFresh => match f {
+    NoFresh | DeepFresh => ReturnsDeepFresh,
+    ShallowFresh => ReturnsFresh,
+  },
+  ReturnsStatic(_) | ReturnsOlder => acc,
 }
 
 // A parameter joined in by its position: a position the claim cannot name
-// is older memory.
+// is older memory. Whole and part positions stay distinct (`ReturnsMix`) so a
+// function holding both a whole element parameter and a spine parameter's
+// elements (such as `push`) loses neither precision nor soundness.
 fn returns_with_param(acc, p, reach) = if p < 0 {
   ReturnsOlder
 } else {
   match acc {
     ReturnsParams(xs, fresh) => match reach {
       ReachValue => ReturnsParams(add_index(xs, p), fresh),
+      ReachParts => if len(xs) == 0 { ReturnsPartOf([p], fresh) } else { ReturnsMix(xs, [p], fresh) },
+    },
+    ReturnsPartOf(xs, fresh) => match reach {
+      ReachValue => if len(xs) == 0 { ReturnsParams([p], fresh) } else { ReturnsMix([p], xs, fresh) },
       ReachParts => ReturnsPartOf(add_index(xs, p), fresh),
     },
-    ReturnsPartOf(xs, fresh) => ReturnsPartOf(add_index(xs, p), fresh),
-    ReturnsFresh => returns_with_param(ReturnsParams([], true), p, reach),
+    ReturnsMix(ws, ps, fresh) => match reach {
+      ReachValue => ReturnsMix(add_index(ws, p), ps, fresh),
+      ReachParts => ReturnsMix(ws, add_index(ps, p), fresh),
+    },
+    ReturnsFresh => returns_with_param(ReturnsParams([], ShallowFresh), p, reach),
+    ReturnsDeepFresh => returns_with_param(ReturnsParams([], DeepFresh), p, reach),
     ReturnsStatic(_) | ReturnsOlder => ReturnsOlder,
   }
 }
@@ -11081,8 +11190,208 @@ fn returns_with_param(acc, p, reach) = if p < 0 {
 fn returns_with_static(acc, n) = match acc {
   ReturnsParams(xs, _) => if len(xs) == 0 { ReturnsStatic([n]) } else { ReturnsOlder },
   ReturnsStatic(ns) => ReturnsStatic(add_index(ns, n)),
-  ReturnsFresh => ReturnsStatic([n]),
-  ReturnsPartOf(_, _) | ReturnsOlder => ReturnsOlder,
+  ReturnsFresh | ReturnsDeepFresh => ReturnsStatic([n]),
+  ReturnsPartOf(_, _) | ReturnsMix(_, _, _) => ReturnsOlder,
+  ReturnsOlder => ReturnsOlder,
+}
+
+// Join two settled `Returns` summaries directly (used when merging parameter
+// puts across statements and deferred calls).
+fn returns_join_r(a, b) = match a {
+  ReturnsOlder => ReturnsOlder,
+  ReturnsFresh => returns_with_fresh(b, ShallowFresh) |> returns_settled,
+  ReturnsDeepFresh => returns_with_fresh(b, DeepFresh) |> returns_settled,
+  ReturnsParams(ws, fa) => if len(ws) == 0 && !fresh_is_any(fa) {
+    b
+  } else {
+    returns_join_params(b, ws, [], fa) |> returns_settled
+  },
+  ReturnsPartOf(ps, fa) => returns_join_params(b, [], ps, fa) |> returns_settled,
+  ReturnsMix(ws, ps, fa) => returns_join_params(b, ws, ps, fa) |> returns_settled,
+  ReturnsStatic(ns) => match b {
+    ReturnsOlder => ReturnsOlder,
+    ReturnsFresh | ReturnsDeepFresh => a,
+    ReturnsStatic(ms) => ReturnsStatic(union_indices(ns, ms)),
+    ReturnsParams(ws, _) => if len(ws) == 0 { a } else { ReturnsOlder },
+    ReturnsPartOf(_, _) | ReturnsMix(_, _, _) => ReturnsOlder,
+  },
+}
+
+fn returns_join_params(b, ws: [Int], ps: [Int], fa: Freshness) = match b {
+  ReturnsOlder => ReturnsOlder,
+  ReturnsFresh => returns_of_parts(ws, ps, join_fresh(fa, ShallowFresh)),
+  ReturnsDeepFresh => returns_of_parts(ws, ps, join_fresh(fa, DeepFresh)),
+  ReturnsParams(wb, fb) => returns_of_parts(union_indices(ws, wb), ps, join_fresh(fa, fb)),
+  ReturnsPartOf(pb, fb) => returns_of_parts(ws, union_indices(ps, pb), join_fresh(fa, fb)),
+  ReturnsMix(wb, pb, fb) => returns_of_parts(union_indices(ws, wb), union_indices(ps, pb), join_fresh(fa, fb)),
+  ReturnsStatic(_) => ReturnsOlder,
+}
+
+fn returns_of_parts(ws: [Int], ps: [Int], fresh: Freshness) = if len(ws) == 0 && len(ps) == 0 {
+  fresh_only_returns(fresh)
+} else if len(ps) == 0 {
+  ReturnsParams(ws, fresh)
+} else if len(ws) == 0 {
+  ReturnsPartOf(ps, fresh)
+} else {
+  ReturnsMix(ws, ps, fresh)
+}
+
+fn fresh_only_returns(f: Freshness) = match f {
+  NoFresh => no_memory,
+  ShallowFresh => ReturnsFresh,
+  DeepFresh => ReturnsDeepFresh,
+}
+
+fn union_indices(xs: [Int], ys: [Int]) = match ys {
+  [] => xs,
+  [y, ...more] => union_indices(add_index(xs, y), more),
+}
+
+// Convert scope-local parameter put entries `(binder, reach, targets)` into
+// claim-level `(param_pos, reach, Returns)` entries, merging entries for the
+// same `(param_pos, reach)`.
+fn puts_of(entries, params) = puts_of_walk(entries, params, no_puts)
+
+fn puts_of_walk(entries, params, acc) = match entries {
+  [] => acc,
+  [(b, reach, ts), ...more] => {
+    let p = handle_position(params, b)
+    if p < 0 {
+      puts_of_walk(more, params, acc)
+    } else {
+      let r = returns_of(ts, params)
+      if same_claim(r, no_memory) {
+        puts_of_walk(more, params, acc)
+      } else {
+        puts_of_walk(more, params, merge_put(acc, p, reach, r))
+      }
+    }
+  },
+}
+
+fn merge_put(puts, p: Int, reach: WriteReach, r: Returns) =
+  if same_claim(r, no_memory) { puts } else { merge_put_walk(puts, p, reach, r, false, []) }
+
+fn merge_put_walk(puts, p: Int, reach: WriteReach, r: Returns, found: Bool, acc) = match puts {
+  [] => if found { acc } else { acc ++ [(p, reach, r)] },
+  [(q, qr, qret), ...more] => if q == p && qr == reach {
+    merge_put_walk(more, p, reach, r, true, acc ++ [(q, qr, returns_join_r(qret, r))])
+  } else {
+    merge_put_walk(more, p, reach, r, found, acc ++ [(q, qr, qret)])
+  },
+}
+
+fn same_puts(a, b) = len(a) == len(b) && puts_subset(a, b)
+
+fn puts_subset(a, b) = match a {
+  [] => true,
+  [(p, reach, r), ...more] => puts_has_same(b, p, reach, r) && puts_subset(more, b),
+}
+
+fn puts_has_same(b, p: Int, reach: WriteReach, r: Returns) = match b {
+  [] => false,
+  [(q, qr, qret), ...more] => if q == p && qr == reach { same_claim(r, qret) } else { puts_has_same(more, p, reach, r) },
+}
+
+// Substrate sequence primitives operate at the erased Addr/Int word altitude
+// internally, so project their typed holds and puts from `seq_face`
+// (src/canon.mn) where `seq_face` gives their parametric signature over the element type.
+fn seq_face_of_decl(decl) = if at_module_level(decl) {
+  match graph_node_body(decl) {
+    NStmt(FnStmt(name, _, _, _, _)) => {
+      let key = if name == list_rest_cut() { list_rest_callee() } else { name }
+      seq_face(key, face_element())
+    },
+    NExpr(_) | NStmt(_) => None,
+    NPat(_) | NHole(_) => None,
+    NModule(_) | NLink(_) => None,
+    NTypeAnn(_) | NName(_) => None,
+    NRow(_) | NParam(_) => None,
+  }
+} else {
+  None
+}
+
+fn is_face_list_of_element(t) = match t {
+  TList(e) => is_face_element(e),
+  TInt | TFloat => false,
+  TUnit | TByte => false,
+  TAddr | TTuple(_) => false,
+  TFun(_, _, _) | TVar(_) => false,
+  TName(_, _) | TRecord(_) => false,
+  TRecordOpen(_, _) | TRefined(_, _) => false,
+  TReprPin(_, _) | TCont(_, _, _, _) => false,
+  TAlias(_, _) | TValue(_) => false,
+}
+
+fn is_face_string(t) = match t {
+  TAlias(name, _) => name == "String",
+  TInt | TFloat => false,
+  TUnit | TByte => false,
+  TAddr | TList(_) => false,
+  TTuple(_) | TFun(_, _, _) => false,
+  TVar(_) | TName(_, _) => false,
+  TRecord(_) | TRecordOpen(_, _) => false,
+  TRefined(_, _) | TReprPin(_, _) => false,
+  TCont(_, _, _, _) | TValue(_) => false,
+}
+
+fn face_slots_split(entries, ws: [Int], ps: [Int]) = match entries {
+  [] => (ws, ps),
+  [(i, t), ...more] => if is_face_element(t) {
+    face_slots_split(more, ws ++ [i], ps)
+  } else if is_face_list_of_element(t) {
+    face_slots_split(more, ws, ps ++ [i])
+  } else {
+    face_slots_split(more, ws, ps)
+  },
+}
+
+fn seq_face_returns(decl, fallback) = match seq_face_of_decl(decl) {
+  Some((ptys, ret)) => if is_face_element(ret) {
+    match face_slots_split(enumerate(ptys), [], []) {
+      (ws, ps) => returns_of_parts(ws, ps, NoFresh) |> returns_settled,
+    }
+  } else {
+    fallback
+  },
+  None => fallback,
+}
+
+fn seq_face_holds(decl, fallback) = match seq_face_of_decl(decl) {
+  Some((ptys, ret)) => if is_face_list_of_element(ret) {
+    match face_slots_split(enumerate(ptys), [], []) {
+      (ws, ps) => returns_of_parts(ws, ps, NoFresh) |> returns_settled,
+    }
+  } else if is_face_string(ret) {
+    no_memory
+  } else {
+    fallback
+  },
+  None => fallback,
+}
+
+fn seq_face_puts(decl, mutated, fallback) = match seq_face_of_decl(decl) {
+  Some((ptys, ret)) => if is_face_list_of_element(ret) {
+    match face_slots_split(enumerate(ptys), [], []) {
+      (ws, _) => if len(ws) == 0 || len(mutated) == 0 {
+        no_puts
+      } else {
+        face_puts_for(mutated, returns_settled(ReturnsParams(ws, NoFresh)), no_puts)
+      },
+    }
+  } else if is_face_string(ret) {
+    no_puts
+  } else {
+    fallback
+  },
+  None => fallback,
+}
+
+fn face_puts_for(mutated: [Int], val_r: Returns, acc) = match mutated {
+  [] => acc,
+  [m, ...more] => face_puts_for(more, val_r, merge_put(acc, m, ReachValue, val_r)),
 }
 
 // A join that named fresh memory and no parameter says the result is fresh.
@@ -11093,12 +11402,24 @@ fn returns_with_static(acc, n) = match acc {
 // function that hands back one of its first two arguments or an element of
 // one keeps nothing of its own in the graph.
 fn returns_settled(r) = match r {
-  ReturnsParams(xs, fresh) => if fresh && len(xs) == 0 { ReturnsFresh } else { lone_answer(xs, ReachValue, fresh, r) },
+  ReturnsParams(xs, fresh) => if len(xs) == 0 { fresh_only_returns(fresh) } else { lone_answer(xs, ReachValue, fresh, r) },
   ReturnsPartOf(xs, fresh) => lone_answer(xs, ReachParts, fresh, r),
-  ReturnsFresh | ReturnsStatic(_) | ReturnsOlder => r,
+  ReturnsMix(ws, ps, fresh) => if len(ws) == 0 {
+    lone_answer(ps, ReachParts, fresh, ReturnsPartOf(ps, fresh))
+  } else if len(ps) == 0 {
+    if len(ws) == 0 {
+      fresh_only_returns(fresh)
+    } else {
+      lone_answer(ws, ReachValue, fresh, ReturnsParams(ws, fresh))
+    }
+  } else {
+    r
+  },
+  ReturnsFresh | ReturnsDeepFresh => r,
+  ReturnsStatic(_) | ReturnsOlder => r,
 }
 
-fn lone_answer(xs, reach, fresh, r) = if len(xs) != 1 {
+fn lone_answer(xs, reach, fresh: Freshness, r) = if len(xs) != 1 {
   r
 } else if index_in(xs, 0) {
   lone_at(lone_0, reach, fresh)
@@ -11112,24 +11433,34 @@ fn lone_answer(xs, reach, fresh, r) = if len(xs) != 1 {
   r
 }
 
-// The four answers that name one parameter: whole, whole or fresh, a part,
-// and a part or fresh.
-type LoneAnswers = LoneAnswers(Returns, Returns, Returns, Returns)
+// The six answers that name one parameter: whole or part, with none, shallow,
+// or deep freshness.
+type LoneAnswers = LoneAnswers(Returns, Returns, Returns, Returns, Returns, Returns)
 
 fn lone_answers(p) = {
   let at = [p]
   LoneAnswers(
-    ReturnsParams(at, false),
-    ReturnsParams(at, true),
-    ReturnsPartOf(at, false),
-    ReturnsPartOf(at, true)
+    ReturnsParams(at, NoFresh),
+    ReturnsParams(at, ShallowFresh),
+    ReturnsParams(at, DeepFresh),
+    ReturnsPartOf(at, NoFresh),
+    ReturnsPartOf(at, ShallowFresh),
+    ReturnsPartOf(at, DeepFresh)
   )
 }
 
-fn lone_at(answers, reach, fresh) = match answers {
-  LoneAnswers(whole, whole_or_fresh, part, part_or_fresh) => match reach {
-    ReachValue => if fresh { whole_or_fresh } else { whole },
-    ReachParts => if fresh { part_or_fresh } else { part },
+fn lone_at(answers, reach, fresh: Freshness) = match answers {
+  LoneAnswers(w_none, w_shallow, w_deep, p_none, p_shallow, p_deep) => match reach {
+    ReachValue => match fresh {
+      NoFresh => w_none,
+      ShallowFresh => w_shallow,
+      DeepFresh => w_deep,
+    },
+    ReachParts => match fresh {
+      NoFresh => p_none,
+      ShallowFresh => p_shallow,
+      DeepFresh => p_deep,
+    },
   },
 }
 
@@ -11144,24 +11475,37 @@ let lone_3 = lone_answers(3)
 // Whether a target is memory that existed before the view's extent, and
 // whether any of a value's targets is.
 fn target_predates(t) = match t {
-  TgFresh => false,
-  TgParam(_, _) | TgState(_) | TgCapture(_) | TgOlder(_) | TgChain(_) | TgAnswer(_)
-  | TgAnswerPart(_) | TgStatic(_) => true,
+  TgFresh(_) => false,
+  TgParam(_, _) | TgState(_) => true,
+  TgCapture(_) | TgOlder(_) => true,
+  TgChain(_) | TgAnswer(_) => true,
+  TgAnswerPart(_) | TgStatic(_) => true,
 }
 
 fn predates_any(targets) = any(target_predates, targets)
 
 // The fresh target a claim's answer adds where it says the answer may be
 // memory fresh at the call.
-fn fresh_targets(fresh) = if fresh { [TgFresh] } else { [] }
+fn fresh_targets(fresh: Freshness) = if fresh_is_any(fresh) { [TgFresh(0)] } else { [] }
 
-fn add_index(acc, i) = if index_in(acc, i) { acc } else { push(acc, i) }
+fn fresh_target_at(alloc_h, fresh: Freshness) =
+  if fresh_is_any(fresh) { [TgFresh(alloc_h)] } else { [] }
+
+fn fresh_holds_at(alloc_h, fresh: Freshness) = match fresh {
+  NoFresh => [],
+  ShallowFresh => [TgFresh(0)],
+  DeepFresh => [TgFresh(alloc_h)],
+}
+
+fn add_index(acc, i) = if index_in(acc, i) { acc } else { acc ++ [i] }
 
 // Whether a target is a parameter's memory: the parameter or a part of it.
 fn target_is_param(t) = match t {
   TgParam(_, _) => true,
-  TgState(_) | TgCapture(_) | TgOlder(_) | TgChain(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_)
-  | TgFresh => false,
+  TgState(_) | TgCapture(_) => false,
+  TgOlder(_) | TgChain(_) => false,
+  TgAnswer(_) | TgAnswerPart(_) => false,
+  TgStatic(_) | TgFresh(_) => false,
 }
 
 fn store_at_index(params, entry) = match entry {
@@ -11274,20 +11618,157 @@ fn scope_holds_arenas(scope) = match scope {
 // at `site`: a target older than an arena open here roots that arena, and
 // each cell is read as a move where the target may be older.
 fn ages_store(site, target_h, reach, cells) = match ages_top() {
-  Some(scope) => each(ages_settle(site, scope, cells, ??), reach_targets(target_h, reach, scope, ToArena)),
-  None => each(demand_move, cells),
+  Some(scope) => ages_settle_list(site, scope, cells, reach_targets(target_h, reach, scope, ToArena)),
+  None => demand_moves(cells),
+}
+
+fn ages_settle_list(site, scope, cells, ts: [StoreTarget]) = match ts {
+  [] => (),
+  [t, ...more] => {
+    ages_settle(site, scope, cells, t)
+    ages_settle_list(site, scope, cells, more)
+  },
+}
+
+fn commit_settle_list(site, scope, cells, ts: [StoreTarget]) = match ts {
+  [] => (),
+  [t, ...more] => {
+    commit_settle(site, scope, cells, t)
+    commit_settle_list(site, scope, cells, more)
+  },
+}
+
+fn demand_moves(cells: [Int]) = match cells {
+  [] => (),
+  [c, ...more] => {
+    demand_move(c)
+    demand_moves(more)
+  },
 }
 
 // What a store or a write reaching that far into the value at `h` may land
-// in. A part of memory the extent allocated is older memory to this walk.
+// in: the value itself, or every part reachable through it at any depth.
 fn reach_targets(h, reach, scope, view) = match reach {
   ReachValue => targets_of(h, scope, view),
-  ReachParts => part_fallback(h, scope, view) |> with_reachable,
+  ReachParts => with_reachable_in(scope, view, answer_holds_in(h, scope, view)) ~> visit_memo,
 }
 
-// Memory reached through parts at any depth: each part, and every part of
-// each part, since a write through a parameter's parts may land at any depth.
-fn with_reachable(targets) = targets ++ map(part_of_target, targets)
+// Memory reached through parts at any depth: each target itself, and
+// recursively the contents of every fresh allocation it names (each visited
+// at most once via `visit_memo`), plus a part of any non-fresh target.
+fn with_reachable_in(scope, view, ts) = reachable_walk(scope, view, dedup_targets(ts), [])
+
+fn reachable_walk(scope, view, work: [StoreTarget], acc: [StoreTarget]) = match work {
+  [] => acc,
+  [t, ...more] => {
+    let acc1 = add_target(acc, t)
+    match t {
+      TgFresh(alloc_h) => if alloc_h == 0 {
+        reachable_walk(scope, view, more, add_target(acc1, TgOlder(0)))
+      } else {
+        match visit_enter(alloc_h * 4 + 3) {
+          VsActive | VsCached(_) => reachable_walk(scope, view, more, acc1),
+          VsFresh => {
+            let next = alloc_holds(alloc_h, scope, view)
+            visit_leave(alloc_h * 4 + 3, next)
+            reachable_walk(scope, view, union_targets(next, more), acc1)
+          },
+        }
+      },
+      TgStatic(_) | TgParam(_, _) => reachable_walk(scope, view, more, union_targets(acc1, part_of_target_in(scope, view, t))),
+      TgState(_) | TgCapture(_) => reachable_walk(scope, view, more, union_targets(acc1, part_of_target_in(scope, view, t))),
+      TgOlder(_) | TgChain(_) => reachable_walk(scope, view, more, union_targets(acc1, part_of_target_in(scope, view, t))),
+      TgAnswer(_) | TgAnswerPart(_) => reachable_walk(scope, view, more, union_targets(acc1, part_of_target_in(scope, view, t))),
+    }
+  },
+}
+
+fn target_has(xs: [StoreTarget], t: StoreTarget) = match xs {
+  [] => false,
+  [x, ...more] => x == t || target_has(more, t),
+}
+
+fn add_target(acc: [StoreTarget], t: StoreTarget) =
+  if target_has(acc, t) { acc } else { [t] ++ acc }
+
+fn union_targets(xs: [StoreTarget], ys: [StoreTarget]) = match ys {
+  [] => xs,
+  [y, ...more] => union_targets(add_target(xs, y), more),
+}
+
+fn dedup_targets(ts: [StoreTarget]) = union_targets([], ts)
+
+fn target_is_fresh(t) = match t {
+  TgFresh(_) => true,
+  TgParam(_, _) | TgState(_) => false,
+  TgCapture(_) | TgOlder(_) => false,
+  TgChain(_) | TgAnswer(_) => false,
+  TgAnswerPart(_) | TgStatic(_) => false,
+}
+
+fn target_may_be_fresh(t) = match t {
+  TgFresh(_) | TgAnswer(_) | TgAnswerPart(_) => true,
+  TgParam(_, _) | TgState(_) => false,
+  TgCapture(_) | TgOlder(_) => false,
+  TgChain(_) | TgStatic(_) => false,
+}
+
+// Expand fresh allocation handles in `ts` transitively through `alloc_holds`
+// without widening non-fresh targets, so `Some(x)` still holds `x` itself while
+// a fresh grid holding fresh inner rows uncovers older rows stored deeper.
+// Fast-path: when `ts` names no fresh allocation, it is already expanded.
+fn holds_expand_in(scope, view, ts: [StoreTarget]) =
+  if any(target_is_fresh, ts) { holds_expand_walk(scope, view, dedup_targets(ts), []) } else { ts }
+
+fn holds_expand_walk(scope, view, work: [StoreTarget], acc: [StoreTarget]) = match work {
+  [] => acc,
+  [t, ...more] => {
+    let acc1 = add_target(acc, t)
+    match t {
+      TgFresh(alloc_h) => if alloc_h <= 0 {
+        holds_expand_walk(scope, view, more, add_target(acc1, TgOlder(0)))
+      } else {
+        match visit_enter(alloc_h * 4 + 1) {
+          VsActive | VsCached(_) => holds_expand_walk(scope, view, more, acc1),
+          VsFresh => {
+            let next = alloc_holds(alloc_h, scope, view)
+            visit_leave(alloc_h * 4 + 1, next)
+            holds_expand_walk(scope, view, union_targets(next, more), acc1)
+          },
+        }
+      },
+      TgStatic(_) | TgParam(_, _) => holds_expand_walk(scope, view, more, acc1),
+      TgState(_) | TgCapture(_) => holds_expand_walk(scope, view, more, acc1),
+      TgOlder(_) | TgChain(_) => holds_expand_walk(scope, view, more, acc1),
+      TgAnswer(_) | TgAnswerPart(_) => holds_expand_walk(scope, view, more, acc1),
+    }
+  },
+}
+
+fn answer_holds_pair(h, scope, view) = answer_holds_pair_in(h, scope, view) ~> visit_memo
+
+fn answer_holds_pair_in(h, scope, view) = {
+  let shallow = answer_holds_in(h, scope, view)
+  let deep = if len(shallow) > 0 && all(target_may_be_fresh, shallow) {
+    holds_expand_in(scope, view, shallow)
+  } else {
+    shallow
+  }
+  (shallow, deep)
+}
+
+fn answer_holds_deep(h, scope, view) =
+  holds_expand_in(scope, view, answer_holds_in(h, scope, view)) ~> visit_memo
+
+fn value_and_holds_deep(h, scope, view) =
+  holds_expand_in(scope, view, targets_of_in(h, scope, view)) ~> visit_memo
+
+fn value_and_parts_deep(h, scope, view) = value_and_parts_deep_in(h, scope, view) ~> visit_memo
+
+fn value_and_parts_deep_in(h, scope, view) = (
+  holds_expand_in(scope, view, targets_of_in(h, scope, view)),
+  holds_expand_in(scope, view, answer_holds_in(h, scope, view))
+)
 
 // How far a claim's store or write at the parameter `i` reaches.
 fn reach_at(parts, i) = if index_in(parts, i) { ReachParts } else { ReachValue }
@@ -11303,11 +11784,11 @@ fn reach_at(parts, i) = if index_in(parts, i) { ReachParts } else { ReachValue }
 fn ages_list_store(site, target_h, cells) = match ages_top() {
   Some(scope) => {
     let targets = targets_of(target_h, scope, ToArena)
-    each(ages_settle(site, scope, cells, ??), targets)
+    ages_settle_list(site, scope, cells, targets)
     !predates_any(targets)
   },
   None => {
-    each(demand_move, cells)
+    demand_moves(cells)
     false
   },
 }
@@ -11317,26 +11798,28 @@ fn ages_list_store(site, target_h, cells) = match ages_top() {
 // (`StateFact.writes`, noted before any arm was judged), so it notes nothing
 // more: the install reads it there.
 fn ages_store_binder(site, b, cells) = match ages_top() {
-  Some(scope) => each(commit_settle(site, scope, cells, ??), targets_of_binder(b, scope, ToArena)),
-  None => each(demand_move, cells),
+  Some(scope) => commit_settle_list(site, scope, cells, targets_of_binder(b, scope, ToArena)),
+  None => demand_moves(cells),
 }
 
 fn commit_settle(site, scope, cells, t) = match t {
   TgState(_) => (),
-  TgParam(_, _) | TgCapture(_) | TgOlder(_) | TgChain(_) | TgAnswer(_) | TgAnswerPart(_)
-  | TgStatic(_) | TgFresh => ages_settle(site, scope, cells, t),
+  TgParam(_, _) | TgCapture(_) => ages_settle(site, scope, cells, t),
+  TgOlder(_) | TgChain(_) => ages_settle(site, scope, cells, t),
+  TgAnswer(_) | TgAnswerPart(_) => ages_settle(site, scope, cells, t),
+  TgStatic(_) | TgFresh(_) => ages_settle(site, scope, cells, t),
 }
 
 fn ages_settle(site, scope, cells, t) = match t {
   TgOlder(d) | TgChain(d) => {
-    each(demand_move, cells)
+    demand_moves(cells)
     ages_roots_note(site, cells, d)
   },
   // The answer of a call into the group may be older memory, so the store
   // reads as one into memory older than every arena the scope holds open, as
   // does a store into a literal in the static data.
   TgCapture(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_) => {
-    each(demand_move, cells)
+    demand_moves(cells)
     ages_roots_note(site, cells, 0)
   },
   // A store into a parameter's memory is the caller's question about its
@@ -11349,18 +11832,18 @@ fn ages_settle(site, scope, cells, t) = match t {
     AgeScope(r) => match r.kind {
       AgeArm(_, _, _) => state_store_note(b, cells),
       AgeFn(_) | AgeClosure(_) => {
-        each(demand_move, cells)
+        demand_moves(cells)
         ages_roots_note(site, cells, 0)
       },
     },
   },
   // Memory the extent allocated roots nothing and moves nothing.
-  TgFresh => (),
+  TgFresh(_) => (),
 }
 
 fn ages_note_store(b, cells) = match ages_top() {
-  Some(AgeScope(r)) => ages_put(AgeScope({...r, stores: push(r.stores, (b, cells))})),
-  None => each(demand_move, cells),
+  Some(AgeScope(r)) => ages_put(AgeScope({...r, stores: r.stores ++ [(b, cells)]})),
+  None => demand_moves(cells),
 }
 
 // A parameter of the scope's own that a store or a write reaches through its
@@ -11369,7 +11852,7 @@ fn ages_note_reach(b, reach) = match reach {
   ReachValue => (),
   ReachParts => match ages_top() {
     Some(AgeScope(r)) => match own_param_position(b) {
-      Some(p) => if index_in(r.parts, p) { () } else { ages_put(AgeScope({...r, parts: push(r.parts, p)})) },
+      Some(p) => if index_in(r.parts, p) { () } else { ages_put(AgeScope({...r, parts: r.parts ++ [p]})) },
       None => (),
     },
     None => (),
@@ -11405,8 +11888,10 @@ fn ages_mutation(site, target_h, reach) = match ages_top() {
 // arena, and deeper it reads as older.
 fn raw_root(site, t) = match t {
   TgOlder(d) | TgChain(d) => ages_roots_note(site, [0], d),
-  TgCapture(_) | TgState(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_) => ages_roots_note(site, [0], 0),
-  TgParam(_, _) | TgFresh => (),
+  TgCapture(_) | TgState(_) => ages_roots_note(site, [0], 0),
+  TgAnswer(_) | TgAnswerPart(_) => ages_roots_note(site, [0], 0),
+  TgStatic(_) => ages_roots_note(site, [0], 0),
+  TgParam(_, _) | TgFresh(_) => (),
 }
 
 // Each target roots every arena open here that it predates.
@@ -11446,8 +11931,10 @@ fn param_written(t) = match t {
     ages_note_mutated(b)
     ages_note_reach(b, reach)
   },
-  TgState(_) | TgCapture(_) | TgOlder(_) | TgChain(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_)
-  | TgFresh => (),
+  TgState(_) | TgCapture(_) => (),
+  TgOlder(_) | TgChain(_) => (),
+  TgAnswer(_) | TgAnswerPart(_) => (),
+  TgStatic(_) | TgFresh(_) => (),
 }
 
 // A write older than the frame that the claim names by none of its
@@ -11460,15 +11947,17 @@ fn older_noted(t) = match t {
   TgChain(_) | TgState(_) => ages_note_state_write(),
   TgOlder(_) | TgStatic(_) => ages_note_older(),
   TgAnswer(s) | TgAnswerPart(s) => ages_note_answer_write(s),
-  TgParam(_, _) | TgFresh => (),
+  TgParam(_, _) | TgFresh(_) => (),
 }
 
 // The answer of a call into the group may be older than the frame while the
 // group is open, so the row's Mutate, the barrier and the arena roots
 // decided at the store stay as they are for older memory.
 fn older_than_frame(scope, t) = match t {
-  TgOlder(_) | TgCapture(_) | TgChain(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_) => true,
-  TgParam(_, _) | TgFresh => false,
+  TgOlder(_) | TgCapture(_) => true,
+  TgChain(_) | TgAnswer(_) => true,
+  TgAnswerPart(_) | TgStatic(_) => true,
+  TgParam(_, _) | TgFresh(_) => false,
   TgState(b) => predates_any(targets_of(b, scope, ToFrame)),
 }
 
@@ -11650,7 +12139,9 @@ fn own_param_of_node(node) = match node {
 // the step before it left it, in the order `ages_mutation` takes.
 fn binder_mutation(site, b) = match ages_top() {
   Some(scope) => {
-    frame_settle(site, scope, targets_of_binder(b, scope, ToFrame))
+    let ts = targets_of_binder(b, scope, ToFrame)
+    mark_targets_opaque(ts)
+    frame_settle(site, scope, ts)
     branch_binder_mutation(site, b)
     // The write roots every arena open here that the binder's memory
     // predates, as a callee's write into a parameter does.
@@ -11988,13 +12479,19 @@ fn mutation_masked(site, callee_h, row, args) = if row_may_carry_mutate(row) {
       FateCarried => row_names_without_mutate(row),
       FateStanding => row,
       FateKept => {
+        mark_args_opaque(args)
         ages_note_opaque(site)
         row
       },
     },
     ClaimDeferred(_) => row_names_without_mutate(row),
-    ClaimParam(_) | ClaimPart(_, _) | ClaimAbsent => row,
+    ClaimParam(_) | ClaimPart(_, _) => {
+      mark_args_opaque(args)
+      row
+    },
+    ClaimAbsent => row,
     ClaimNone => {
+      mark_args_opaque(args)
       ages_note_opaque(site)
       row
     },
@@ -12052,10 +12549,12 @@ fn loop_resolves(inner, k) = match inner.claim {
   StoreClaim(s) => match s.returns {
     // An accumulator that may be memory the function allocated is not the
     // init handed back.
-    ReturnsParams(idxs, fresh) => !fresh && len(idxs) > 0 && all({ i => i == k }, idxs),
+    ReturnsParams(idxs, fresh) => !fresh_is_any(fresh) && len(idxs) > 0 && all({ i => i == k }, idxs),
     // A part of the accumulator is not the accumulator handed back, and
     // neither is a literal.
-    ReturnsPartOf(_, _) | ReturnsFresh | ReturnsStatic(_) | ReturnsOlder => false,
+    ReturnsPartOf(_, _) | ReturnsMix(_, _, _) => false,
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsStatic(_) | ReturnsOlder => false,
   },
 }
 
@@ -12071,7 +12570,10 @@ fn ages_mutation_call(site, callee_h, args) = match callee_claim(callee_h) {
   // A final claim is charged where the row is masked (`mutation_masked`),
   // the one walk answering both.
   ClaimFinal(_) => (),
-  ClaimDeferred(d) => ages_note_deferred(site, d, args),
+  ClaimDeferred(d) => {
+    ages_note_deferred(site, d, args)
+    mark_args_opaque(args)
+  },
   ClaimParam(p) => ages_note_applies(site, AppliedParam(p), handed_of_args(site, args)),
   ClaimPart(p, step) => ages_note_applies(site, AppliedPart(p, step), handed_of_args(site, args)),
   ClaimAbsent | ClaimNone => (),
@@ -12091,15 +12593,19 @@ fn charge_leaf(site, leaf, args, depth) = match leaf.claim {
   StoreClaim(s) => if depth > 8 {
     FateKept
   } else {
-    each(charge_written(site, leaf, args, s.parts, ??), s.mutated)
+    // Record what the callee stores into its parameters FIRST, so any write
+    // into a parameter's parts below sees the post-put contents of fresh
+    // allocations.
+    charge_puts_walk(leaf, args, s.puts)
+    charge_written_list(site, leaf, args, s.parts, s.mutated)
     match s.beyond {
       WritesOlder => ages_mutate_older(site),
       WritesState => ages_rooted_in_state(site),
       WritesNothingOlder => (),
     }
     if s.record { ages_mutation(site, leaf.value, ReachValue) } else { () }
-    each(binder_mutation(site, ??), s.captures)
-    let applied = fold(FateWhole, charge_applied(site, leaf, args, depth, ??, ??), s.applies)
+    binder_mutations_list(site, s.captures)
+    let applied = charge_applied_list(site, leaf, args, depth, FateWhole, s.applies)
     // An opaque leaf is kept. A leaf that writes older memory stands, since
     // the match above already told the arenas. The applied functions' fate
     // still joins.
@@ -12111,6 +12617,266 @@ fn charge_leaf(site, leaf, args, depth) = match leaf.claim {
         WritesState | WritesOlder => fate_meet(FateStanding, applied),
       }
     }
+  },
+}
+
+// Record stores made by a callee into its parameters (`StoreClaim.puts`) into
+// the sparse `alloc_contents` column (for fresh allocations) and `AgeScope.puts`
+// (for this scope's own parameters).
+fn charge_written_list(site, leaf, args, parts, idxs: [Int]) = match idxs {
+  [] => (),
+  [i, ...more] => {
+    charge_written(site, leaf, args, parts, i)
+    charge_written_list(site, leaf, args, parts, more)
+  },
+}
+
+fn binder_mutations_list(site, caps: [Int]) = match caps {
+  [] => (),
+  [b, ...more] => {
+    binder_mutation(site, b)
+    binder_mutations_list(site, more)
+  },
+}
+
+fn charge_applied_list(site, leaf, args, depth, acc, entries) = match entries {
+  [] => acc,
+  [entry, ...more] => charge_applied_list(
+    site,
+    leaf,
+    args,
+    depth,
+    charge_applied(site, leaf, args, depth, acc, entry),
+    more
+  ),
+}
+
+fn charge_puts_walk(leaf, args, puts) = match puts {
+  [] => (),
+  [(i, reach, stored), ...more] => {
+    match leaf_arg(leaf, i, args) {
+      Some(target_h) => ages_apply_put(target_h, reach, stored, leaf, args),
+      None => (),
+    }
+    charge_puts_walk(leaf, args, more)
+  },
+}
+
+fn ages_apply_put(target_h, reach, stored, leaf, args) = match ages_top() {
+  Some(scope) => {
+    let dests = reach_targets(target_h, reach, scope, ToFrame)
+    match resolve_put_payload(stored, leaf, args, scope) {
+      (vals, part_srcs, anon_fresh, opaque, param_ts) => apply_put_to_dests(dests, vals, part_srcs, anon_fresh, opaque, param_ts),
+    }
+  },
+  None => (),
+}
+
+fn resolve_put_payload(stored, leaf, args, scope) = match stored {
+  ReturnsFresh => ([], [], ShallowFresh, false, [TgFresh(0)]),
+  ReturnsDeepFresh => ([], [], DeepFresh, false, [TgFresh(0)]),
+  ReturnsOlder => ([], [], NoFresh, true, [TgOlder(0)]),
+  ReturnsStatic(ns) => (ns, [], NoFresh, false, static_targets(ns)),
+  ReturnsParams(ws, fresh) => resolve_put_slots(ws, [], fresh, leaf, args, scope),
+  ReturnsPartOf(ps, fresh) => resolve_put_slots([], ps, fresh, leaf, args, scope),
+  ReturnsMix(ws, ps, fresh) => resolve_put_slots(ws, ps, fresh, leaf, args, scope),
+}
+
+fn static_targets(ns: [Int]) -> [StoreTarget] = match ns {
+  [] => [],
+  [n, ...more] => [TgStatic(n)] ++ static_targets(more),
+}
+
+fn resolve_put_slots(ws: [Int], ps: [Int], fresh: Freshness, leaf, args, scope) = {
+  let (vals, op1, ts1) = collect_put_whole(ws, leaf, args, scope, [], false, [])
+  let (parts, op2, ts2) = collect_put_parts(ps, leaf, args, scope, [], op1, ts1)
+  (vals, parts, fresh, op2, ts2 ++ fresh_targets(fresh))
+}
+
+fn node_holds_memory(h) = ty_may_hold_memory(chase_deep(TVar(h)))
+
+fn ty_may_hold_memory(ty) = match ty {
+  TInt | TFloat => false,
+  TUnit | TByte => false,
+  TAlias(_, inner) | TRefined(inner, _) => ty_may_hold_memory(inner),
+  TReprPin(_, inner) => ty_may_hold_memory(inner),
+  TName(n, _) => n != "Bool",
+  TAddr | TList(_) => true,
+  TTuple(_) | TFun(_, _, _) => true,
+  TVar(_) | TRecord(_) => true,
+  TRecordOpen(_, _) | TCont(_, _, _, _) => true,
+  TValue(_) => true,
+}
+
+fn collect_put_whole(idxs: [Int], leaf, args, scope, vals: [Int], opaque: Bool, ts: [StoreTarget]) = match idxs {
+  [] => (vals, opaque, ts),
+  [k, ...more] => match leaf_arg(leaf, k, args) {
+    Some(vh) => if !node_holds_memory(vh) {
+      collect_put_whole(more, leaf, args, scope, vals, opaque, ts)
+    } else {
+      let vts = value_and_holds_deep(vh, scope, ToArena)
+      let next_vals = if len(vts) == 0 { vals } else { add_index(vals, vh) }
+      collect_put_whole(more, leaf, args, scope, next_vals, opaque, union_targets(ts, vts))
+    },
+    None => collect_put_whole(more, leaf, args, scope, vals, true, add_target(ts, TgOlder(0))),
+  },
+}
+
+fn collect_put_parts(idxs: [Int], leaf, args, scope, parts: [Int], opaque: Bool, ts: [StoreTarget]) = match idxs {
+  [] => (parts, opaque, ts),
+  [k, ...more] => match leaf_arg(leaf, k, args) {
+    Some(vh) => if !node_holds_memory(vh) {
+      collect_put_parts(more, leaf, args, scope, parts, opaque, ts)
+    } else {
+      let pts = answer_holds_deep(vh, scope, ToArena)
+      let next_parts = if len(pts) == 0 { parts } else { add_index(parts, vh) }
+      collect_put_parts(more, leaf, args, scope, next_parts, opaque, union_targets(ts, pts))
+    },
+    None => collect_put_parts(more, leaf, args, scope, parts, true, add_target(ts, TgOlder(0))),
+  },
+}
+
+fn apply_put_to_dests(dests: [StoreTarget], vals: [Int], part_srcs: [Int], anon_fresh: Freshness, opaque: Bool, param_ts: [StoreTarget]) = match dests {
+  [] => (),
+  [d, ...more] => {
+    match d {
+      TgFresh(alloc_h) => alloc_contents_add(alloc_h, vals, part_srcs, anon_fresh, opaque),
+      TgParam(b, reach) => ages_note_put(b, reach, param_ts),
+      TgState(_) | TgCapture(_) => (),
+      TgOlder(_) | TgChain(_) => (),
+      TgAnswer(_) | TgAnswerPart(_) => (),
+      TgStatic(_) => (),
+    }
+    apply_put_to_dests(more, vals, part_srcs, anon_fresh, opaque, param_ts)
+  },
+}
+
+fn alloc_contents_add(alloc_h: Int, vals: [Int], part_srcs: [Int], anon_fresh: Freshness, opaque: Bool) = if alloc_h <= 0 {
+  ()
+} else if len(vals) == 0 && len(part_srcs) == 0 && !fresh_is_any(anon_fresh) && !opaque {
+  ()
+} else {
+  match graph_alloc_contents_of(alloc_h) {
+    None => graph_alloc_contents_note(
+      alloc_h,
+      if opaque { opaque_contents } else { ContentsOf(vals, part_srcs, anon_fresh, false) }
+    ),
+    Some(ContentsOf(ev, ep, eaf, eop)) => if eop {
+      ()
+    } else if opaque {
+      graph_alloc_contents_note(alloc_h, opaque_contents)
+    } else {
+      let nv = union_indices(ev, vals)
+      let np = union_indices(ep, part_srcs)
+      let naf = join_fresh(eaf, anon_fresh)
+      if len(nv) == len(ev) && len(np) == len(ep) && naf == eaf {
+        ()
+      } else {
+        graph_alloc_contents_note(alloc_h, ContentsOf(nv, np, naf, false))
+      }
+    },
+  }
+}
+
+fn ages_note_put(b: Int, reach: WriteReach, ts: [StoreTarget]) = if len(ts) == 0 {
+  ()
+} else {
+  match ages_top() {
+    Some(AgeScope(r)) => ages_put(AgeScope({...r, puts: merge_scope_put(r.puts, b, reach, ts, false, [])})),
+    None => (),
+  }
+}
+
+fn merge_scope_put(puts, b: Int, reach: WriteReach, ts: [StoreTarget], found: Bool, acc) = match puts {
+  [] => if found { acc } else { acc ++ [(b, reach, dedup_targets(ts))] },
+  [(qb, qr, qts), ...more] => if qb == b && qr == reach {
+    merge_scope_put(more, b, reach, ts, true, acc ++ [(qb, qr, union_targets(qts, ts))])
+  } else {
+    merge_scope_put(more, b, reach, ts, found, acc ++ [(qb, qr, qts)])
+  },
+}
+
+// Record what a raw `MemoryWrite` op stores into its target address before
+// judging mutation age.
+fn ages_put_raw(callee_h, target_idx: Int, args: [Int]) = if target_idx < 0 || target_idx >= len(args) {
+  ()
+} else {
+  match ages_top() {
+    Some(scope) => {
+      let target_h = list_index(args, target_idx)
+      let dests = targets_of(target_h, scope, ToFrame)
+      match raw_store_value(callee_h) {
+        RsvNone => (),
+        RsvValue(vi) => if 0 <= vi && vi < len(args) {
+          let vh = list_index(args, vi)
+          let vts = value_and_holds_deep(vh, scope, ToArena)
+          let vals = if len(vts) == 0 { [] } else { [vh] }
+          apply_put_to_dests(dests, vals, [], NoFresh, false, vts)
+        } else {
+          apply_put_to_dests(dests, [], [], NoFresh, true, [TgOlder(0)])
+        },
+        RsvAddr(vi) => if 0 <= vi && vi < len(args) {
+          let vh = list_index(args, vi)
+          let (vts, pts) = value_and_parts_deep(vh, scope, ToArena)
+          let vals = if len(vts) == 0 { [] } else { [vh] }
+          let parts = if len(pts) == 0 { [] } else { [vh] }
+          apply_put_to_dests(dests, vals, parts, NoFresh, false, union_targets(vts, pts))
+        } else {
+          apply_put_to_dests(dests, [], [], NoFresh, true, [TgOlder(0)])
+        },
+        RsvCopyFrom(si) => if 0 <= si && si < len(args) {
+          let sh = list_index(args, si)
+          let pts = answer_holds_deep(sh, scope, ToArena)
+          let parts = if len(pts) == 0 { [] } else { [sh] }
+          apply_put_to_dests(dests, [], parts, NoFresh, false, pts)
+        } else {
+          apply_put_to_dests(dests, [], [], NoFresh, true, [TgOlder(0)])
+        },
+        RsvOpaque => apply_put_to_dests(dests, [], [], NoFresh, true, [TgOlder(0)]),
+      }
+    },
+    None => (),
+  }
+}
+
+// Mark every fresh allocation reachable from `args` as opaque in
+// `alloc_contents` when an unseen or unresolvable callee that may mutate runs.
+fn mark_args_opaque(args: [Int]) = match ages_top() {
+  Some(scope) => mark_args_opaque_walk(scope, args),
+  None => (),
+}
+
+fn mark_args_opaque_walk(scope, args: [Int]) = match args {
+  [] => (),
+  [a, ...more] => {
+    mark_targets_opaque(targets_of(a, scope, ToFrame))
+    mark_targets_opaque(reach_targets(a, ReachParts, scope, ToFrame))
+    mark_args_opaque_walk(scope, more)
+  },
+}
+
+fn mark_targets_opaque(ts: [StoreTarget]) = match ts {
+  [] => (),
+  [t, ...more] => {
+    match t {
+      TgFresh(alloc_h) => alloc_contents_add(alloc_h, [], [], NoFresh, true),
+      TgParam(_, _) | TgState(_) => (),
+      TgCapture(_) | TgOlder(_) => (),
+      TgChain(_) | TgAnswer(_) => (),
+      TgAnswerPart(_) | TgStatic(_) => (),
+    }
+    mark_targets_opaque(more)
+  },
+}
+
+fn mark_handed_opaque(leaf, args, handed) = match handed {
+  [] => (),
+  [h, ...more] => {
+    match handed_plain(leaf, args, h) {
+      Some(ah) => mark_args_opaque([ah]),
+      None => (),
+    }
+    mark_handed_opaque(leaf, args, more)
   },
 }
 
@@ -12142,24 +12908,31 @@ fn charge_applied_fn(site, leaf, args, handed, depth, acc, fn_node) = fate_meet(
         d,
         partial_handed(nodes, open, map(handed_plain(leaf, args, ??), handed))
       )
+      mark_handed_opaque(leaf, args, handed)
       FateCarried
     },
     None => match callee_claim(fn_node) {
       ClaimFinal(inners) => fold(FateWhole, charge_inner(site, leaf, args, handed, depth, ??, ??), inners),
       ClaimParam(p) => {
+        mark_handed_opaque(leaf, args, handed)
         ages_note_applies(site, AppliedParam(p), map(handed_param(leaf, args, ??), handed))
         FateCarried
       },
       ClaimPart(p, step) => {
+        mark_handed_opaque(leaf, args, handed)
         ages_note_applies(site, AppliedPart(p, step), map(handed_param(leaf, args, ??), handed))
         FateCarried
       },
       ClaimDeferred(d) => {
         ages_note_deferred_aged(site, d, map(handed_plain(leaf, args, ??), handed))
+        mark_handed_opaque(leaf, args, handed)
         FateCarried
       },
       ClaimAbsent => FateWhole,
-      ClaimNone => FateKept,
+      ClaimNone => {
+        mark_handed_opaque(leaf, args, handed)
+        FateKept
+      },
     },
   }
 )
@@ -12236,8 +13009,21 @@ fn handed_plain(leaf, args, h) = match h {
 // call records the call wherever an argument, or a part of one, is older
 // than the branch, since what the callee writes is not said yet.
 fn ages_note_deferred(site, callee, args) = {
-  each(branch_mutation(site, ??, ReachParts), args)
-  ages_note_deferred_aged(site, callee, map(Some, args))
+  branch_mutations_list(site, args)
+  ages_note_deferred_aged(site, callee, wrap_some_list(args))
+}
+
+fn branch_mutations_list(site, args: [Int]) = match args {
+  [] => (),
+  [a, ...more] => {
+    branch_mutation(site, a, ReachParts)
+    branch_mutations_list(site, more)
+  },
+}
+
+fn wrap_some_list(xs: [Int]) = match xs {
+  [] => [],
+  [x, ...more] => [Some(x)] ++ wrap_some_list(more),
 }
 
 // A deferred call whose arguments are what a callee hands a function it
@@ -12254,8 +13040,8 @@ fn ages_note_deferred_aged(site, callee, args) = {
   match ages_top() {
     Some(scope) => match scope {
       AgeScope(r) => match r.kind {
-        AgeFn(_) => ages_put(AgeScope({...r, deferred: push(r.deferred, (site, callee, map(handed_targets(scope, ??), args)))})),
-        AgeClosure(_) => ages_put(AgeScope({...r, deferred: push(r.deferred, (site, callee, map(closure_handed_targets(scope, ??), args)))})),
+        AgeFn(_) => ages_put(AgeScope({...r, deferred: r.deferred ++ [(site, callee, handed_target_pairs(scope, args))]})),
+        AgeClosure(_) => ages_put(AgeScope({...r, deferred: r.deferred ++ [(site, callee, closure_handed_target_pairs(scope, args))]})),
         AgeArm(_, _, _) => (),
       },
     },
@@ -12263,22 +13049,42 @@ fn ages_note_deferred_aged(site, callee, args) = {
   }
 }
 
-// What a deferred call hands one slot, read against the frame: the
-// argument's targets, or older memory where the call names no node.
-fn handed_targets(scope, arg) = match arg {
-  Some(ah) => targets_of(ah, scope, ToFrame),
-  None => [TgOlder(0)],
+fn handed_target_pairs(scope, args) = match args {
+  [] => [],
+  [a, ...more] => [handed_target_pair(scope, a)] ++ handed_target_pairs(scope, more),
+}
+
+fn closure_handed_target_pairs(scope, args) = match args {
+  [] => [],
+  [a, ...more] => [closure_handed_target_pair(scope, a)] ++ closure_handed_target_pairs(scope, more),
+}
+
+// What a deferred call hands one slot, read against the frame as `(value,
+// parts)`: both the argument's own targets and what its parts hold, or older
+// memory where the call names no node.
+fn handed_target_pair(scope, arg) = match arg {
+  Some(ah) => (targets_of(ah, scope, ToFrame), answer_holds(ah, scope, ToFrame)),
+  None => ([TgOlder(0)], [TgOlder(0)]),
 }
 
 // What a closure hands one slot, as the function declaring the closure reads
 // it: the closure's own parameters, the parts of them and its captures are
 // older to that function, and every other target is what it is.
-fn closure_handed_targets(scope, arg) =
-  handed_targets(scope, arg) |> map(closure_target_in_declarer)
+fn closure_handed_target_pair(scope, arg) = match handed_target_pair(scope, arg) {
+  (vs, hs) => (closure_targets_in_declarer(vs), closure_targets_in_declarer(hs)),
+}
+
+fn closure_targets_in_declarer(ts: [StoreTarget]) -> [StoreTarget] = match ts {
+  [] => [],
+  [t, ...more] => [closure_target_in_declarer(t)] ++ closure_targets_in_declarer(more),
+}
 
 fn closure_target_in_declarer(t) = match t {
   TgParam(_, _) | TgCapture(_) => TgOlder(0),
-  TgState(_) | TgOlder(_) | TgChain(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_) | TgFresh => t,
+  TgFresh(_) => TgFresh(0),
+  TgState(_) | TgOlder(_) => t,
+  TgChain(_) | TgAnswer(_) => t,
+  TgAnswerPart(_) | TgStatic(_) => t,
 }
 
 // A group's members are judged one at a time, so a member may call one that
@@ -12298,48 +13104,167 @@ fn settle_unit_writes() = match ages_group_close() {
   (members, pending) => if len(pending) == 0 {
     ()
   } else if !group_waits_on_itself(pending) {
-    each(publish_own_answer, pending)
+    publish_own_answers(pending)
   } else {
-    let sites = pending |> flat_map({ m => m.calls }) |> fold(wmap_new(64), add_site)
+    let sites = add_pending_sites(pending, wmap_new(64))
     let (returns, holds) = group_returns(pending, sites)
-    each(publish_returns(returns, holds, ??), pending)
-    each(answer_writes_settle(sites, returns, holds, ??), pending)
-    let deferred = pending |> flat_map(resolved_calls(sites, returns, holds, ??))
+    publish_returns_list(sites, returns, holds, pending)
+    answer_writes_list(sites, returns, holds, pending)
+    let deferred = resolved_calls_pending(sites, returns, holds, pending, [])
     settle_writes_rounds(deferred)
-    each(deferred_site_note, deferred)
-    each(member_writes_late, members)
+    join_puts_members(members)
+    deferred_sites_note(deferred)
+    members_write_late(members)
+  },
+}
+
+fn publish_own_answers(pending) = match pending {
+  [] => (),
+  [m, ...more] => {
+    publish_own_answer(m)
+    publish_own_answers(more)
+  },
+}
+
+fn add_pending_sites(pending, table) = match pending {
+  [] => table,
+  [m, ...more] => add_pending_sites(more, add_member_calls(m.calls, table)),
+}
+
+fn add_member_calls(calls, table) = match calls {
+  [] => table,
+  [(site, callee, args), ...more] => add_member_calls(more, wmap_add(table, site, (callee, args))),
+}
+
+fn publish_returns_list(sites, returns, holds, pending) = match pending {
+  [] => (),
+  [m, ...more] => {
+    publish_returns(sites, returns, holds, m)
+    publish_returns_list(sites, returns, holds, more)
+  },
+}
+
+fn answer_writes_list(sites, returns, holds, pending) = match pending {
+  [] => (),
+  [m, ...more] => {
+    answer_writes_settle(sites, returns, holds, m)
+    answer_writes_list(sites, returns, holds, more)
+  },
+}
+
+fn resolved_calls_pending(sites, returns, holds, pending, acc) = match pending {
+  [] => acc,
+  [m, ...more] => resolved_calls_pending(
+    sites,
+    returns,
+    holds,
+    more,
+    acc ++ resolved_calls_walk(sites, returns, holds, m, m.calls)
+  ),
+}
+
+fn deferred_sites_note(deferred) = match deferred {
+  [] => (),
+  [entry, ...more] => {
+    deferred_site_note(entry)
+    deferred_sites_note(more)
+  },
+}
+
+fn members_write_late(members: [Int]) = match members {
+  [] => (),
+  [d, ...more] => {
+    member_writes_late(d)
+    members_write_late(more)
   },
 }
 
 // Whether some member of the group made a call into the group: a deferred
 // call, a store into the answer of such a call, or such an answer standing
-// in what a member answers or what its answer's parts hold. A group no call
-// enters is settled by its members' own answers, with no table and no round,
-// as a lone function is.
-fn group_waits_on_itself(pending) = any(member_waits, pending)
+// in what a member answers, what its answer's parts hold, or what it puts
+// into its parameters. A group no call enters is settled by its members' own
+// answers, with no table and no round, as a lone function is.
+fn group_waits_on_itself(pending) = match pending {
+  [] => false,
+  [m, ...more] => member_waits(m) || group_waits_on_itself(more),
+}
 
 fn member_waits(m) =
-  len(m.calls) > 0 || len(m.written) > 0 || any(target_is_answer, m.answer) || any(target_is_answer, m.holds)
+  len(m.calls) > 0 || len(m.written) > 0 || has_answer_target(m.answer) || has_answer_target(m.holds) || has_answer_target(m.deep_holds) || puts_wait(m.puts)
+
+fn puts_wait(puts) = match puts {
+  [] => false,
+  [(_, _, ts), ...more] => has_answer_target(ts) || puts_wait(more),
+}
+
+fn has_answer_target(ts: [StoreTarget]) = match ts {
+  [] => false,
+  [t, ...more] => target_is_answer(t) || has_answer_target(more),
+}
 
 fn target_is_answer(t) = match t {
   TgAnswer(_) | TgAnswerPart(_) => true,
-  TgParam(_, _) | TgState(_) | TgCapture(_) | TgOlder(_) | TgChain(_) | TgStatic(_) | TgFresh => false,
+  TgParam(_, _) | TgState(_) => false,
+  TgCapture(_) | TgOlder(_) => false,
+  TgChain(_) | TgStatic(_) => false,
+  TgFresh(_) => false,
 }
 
-// A member of a group no call enters publishes what its own body answers and
-// what its answer's parts hold.
+// A member of a group no call enters publishes what its own body answers,
+// what its answer's parts hold, and what it puts into its parameters.
 fn publish_own_answer(m) = match graph_store_claim_of(m.decl) {
-  Some(StoreClaim(s)) => graph_store_claim_note(
-    m.decl,
-    StoreClaim({...s, holds: returns_of(m.holds, m.params), returns: returns_of(m.answer, m.params)})
-  ),
+  Some(StoreClaim(s)) => {
+    let puts = seq_face_puts(m.decl, s.mutated, puts_of(m.puts, m.params))
+    let ret = join_puts_into_returns(seq_face_returns(m.decl, returns_of(m.answer, m.params)), puts)
+    let shallow_h = returns_of(m.holds, m.params)
+    let raw_holds = match shallow_h {
+      ReturnsFresh | ReturnsDeepFresh => combine_holds(shallow_h, returns_of(m.deep_holds, m.params)),
+      ReturnsParams(_, _) | ReturnsPartOf(_, _) => shallow_h,
+      ReturnsMix(_, _, _) | ReturnsStatic(_) => shallow_h,
+      ReturnsOlder => shallow_h,
+    }
+    let holds = join_puts_into_returns(seq_face_holds(m.decl, raw_holds), puts)
+    graph_store_claim_note(m.decl, StoreClaim({...s, holds, puts, returns: ret}))
+  },
   None => (),
 }
 
-// The group's deferred calls by their node, each with its callee and what it
-// handed each slot.
-fn add_site(table, call) = match call {
-  (site, callee, args) => wmap_add(table, site, (callee, args)),
+// If a function returns or holds a part of a parameter and also puts a source
+// into that parameter, the returned or held part may be that source as well.
+fn join_puts_into_returns(r, puts) = match r {
+  ReturnsPartOf(ps, _) => join_puts_for_parts(ps, puts, r),
+  ReturnsMix(_, ps, _) => join_puts_for_parts(ps, puts, r),
+  ReturnsFresh | ReturnsDeepFresh => r,
+  ReturnsParams(_, _) | ReturnsStatic(_) => r,
+  ReturnsOlder => r,
+}
+
+fn join_puts_for_parts(ps: [Int], puts, acc) = match puts {
+  [] => acc,
+  [(q, _, src), ...more] => join_puts_for_parts(ps, more, if index_in(ps, q) { returns_join_r(acc, src) } else { acc }),
+}
+
+fn join_puts_members(members: [Int]) = match members {
+  [] => (),
+  [decl, ...more] => {
+    member_join_puts_into_returns(decl)
+    join_puts_members(more)
+  },
+}
+
+fn member_join_puts_into_returns(decl) = match graph_store_claim_of(decl) {
+  Some(StoreClaim(s)) => if len(s.puts) == 0 {
+    ()
+  } else {
+    let next_ret = join_puts_into_returns(s.returns, s.puts)
+    let next_holds = join_puts_into_returns(s.holds, s.puts)
+    if same_claim(next_ret, s.returns) && same_claim(next_holds, s.holds) {
+      ()
+    } else {
+      graph_store_claim_note(decl, StoreClaim({...s, holds: next_holds, returns: next_ret}))
+    }
+  },
+  None => (),
 }
 
 // What the group's close knows of a member's answer while it settles: not
@@ -12352,17 +13277,17 @@ type GroupAnswer = AnswerNotYet | AnswerIs(Returns)
 // bodies read through each other's answers, from not read yet in both
 // tables. A fresh answer is not the least: a part of fresh memory is
 // whatever was stored into it, which the holds table says.
-fn group_returns(pending, sites) = {
-  let unread = pending |> map({ m => m.decl })
-  returns_rounds(
-    pending,
-    sites,
-    fold(wmap_new(64), unread_return, unread),
-    fold(wmap_new(64), unread_return, unread)
-  )
-}
+fn group_returns(pending, sites) = returns_rounds(
+  pending,
+  sites,
+  unread_returns(pending, wmap_new(64)),
+  unread_returns(pending, wmap_new(64))
+)
 
-fn unread_return(table, d) = wmap_add(table, d, AnswerNotYet)
+fn unread_returns(pending, table) = match pending {
+  [] => table,
+  [m, ...more] => unread_returns(more, wmap_add(table, m.decl, AnswerNotYet)),
+}
 
 // One round reads every member's body through the tables of the round
 // before, into tables of its own, since a table is written in place. The
@@ -12370,19 +13295,42 @@ fn unread_return(table, d) = wmap_add(table, d, AnswerNotYet)
 // and they are bounded: a round only adds a parameter to either or falls to
 // older memory, as `ages_claim_fixpoint` says.
 fn returns_rounds(pending, sites, returns, holds) = {
-  let (next_returns, next_holds) = pending |> fold((wmap_new(64), wmap_new(64)), member_round(sites, returns, holds, ??, ??))
-  if all(return_settled(returns, next_returns, ??), pending) && all(return_settled(holds, next_holds, ??), pending) {
+  let (next_returns, next_holds) = member_rounds(pending, sites, returns, holds, wmap_new(64), wmap_new(64))
+  if all_returns_settled(returns, next_returns, pending) && all_returns_settled(holds, next_holds, pending) {
     (returns, holds)
   } else {
     returns_rounds(pending, sites, next_returns, next_holds)
   }
 }
 
-fn member_round(sites, returns, holds, acc, m) = match acc {
-  (next_returns, next_holds) => (
-    wmap_add(next_returns, m.decl, AnswerIs(member_return(sites, returns, holds, m.answer, m))),
-    wmap_add(next_holds, m.decl, AnswerIs(member_return(sites, returns, holds, m.holds, m)))
-  ),
+fn member_rounds(pending, sites, returns, holds, next_returns, next_holds) = match pending {
+  [] => (next_returns, next_holds),
+  [m, ...more] => {
+    let shallow_h = member_return(sites, returns, holds, false, m.holds, m)
+    let combined_h = match shallow_h {
+      ReturnsFresh | ReturnsDeepFresh => combine_holds(shallow_h, member_return(sites, returns, holds, true, m.deep_holds, m)),
+      ReturnsParams(_, _) | ReturnsPartOf(_, _) => shallow_h,
+      ReturnsMix(_, _, _) | ReturnsStatic(_) => shallow_h,
+      ReturnsOlder => shallow_h,
+    }
+    member_rounds(
+      more,
+      sites,
+      returns,
+      holds,
+      wmap_add(
+        next_returns,
+        m.decl,
+        AnswerIs(seq_face_returns(m.decl, member_return(sites, returns, holds, false, m.answer, m)))
+      ),
+      wmap_add(next_holds, m.decl, AnswerIs(seq_face_holds(m.decl, combined_h)))
+    )
+  },
+}
+
+fn all_returns_settled(table, next, pending) = match pending {
+  [] => true,
+  [m, ...more] => return_settled(table, next, m) && all_returns_settled(table, next, more),
 }
 
 // Whether a member's answer is the same in two rounds.
@@ -12408,35 +13356,47 @@ fn same_group_answer(a, b) = match a {
 // What a member answers, or what its answer's parts hold, in one round: the
 // targets read off its body, each call into the group read through the
 // tables.
-fn member_return(sites, returns, holds, ts, m) =
-  returns_of(resolve_answers(sites, returns, holds, [], ts), m.params)
+fn member_return(sites, returns, holds, deep: Bool, ts, m) =
+  returns_of(resolve_answers(sites, returns, holds, deep, [], ts), m.params)
 
 // Targets with each call into the group read as what its callee answers in
 // the returns table, and a part of such an answer as what its callee's
 // answer holds in the holds table.
-fn resolve_answers(sites, returns, holds, seen, ts) =
-  flat_map(resolve_target(sites, returns, holds, seen, ??), ts)
+fn resolve_answers(sites, returns, holds, deep: Bool, seen, ts: [StoreTarget]) -> [StoreTarget] = match ts {
+  [] => [],
+  [t, ...more] => resolve_target(sites, returns, holds, deep, seen, t) ++ resolve_answers(sites, returns, holds, deep, seen, more),
+}
 
 // An answer or a part of one not read yet adds nothing.
-fn resolve_target(sites, returns, holds, seen, t) = match t {
-  TgAnswer(s) => match site_answer(sites, returns, holds, seen, s) {
+fn resolve_target(sites, returns, holds, deep: Bool, seen, t) = match t {
+  TgAnswer(s) => match site_answer(sites, returns, holds, deep, seen, s) {
     None => [],
     Some(ts) => ts,
   },
-  TgAnswerPart(s) => match site_holds(sites, returns, holds, seen, s) {
+  TgAnswerPart(s) => match site_holds(sites, returns, holds, deep, seen, s) {
     None => [],
     Some(ts) => ts,
   },
-  TgParam(_, _) | TgState(_) | TgCapture(_) | TgOlder(_) | TgChain(_) | TgStatic(_) | TgFresh => [t],
+  TgParam(_, _) | TgState(_) => [t],
+  TgCapture(_) | TgOlder(_) => [t],
+  TgChain(_) | TgStatic(_) => [t],
+  TgFresh(_) => [t],
+}
+
+fn site_fresh_targets(deep: Bool, fresh: Freshness) = match fresh {
+  NoFresh => [],
+  ShallowFresh => if deep { [TgOlder(0)] } else { [TgFresh(0)] },
+  DeepFresh => [TgFresh(0)],
 }
 
 // What the call `s` into the group answers, read through its callee's entry
 // in the returns table: the targets of what it handed the parameters the
-// callee answers, or a part of them. None where the callee's answer is not
-// read yet, or where the answer is met again inside its own reading: it adds
-// nothing, which makes the reading the least fixpoint. A call the group did
-// not record, or a callee the table does not hold, answers older memory.
-fn site_answer(sites, returns, holds, seen, s) = if index_in(seen, s) {
+// callee answers, or what those arguments' parts hold. None where the
+// callee's answer is not read yet, or where the answer is met again inside
+// its own reading: it adds nothing, which makes the reading the least
+// fixpoint. A call the group did not record, or a callee the table does not
+// hold, answers older memory.
+fn site_answer(sites, returns, holds, deep: Bool, seen, s) = if index_in(seen, s) {
   None
 } else {
   match wmap_get(sites, s) {
@@ -12444,23 +13404,39 @@ fn site_answer(sites, returns, holds, seen, s) = if index_in(seen, s) {
     Some((callee, args)) => match wmap_get(returns, callee) {
       None => Some([TgOlder(0)]),
       Some(AnswerNotYet) => None,
-      Some(AnswerIs(ReturnsFresh)) => Some([TgFresh]),
-      Some(AnswerIs(ReturnsParams(idxs, fresh))) => Some((idxs |> flat_map(handed_at_slot(args, ??)) |> resolve_answers(sites, returns, holds, push(seen, s))) ++ fresh_targets(fresh)),
-      Some(AnswerIs(ReturnsPartOf(idxs, fresh))) => Some((idxs |> flat_map(handed_at_slot(args, ??)) |> resolve_answers(sites, returns, holds, push(seen, s)) |> part_of_targets) ++ fresh_targets(fresh)),
-      Some(AnswerIs(ReturnsStatic(ns))) => Some(map(TgStatic, ns)),
+      Some(AnswerIs(ReturnsFresh | ReturnsDeepFresh)) => Some([TgFresh(0)]),
+      Some(AnswerIs(ReturnsParams(idxs, fresh))) => Some(resolve_answers(sites, returns, holds, deep, seen ++ [s], handed_slots_vals(args, idxs)) ++ fresh_targets(fresh)),
+      Some(AnswerIs(ReturnsPartOf(idxs, fresh))) => Some(resolve_answers(sites, returns, holds, deep, seen ++ [s], handed_slots_holds(args, idxs)) ++ fresh_targets(fresh)),
+      Some(AnswerIs(ReturnsMix(ws, ps, fresh))) => {
+        let seen2 = seen ++ [s]
+        let wts = resolve_answers(sites, returns, holds, deep, seen2, handed_slots_vals(args, ws))
+        let pts = resolve_answers(sites, returns, holds, deep, seen2, handed_slots_holds(args, ps))
+        Some(wts ++ pts ++ fresh_targets(fresh))
+      },
+      Some(AnswerIs(ReturnsStatic(ns))) => Some(static_targets(ns)),
       Some(AnswerIs(ReturnsOlder)) => Some([TgOlder(0)]),
     },
   }
 }
 
+fn handed_slots_vals(args, idxs: [Int]) -> [StoreTarget] = match idxs {
+  [] => [],
+  [i, ...more] => handed_at_slot(args, i) ++ handed_slots_vals(args, more),
+}
+
+fn handed_slots_holds(args, idxs: [Int]) -> [StoreTarget] = match idxs {
+  [] => [],
+  [i, ...more] => handed_holds_at_slot(args, i) ++ handed_slots_holds(args, more),
+}
+
 // What a store into a part of the answer of the call `s` into the group
-// reaches, read through its callee's entry in the holds table: nothing for a
+// reaches, read through its callee's entry in the holds table: fresh for a
 // fresh answer's parts, the targets of what it handed the parameters the
-// parts are, or a part of them, and older memory where they hold older
-// memory. None where the callee's holds are not read yet, or where the call
-// is met again inside its own reading. A call the group did not record, or
-// a callee the table does not hold, holds older memory.
-fn site_holds(sites, returns, holds, seen, s) = if index_in(seen, s) {
+// parts are, or what those arguments' parts hold, and older memory where
+// they hold older memory. None where the callee's holds are not read yet, or
+// where the call is met again inside its own reading. A call the group did
+// not record, or a callee the table does not hold, holds older memory.
+fn site_holds(sites, returns, holds, deep: Bool, seen, s) = if index_in(seen, s) {
   None
 } else {
   match wmap_get(sites, s) {
@@ -12468,32 +13444,68 @@ fn site_holds(sites, returns, holds, seen, s) = if index_in(seen, s) {
     Some((callee, args)) => match wmap_get(holds, callee) {
       None => Some([TgOlder(0)]),
       Some(AnswerNotYet) => None,
-      Some(AnswerIs(ReturnsFresh)) => Some([TgFresh]),
-      Some(AnswerIs(ReturnsParams(idxs, fresh))) => Some((idxs |> flat_map(handed_at_slot(args, ??)) |> resolve_answers(sites, returns, holds, push(seen, s))) ++ fresh_targets(fresh)),
-      Some(AnswerIs(ReturnsPartOf(idxs, fresh))) => Some((idxs |> flat_map(handed_at_slot(args, ??)) |> resolve_answers(sites, returns, holds, push(seen, s)) |> map(part_of_target)) ++ fresh_targets(fresh)),
-      Some(AnswerIs(ReturnsStatic(ns))) => Some(map(TgStatic, ns)),
+      Some(AnswerIs(ReturnsFresh)) => Some(site_fresh_targets(deep, ShallowFresh)),
+      Some(AnswerIs(ReturnsDeepFresh)) => Some([TgFresh(0)]),
+      Some(AnswerIs(ReturnsParams(idxs, fresh))) => Some(resolve_answers(sites, returns, holds, deep, seen ++ [s], handed_slots_vals(args, idxs)) ++ site_fresh_targets(deep, fresh)),
+      Some(AnswerIs(ReturnsPartOf(idxs, fresh))) => Some(resolve_answers(sites, returns, holds, deep, seen ++ [s], handed_slots_holds(args, idxs)) ++ site_fresh_targets(deep, fresh)),
+      Some(AnswerIs(ReturnsMix(ws, ps, fresh))) => {
+        let seen2 = seen ++ [s]
+        let wts = resolve_answers(sites, returns, holds, deep, seen2, handed_slots_vals(args, ws))
+        let pts = resolve_answers(sites, returns, holds, deep, seen2, handed_slots_holds(args, ps))
+        Some(wts ++ pts ++ site_fresh_targets(deep, fresh))
+      },
+      Some(AnswerIs(ReturnsStatic(ns))) => Some(static_targets(ns)),
       Some(AnswerIs(ReturnsOlder)) => Some([TgOlder(0)]),
     },
   }
 }
 
-// What a deferred call handed the slot `i`. A parameter a default fills is
-// older, as `written_beyond` says.
-fn handed_at_slot(args, i) =
-  if 0 <= i && i < len(args) { list_index(args, i) } else { [TgOlder(0)] }
+// What a deferred call handed the slot `i`: its own targets (`handed_at_slot`)
+// and what its parts hold (`handed_holds_at_slot`). A parameter a default
+// fills is older, as `written_beyond` says.
+fn handed_at_slot(args, i) = if 0 <= i && i < len(args) {
+  match list_index(args, i) {
+    (vs, _) => vs,
+  }
+} else {
+  [TgOlder(0)]
+}
 
-// The member's claim says what the tables found it answers and what its
-// answer's parts hold. Either still not read once the rounds end says older
-// memory, which keeps it safe.
-fn publish_returns(returns, holds, m) = match graph_store_claim_of(m.decl) {
+fn handed_holds_at_slot(args, i) = if 0 <= i && i < len(args) {
+  match list_index(args, i) {
+    (_, hs) => hs,
+  }
+} else {
+  [TgOlder(0)]
+}
+
+// The member's claim says what the tables found it answers, what its
+// answer's parts hold, and what it puts into its parameters. Either still not
+// read once the rounds end says older memory, which keeps it safe.
+fn publish_returns(sites, returns, holds, m) = match graph_store_claim_of(m.decl) {
   Some(StoreClaim(s)) => match wmap_get(returns, m.decl) {
-    Some(answer) => graph_store_claim_note(
-      m.decl,
-      StoreClaim({...s, holds: settled_answer(wmap_get(holds, m.decl)), returns: settled_answer(Some(answer))})
-    ),
+    Some(answer) => {
+      let resolved_puts = resolve_member_puts(sites, returns, holds, m.puts, [])
+      let puts = seq_face_puts(m.decl, s.mutated, puts_of(resolved_puts, m.params))
+      let ret = join_puts_into_returns(settled_answer(Some(answer)), puts)
+      let settled_holds =
+        join_puts_into_returns(seq_face_holds(m.decl, settled_answer(wmap_get(holds, m.decl))), puts)
+      graph_store_claim_note(m.decl, StoreClaim({...s, holds: settled_holds, puts, returns: ret}))
+    },
     None => (),
   },
   None => (),
+}
+
+fn resolve_member_puts(sites, returns, holds, puts, acc) = match puts {
+  [] => acc,
+  [(b, reach, ts), ...more] => resolve_member_puts(
+    sites,
+    returns,
+    holds,
+    more,
+    acc ++ [(b, reach, resolve_answers(sites, returns, holds, true, [], ts))]
+  ),
 }
 
 // What a member's entry says once the rounds end: the returns it settled
@@ -12514,8 +13526,7 @@ fn answer_writes_settle(sites, returns, holds, m) = if len(m.written) == 0 {
 } else {
   match graph_store_claim_of(m.decl) {
     Some(StoreClaim(s)) => {
-      let next =
-        m.written |> flat_map({ w => resolve_target(sites, returns, holds, [], TgAnswer(w)) }) |> fold(s, answer_write_into(m.params, ??, ??))
+      let next = answer_writes_apply(sites, returns, holds, m.params, m.written, s)
       if len(next.mutated) == len(s.mutated) && len(next.parts) == len(s.parts) && next.beyond == s.beyond {
         ()
       } else {
@@ -12524,6 +13535,23 @@ fn answer_writes_settle(sites, returns, holds, m) = if len(m.written) == 0 {
     },
     None => (),
   }
+}
+
+fn answer_writes_apply(sites, returns, holds, params, written: [Int], acc) = match written {
+  [] => acc,
+  [w, ...more] => answer_writes_apply(
+    sites,
+    returns,
+    holds,
+    params,
+    more,
+    answer_write_targets(params, resolve_target(sites, returns, holds, false, [], TgAnswer(w)), acc)
+  ),
+}
+
+fn answer_write_targets(params, ts: [StoreTarget], acc) = match ts {
+  [] => acc,
+  [t, ...more] => answer_write_targets(params, more, answer_write_into(params, acc, t)),
 }
 
 // One target a store into an answer reaches, joined into the claim. No call
@@ -12536,43 +13564,57 @@ fn answer_write_into(params, s, t) = match t {
     mutated: add_index(s.mutated, handle_position(params, b)),
     parts: add_index(s.parts, handle_position(params, b)),
   },
-  TgOlder(_) | TgCapture(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_) => {...s, beyond: beyond_join(s.beyond, WritesOlder)},
+  TgOlder(_) | TgCapture(_) => {...s, beyond: beyond_join(s.beyond, WritesOlder)},
+  TgAnswer(_) | TgAnswerPart(_) => {...s, beyond: beyond_join(s.beyond, WritesOlder)},
+  TgStatic(_) => {...s, beyond: beyond_join(s.beyond, WritesOlder)},
   TgChain(_) | TgState(_) => {...s, beyond: beyond_join(s.beyond, WritesState)},
-  TgFresh => s,
+  TgFresh(_) => s,
 }
 
 // A member's deferred calls, each with its caller and, per argument, what the
 // member handed there once every answer is read: whether it is memory older
 // than the frame or handler state, and the parameters of the member's own it
 // may be.
-fn resolved_calls(sites, returns, holds, m) =
-  m.calls |> map(resolved_call(sites, returns, holds, m, ??))
-
-fn resolved_call(sites, returns, holds, m, call) = match call {
-  (site, callee, args) => (
-    m.decl,
-    site,
-    callee,
-    args |> map(resolve_answers(sites, returns, holds, [], ??)) |> map(arg_ages(m.params, ??))
-  ),
+fn resolved_calls_walk(sites, returns, holds, m, calls) = match calls {
+  [] => [],
+  [call, ...more] => [resolved_call(sites, returns, holds, m, call)] ++ resolved_calls_walk(sites, returns, holds, m, more),
 }
 
-// What one argument reaches, read two ways: the argument's own memory, and
-// memory its parts reach, for a callee that writes it through its parts.
-fn arg_ages(params, ts) = (age_of_targets(params, ts), age_of_targets(params, part_of_targets(ts)))
+fn resolved_call(sites, returns, holds, m, call) = match call {
+  (site, callee, args) => (m.decl, site, callee, resolve_arg_ages(sites, returns, holds, m.params, args)),
+}
+
+fn resolve_arg_ages(sites, returns, holds, params, args) = match args {
+  [] => [],
+  [pair, ...more] => [resolve_arg_age(sites, returns, holds, params, pair)] ++ resolve_arg_ages(sites, returns, holds, params, more),
+}
+
+fn resolve_arg_age(sites, returns, holds, params, pair) = match pair {
+  (vs, hs) => (
+    age_of_targets(params, resolve_answers(sites, returns, holds, false, [], vs)),
+    age_of_targets(params, resolve_answers(sites, returns, holds, true, [], hs))
+  ),
+}
 
 // The age of what one argument reaches: what it is beyond the frame's
 // parameters, the parameters it may be, by position, and those it reaches
 // through their parts. Memory the frame allocated is none of them.
-fn age_of_targets(params, ts) = fold((WritesNothingOlder, [], []), add_age(params, ??, ??), ts)
+fn age_of_targets(params, ts) = age_of_targets_walk(params, ts, (WritesNothingOlder, [], []))
+
+fn age_of_targets_walk(params, ts: [StoreTarget], acc) = match ts {
+  [] => acc,
+  [t, ...more] => age_of_targets_walk(params, more, add_age(params, acc, t)),
+}
 
 fn add_age(params, age, t) = match age {
   (b, ps, pps) => match t {
-    TgOlder(_) | TgCapture(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_) => (beyond_join(b, WritesOlder), ps, pps),
+    TgOlder(_) | TgCapture(_) => (beyond_join(b, WritesOlder), ps, pps),
+    TgAnswer(_) | TgAnswerPart(_) => (beyond_join(b, WritesOlder), ps, pps),
+    TgStatic(_) => (beyond_join(b, WritesOlder), ps, pps),
     TgChain(_) | TgState(_) => (beyond_join(b, WritesState), ps, pps),
     TgParam(x, ReachValue) => (b, add_index(ps, handle_position(params, x)), pps),
     TgParam(x, ReachParts) => (b, add_index(ps, handle_position(params, x)), add_index(pps, handle_position(params, x))),
-    TgFresh => age,
+    TgFresh(_) => age,
   },
 }
 
@@ -12588,8 +13630,13 @@ fn deferred_site_note(entry) = match entry {
 }
 
 fn call_writes_older(claim, ages) = match claim {
-  Some(StoreClaim(g)) => writes_older_memory(g.beyond) || any(arg_written_older(ages, g.parts, ??), g.mutated),
+  Some(StoreClaim(g)) => writes_older_memory(g.beyond) || any_arg_written_older(ages, g.parts, g.mutated),
   None => true,
+}
+
+fn any_arg_written_older(ages, parts, mutated: [Int]) = match mutated {
+  [] => false,
+  [i, ...more] => arg_written_older(ages, parts, i) || any_arg_written_older(ages, parts, more),
 }
 
 fn arg_written_older(ages, parts, i) =
@@ -12605,13 +13652,18 @@ fn member_writes_late(decl) = match graph_store_claim_of(decl) {
 }
 
 fn settle_writes_rounds(deferred) =
-  if fold(false, settle_deferred, deferred) { settle_writes_rounds(deferred) } else { () }
+  if settle_deferred_walk(deferred, false) { settle_writes_rounds(deferred) } else { () }
+
+fn settle_deferred_walk(deferred, grew: Bool) = match deferred {
+  [] => grew,
+  [entry, ...more] => settle_deferred_walk(more, settle_deferred(grew, entry)),
+}
 
 fn settle_deferred(grew, entry) = match entry {
   (caller, _, callee, ages) => match graph_store_claim_of(caller) {
     Some(StoreClaim(c)) => {
       let next = callee_writes_through(c, graph_store_claim_of(callee), ages)
-      if len(next.mutated) == len(c.mutated) && len(next.parts) == len(c.parts) && next.beyond == c.beyond && len(next.applies) == len(c.applies) && next.opaque == c.opaque {
+      if len(next.mutated) == len(c.mutated) && len(next.parts) == len(c.parts) && next.beyond == c.beyond && len(next.applies) == len(c.applies) && next.opaque == c.opaque && same_puts(next.puts, c.puts) {
         grew
       } else {
         graph_store_claim_note(caller, StoreClaim(next))
@@ -12622,22 +13674,116 @@ fn settle_deferred(grew, entry) = match entry {
   },
 }
 
-// A deferred call's callee applies a parameter: the caller applies each of
-// its own parameters the argument may be, handing what the callee hands,
-// read as its own parameters where the callee named one of its own; an
-// argument that may be no parameter of the caller's is a function the
-// settlement cannot read, and the caller is opaque for it.
+// A deferred call's callee applies a parameter or puts into a parameter: the
+// caller inherits each parameter write, each parameter put (and when the
+// callee both puts into `i` and writes parts of `i`, the caller also writes
+// what was put into `i`), and each applied parameter.
 fn callee_writes_through(c, callee_claim, ages) = match callee_claim {
   Some(StoreClaim(g)) => {
-    let written = g.mutated |> fold(c, written_through(ages, g.parts, ??, ??))
+    let written = written_through_list(ages, g.parts, g.mutated, c)
+    let with_puts = puts_through_walk(ages, g.parts, g.puts, written)
     {
-      ...written,
-      applies: fold(c.applies, applies_through(ages, ??, ??), g.applies),
-      beyond: beyond_join(written.beyond, g.beyond),
-      opaque: c.opaque || g.opaque || any(applied_unseen(ages, ??), g.applies),
+      ...with_puts,
+      applies: applies_through_list(ages, g.applies, c.applies),
+      beyond: beyond_join(with_puts.beyond, g.beyond),
+      opaque: c.opaque || g.opaque || any_applied_unseen(ages, g.applies),
     }
   },
   None => {...c, beyond: WritesOlder},
+}
+
+fn written_through_list(ages, parts, mutated: [Int], acc) = match mutated {
+  [] => acc,
+  [i, ...more] => written_through_list(ages, parts, more, written_through(ages, parts, acc, i)),
+}
+
+fn applies_through_list(ages, entries, acc) = match entries {
+  [] => acc,
+  [entry, ...more] => applies_through_list(ages, more, applies_through(ages, acc, entry)),
+}
+
+fn any_applied_unseen(ages, entries) = match entries {
+  [] => false,
+  [entry, ...more] => applied_unseen(ages, entry) || any_applied_unseen(ages, more),
+}
+
+fn puts_through_walk(ages, parts, puts, acc) = match puts {
+  [] => acc,
+  [(i, reach, stored), ...more] => {
+    let resolved = stored_through(ages, stored)
+    let ps = written_params(ages, i, reach)
+    let pps = written_parted(ages, i, reach)
+    let next_puts =
+      merge_puts_whole_only(ps, pps, resolved, merge_puts_for(pps, ReachParts, resolved, acc.puts))
+    let acc1 = {...acc, puts: next_puts}
+    let acc2 = if index_in(parts, i) { stored_written_through(ages, acc1, stored) } else { acc1 }
+    puts_through_walk(ages, parts, more, acc2)
+  },
+}
+
+fn merge_puts_whole_only(ps: [Int], pps: [Int], r: Returns, acc) = match ps {
+  [] => acc,
+  [p, ...more] => merge_puts_whole_only(
+    more,
+    pps,
+    r,
+    if index_in(pps, p) { acc } else { merge_put(acc, p, ReachValue, r) }
+  ),
+}
+
+fn merge_puts_for(ps: [Int], reach: WriteReach, r: Returns, acc) = match ps {
+  [] => acc,
+  [p, ...more] => merge_puts_for(more, reach, r, merge_put(acc, p, reach, r)),
+}
+
+fn stored_through(ages, stored) = match stored {
+  ReturnsOlder => ReturnsOlder,
+  ReturnsFresh => ReturnsFresh,
+  ReturnsDeepFresh => ReturnsDeepFresh,
+  ReturnsStatic(ns) => ReturnsStatic(ns),
+  ReturnsParams(ws, fresh) => stored_slots_through(ages, ws, ReachValue, fresh_only_returns(fresh)),
+  ReturnsPartOf(ps, fresh) => stored_slots_through(ages, ps, ReachParts, fresh_only_returns(fresh)),
+  ReturnsMix(ws, ps, fresh) => stored_slots_through(
+    ages,
+    ps,
+    ReachParts,
+    stored_slots_through(ages, ws, ReachValue, fresh_only_returns(fresh))
+  ),
+}
+
+fn stored_slots_through(ages, idxs: [Int], reach: WriteReach, acc: Returns) = match idxs {
+  [] => acc,
+  [k, ...more] => {
+    let next = match arg_age(ages, k, reach) {
+      (b, ps, pps) => if writes_older_memory(b) {
+        ReturnsOlder
+      } else {
+        returns_join_r(acc, returns_of_parts(ps, pps, NoFresh) |> returns_settled)
+      },
+    }
+    stored_slots_through(ages, more, reach, next)
+  },
+}
+
+fn stored_written_through(ages, acc, stored) = match stored {
+  ReturnsFresh | ReturnsDeepFresh => acc,
+  ReturnsOlder | ReturnsStatic(_) => {...acc, beyond: beyond_join(acc.beyond, WritesOlder)},
+  ReturnsParams(ws, _) => written_slots_through(ages, ws, ReachValue, acc),
+  ReturnsPartOf(ps, _) => written_slots_through(ages, ps, ReachParts, acc),
+  ReturnsMix(ws, ps, _) => written_slots_through(ages, ps, ReachParts, written_slots_through(ages, ws, ReachValue, acc)),
+}
+
+fn written_slots_through(ages, idxs: [Int], reach: WriteReach, acc) = match idxs {
+  [] => acc,
+  [k, ...more] => {
+    let next = {
+      ...acc,
+      beyond: beyond_join(acc.beyond, written_beyond(ages, k, reach)),
+      mutated: union_indices(acc.mutated, written_params(ages, k, reach)),
+      parts: union_indices(acc.parts, written_parted(ages, k, reach)),
+    }
+    written_slots_through(ages, more, reach, next)
+  },
 }
 
 // One parameter the callee writes, joined into the caller's claim: what the
@@ -12793,63 +13939,149 @@ fn state_field_written_cells(sf) = match graph_binder_of(state_field_init(sf)) {
   None => [],
 }
 
+// Memoized visit state for one target/holds walk: absent (word 0), open while
+// on the active stack (cycle breaks to `[]`), or settled with its deduplicated
+// targets so shared DAG nodes resolve in O(1).
+type VisitEntry = VisitAbsent | VisitOpen | VisitDone([StoreTarget])
+
+type VisitState = VsFresh | VsActive | VsCached([StoreTarget])
+
+effect VisitMemo {
+  visit_enter(Int) -> VisitState
+  visit_leave(Int, [StoreTarget])
+}
+
+handler visit_memo with tbl = sp_empty() {
+  visit_enter(k) => match sp_get(tbl, k) {
+    VisitAbsent => resume(VsFresh) with tbl = sp_set(tbl, k, VisitOpen),
+    VisitOpen => resume(VsActive),
+    VisitDone(ts) => resume(VsCached(ts)),
+  },
+  visit_leave(k, ts) => resume() with tbl = sp_set(tbl, k, VisitDone(ts)),
+}
+
 // Which memory a store into the value at `h` reaches, read from the scope the
 // store stands in against the view's extent: the stops `stops_of` finds
 // (src/graph.mn), each read as the judgment's question asks. A let the view
 // owns is its value. A let it does not own predates the view at the depth it
 // was bound, and it is also its value, which may be older still. A tuple or
 // a record built here is its parts' memory, a part read off a value is the
-// value at that step (`part_targets`), a word is no memory, and a literal in
+// value at that step (`part_targets_in`), a word is no memory, and a literal in
 // the static data predates every extent. A list built here and a fresh
 // record are memory the extent allocated (`TgFresh`). A call is read by
-// `call_targets`.
-fn targets_of(h, scope, view) = stops_of(h) |> flat_map(target_of_stop(scope, view, ??))
+// `call_targets_in`.
+fn targets_of(h, scope, view) = targets_of_in(h, scope, view) ~> visit_memo
+
+fn targets_of_in(h, scope, view) = stops_targets(stops_of(h), scope, view, [])
+
+fn stops_targets(stops: [MemoryStop], scope, view, acc: [StoreTarget]) -> [StoreTarget] = match stops {
+  [] => acc,
+  [s, ...more] => stops_targets(more, scope, view, union_targets(acc, target_of_stop(scope, view, s))),
+}
+
+fn targets_of_nodes(nodes: [Int], scope, view, acc: [StoreTarget]) -> [StoreTarget] = match nodes {
+  [] => acc,
+  [n, ...more] => targets_of_nodes(more, scope, view, union_targets(acc, targets_of_in(n, scope, view))),
+}
+
+fn answer_holds_nodes(nodes: [Int], scope, view, acc: [StoreTarget]) -> [StoreTarget] = match nodes {
+  [] => acc,
+  [n, ...more] => answer_holds_nodes(more, scope, view, union_targets(acc, answer_holds_in(n, scope, view))),
+}
 
 // The same question of a binder itself: a state commit's, at the value's node.
 fn targets_of_binder(b, scope, view) =
-  stops_of_binder(b) |> flat_map(target_of_stop(scope, view, ??))
+  stops_targets(stops_of_binder(b), scope, view, []) ~> visit_memo
 
 fn target_of_stop(scope, view, stop) = match stop {
   StopLet(b) | StopConfig(b) => unfactored_targets(b, scope, view),
   StopParam(b) => param_targets(b, scope, view),
   StopState(b) => state_targets(b, scope, view),
-  // A part taken off a value is the value at that step (`part_targets`).
+  // A part taken off a value is the value at that step (`part_targets_in`).
   StopPart(b, whole) => match graph_binder_of(b) {
-    Some(PartFact(f)) => part_targets(whole, f.step, scope, view),
-    Some(ParamFact(_)) | Some(StateFact(_)) | None => part_fallback(whole, scope, view),
+    Some(PartFact(f)) => part_targets_in(whole, f.step, scope, view),
+    Some(ParamFact(_)) | Some(StateFact(_)) => part_fallback_in(whole, scope, view),
+    None => part_fallback_in(whole, scope, view),
   },
   // A reference to a declaration is its record: a nested fn's, minted where
   // the declaring scope holds it as a let (`ages_declared`); a module
   // function's, the module's own.
   StopDecl(_, d) => let_targets(d, scope, view),
-  StopCall(call, callee, args) => call_targets(call, callee, args, scope, view),
+  StopCall(call, callee, args) => call_targets_in(call, callee, args, scope, view),
   StopPerform(h, answered) => perform_targets(h, answered, scope, view),
-  // A list built here is memory the extent allocated, which a store can
-  // write; a tuple or a record built here is its parts' memory, since
-  // nothing stores into it.
-  StopProduct(n, parts) => if builds_list(n) { [TgFresh] } else { flat_map(targets_of(??, scope, view), parts) },
+  // A list built here is memory the extent allocated (carrying its node `n`
+  // so `alloc_holds` reads its elements and any later stores); a tuple or a
+  // record built here is its parts' memory, since nothing stores into it.
+  StopProduct(n, parts) => if builds_list(n) { [TgFresh(n)] } else { targets_of_nodes(parts, scope, view, []) },
   // A mint is memory of the frame that mints it, and a word is no memory.
-  StopAlloc(_) => [TgFresh],
+  StopAlloc(_) => [TgFresh(0)],
   StopWord(_) => [],
   StopStatic(n) => [TgStatic(n)],
   StopBeyond(_) => [TgOlder(0)],
-  StopPartOf(n, recv) => part_targets(recv, read_step_of(n, recv), scope, view),
+  StopPartOf(n, recv) => part_targets_in(recv, read_step_of(n, recv), scope, view),
 }
 
-// A part of a value's memory: a part of a parameter is a part, and a part of
-// state is state, a part of older memory older, and a part of a literal in
-// the static data is static too. A part of memory the extent allocated, or
-// of a capture, is whatever a store has put there, which may be memory older
-// than every arena open here.
-fn part_of_target(t) = match t {
-  TgStatic(n) => TgStatic(n),
-  TgParam(b, _) => TgParam(b, ReachParts),
-  TgState(b) => TgState(b),
-  TgCapture(_) | TgFresh => TgOlder(0),
-  TgOlder(d) => TgOlder(d),
-  TgChain(d) => TgChain(d),
-  TgAnswer(s) => TgAnswerPart(s),
-  TgAnswerPart(s) => TgAnswerPart(s),
+// What an allocation `alloc_h` holds: its initial literal elements or callee
+// `holds`, plus every value or part source stored into it in `alloc_contents`.
+// Anonymous fresh (`0`) reads as older; a cycle breaks via `visit_memo`.
+fn alloc_holds(alloc_h, scope, view) = if alloc_h == 0 {
+  [TgOlder(0)]
+} else {
+  match visit_enter(alloc_h * 4 + 2) {
+    VsActive => [],
+    VsCached(ts) => ts,
+    VsFresh => {
+      let base = match graph_node_body(alloc_h) {
+        NExpr(MakeListExpr(parts)) => targets_of_nodes(parts, scope, view, []),
+        NExpr(CallExpr(callee, args)) => call_initial_holds(alloc_h, callee, args, scope, view),
+        NExpr(PipeExpr(PForward, _, _)) => match pipe_application(alloc_h) {
+          Some((callee, args)) => call_initial_holds(alloc_h, callee, args, scope, view),
+          None => [TgOlder(0)],
+        },
+        NExpr(BinOpExpr(BConcat, l, r)) => call_initial_holds(alloc_h, alloc_h, [l, r], scope, view),
+        NExpr(_) | NStmt(_) => [TgOlder(0)],
+        NPat(_) | NHole(_) => [TgOlder(0)],
+        NModule(_) | NLink(_) => [TgOlder(0)],
+        NTypeAnn(_) | NName(_) => [TgOlder(0)],
+        NRow(_) | NParam(_) => [TgOlder(0)],
+      }
+      let ts = union_targets(base, stored_contents_targets(alloc_h, scope, view))
+      visit_leave(alloc_h * 4 + 2, ts)
+      ts
+    },
+  }
+}
+
+fn stored_contents_targets(alloc_h, scope, view) = if alloc_h <= 0 {
+  []
+} else {
+  match graph_alloc_contents_of(alloc_h) {
+    None => [],
+    Some(ContentsOf(vals, part_srcs, anon_fresh, opaque)) => if opaque {
+      [TgOlder(0)]
+    } else {
+      let t1 = targets_of_nodes(vals, scope, view, [])
+      let t2 = answer_holds_nodes(part_srcs, scope, view, t1)
+      union_targets(t2, fresh_holds_at(alloc_h, anon_fresh))
+    },
+  }
+}
+
+// A part of a value's memory: a part of a parameter is a part, a part of
+// state is state, a part of older memory older, a part of a literal in the
+// static data static, and a part of a known allocation `TgFresh(n)` reads its
+// stored contents (`alloc_holds`); anonymous fresh (`0`) and captures read as
+// older memory.
+fn part_of_target_in(scope, view, t) = match t {
+  TgStatic(n) => [TgStatic(n)],
+  TgParam(b, _) => [TgParam(b, ReachParts)],
+  TgState(b) => [TgState(b)],
+  TgCapture(_) => [TgOlder(0)],
+  TgFresh(alloc_h) => alloc_holds(alloc_h, scope, view),
+  TgOlder(d) => [TgOlder(d)],
+  TgChain(d) => [TgChain(d)],
+  TgAnswer(s) => [TgAnswerPart(s)],
+  TgAnswerPart(s) => [TgAnswerPart(s)],
 }
 
 // Whether a product node builds a list, whose slots a store can write.
@@ -12859,66 +14091,81 @@ fn builds_list(n) = match graph_node_body(n) {
   | NRow(_) | NParam(_) => false,
 }
 
-// A part read off a value is the value stored at that step, as old as the
-// memory that holds it, read for each stop of the whole: a record, a tuple
-// or a constructor built right here hands the value its construction holds
-// at the step; a let the view owns is read the same way through its value,
-// and a let the view does not own is older at the depth it was bound, since
-// its memory was allocated before the extent opened (a record bound before
-// an arena and written through its field inside it lost the young value at
-// the exit, 2026-11-05), and is also what its construction holds at the
-// step, which may be older still; any other stop's part is a part of that
-// stop's memory: a part of a parameter is the caller's, a part of state is
-// state, a part of fresh or older memory is older, since fresh memory holds
-// what was stored into it.
-fn part_targets(whole, step, scope, view) =
-  stops_of(whole) |> flat_map(stop_part_targets(step, scope, view, ??))
+fn part_targets_in(whole, step, scope, view) =
+  stops_part_targets(stops_of(whole), step, scope, view, [])
 
-fn stop_part_targets(step, scope, view, stop) = match stop {
-  StopProduct(n, _) => match construction_part_of_part(n, step) {
-    Some(v) => targets_of(v, scope, view),
-    None => part_fallback_of_stop(scope, view, stop),
+fn stops_part_targets(stops: [MemoryStop], step, scope, view, acc: [StoreTarget]) -> [StoreTarget] = match stops {
+  [] => acc,
+  [s, ...more] => stops_part_targets(
+    more,
+    step,
+    scope,
+    view,
+    union_targets(acc, stop_part_targets_in(step, scope, view, s))
+  ),
+}
+
+fn stop_part_targets_in(step, scope, view, stop) = match stop {
+  StopProduct(n, _) => if builds_list(n) {
+    match step {
+      PartElem => alloc_holds(n, scope, view),
+      PartField(_) | PartIndex(_) => part_fallback_of_stop_in(scope, view, stop),
+      PartCtor(_, _) | PartRest => part_fallback_of_stop_in(scope, view, stop),
+      PartTypeArg(_) => part_fallback_of_stop_in(scope, view, stop),
+    }
+  } else {
+    match construction_part_of_part(n, step) {
+      Some(v) => targets_of_in(v, scope, view),
+      None => part_fallback_of_stop_in(scope, view, stop),
+    }
   },
   // A constructor's record built here holds the argument at the position
   // the step names, and none at another constructor's: the arm cannot match
   // it, so the part holds nothing.
-  StopCall(_, callee, args) => match step {
+  StopCall(call, callee, args) => match step {
     PartCtor(name, i) => if ref_is_constructor(callee) {
       if named_reference(callee, name) {
-        if 0 <= i && i < len(args) { targets_of(list_index(args, i), scope, view) } else { [TgOlder(0)] }
+        if 0 <= i && i < len(args) { targets_of_in(list_index(args, i), scope, view) } else { [TgOlder(0)] }
       } else {
         []
       }
     } else {
-      part_fallback_of_stop(scope, view, stop)
+      call_holds_in(call, callee, args, scope, view)
     },
-    PartField(_) | PartIndex(_) | PartElem | PartRest | PartTypeArg(_) => part_fallback_of_stop(scope, view, stop),
+    PartField(_) | PartIndex(_) => call_holds_in(call, callee, args, scope, view),
+    PartElem | PartRest => call_holds_in(call, callee, args, scope, view),
+    PartTypeArg(_) => call_holds_in(call, callee, args, scope, view),
   },
-  StopLet(b) => let_part_targets(b, step, scope, view),
-  StopConfig(_) | StopParam(_) | StopState(_) | StopPart(_, _) | StopDecl(_, _) | StopPerform(_, _)
-  | StopAlloc(_) | StopStatic(_) | StopWord(_) | StopPartOf(_, _) | StopBeyond(_) => part_fallback_of_stop(scope, view, stop),
+  StopLet(b) => let_part_targets_in(b, step, scope, view),
+  StopWord(_) => [],
+  StopPerform(h, _) => if op_never_returns(performed_op(h)) { [] } else { part_fallback_of_stop_in(scope, view, stop) },
+  StopConfig(_) | StopParam(_) => part_fallback_of_stop_in(scope, view, stop),
+  StopState(_) | StopPart(_, _) => part_fallback_of_stop_in(scope, view, stop),
+  StopDecl(_, _) | StopAlloc(_) => part_fallback_of_stop_in(scope, view, stop),
+  StopStatic(_) | StopPartOf(_, _) => part_fallback_of_stop_in(scope, view, stop),
+  StopBeyond(_) => part_fallback_of_stop_in(scope, view, stop),
 }
 
 // A let's part: its value's where the view owns the let, else older at the
 // depth the let was bound and its value's too, which may be older still. A
 // let this scope did not bind is read as the let's own targets are, as a
 // part of them.
-fn let_part_targets(b, step, scope, view) = match scope {
+fn let_part_targets_in(b, step, scope, view) = match scope {
   AgeScope(r) => match find(let_at(b, ??), r.lets) {
     Some((_, d)) => if view_owns_let(view, b, d, len(r.arenas)) {
-      part_targets(b, step, scope, view)
+      part_targets_in(b, step, scope, view)
     } else {
-      [TgOlder(d)] ++ part_targets(b, step, scope, view)
+      [TgOlder(d)] ++ part_targets_in(b, step, scope, view)
     },
-    None => part_of_targets(let_targets(b, scope, view)),
+    None => part_of_targets_in(scope, view, let_targets(b, scope, view)),
   },
 }
 
 // The node a construction built at `n` holds at the step: a record's field
 // by name, an update's field where it names it, a tuple's position. None
 // where the construction holds no node there that this reading can name: an
-// update's other fields are its base's, and a list's elements are whatever a
-// store put there.
+// update's other fields are its base's, and a list's elements are read via
+// `alloc_holds`.
 fn construction_part_of_part(n, step) = match graph_node_body(n) {
   NExpr(MakeRecordExpr(fields)) | NExpr(NamedRecordExpr(_, fields))
   | NExpr(RecordUpdateExpr(_, fields)) => match field_part(fields, step) {
@@ -12933,72 +14180,86 @@ fn construction_part_of_part(n, step) = match graph_node_body(n) {
   | NRow(_) | NParam(_) => None,
 }
 
-// A part of a whole whose construction is out of sight, read stop by stop:
-// each tail of a join and each answering arm of an install answers for
-// itself, so a fresh tail's part is older memory and a parameter tail's part
-// is a part. A whole with no stops, a match with no arms, is no value and
-// has no part.
-fn part_fallback(whole, scope, view) =
-  stops_of(whole) |> flat_map(part_fallback_of_stop(scope, view, ??))
+// A part of a whole whose construction is out of sight, read stop by stop.
+fn part_fallback_in(whole, scope, view) = stops_part_fallback(stops_of(whole), scope, view, [])
+
+fn stops_part_fallback(stops: [MemoryStop], scope, view, acc: [StoreTarget]) -> [StoreTarget] = match stops {
+  [] => acc,
+  [s, ...more] => stops_part_fallback(more, scope, view, union_targets(acc, part_fallback_of_stop_in(scope, view, s))),
+}
 
 // A part of one stop of such a whole: a part of a call's answer is what the
-// callee's claim says its answer holds (`call_holds`), and any other stop's
-// part is a part of that stop's memory.
-fn part_fallback_of_stop(scope, view, stop) = match stop {
-  StopCall(call, callee, args) => call_holds(call, callee, args, scope, view),
-  StopLet(_) | StopConfig(_) | StopParam(_) | StopState(_) | StopPart(_, _) | StopDecl(_, _)
-  | StopPerform(_, _) | StopProduct(_, _) | StopAlloc(_) | StopStatic(_) | StopWord(_)
-  | StopPartOf(_, _) | StopBeyond(_) => part_of_targets(target_of_stop(scope, view, stop)),
+// callee's claim says its answer holds plus `alloc_contents` (`call_holds_in`),
+// a word or a non-returning perform has no parts, and any other stop's part is
+// a part of that stop's memory.
+fn part_fallback_of_stop_in(scope, view, stop) = match stop {
+  StopCall(call, callee, args) => call_holds_in(call, callee, args, scope, view),
+  StopWord(_) => [],
+  StopPerform(h, _) => if op_never_returns(performed_op(h)) {
+    []
+  } else {
+    part_of_targets_in(scope, view, target_of_stop(scope, view, stop))
+  },
+  StopLet(_) | StopConfig(_) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
+  StopParam(_) | StopState(_) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
+  StopPart(_, _) | StopDecl(_, _) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
+  StopProduct(_, _) | StopAlloc(_) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
+  StopStatic(_) | StopPartOf(_, _) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
+  StopBeyond(_) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
 }
 
 // What a store into a part of the value at `h` reaches, read off each stop
 // of the value: what the function's claim says its answer holds. A record or
-// a tuple built here holds its parts, each a whole; a list built here holds
-// whatever a store puts into it later, which is older memory; a call holds
-// what its callee's answer holds; a let holds what its value holds; a word
-// holds nothing; and any other stop's part is a part of that stop's memory.
-fn answer_holds(h, scope, view) = stops_of(h) |> flat_map(stop_holds(scope, view, ??))
+// a tuple built here holds its parts; a list built here holds its elements
+// plus whatever stores placed in `alloc_contents`; a call holds what its
+// callee's answer holds plus `alloc_contents`; a let holds what its value
+// holds; a word or non-returning perform holds nothing; and any other stop's
+// part is a part of that stop's memory.
+fn answer_holds(h, scope, view) = answer_holds_in(h, scope, view) ~> visit_memo
 
-fn stop_holds(scope, view, stop) = match stop {
-  StopProduct(n, parts) => if builds_list(n) {
-    part_fallback_of_stop(scope, view, stop)
-  } else {
-    flat_map(targets_of(??, scope, view), parts)
-  },
-  StopCall(call, callee, args) => call_holds(call, callee, args, scope, view),
-  StopLet(b) => let_holds(b, scope, view),
-  StopWord(_) => [],
-  StopConfig(_) | StopParam(_) | StopState(_) | StopPart(_, _) | StopDecl(_, _) | StopPerform(_, _)
-  | StopAlloc(_) | StopStatic(_) | StopPartOf(_, _) | StopBeyond(_) => part_fallback_of_stop(scope, view, stop),
+fn answer_holds_in(h, scope, view) = stops_holds(stops_of(h), scope, view, [])
+
+fn stops_holds(stops: [MemoryStop], scope, view, acc: [StoreTarget]) -> [StoreTarget] = match stops {
+  [] => acc,
+  [s, ...more] => stops_holds(more, scope, view, union_targets(acc, stop_holds_in(scope, view, s))),
 }
 
-// What a let's value holds, as `let_part_targets` reads a let: its value's
+fn stop_holds_in(scope, view, stop) = match stop {
+  StopProduct(n, parts) => if builds_list(n) { alloc_holds(n, scope, view) } else { targets_of_nodes(parts, scope, view, []) },
+  StopCall(call, callee, args) => call_holds_in(call, callee, args, scope, view),
+  StopLet(b) => let_holds_in(b, scope, view),
+  StopWord(_) => [],
+  StopPerform(h, _) => if op_never_returns(performed_op(h)) { [] } else { part_fallback_of_stop_in(scope, view, stop) },
+  StopConfig(_) | StopParam(_) => part_fallback_of_stop_in(scope, view, stop),
+  StopState(_) | StopPart(_, _) => part_fallback_of_stop_in(scope, view, stop),
+  StopDecl(_, _) | StopAlloc(_) => part_fallback_of_stop_in(scope, view, stop),
+  StopStatic(_) | StopPartOf(_, _) => part_fallback_of_stop_in(scope, view, stop),
+  StopBeyond(_) => part_fallback_of_stop_in(scope, view, stop),
+}
+
+// What a let's value holds, as `let_part_targets_in` reads a let: its value's
 // where the view owns the let, else older at the depth the let was bound and
 // its value's too. A let this scope did not bind holds a part of the let's
 // own targets.
-fn let_holds(b, scope, view) = match scope {
+fn let_holds_in(b, scope, view) = match scope {
   AgeScope(r) => match find(let_at(b, ??), r.lets) {
     Some((_, d)) => if view_owns_let(view, b, d, len(r.arenas)) {
-      answer_holds(b, scope, view)
+      answer_holds_in(b, scope, view)
     } else {
-      [TgOlder(d)] ++ answer_holds(b, scope, view)
+      [TgOlder(d)] ++ answer_holds_in(b, scope, view)
     },
-    None => part_of_targets(let_targets(b, scope, view)),
+    None => part_of_targets_in(scope, view, let_targets(b, scope, view)),
   },
 }
 
-// The parts of what a value's targets name, target by target: fresh memory's
-// parts are what was stored into it, so they are older. A value with no
-// target at all is read the same way, as older.
-fn part_of_targets(ts) = if len(ts) == 0 { [TgOlder(0)] } else { map(part_of_target, ts) }
+// The parts of what a value's targets name, target by target. A value with no
+// target at all is read as older.
+fn part_of_targets_in(scope, view, ts) =
+  if len(ts) == 0 { [TgOlder(0)] } else { parts_of_targets_walk(scope, view, ts, []) }
 
-// The step a read node takes off its receiver: a field by name, an index a
-// list's element or, over a tuple with a literal index, that position.
-fn read_step_of(n, recv) = match graph_node_body(n) {
-  NExpr(FieldExpr(_, fname)) => PartField(fname),
-  NExpr(IndexExpr(_, idx)) => index_step(recv, idx),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => PartElem,
+fn parts_of_targets_walk(scope, view, ts: [StoreTarget], acc: [StoreTarget]) -> [StoreTarget] = match ts {
+  [] => acc,
+  [t, ...more] => parts_of_targets_walk(scope, view, more, union_targets(acc, part_of_target_in(scope, view, t))),
 }
 
 // An op's answer: where the install that answers it stands in this
@@ -13086,8 +14347,10 @@ fn provider_arm_targets(h, view, d) = match graph_node_body(d) {
 // no target, so it adds nothing.
 fn arm_target_unseen(t) = match t {
   TgState(_) | TgChain(_) => [TgChain(0)],
-  TgParam(_, _) | TgCapture(_) | TgOlder(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_) => [TgOlder(0)],
-  TgFresh => [TgFresh],
+  TgParam(_, _) | TgCapture(_) => [TgOlder(0)],
+  TgOlder(_) | TgAnswer(_) => [TgOlder(0)],
+  TgAnswerPart(_) | TgStatic(_) => [TgOlder(0)],
+  TgFresh(_) => [TgFresh(0)],
 }
 
 // The handler declaration an install names, as the scope kind its arms were
@@ -13135,10 +14398,12 @@ fn install_handler_stmt(install) = match graph_node_body(install) {
 fn arm_target_in_caller(install, arm_scope, scope, view, t) = match t {
   TgState(b) => state_field_targets(install, [], b, arm_scope, scope, view),
   TgParam(c, ReachValue) => config_targets(install, c, scope, view),
-  TgParam(c, ReachParts) => map(part_of_target, config_targets(install, c, scope, view)),
-  TgCapture(_) | TgOlder(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_) => [TgOlder(0)],
+  TgParam(c, ReachParts) => flat_map(part_of_target_in(scope, view, ??), config_targets(install, c, scope, view)),
+  TgCapture(_) | TgOlder(_) => [TgOlder(0)],
+  TgAnswer(_) | TgAnswerPart(_) => [TgOlder(0)],
+  TgStatic(_) => [TgOlder(0)],
   TgChain(d) => [TgChain(d)],
-  TgFresh => [TgFresh],
+  TgFresh(_) => [TgFresh(0)],
 }
 
 // A state field `b`, named by its init, to the scope the install stands in:
@@ -13174,8 +14439,10 @@ fn state_field_targets(install, seen, b, arm_scope, scope, view) = match install
 // `arm_target_in_caller` carries an arm's target.
 fn init_target_in_caller(install, seen, arm_scope, scope, view, t) = match t {
   TgState(c) => state_field_targets(install, seen, c, arm_scope, scope, view),
-  TgParam(_, _) | TgCapture(_) | TgOlder(_) | TgChain(_) | TgAnswer(_) | TgAnswerPart(_)
-  | TgStatic(_) | TgFresh => arm_target_in_caller(install, arm_scope, scope, view, t),
+  TgParam(_, _) | TgCapture(_) => arm_target_in_caller(install, arm_scope, scope, view, t),
+  TgOlder(_) | TgChain(_) => arm_target_in_caller(install, arm_scope, scope, view, t),
+  TgAnswer(_) | TgAnswerPart(_) => arm_target_in_caller(install, arm_scope, scope, view, t),
+  TgStatic(_) | TgFresh(_) => arm_target_in_caller(install, arm_scope, scope, view, t),
 }
 
 // The argument an install hands the config parameter `c`, by its position
@@ -13184,7 +14451,7 @@ fn init_target_in_caller(install, seen, arm_scope, scope, view, t) = match t {
 fn config_targets(install, c, scope, view) = match graph_node_body(install) {
   NExpr(PipeExpr(PTee, _, right)) => match graph_node_body(right) {
     NExpr(CallExpr(_, args)) => match install_handler_stmt(install) {
-      Some(HandlerDeclStmt(_, _, config, _, _, _)) => arg_targets(args, scope, view, handle_position(config, c)),
+      Some(HandlerDeclStmt(_, _, config, _, _, _)) => arg_targets_in(args, scope, view, handle_position(config, c)),
       Some(_) | None => [TgOlder(0)],
     },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -13275,9 +14542,9 @@ fn let_targets(b, scope, view) = match scope {
   AgeScope(r) => match find(let_at(b, ??), r.lets) {
     Some(found) => match found {
       (_, d) => if view_owns_let(view, b, d, len(r.arenas)) {
-        targets_of(b, scope, view)
+        targets_of_in(b, scope, view)
       } else {
-        [TgOlder(d)] ++ targets_of(b, scope, view)
+        [TgOlder(d)] ++ targets_of_in(b, scope, view)
       },
     },
     None => match r.kind {
@@ -13291,25 +14558,21 @@ fn let_at(b, entry) = match entry {
   (h, _) => h == b,
 }
 
-// A call's result: `alloc`'s is fresh by what the op is; a constructor's
-// record is fresh and holds its arguments, as a product built here is its
-// parts'; a declared function's is what its claim says of what it returns
-// (`Returns`), a part of an argument read as `part_of_targets` reads one; and
-// any other's is older than the call. An address op never reaches here: the
-// walk reads its answer as its first argument's (`stops_of`, src/graph.mn).
-// A call into a member of the group being judged answers what the member
-// will say, read when the group ends (`settle_unit_writes`).
-fn call_targets(call, callee, args, scope, view) = match graph_node_body(callee) {
+// A call's result: `alloc`'s is fresh at `call`; a constructor's record is
+// fresh and holds its arguments; a declared function's is what its claim says
+// of what it returns (`Returns`), a part of an argument read via
+// `arg_holds_in`; and any other's is older than the call.
+fn call_targets_in(call, callee, args, scope, view) = match graph_node_body(callee) {
   NExpr(VarRef(cname)) => match binder_read_by(callee) {
     Some(_) => [TgOlder(0)],
     None => if answers_when_group_ends(callee) {
       [TgAnswer(call)]
     } else if cname == "alloc" {
-      [TgFresh]
+      [TgFresh(call)]
     } else if ref_is_constructor(callee) {
-      range(0, len(args)) |> flat_map(arg_targets(args, scope, view, ??))
+      range(0, len(args)) |> flat_map(arg_targets_in(args, scope, view, ??))
     } else {
-      claimed_targets(callee, args, scope, view)
+      claimed_targets_in(call, callee, args, scope, view)
     },
   },
   // A join is the call of the primitive its node is linked to, read by that
@@ -13317,7 +14580,7 @@ fn call_targets(call, callee, args, scope, view) = match graph_node_body(callee)
   NExpr(BinOpExpr(BConcat, _, _)) => if answers_when_group_ends(callee) {
     [TgOlder(0)]
   } else {
-    claimed_targets(callee, args, scope, view)
+    claimed_targets_in(call, callee, args, scope, view)
   },
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => [TgOlder(0)],
@@ -13325,52 +14588,85 @@ fn call_targets(call, callee, args, scope, view) = match graph_node_body(callee)
 
 // What a call of a declared function answers, read off its claim against the
 // arguments the call hands it.
-fn claimed_targets(callee, args, scope, view) = match callee_summary(callee) {
+fn claimed_targets_in(call, callee, args, scope, view) = match callee_summary(callee) {
   Some(StoreClaim(s)) => match s.returns {
-    ReturnsParams(idxs, fresh) => flat_map(arg_targets(args, scope, view, ??), idxs) ++ fresh_targets(fresh),
-    ReturnsPartOf(idxs, fresh) => (idxs |> flat_map(arg_targets(args, scope, view, ??)) |> part_of_targets) ++ fresh_targets(fresh),
-    ReturnsStatic(ns) => map(TgStatic, ns),
-    ReturnsFresh => [TgFresh],
+    ReturnsParams(idxs, fresh) => union_targets(arg_targets_list(args, scope, view, idxs, []), fresh_target_at(call, fresh)),
+    ReturnsPartOf(idxs, fresh) => union_targets(arg_holds_list(args, scope, view, idxs, []), fresh_target_at(call, fresh)),
+    ReturnsMix(ws, ps, fresh) => union_targets(
+      arg_holds_list(args, scope, view, ps, arg_targets_list(args, scope, view, ws, [])),
+      fresh_target_at(call, fresh)
+    ),
+    ReturnsStatic(ns) => static_targets(ns),
+    ReturnsFresh | ReturnsDeepFresh => [TgFresh(call)],
     ReturnsOlder => [TgOlder(0)],
   },
   None => [TgOlder(0)],
 }
 
-// What a part of a call's answer may be: a constructor's record holds its
-// arguments, each a whole; a member of the group being judged holds what its
-// claim will say once the group ends; alloc's memory holds whatever a store
-// put there, which is older; a declared function's answer holds what its
-// claim's holds name, read against the arguments; anything else is older.
-fn call_holds(call, callee, args, scope, view) = match graph_node_body(callee) {
+fn arg_targets_list(args, scope, view, idxs: [Int], acc: [StoreTarget]) -> [StoreTarget] = match idxs {
+  [] => acc,
+  [i, ...more] => arg_targets_list(args, scope, view, more, union_targets(acc, arg_targets_in(args, scope, view, i))),
+}
+
+fn arg_holds_list(args, scope, view, idxs: [Int], acc: [StoreTarget]) -> [StoreTarget] = match idxs {
+  [] => acc,
+  [i, ...more] => arg_holds_list(args, scope, view, more, union_targets(acc, arg_holds_in(args, scope, view, i))),
+}
+
+// What a call's allocation initially holds before any local stores into `call`
+// (for `alloc`, nothing; for a constructor, its arguments; for a declared
+// function, its claim's `holds`).
+fn call_initial_holds(call, callee, args, scope, view) = match graph_node_body(callee) {
   NExpr(VarRef(cname)) => match binder_read_by(callee) {
     Some(_) => [TgOlder(0)],
     None => if answers_when_group_ends(callee) {
       [TgAnswerPart(call)]
     } else if cname == "alloc" {
-      [TgOlder(0)]
+      []
     } else if ref_is_constructor(callee) {
-      range(0, len(args)) |> flat_map(arg_targets(args, scope, view, ??))
+      range(0, len(args)) |> flat_map(arg_targets_in(args, scope, view, ??))
     } else {
-      claimed_holds(callee, args, scope, view)
+      claimed_holds_in(call, callee, args, scope, view)
     },
   },
   NExpr(BinOpExpr(BConcat, _, _)) => if answers_when_group_ends(callee) {
     [TgOlder(0)]
   } else {
-    claimed_holds(callee, args, scope, view)
+    claimed_holds_in(call, callee, args, scope, view)
   },
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => [TgOlder(0)],
 }
 
+// What a part of a call's answer may be: what the call initially holds plus
+// any values stored into `call`'s allocation in `alloc_contents`, memoized on
+// `call` so self-referential stores and DAGs resolve in O(V + E).
+fn call_holds_in(call, callee, args, scope, view) = match visit_enter(call * 4 + 2) {
+  VsActive => [],
+  VsCached(ts) => ts,
+  VsFresh => {
+    let ts =
+      dedup_targets(call_initial_holds(call, callee, args, scope, view) ++ stored_contents_targets(call, scope, view))
+    visit_leave(call * 4 + 2, ts)
+    ts
+  },
+}
+
 // What a part of a declared function's answer may be, read off its claim
-// against the arguments the call hands it.
-fn claimed_holds(callee, args, scope, view) = match callee_summary(callee) {
+// against the arguments the call hands it. Fresh allocations held by the call's
+// answer ride `call`'s own allocation handle so later stores into them stay
+// visible in `alloc_contents`.
+fn claimed_holds_in(call, callee, args, scope, view) = match callee_summary(callee) {
   Some(StoreClaim(s)) => match s.holds {
-    ReturnsFresh => [TgFresh],
-    ReturnsParams(idxs, fresh) => (idxs |> flat_map(arg_targets(args, scope, view, ??))) ++ fresh_targets(fresh),
-    ReturnsPartOf(idxs, fresh) => (idxs |> flat_map(arg_targets(args, scope, view, ??)) |> map(part_of_target)) ++ fresh_targets(fresh),
-    ReturnsStatic(ns) => map(TgStatic, ns),
+    ReturnsDeepFresh => [TgFresh(call)],
+    ReturnsFresh => [TgFresh(0)],
+    ReturnsParams(idxs, fresh) => union_targets(arg_targets_list(args, scope, view, idxs, []), fresh_holds_at(call, fresh)),
+    ReturnsPartOf(idxs, fresh) => union_targets(arg_holds_list(args, scope, view, idxs, []), fresh_holds_at(call, fresh)),
+    ReturnsMix(ws, ps, fresh) => union_targets(
+      arg_holds_list(args, scope, view, ps, arg_targets_list(args, scope, view, ws, [])),
+      fresh_holds_at(call, fresh)
+    ),
+    ReturnsStatic(ns) => static_targets(ns),
     ReturnsOlder => [TgOlder(0)],
   },
   None => [TgOlder(0)],
@@ -13391,12 +14687,26 @@ fn answers_when_group_ends(callee) = match ages_top() {
   None => false,
 }
 
-fn arg_targets(args, scope, view, i) = if i >= 0 && i < len(args) {
+fn arg_targets_in(args, scope, view, i) = if i >= 0 && i < len(args) {
   let ah = list_index(args, i)
   match graph_node_body(ah) {
     NExpr(LabeledArg(_, _)) => [TgOlder(0)],
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => targets_of(ah, scope, view),
+    | NRow(_) | NParam(_) => targets_of_in(ah, scope, view),
+  }
+} else {
+  [TgOlder(0)]
+}
+
+fn arg_holds_in(args, scope, view, i) = if i >= 0 && i < len(args) {
+  let ah = list_index(args, i)
+  match graph_node_body(ah) {
+    NExpr(LabeledArg(_, _)) => [TgOlder(0)],
+    NExpr(_) | NStmt(_) => holds_expand_in(scope, view, answer_holds_in(ah, scope, view)),
+    NPat(_) | NHole(_) => holds_expand_in(scope, view, answer_holds_in(ah, scope, view)),
+    NModule(_) | NLink(_) => holds_expand_in(scope, view, answer_holds_in(ah, scope, view)),
+    NTypeAnn(_) | NName(_) => holds_expand_in(scope, view, answer_holds_in(ah, scope, view)),
+    NRow(_) | NParam(_) => holds_expand_in(scope, view, answer_holds_in(ah, scope, view)),
   }
 } else {
   [TgOlder(0)]
@@ -13404,18 +14714,34 @@ fn arg_targets(args, scope, view, i) = if i >= 0 && i < len(args) {
 
 // A call into a declared function asks every parameter the function stores
 // into of the argument that fills it: for an arena, the parameters it stores
-// cells into; for the write, the parameters it writes. A raw store asks of
-// the address it writes.
+// cells into; for the write, the parameters it writes. A raw store records
+// what it puts into the address first, then asks of the address it writes.
 fn ages_call(site, callee_h, arg_handles) = match raw_store_target(callee_h) {
-  RsAt(i) => mutation_transport(site, arg_handles, i),
-  RsAll => ages_mutate_older(site),
+  RsAt(i) => {
+    ages_put_raw(callee_h, i, arg_handles)
+    mutation_transport(site, arg_handles, i)
+  },
+  RsAll => {
+    mark_args_opaque(arg_handles)
+    ages_mutate_older(site)
+  },
   RsNone => {
+    if callee_is_op(callee_h) && op_may_write(callee_h) { mark_args_opaque(arg_handles) } else { () }
     match callee_summary(callee_h) {
       Some(StoreClaim(s)) => each(ages_transport(site, arg_handles, s.parts, ??), s.stores),
       None => (),
     }
     ages_mutation_call(site, callee_h, arg_handles)
   },
+}
+
+fn op_may_write(callee_h) = match graph_ref_decl(callee_h) {
+  Some(d) => match graph_published(d) {
+    Some((_, _, EffectOpScheme(_, providers, _))) => any(arms_write, providers),
+    Some(_) => false,
+    None => false,
+  },
+  None => false,
 }
 
 fn ages_transport(site, args, parts, entry) = match entry {

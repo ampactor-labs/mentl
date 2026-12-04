@@ -1,0 +1,36 @@
+// expect: 12
+// Fresh lists whose slots hold only fresh rows keep their allocation identity
+// through the store-contents column and parameter puts: mutating an element of
+// a fresh grid literal, a `make_list` filled directly or through a helper, a
+// grid returned by a helper, or a list built by `push` is construction, not
+// `Mutate`.
+fn put_row(g, i, row) = list_set(g, i, row)
+
+fn bump_first(g, v) = {
+  let _ = list_set(g[0], 0, v)
+  g[0][0]
+}
+
+fn make_grid(v) = {
+  let g = make_list(1)
+  let r = make_list(1)
+  let _ = list_set(r, 0, v)
+  let _ = put_row(g, 0, r)
+  g
+}
+
+fn work() with !Mutate = {
+  let lit = [[1, 2], [3, 4]]
+  let a = bump_first(lit, 2)
+  let direct = make_list(1)
+  let r1 = make_list(1)
+  let _ = list_set(direct, 0, r1)
+  let b = bump_first(direct, 3)
+  let via_helper = make_grid(0)
+  let c = bump_first(via_helper, 4)
+  let pushed = push([], make_list(1))
+  let d = bump_first(pushed, 3)
+  a + b + c + d
+}
+
+fn main() = work()

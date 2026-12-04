@@ -1639,7 +1639,10 @@ fn row_names_trap(row) = match row {
 // lowering and the emit read which form to write: the bare instruction or
 // the unchecked read where the claim held, the form that checks it and stops
 // saying so where it stayed open.
-fn claim_open_at(h) = any(row_names_trap, graph_rows_at(h))
+fn claim_open_at(h) = match graph_rows_at(h) {
+  None => false,
+  Some(r) => row_names_trap(r),
+}
 
 // What a build does with a claim the judgment proved. A trusted build leaves
 // the check out, as the proof allows. A witness build keeps the check, so a

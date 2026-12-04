@@ -7,8 +7,9 @@ $ mentl query tests/micros/mn-claim-through-parts.mn claim of fill
     beyond: no
     opaque: no
     applies: none
-    returns: part of parameters 0
-    holds: part of parameters 0
+    returns: parameters 1 or part of parameters 0
+    holds: parameters 1 or part of parameters 0
+    puts: parameter 0 (parts: parameters 1)
     stores: parameter 0 (1 cell(s))
     returned: 0 node(s)
 $ mentl query tests/micros/mn-claim-through-parts.mn claim of first_of
@@ -22,6 +23,7 @@ $ mentl query tests/micros/mn-claim-through-parts.mn claim of first_of
     applies: none
     returns: part of parameters 0
     holds: part of parameters 0
+    puts: none
     stores: none
     returned: 0 node(s)
 $ mentl query tests/micros/mn-claim-through-parts.mn claim of either
@@ -34,7 +36,8 @@ $ mentl query tests/micros/mn-claim-through-parts.mn claim of either
     opaque: no
     applies: none
     returns: parameters 0, or fresh
-    holds: older
+    holds: part of parameters 0
+    puts: none
     stores: none
     returned: 0 node(s)
 $ mentl query tests/micros/mn-claim-through-parts.mn claim of rows_held
@@ -48,5 +51,6 @@ $ mentl query tests/micros/mn-claim-through-parts.mn claim of rows_held
     applies: none
     returns: no memory
     holds: no memory
+    puts: none
     stores: none
     returned: 0 node(s)

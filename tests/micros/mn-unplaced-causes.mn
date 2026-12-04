@@ -1,0 +1,24 @@
+// transcript
+// The unplaced-causes facet breaks down unplaced values by what stopped the
+// memory walk, and claim queries project the sharpened holds and puts facets
+// for list builders and mutators.
+effect Source {
+  next_row() -> [Int]
+}
+
+handler provide_source {
+  next_row() => resume([9]),
+}
+
+fn copy_put(g, row) = list_set(g, 0, row)
+
+fn use_source() = next_row()
+
+fn main() = {
+  let g = make_list(1)
+  let _ = copy_put(g, [1, 2])
+  let _ = push(g, [3, 4])
+  let _ = list_filled(2, [5])
+  let r = use_source() ~> provide_source
+  len(g) + len(r)
+}

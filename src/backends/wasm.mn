@@ -5885,7 +5885,10 @@ fn arena_root_free(h) = match graph_arena_roots_at(h) {
 // holds a pointer (`arena_journaling_effects`, settled once per module), or
 // where the body's row may still grow, so the effects it passes up are not
 // all known.
-fn arena_scans_chain(h) = graph_rows_at(h) |> any(row_scans_chain)
+fn arena_scans_chain(h) = match graph_rows_at(h) {
+  None => false,
+  Some(r) => row_scans_chain(r),
+}
 
 // Whether one row note of the install asks for the scan: a tail that may still
 // grow, or a present effect a stateful handler answers.

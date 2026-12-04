@@ -8,7 +8,8 @@ $ mentl query tests/micros/mn-claim-element-is-part.mn claim of list_index
     opaque: no
     applies: none
     returns: part of parameters 0
-    holds: older
+    holds: part of parameters 0
+    puts: none
     stores: none
     returned: 0 node(s)
 $ mentl query tests/micros/mn-claim-element-is-part.mn claim of first_of
@@ -21,6 +22,7 @@ $ mentl query tests/micros/mn-claim-element-is-part.mn claim of first_of
     opaque: no
     applies: none
     returns: part of parameters 0
-    holds: older
+    holds: part of parameters 0
+    puts: none
     stores: none
     returned: 0 node(s)

@@ -1,0 +1,16 @@
+// expect: refuse E_EffectMismatch
+// A helper that both stores parameter 1 into parameter 0 and mutates an element
+// of parameter 0 records the put before charging the write; handing a fresh
+// outer list and an older row therefore refuses `!Mutate`.
+fn put_and_bump(g, row) = {
+  let _ = list_set(g, 0, row)
+  let _ = list_set(g[0], 0, 99)
+  g[0][0]
+}
+
+fn caller(outer_row) with !Mutate = {
+  let g = make_list(1)
+  put_and_bump(g, outer_row)
+}
+
+fn main() = caller([1, 2])

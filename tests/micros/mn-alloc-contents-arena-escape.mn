@@ -1,0 +1,21 @@
+// expect: 7
+// Pushing a fresh row onto a list holding an older row preserves both targets
+// in `push`'s holds claim, so storing a young list into an element inside an
+// arena roots the arena and survives exit.
+import arena
+
+fn main() = {
+  let outer_row = make_list(1)
+  list_set(outer_row, 0, [0])
+  {
+    let ys = push([outer_row], make_list(2))
+    if 0 < len(ys) {
+      list_set(ys[0], 0, [7, 8, 9])
+      0
+    } else {
+      0
+    }
+  } ~> arena
+  let junk = list_filled(32, 99)
+  list_index(list_index(outer_row, 0), 0) + len(junk) - 32
+}

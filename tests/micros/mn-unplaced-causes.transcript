@@ -1,0 +1,76 @@
+$ mentl query tests/micros/mn-unplaced-causes.mn unplaced-causes in tests/micros/mn-unplaced-causes
+  → 2 value(s) whose memory the walk cannot place
+    1  answer of an effect op
+    1  out of sight
+    top effect ops:
+      1  `next_row`
+$ mentl query tests/micros/mn-unplaced-causes.mn claim of make_list
+  → claim of make_list
+    mutated: none
+    through parts: none
+    captures: 0 binder(s)
+    record: no
+    beyond: no
+    opaque: no
+    applies: none
+    returns: fresh
+    holds: no memory
+    puts: none
+    stores: none
+    returned: 0 node(s)
+$ mentl query tests/micros/mn-unplaced-causes.mn claim of list_set
+  → claim of list_set
+    mutated: positions 0
+    through parts: none
+    captures: 0 binder(s)
+    record: no
+    beyond: no
+    opaque: no
+    applies: none
+    returns: parameters 0
+    holds: parameters 2 or part of parameters 0
+    puts: parameter 0 (whole: parameters 2)
+    stores: none
+    returned: 0 node(s)
+$ mentl query tests/micros/mn-unplaced-causes.mn claim of push
+  → claim of push
+    mutated: none
+    through parts: none
+    captures: 0 binder(s)
+    record: no
+    beyond: no
+    opaque: no
+    applies: none
+    returns: fresh
+    holds: parameters 1 or part of parameters 0
+    puts: none
+    stores: none
+    returned: 0 node(s)
+$ mentl query tests/micros/mn-unplaced-causes.mn claim of list_filled
+  → claim of list_filled
+    mutated: none
+    through parts: none
+    captures: 0 binder(s)
+    record: no
+    beyond: no
+    opaque: no
+    applies: none
+    returns: fresh
+    holds: parameters 1
+    puts: none
+    stores: none
+    returned: 0 node(s)
+$ mentl query tests/micros/mn-unplaced-causes.mn claim of copy_put
+  → claim of copy_put
+    mutated: positions 0
+    through parts: none
+    captures: 0 binder(s)
+    record: no
+    beyond: no
+    opaque: no
+    applies: none
+    returns: parameters 0
+    holds: parameters 1 or part of parameters 0
+    puts: parameter 0 (whole: parameters 1)
+    stores: parameter 0 (1 cell(s))
+    returned: 0 node(s)

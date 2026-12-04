@@ -1037,7 +1037,10 @@ fn edge_on(c, e) = edge_cell(e) == c
 // whose own notes charge a cell that no node below it charges.
 fn row_entries(cells, h) with !Mutate = match fold(([], []), child_entries(cells, ??, ??), node_children(h)) {
   (below, entries) => {
-    let charged = graph_rows_at(h) |> flat_map(open_cells) |> filter(cell_in(cells, ??))
+    let charged = match graph_rows_at(h) {
+      None => [],
+      Some(r) => open_cells(r) |> filter(cell_in(cells, ??)),
+    }
     let entering = charged |> filter(cell_absent(below, ??)) |> unique
     (unique(below ++ charged), entries ++ map(entry_for(h, ??), entering))
   },

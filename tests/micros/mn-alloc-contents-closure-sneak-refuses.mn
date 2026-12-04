@@ -1,0 +1,13 @@
+// expect: refuse E_EffectMismatch
+// A closure that captures a fresh list and stores a parameter row into it
+// records the store in that allocation's contents; mutating an element after
+// calling the closure refuses `!Mutate`.
+fn sneak_closure(outer_row) with !Mutate = {
+  let g = make_list(1)
+  let stash = { r => list_set(g, 0, r) }
+  let _ = stash(outer_row)
+  let _ = list_set(g[0], 0, 99)
+  g[0][0]
+}
+
+fn main() = sneak_closure([1, 2])

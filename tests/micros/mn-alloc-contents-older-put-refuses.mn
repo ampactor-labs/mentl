@@ -1,0 +1,12 @@
+// expect: refuse E_EffectMismatch
+// Storing a parameter row into a fresh list records that parameter in the
+// allocation's contents; mutating an element of the fresh list then reaches
+// older memory and refuses `!Mutate`.
+fn sneak_direct(outer_row) with !Mutate = {
+  let g = make_list(1)
+  let _ = list_set(g, 0, outer_row)
+  let _ = list_set(g[0], 0, 99)
+  g[0][0]
+}
+
+fn main() = sneak_direct([1, 2])

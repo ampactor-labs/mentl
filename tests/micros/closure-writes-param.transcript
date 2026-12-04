@@ -9,5 +9,6 @@ $ mentl query tests/micros/mn-arena-split-closure-writes-param.mn claim of fill
     applies: none
     returns: older
     holds: older
+    puts: none
     stores: none
     returned: 0 node(s)

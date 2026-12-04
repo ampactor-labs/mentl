@@ -1,0 +1,20 @@
+// expect: refuse E_EffectMismatch
+// A fresh grid returned by a helper maps its fresh inner rows onto the call's
+// allocation handle, so storing an older parameter row into an inner row
+// records it and subsequently mutating that element refuses `!Mutate`.
+fn make_grid() = {
+  let g = make_list(1)
+  let r = make_list(1)
+  let _ = list_set(r, 0, [0])
+  let _ = list_set(g, 0, r)
+  g
+}
+
+fn caller(outer_row) with !Mutate = {
+  let g = make_grid()
+  let _ = list_set(g[0], 0, outer_row)
+  let _ = list_set(g[0][0], 0, 99)
+  g[0][0][0]
+}
+
+fn main() = caller([1, 2])

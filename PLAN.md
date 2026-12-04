@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `38ff3ab2de5f`, on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `40d32798f19e`, on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
@@ -1145,17 +1145,16 @@ program and `mentl run` shows the break.
   configuration whole, through a part and through a record's field, a
   closure as the configuration, and the install around a function that
   opens the arena (§11.1(a), the install that answers each operation).
-- A function that writes the parts of memory it built itself, through a
-  helper, is read as writing older memory, since a part of memory the
-  function allocated reads as older until F3's column records what a store
-  put there (§11.B, F3). So `with !Mutate` on such a function is refused,
-  as is a `><` under `parallel_compose` whose branches each build and fill
-  their own rows, read as a race: six scratch programs the pin builds,
-  found 2026-11-20 and kept only in the build container. The pin also
-  builds a seventh of the same shape whose `!Mutate` is false. No
-  example, lesson, score or function of the compiler is refused (`mentl
-  check` on every program under examples/ answers on the F3a candidate
-  as on the pin).
+- A function that writes the parts of memory it built itself (fresh grid
+  literals, `make_list` filled directly or via a helper, fresh grids returned
+  by a helper, `push`, or `><` branches under `parallel_compose` filling
+  their own fresh rows) is accepted under `with !Mutate` since F3c landed on
+  2026-12-04 (pin `40d32798f19e`), while storing an older value into a fresh
+  container directly, through a helper, through a closure, or across a nested
+  depth still refuses `!Mutate` (`tests/micros/mn-alloc-contents-*.mn`).
+  Parts extracted from an opaque or shallow-only fresh return (depth 2+ of a
+  callee whose nested contents could not be tracked, such as `Some(map(...))`)
+  still widen conservatively to older memory.
 - A wrong proof is caught only where a fixture asks for a witness build
   with `// witness: N` on its first line, as
   tests/micros/mn-witness-proven-read-stops.mn does. No battery builds its
@@ -1791,10 +1790,16 @@ leave, and the landing deletes them.
    2026-11-21 (pin 8a201af57d54): a load answers a part of the memory its address
    names, so `list_index` answers a part of its list, and a perform of an
    operation that never returns adds no answer; the unplaced values fell
-   from 31,240 to 30,404. F3c is the column itself, written as a box from
-   probes: whether its memory stays under the line-peak ratchet without
-   F2, how an allocation keeps its identity across a call, which of the
-   programs F3a refuses it accepts again, and what the count falls to. F5:
+   from 31,240 to 30,404. F3c landed on 2026-12-04 (pin `40d32798f19e`):
+   `alloc_contents` on `SparseCol` (`1,402` entries), `StoreClaim.puts`,
+   `ReturnsMix`, `Freshness` / `ReturnsDeepFresh`, typed `seq_face` holds and
+   puts, and the `unplaced-causes` query facet place stores into fresh
+   allocations across calls while retiring `col_push` on `Version.rows` with
+   a pure-row identity guard (`CsUnplaced` 30,188 -> 30,014, `CsSilentTrap`
+   3,015 -> 3,005, `CsWildcardRoster` 1,346 -> 1,316, `CsEffectfulLambda`
+   122 -> 121, line peak 291,107 KB vs boot 291,110 KB on the same wheel, and
+   13 `tests/micros/mn-alloc-contents-*.mn` fixtures covering fresh grids,
+   parallel rows, arena escape, and sound `!Mutate` refusals). F5:
    a module is a scope (§11.4's first part).
    F8 landed on 2026-12-04 (pin 678 · 38ff3ab2de5f): integer bounds of a `let`
    or destructured pattern binder sit in the sparse `binder_bounds` column

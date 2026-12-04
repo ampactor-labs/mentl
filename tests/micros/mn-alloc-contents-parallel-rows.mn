@@ -1,0 +1,19 @@
+// expect: 10
+// Parallel branches under `parallel_compose` that each allocate and fill their
+// own fresh outer list and fresh inner rows write only branch-fresh memory and
+// carry no data race.
+fn build_and_fill(seed) = {
+  let g = make_list(2)
+  let r0 = make_list(2)
+  let r1 = make_list(2)
+  let _ = list_set(g, 0, r0)
+  let _ = list_set(g, 1, r1)
+  let _ = list_set(g[0], 0, seed)
+  let _ = list_set(g[1], 1, seed + 1)
+  g[0][0] + g[1][1]
+}
+
+fn main() = {
+  let (a, b) = (build_and_fill(2)) >< (build_and_fill(2)) ~> parallel_compose
+  a + b
+}

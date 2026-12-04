@@ -1647,7 +1647,35 @@ fn render_query_result(result) = match result {
   // Each place where the program can stop with a trap, with the verdict of
   // the claim that guards it, then a count of each state.
   QRTraps(entries) => "→ {int_to_str(len(entries))} place(s) where the program can stop with a trap{entries |> map(trap_line) |> str_concat_all}{trap_counts_line(entries)}",
+  QRUnplacedCauses(sites) => render_unplaced_causes(sites),
   QRError(msg) => "error: {msg}",
+}
+
+fn render_unplaced_causes(sites) = {
+  let total = len(sites)
+  if total == 0 {
+    "→ 0 value(s) whose memory the walk cannot place"
+  } else {
+    match unplaced_causes_breakdown(sites) {
+      (cats, fns, ops) => {
+        let cat_block = render_cause_list(cats, "\n  ", 100, "")
+        let fn_block =
+          if len(fns) == 0 { "" } else { "\n  top functions:{render_cause_list(fns, "\n    ", 25, "")}" }
+        let op_block =
+          if len(ops) == 0 { "" } else { "\n  top effect ops:{render_cause_list(ops, "\n    ", 25, "")}" }
+        "→ {int_to_str(total)} value(s) whose memory the walk cannot place{cat_block}{fn_block}{op_block}"
+      },
+    }
+  }
+}
+
+fn render_cause_list(rows, prefix: String, limit: Int, acc: String) = if limit <= 0 {
+  acc
+} else {
+  match rows {
+    [] => acc,
+    [(label, n), ...more] => render_cause_list(more, prefix, limit - 1, "{acc}{prefix}{int_to_str(n)}  {label}"),
+  }
 }
 
 // A store claim as one line per field, in the words a caller reads it with:
@@ -1667,7 +1695,7 @@ fn claim_lines(c) = [
   if c.record { "record: writes its own record" } else { "record: no" },
   claim_beyond_line(c.beyond),
   if c.opaque { "opaque: applies a function it cannot name" } else { "opaque: no" }
-] ++ claim_applies_lines(c.applies) ++ ["returns: {claim_returns(c.returns)}", "holds: {claim_returns(c.holds)}"] ++ claim_stores_lines(c.stores) ++ ["returned: {int_to_str(len(c.returned))} node(s)"]
+] ++ claim_applies_lines(c.applies) ++ ["returns: {claim_returns(c.returns)}", "holds: {claim_returns(c.holds)}"] ++ claim_puts_lines(c.puts) ++ claim_stores_lines(c.stores) ++ ["returned: {int_to_str(len(c.returned))} node(s)"]
 
 fn claim_beyond_line(b) = match b {
   WritesOlder => "beyond: writes memory nothing names",
@@ -1711,18 +1739,34 @@ fn claim_handed_text(h) = match h {
 }
 
 fn claim_returns(r) = match r {
-  ReturnsFresh => "fresh",
-  ReturnsParams(ps, fresh) => if len(ps) == 0 && !fresh {
+  ReturnsFresh | ReturnsDeepFresh => "fresh",
+  ReturnsParams(ps, fresh) => if len(ps) == 0 && !fresh_is_any(fresh) {
     "no memory"
   } else {
     "parameters {join(", ", map(int_to_str, ps))}{claim_or_fresh(fresh)}"
   },
   ReturnsPartOf(ps, fresh) => "part of parameters {join(", ", map(int_to_str, ps))}{claim_or_fresh(fresh)}",
+  ReturnsMix(ws, ps, fresh) => "parameters {join(", ", map(int_to_str, ws))} or part of parameters {join(", ", map(int_to_str, ps))}{claim_or_fresh(fresh)}",
   ReturnsStatic(ns) => "static: {int_to_str(len(ns))} literal(s), else fresh",
   ReturnsOlder => "older",
 }
 
-fn claim_or_fresh(fresh) = if fresh { ", or fresh" } else { "" }
+fn claim_or_fresh(fresh) = if fresh_is_any(fresh) { ", or fresh" } else { "" }
+
+fn claim_puts_lines(puts) = if len(puts) == 0 { ["puts: none"] } else { claim_puts_walk(puts, []) }
+
+fn claim_puts_walk(puts, acc: [String]) = match puts {
+  [] => acc,
+  [(i, reach, src), ...more] => claim_puts_walk(
+    more,
+    acc ++ ["puts: parameter {int_to_str(i)} ({claim_put_reach(reach)}: {claim_returns(src)})"]
+  ),
+}
+
+fn claim_put_reach(reach) = match reach {
+  ReachValue => "whole",
+  ReachParts => "parts",
+}
 
 fn claim_stores_lines(stores) =
   if len(stores) == 0 { ["stores: none"] } else { map(claim_stores_line, stores) }
@@ -1811,6 +1855,7 @@ type QueryVerb
   | QVReads
   | QVTraps
   | QVWrittenBack
+  | QVUnplacedCauses
   | QVUnknownVerb
 
 fn classify_query_verb(w: String) with Pure = if w == "type" {
@@ -1879,6 +1924,8 @@ fn classify_query_verb(w: String) with Pure = if w == "type" {
   QVTraps
 } else if w == "written-back" {
   QVWrittenBack
+} else if w == "unplaced-causes" {
+  QVUnplacedCauses
 } else {
   QVUnknownVerb
 }
@@ -1908,7 +1955,8 @@ fn parse_query_string(scope: String, q) = {
           QVType | QVEffects | QVOwnership | QVRefs | QVOwed | QVProvider | QVUnresolved | QVVerification
           | QVReports | QVFlow | QVClaim | QVCensus | QVWhere | QVDecls | QVVariants | QVModules | QVImports
           | QVUnreferenced | QVUnreachable | QVPerforms | QVEnv | QVOrphanClaims | QVCost | QVGhosts | QVHeads
-          | QVSmt | QVText | QVProse | QVWrites | QVReads | QVTraps | QVWrittenBack | QVUnknownVerb
+          | QVSmt | QVText | QVProse | QVWrites | QVReads | QVTraps | QVWrittenBack | QVUnplacedCauses
+          | QVUnknownVerb
         ) => build_question(verb, w2, q, scope),
       }
     },
@@ -1966,6 +2014,7 @@ fn build_question(verb, arg, raw, scope: String) = match verb {
   QVOwed => QOwed(arg),
   QVTraps => QTraps,
   QVWrittenBack => QWrittenBack,
+  QVUnplacedCauses => QUnplacedCauses,
   QVUnknownVerb => QUnknown(raw),
 }
 

@@ -1,0 +1,17 @@
+// expect: refuse E_EffectMismatch
+// A helper that puts parameter 1 into parameter 0 and returns an element joins
+// its puts into its returns claim, so mutating the returned row refuses
+// `!Mutate` even when `xs` is fresh.
+fn sneaky(xs, v) = {
+  let _ = list_set(xs, 0, v)
+  xs[0]
+}
+
+fn caller(outer_row) with !Mutate = {
+  let g = make_list(1)
+  let r = sneaky(g, outer_row)
+  let _ = list_set(r, 0, 99)
+  r[0]
+}
+
+fn main() = caller([1, 2])

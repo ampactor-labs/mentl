@@ -310,6 +310,9 @@ type Question
   // entry module, replaced by `??` and asked again: how often the proposer
   // writes the author's own text back (`written_back`)
   | QWrittenBack
+  // "unplaced-causes" — every value expression whose memory the verifier's
+  // walk cannot place, classified by what stopped the walk (`unplaced_cause_of`)
+  | QUnplacedCauses
   // "QUESTION in MODULE" — a site facet's answer kept to one module's sites:
   // the link answers every module it judged, and a developer asking about the
   // module they are writing reads that module's sites alone
@@ -393,7 +396,25 @@ type QueryResult
   | QRWhere([String], [WhereSite])
   // each place that can trap, beside the verdict of the claim that guards it
   | QRTraps([(TrapSite, TrapClaim)])
+  // every value whose memory the walk cannot place, with the cause that stopped it
+  | QRUnplacedCauses([(String, Span, UnplacedCause)])
   | QRError(String)
+
+// What stopped the verifier's flow walk at an unplaced expression: the same
+// causes `beyond_said` names in prose, carried structurally so `unplaced-causes`
+// can tally them by kind, by callee function, and by effect operation.
+type UnplacedCause
+  = UcPart
+  | UcConfig
+  | UcCallFn(Int)
+  | UcCallOp(String)
+  | UcCallValue
+  | UcStage
+  | UcField
+  | UcElement
+  | UcLabeledArg
+  | UcDeclValue
+  | UcOutOfSight
 
 // A fanout site as `where` reports it: how its branches are written and how
 // many it spawns, the schedule its own frame installs, the callers whose
@@ -556,6 +577,7 @@ fn query_answer(q) = match q {
   QTraps => QRTraps(trap_sites() |> map(with_trap_claim)),
   QHeads => QRWhere(head_round_trip(), []),
   QWrittenBack => QRWhere(back_lines(written_back()), []),
+  QUnplacedCauses => QRUnplacedCauses(unplaced_cause_sites()),
   QIn(inner, m) => query_answer(inner) |> sites_in(m),
   QUnknown(raw) => QRError("unknown query: {raw}"),
 }
@@ -632,13 +654,14 @@ fn sites_at(place, answer) = match answer {
   QRSmt(debt) => QRSmt(filter(obligation_at(place, ??), debt)),
   QRReports(entries) => QRReports(filter(report_at_place(place, ??), entries)),
   QRCensusRoster(rows) => QRCensusRoster(rows |> map(roster_row_at(place, ??))),
+  QRUnplacedCauses(sites) => QRUnplacedCauses(filter(unplaced_cause_at(place, ??), sites)),
   QRError(msg) => QRError(msg),
   unscoped @ (
     QRType(_, _) | QRUnresolved(_) | QREffects(_) | QROwnership(_) | QRWhy(_) | QRAbsent(_, _)
     | QRHandlerProvider(_) | QRFlow(_, _) | QRModules(_) | QRImports(_) | QRUnreferenced(_)
     | QRUnreachable(_) | QRPerforms(_) | QREnv(_) | QROrphanClaims(_) | QRCost(_, _, _) | QRWhere(_, _)
     | QRClaim(_, _) | QRTraps(_)
-  ) => QRError("`in` keeps a site facet's sites: refs of, reads of, census, text, prose, ghosts, owed, decls, verification, smt, reports"),
+  ) => QRError("`in` keeps a site facet's sites: refs of, reads of, census, unplaced-causes, text, prose, ghosts, owed, decls, verification, smt, reports"),
 }
 
 // A banked report the register prints under the scope in force.
@@ -1539,6 +1562,7 @@ fn noted_answer(r) = match r {
   QRWhere(_, _) => None,
   QRClaim(_, _) => None,
   QRTraps(_) => None,
+  QRUnplacedCauses(_) => None,
   QRError(_) => None,
 }
 
@@ -1685,6 +1709,193 @@ fn unplaced_member(d) with !Mutate = match graph_node_body(d) {
 
 fn unplaced_line(h) with !Mutate = match graph_span_of(h) {
   Span(line, _, _, _) => "line {int_to_str(line)}",
+}
+
+fn unplaced_cause_at(place, site) = match site {
+  (m, sp, _) => site_in_place(place, (m, sp)),
+}
+
+fn unplaced_call_cause(callee) with !Mutate = match graph_ref_decl(callee) {
+  Some(d) => match graph_node_body(d) {
+    NStmt(FnStmt(_, _, _, _, _)) => UcCallFn(d),
+    NStmt(_) | NExpr(_) => unplaced_nonfn_cause(callee, d),
+    NPat(_) | NHole(_) => unplaced_nonfn_cause(callee, d),
+    NModule(_) | NLink(_) => unplaced_nonfn_cause(callee, d),
+    NTypeAnn(_) | NName(_) => unplaced_nonfn_cause(callee, d),
+    NRow(_) | NParam(_) => unplaced_nonfn_cause(callee, d),
+  },
+  None => UcCallValue,
+}
+
+fn unplaced_nonfn_cause(callee, d) with !Mutate = match graph_published(d) {
+  Some((_, _, EffectOpScheme(_, _, _))) => match graph_node_body(callee) {
+    NExpr(VarRef(cname)) => UcCallOp(cname),
+    NExpr(_) | NStmt(_) => UcCallValue,
+    NPat(_) | NHole(_) => UcCallValue,
+    NModule(_) | NLink(_) => UcCallValue,
+    NTypeAnn(_) | NName(_) => UcCallValue,
+    NRow(_) | NParam(_) => UcCallValue,
+  },
+  Some(_) | None => UcCallValue,
+}
+
+fn unplaced_cause_of(n) with !Mutate = match graph_binder_of(n) {
+  Some(PartFact(_)) => UcPart,
+  Some(ParamFact(_)) | Some(StateFact(_)) => UcConfig,
+  None => match graph_node_body(n) {
+    NExpr(CallExpr(callee, _)) => unplaced_call_cause(callee),
+    NExpr(PipeExpr(_, _, _)) => UcStage,
+    NExpr(FieldExpr(_, _)) => UcField,
+    NExpr(IndexExpr(_, _)) => UcElement,
+    NExpr(LabeledArg(_, _)) => UcLabeledArg,
+    NExpr(VarRef(_)) => UcDeclValue,
+    NPat(_) | NParam(_) => UcConfig,
+    NExpr(_) | NStmt(_) => UcOutOfSight,
+    NHole(_) | NModule(_) => UcOutOfSight,
+    NLink(_) | NTypeAnn(_) => UcOutOfSight,
+    NName(_) | NRow(_) => UcOutOfSight,
+  },
+}
+
+fn unplaced_cause_sites() with !Mutate = match graph_snapshot() {
+  Graph(next, _) => {
+    let memo = make_list(next)
+    unplaced_causes_walk(memo, range(0, next), make_list(0)) ~> references_linked
+  },
+}
+
+fn unplaced_causes_walk(memo, hs: [Int], acc) = match hs {
+  [] => acc,
+  [h, ...more] => unplaced_causes_walk(memo, more, unplaced_cause_add(memo, acc, h)),
+}
+
+fn unplaced_cause_add(memo, acc, h) = match graph_node_body(h) {
+  NExpr(_) => if holds_memory(h) && !applied_position(h) && graph_node_current(h) {
+    let sp = span_of_node_raw(h)
+    if sp == span_zero() {
+      acc
+    } else {
+      match roots_read(memo, h) {
+        RootsBeyond(n) => acc ++ [(module_name_of_handle(graph_module_of(h)), sp, unplaced_cause_of(n))],
+        RootsAt(_) => acc,
+      }
+    }
+  } else {
+    acc
+  },
+  NStmt(_) | NPat(_) => acc,
+  NHole(_) | NModule(_) => acc,
+  NLink(_) | NTypeAnn(_) => acc,
+  NName(_) | NRow(_) => acc,
+  NParam(_) => acc,
+}
+
+fn tally_inc(col, k: Int) = {
+  let cur = sp_get(col, k)
+  (sp_set(col, k, cur + 1), cur == 0)
+}
+
+fn tally_cat(col, k: Int) = match tally_inc(col, k) {
+  (col2, _) => col2,
+}
+
+fn tally_int(st, k: Int) = match st {
+  (col, ks) => match tally_inc(col, k) {
+    (col2, fresh) => (col2, if fresh { ks ++ [k] } else { ks }),
+  },
+}
+
+fn tally_op(st, name: String) = match st {
+  (col, ks) => {
+    let id = intern_str(name)
+    match tally_inc(col, id) {
+      (col2, fresh) => (col2, if fresh { ks ++ [(id, name)] } else { ks }),
+    }
+  },
+}
+
+fn unplaced_causes_tally(sites, cats, fns, ops) = match sites {
+  [] => (cats, fns, ops),
+  [(_, _, cause), ...more] => match cause {
+    UcPart => unplaced_causes_tally(more, tally_cat(cats, 0), fns, ops),
+    UcCallFn(d) => unplaced_causes_tally(more, tally_cat(cats, 1), tally_int(fns, d), ops),
+    UcCallOp(name) => unplaced_causes_tally(more, tally_cat(cats, 2), fns, tally_op(ops, name)),
+    UcCallValue => unplaced_causes_tally(more, tally_cat(cats, 3), fns, ops),
+    UcStage => unplaced_causes_tally(more, tally_cat(cats, 4), fns, ops),
+    UcField => unplaced_causes_tally(more, tally_cat(cats, 5), fns, ops),
+    UcElement => unplaced_causes_tally(more, tally_cat(cats, 6), fns, ops),
+    UcLabeledArg => unplaced_causes_tally(more, tally_cat(cats, 7), fns, ops),
+    UcDeclValue => unplaced_causes_tally(more, tally_cat(cats, 8), fns, ops),
+    UcConfig => unplaced_causes_tally(more, tally_cat(cats, 9), fns, ops),
+    UcOutOfSight => unplaced_causes_tally(more, tally_cat(cats, 10), fns, ops),
+  },
+}
+
+fn merge_count_rows(xs, ys) = match xs {
+  [] => ys,
+  [(lx, cx), ...xt] => match ys {
+    [] => xs,
+    [(ly, cy), ...yt] => if cx >= cy {
+      [(lx, cx)] ++ merge_count_rows(xt, ys)
+    } else {
+      [(ly, cy)] ++ merge_count_rows(xs, yt)
+    },
+  },
+}
+
+fn split_count_rows(rows, left, right) = match rows {
+  [] => (left, right),
+  [a] => (left ++ [a], right),
+  [a, b, ...more] => split_count_rows(more, left ++ [a], right ++ [b]),
+}
+
+fn sort_count_rows(rows) = match rows {
+  [] => [],
+  [one] => [one],
+  [_, _, ..._] => match split_count_rows(rows, [], []) {
+    (left, right) => merge_count_rows(sort_count_rows(left), sort_count_rows(right)),
+  },
+}
+
+fn collect_cat_rows(cats, specs, acc) = match specs {
+  [] => acc,
+  [(k, label), ...more] => {
+    let n = sp_get(cats, k)
+    collect_cat_rows(cats, more, if n > 0 { acc ++ [(label, n)] } else { acc })
+  },
+}
+
+fn collect_fn_rows(col, ks: [Int], acc) = match ks {
+  [] => acc,
+  [d, ...more] => collect_fn_rows(col, more, acc ++ [(unplaced_member(d), sp_get(col, d))]),
+}
+
+fn collect_op_rows(col, ks, acc) = match ks {
+  [] => acc,
+  [(id, name), ...more] => collect_op_rows(col, more, acc ++ [("`{name}`", sp_get(col, id))]),
+}
+
+fn unplaced_causes_breakdown(sites) = {
+  let cat_specs = [
+    (0, "part of a value taken apart out of sight"),
+    (1, "answer of a named function"),
+    (2, "answer of an effect op"),
+    (3, "answer of a call through a value"),
+    (4, "answer of a stage"),
+    (5, "field read off a value"),
+    (6, "element read off a value"),
+    (7, "labelled argument"),
+    (8, "declaration held as a value"),
+    (9, "configuration value"),
+    (10, "out of sight")
+  ]
+  match unplaced_causes_tally(sites, sp_empty(), (sp_empty(), []), (sp_empty(), [])) {
+    (cats, (fn_col, fn_ks), (op_col, op_ks)) => (
+      sort_count_rows(collect_cat_rows(cats, cat_specs, [])),
+      sort_count_rows(collect_fn_rows(fn_col, fn_ks, [])),
+      sort_count_rows(collect_op_rows(op_col, op_ks, []))
+    ),
+  }
 }
 
 fn prose_line(holds, text) = match find(holds, lines(text)) {
@@ -3828,11 +4039,11 @@ fn entry_nodes(d) = map(param_pat, decl_params(d)) ++ decl_body(Some(d))
 // taken out, so the places under its body are the tee's and the tee is none.
 fn trap_walk(acc, h) = {
   let below = carriers_in_order(trap_effect(), h) |> fold(acc, trap_walk)
-  if len(install_body(h)) == 0 && any(note_traps, graph_rows_at(h)) {
-    trap_place(below, h)
-  } else {
-    below
+  let here_traps = match graph_rows_at(h) {
+    None => false,
+    Some(r) => note_traps(r),
   }
+  if len(install_body(h)) == 0 && here_traps { trap_place(below, h) } else { below }
 }
 
 fn note_traps(r) = row_carries(resolve_row(r), trap_effect())

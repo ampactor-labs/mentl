@@ -1,0 +1,13 @@
+// expect: refuse E_EffectMismatch
+// Extracting a deeper part through a helper (`deep_get`) from a freshly built
+// nested list that contains an older row still carries the older row's age and
+// must refuse `!Mutate`.
+fn deep_get(xs) = xs[0][0]
+
+fn sneak_deep_get(outer_row) with !Mutate = {
+  let r = deep_get([[outer_row]])
+  let _ = list_set(r, 0, 99)
+  r[0]
+}
+
+fn main() = sneak_deep_get([1, 2])
