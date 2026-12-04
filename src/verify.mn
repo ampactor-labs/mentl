@@ -562,8 +562,14 @@ fn in_bounds_decide(recv, idx, bind) = {
       let hyps = path_hyps(path_site(idx))
       let at = term_of(idx, bind)
       faces_joined(
-        face_handed(FaceLower, or_hyps(lower, hyps, BLe, Some(TermAt(MZero, 0)), at), recv, idx, bind),
-        or_hyps(upper, hyps, BLt, at, length_of(recv, bind)),
+        face_handed(
+          FaceLower,
+          or_hyps(lower, hyps, BLe, Some(TermAt(MZero, 0)), at, false),
+          recv,
+          idx,
+          bind
+        ),
+        or_hyps(upper, hyps, BLt, at, length_of(recv, bind), false),
         recv,
         idx,
         bind
@@ -593,7 +599,8 @@ fn face_decide(face, recv, idx, bind) = match face {
       path_site(idx),
       BLe,
       Some(TermAt(MZero, 0)),
-      term_of(idx, bind)
+      term_of(idx, bind),
+      false
     ),
     recv,
     idx,
@@ -606,7 +613,8 @@ fn face_decide(face, recv, idx, bind) = match face {
       path_site(idx),
       BLt,
       term_of(idx, bind),
-      length_of(recv, bind)
+      length_of(recv, bind),
+      false
     ),
     recv,
     idx,
@@ -620,7 +628,8 @@ fn face_decide(face, recv, idx, bind) = match face {
       path_site(idx),
       BLe,
       term_of(recv, bind),
-      term_of(idx, bind)
+      term_of(idx, bind),
+      false
     ),
     recv,
     idx,
@@ -633,7 +642,8 @@ fn face_decide(face, recv, idx, bind) = match face {
       path_site(idx),
       BLe,
       term_of(idx, bind),
-      length_of(recv, bind)
+      length_of(recv, bind),
+      false
     ),
     recv,
     idx,
@@ -729,13 +739,13 @@ fn slice_bounds_decide(recv, start, end, bind) = {
       cut_faces_joined(
         face_handed(
           FaceLower,
-          or_hyps(lower, hyps, BLe, Some(TermAt(MZero, 0)), at_start),
+          or_hyps(lower, hyps, BLe, Some(TermAt(MZero, 0)), at_start, false),
           recv,
           start,
           bind
         ),
-        or_hyps(ordered, hyps, BLe, at_start, at_end),
-        or_hyps(upper, hyps, BLe, at_end, length_of(recv, bind)),
+        or_hyps(ordered, hyps, BLe, at_start, at_end, false),
+        or_hyps(upper, hyps, BLe, at_end, length_of(recv, bind), false),
         recv,
         start,
         end,
@@ -890,21 +900,21 @@ type Gap = AtMost(Measure, Measure, Int) | Apart(Measure, Measure, Int)
 // only the same read written bare is the trap written down. A verdict the
 // values proved stands, and a path that proves nothing leaves the values'
 // own verdict.
-fn or_path(verdict, site, op, lt, rt) = match verdict {
+fn or_path(verdict, site, op, lt, rt, admit_owed) = match verdict {
   Some(true) => Some(true),
-  Some(false) | None => or_hyps(verdict, path_hyps(site), op, lt, rt),
+  Some(false) | None => or_hyps(verdict, path_hyps(site), op, lt, rt, admit_owed),
 }
 
 // The same read over hypotheses already gathered: a site with several faces
 // reads its path once and asks it once per face.
-fn or_hyps(verdict, hyps, op, lt, rt) = match verdict {
+fn or_hyps(verdict, hyps, op, lt, rt, admit_owed) = match verdict {
   Some(true) => Some(true),
-  Some(false) | None => if path_holds(hyps, op, lt, rt) { Some(true) } else { verdict },
+  Some(false) | None => if path_holds(hyps, op, lt, rt, admit_owed) { Some(true) } else { verdict },
 }
 
-fn path_holds(hyps, op, lt, rt) = match lt {
+fn path_holds(hyps, op, lt, rt, admit_owed) = match lt {
   Some(l) => match rt {
-    Some(r) => hyps_prove(hyps, Holds(op, l, r)),
+    Some(r) => hyps_prove(hyps, Holds(op, l, r), admit_owed),
     None => false,
   },
   None => false,
@@ -1001,29 +1011,32 @@ fn compare_hyps(op, lt, rt) = match lt {
 
 // The term a node is: a constant, a binder followed along its reference, the
 // length of a term, or a term plus a constant. A constant past the bound the
-// difference arithmetic keeps exact is no term.
-fn term_of(h, bind) = match node_const_at(h, bind) {
+// difference arithmetic keeps exact is no term. Cyclic module lets stop at the
+// first revisit.
+fn term_of(h, bind) = term_of_in(h, bind, [])
+
+fn term_of_in(h, bind, seen: [Int]) = match node_const_at(h, bind) {
   Some(v) => match v {
     LVInt(k) => point_term(k),
     LVFloat(_) | LVString(_) | LVBool(_) => None,
   },
   None => match graph_node_body(h) {
     NExpr(VarRef(name)) => if name == "self" {
-      self_term(bind)
+      self_term(bind, seen)
     } else {
       match binder_read_by(h) {
-        Some(b) => binder_term(b),
+        Some(b) => binder_term(b, seen),
         None => None,
       }
     },
     NExpr(CallExpr(f, args)) => match args {
-      [x] => if is_length_callee(f) { length_term(term_of(x, bind)) } else { None },
+      [x] => if is_length_callee(f) { length_term(term_of_in(x, bind, seen)) } else { None },
       _ => None,
     },
-    NExpr(PipeExpr(PForward, x, stage)) => if is_length_callee(stage) { length_term(term_of(x, bind)) } else { None },
+    NExpr(PipeExpr(PForward, x, stage)) => if is_length_callee(stage) { length_term(term_of_in(x, bind, seen)) } else { None },
     NExpr(BinOpExpr(op, l, r)) => match op {
-      BAdd => term_sum(term_of(l, bind), term_of(r, bind)),
-      BSub => term_less(term_of(l, bind), term_of(r, bind)),
+      BAdd => term_sum(term_of_in(l, bind, seen), term_of_in(r, bind, seen)),
+      BSub => term_less(term_of_in(l, bind, seen), term_of_in(r, bind, seen)),
       BMul | BDiv | BMod | BEq | BNe | BLt | BGt | BLe | BGe | BAnd | BOr | BConcat => None,
     },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -1031,8 +1044,8 @@ fn term_of(h, bind) = match node_const_at(h, bind) {
   },
 }
 
-fn self_term(bind) = match bind {
-  SelfNode(sh) => term_of(sh, NoSelf),
+fn self_term(bind, seen: [Int]) = match bind {
+  SelfNode(sh) => term_of_in(sh, NoSelf, seen),
   SelfVal(v) => match v {
     LVInt(k) => point_term(k),
     LVFloat(_) | LVString(_) | LVBool(_) => None,
@@ -1043,16 +1056,20 @@ fn self_term(bind) = match bind {
 // A parameter and a destructured part are their binder; a let is its value's
 // term, or its binder where the value is no term; a handler's state is no
 // term, since a resume rebinds it.
-fn binder_term(b) = match graph_binder_of(b) {
+fn binder_term(b, seen: [Int]) = match graph_binder_of(b) {
   Some(fact) => match fact {
     ParamFact(_) => Some(TermAt(MBinder(b), 0)),
     PartFact(_) => Some(TermAt(MBinder(b), 0)),
     StateFact(_) => None,
   },
   None => match graph_node_body(b) {
-    NExpr(_) => match term_of(b, NoSelf) {
-      Some(t) => Some(t),
-      None => Some(TermAt(MBinder(b), 0)),
+    NExpr(_) => if ints_has(seen, b) {
+      None
+    } else {
+      match term_of_in(b, NoSelf, push(seen, b)) {
+        Some(t) => Some(t),
+        None => Some(TermAt(MBinder(b), 0)),
+      }
     },
     NParam(_) => Some(TermAt(MBinder(b), 0)),
     NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => None,
@@ -1099,10 +1116,39 @@ fn offset_term(m, k) = if exact_offset(k) { Some(TermAt(m, k)) } else { None }
 // the hypotheses it states, and that a length is at least zero. A claim
 // they prove stands on nothing. A claim they leave open is asked again with
 // what each parameter is by its precondition (`assumed_prove`).
-fn hyps_prove(hyps, goal) = {
+fn hyps_prove(hyps, goal, admit_owed) = {
   let stated = [goal] ++ hyps
-  let facts = stated |> flat_map(hyp_lengths)
-  gaps_prove(hyps, goal, facts) || assumed_prove(hyps, goal, facts, stated |> flat_map(hyp_binders) |> unique)
+  let facts = collect_hyp_lengths(stated, [])
+  gaps_prove(hyps, goal, facts) || assumed_prove(hyps, goal, facts, collect_hyp_binders(admit_owed, stated, []), admit_owed)
+}
+
+fn collect_hyp_lengths(hs, acc) = match hs {
+  [] => acc,
+  [Holds(_, TermAt(a, _), TermAt(b, _)), ...more] => collect_hyp_lengths(more, append_measure_gap(b, append_measure_gap(a, acc))),
+}
+
+fn append_measure_gap(m, acc) = match m {
+  MLength(_) => push(acc, AtMost(MZero, m, 0)),
+  MZero | MBinder(_) => acc,
+}
+
+fn collect_hyp_binders(admit_owed, hs, acc: [Int]) -> [Int] = match hs {
+  [] => acc,
+  [Holds(_, TermAt(a, _), TermAt(b, _)), ...more] => collect_hyp_binders(
+    admit_owed,
+    more,
+    append_assumed_binder(admit_owed, b, append_assumed_binder(admit_owed, a, acc))
+  ),
+}
+
+fn append_assumed_binder(admit_owed, m, acc: [Int]) -> [Int] = match m {
+  MBinder(b) => if !ints_has(acc, b) && len(binder_gaps(b, m, admit_owed)) > 0 { push(acc, b) } else { acc },
+  MZero | MLength(_) => acc,
+}
+
+fn ints_has(xs: [Int], target: Int) -> Bool = match xs {
+  [] => false,
+  [x, ...more] => x == target || ints_has(more, target),
 }
 
 // The hypotheses are admitted round by round, as the facts already admitted
@@ -1114,62 +1160,121 @@ fn gaps_prove(hyps, goal, base) = {
   !consistent(gaps) || hyp_in_word(gaps, goal) && follows(gaps, goal)
 }
 
-// The claim asked with the preconditions of the given parameters beside the
-// path's own facts. A proof that holds this way stands on each precondition
-// it does not hold without, and says so (`stands_on`), so the row the claim
-// guards goes to those parameters and to no other.
-fn assumed_prove(hyps, goal, facts, binders) = if len(binders) > 0 && holds_with(hyps, goal, facts, binders) {
-  binders |> fold(binders, without_unneeded(hyps, goal, facts, ??, ??)) |> each(stands_on)
+// The claim asked with the bounds of the given binders beside the path's own
+// facts. A proof that holds this way stands on each binder whose bound it
+// does not hold without (`binder_stands`), so the row the claim guards goes
+// to the parameters whose preconditions the proof needed (or pays at the site
+// where a bound stood on an owed claim).
+fn assumed_prove(hyps, goal, facts, binders: [Int], admit_owed) = if len(binders) > 0 && holds_with(hyps, goal, facts, binders, admit_owed) {
+  stands_binders(needed_binders(hyps, goal, facts, admit_owed, binders, binders))
   true
 } else {
   false
 }
 
-// Whether the claim holds with those parameters' preconditions admitted.
-fn holds_with(hyps, goal, facts, binders) =
-  gaps_prove(hyps, goal, facts ++ flat_map(binder_bounds, binders))
-
-// The parameters kept so far without one of them, where the claim still
-// holds without that one's precondition.
-fn without_unneeded(hyps, goal, facts, kept, b) = {
-  let rest = kept |> filter({ k => k != b })
-  if holds_with(hyps, goal, facts, rest) { rest } else { kept }
+fn needed_binders(hyps, goal, facts, admit_owed, kept: [Int], check: [Int]) -> [Int] = match check {
+  [] => kept,
+  [b, ...more] => {
+    let rest = ints_without(kept, b, [])
+    needed_binders(
+      hyps,
+      goal,
+      facts,
+      admit_owed,
+      if holds_with(hyps, goal, facts, rest, admit_owed) { rest } else { kept },
+      more
+    )
+  },
 }
 
-// What a hypothesis's two terms are with nothing assumed.
-fn hyp_lengths(hyp) = match hyp {
-  Holds(_, TermAt(a, _), TermAt(b, _)) => measure_gaps(a) ++ measure_gaps(b),
+fn ints_without(xs: [Int], drop_b: Int, acc: [Int]) -> [Int] = match xs {
+  [] => acc,
+  [x, ...more] => ints_without(more, drop_b, if x == drop_b { acc } else { push(acc, x) }),
 }
 
-// The parameters among a hypothesis's two terms that a precondition bounds.
-fn hyp_binders(hyp) = match hyp {
-  Holds(_, TermAt(a, _), TermAt(b, _)) => assumed_binder(a) ++ assumed_binder(b),
+fn stands_binders(bs: [Int]) = match bs {
+  [] => (),
+  [b, ...more] => {
+    binder_stands(b)
+    stands_binders(more)
+  },
 }
 
-// What a measure is with nothing assumed: a length is at least zero.
-fn measure_gaps(m) = match m {
-  MLength(_) => [AtMost(MZero, m, 0)],
-  MZero | MBinder(_) => [],
+// Whether the claim holds with those binders' bounds admitted.
+fn holds_with(hyps, goal, facts, binders: [Int], admit_owed) =
+  gaps_prove(hyps, goal, collect_binder_gaps(admit_owed, binders, facts))
+
+fn collect_binder_gaps(admit_owed, bs: [Int], acc) = match bs {
+  [] => acc,
+  [b, ...more] => collect_binder_gaps(admit_owed, more, acc ++ binder_gaps(b, MBinder(b), admit_owed)),
 }
 
-// The binder of a measure that a parameter's precondition bounds.
-fn assumed_binder(m) = match m {
-  MBinder(b) => if len(binder_gaps(b, m)) > 0 { [b] } else { [] },
-  MZero | MLength(_) => [],
-}
-
-fn binder_bounds(b) = binder_gaps(b, MBinder(b))
-
-// What a parameter is by itself, as bounds on its measure: what its leaf
-// spans (`node_leaves`), which is its precondition, or what the call the
-// walk entered hands it. The one place a path reads a binder's bounds. A let
-// or a part of a value is bounded by what its value can be, which is read by
-// walking the value; walking it at every proof multiplied the self-compile's
-// peak memory by five, so those bounds are read here once a column holds
-// them.
-fn binder_gaps(b, m) = match graph_binder_of(b) {
+// What a binder is by itself, as bounds on its measure: a parameter's
+// precondition (`node_leaves`), or the integer bounds recorded in the sparse
+// binder-bounds column when a let or destructured part was judged (owed
+// bounds admitted only for stated claims, never for row facts).
+fn binder_gaps(b, m, admit_owed) = match graph_binder_of(b) {
   Some(ParamFact(_)) => leaves_gaps(node_leaves(b), m),
-  Some(StateFact(_)) | Some(PartFact(_)) | None => [],
+  Some(StateFact(_)) => [],
+  Some(PartFact(_)) | None => match graph_binder_bounds_of(b) {
+    Some(BinderBounds(lo, hi, _, owed)) => if !owed || admit_owed {
+      end_gaps(lo, AtMost(MZero, m, 0 - lo)) ++ end_gaps(hi, AtMost(m, MZero, hi))
+    } else {
+      []
+    },
+    None => [],
+  },
+}
+
+// What one binder's bound stands on: a parameter's precondition stands on
+// that parameter; a let or destructured part's recorded bound stands on the
+// parameters and owed claims its leaves stood on when it was judged.
+fn binder_stands(b) = match graph_binder_of(b) {
+  Some(ParamFact(_)) => stands_on(b),
+  Some(StateFact(_)) => (),
+  Some(PartFact(_)) | None => match graph_binder_bounds_of(b) {
+    Some(BinderBounds(_, _, params, owed)) => {
+      stands_on_each(params)
+      if owed { stands_owed() } else { () }
+    },
+    None => (),
+  },
+}
+
+fn stands_on_each(ps: [Int]) = match ps {
+  [] => (),
+  [p, ...more] => {
+    stands_on(p)
+    stands_on_each(more)
+  },
+}
+
+// The integer bounds a let or destructured part's value holds, read once
+// when the binder is judged under `reading_published` so calls read their
+// published returns without re-walking bodies. None where neither end lies
+// in the exact offset window.
+fn binder_bounds_of(b) = {
+  let leaves = leaves_at_binder(b) ~> reading_published
+  let (lo, hi) = leaves <| (leaves_low, leaves_high)
+  if exact_offset(lo) || exact_offset(hi) { Some(bounds_stood(lo, hi, leaves)) } else { None }
+}
+
+fn bounds_stood(lo: Int, hi: Int, leaves) = {
+  leaves_stand_each(leaves)
+  BinderBounds(lo, hi, dedup_ints(stood_params(), []), stood_owed())
+} ~> noting_stood
+
+fn leaves_stand_each(leaves) = match leaves {
+  [] => (),
+  [l, ...more] => {
+    leaf_stands(l)
+    leaves_stand_each(more)
+  },
+}
+
+fn dedup_ints(xs: [Int], acc: [Int]) -> [Int] = match xs {
+  [] => acc,
+  [x, ...more] => dedup_ints(more, if ints_has(acc, x) { acc } else { push(acc, x) }),
 }
 
 // The bounds a value's leaves give its measure: the least and the greatest
@@ -1183,12 +1288,16 @@ fn leaves_gaps(leaves, m) = {
 
 fn end_gaps(end, gap) = if exact_offset(end) { [gap] } else { [] }
 
-fn admitted(pending, gaps) = match filter(hyp_in_word(gaps, ??), pending) {
-  [] => gaps,
-  ready => admitted(filter(hyp_outside(gaps, ??), pending), gaps ++ flat_map(hyp_gaps, ready)),
-}
+fn admitted(pending, gaps) = admit_split(pending, gaps, [], gaps, false)
 
-fn hyp_outside(gaps, hyp) = !hyp_in_word(gaps, hyp)
+fn admit_split(pending, ref_gaps, waiting, acc_gaps, progressed: Bool) = match pending {
+  [] => if progressed { admit_split(waiting, acc_gaps, [], acc_gaps, false) } else { acc_gaps },
+  [hyp, ...more] => if hyp_in_word(ref_gaps, hyp) {
+    admit_split(more, ref_gaps, waiting, acc_gaps ++ hyp_gaps(hyp), true)
+  } else {
+    admit_split(more, ref_gaps, push(waiting, hyp), acc_gaps, progressed)
+  },
+}
 
 fn hyp_in_word(gaps, hyp) = match hyp {
   Holds(_, l, r) => term_in_word(gaps, l) && term_in_word(gaps, r),
@@ -1198,21 +1307,29 @@ fn hyp_in_word(gaps, hyp) = match hyp {
 // toward: against zero by any bound, against another measure — itself a word
 // — by at least k.
 fn term_in_word(gaps, t) = match t {
-  TermAt(m, k) => if k == 0 || m == MZero {
-    true
-  } else {
-    let ms = gap_measures(gaps)
-    if k > 0 {
-      dist(gaps, ms, MZero, m) != None || any(bounds_above(gaps, ms, m, k, ??), ms)
-    } else {
-      dist(gaps, ms, m, MZero) != None || any(bounds_below(gaps, ms, m, k, ??), ms)
-    }
-  },
+  TermAt(m, k) => term_at_in_word(gaps, m, k),
 }
 
-fn bounds_above(gaps, ms, m, k, l) = l != MZero && at_most(dist(gaps, ms, l, m), 0 - k)
+fn term_at_in_word(gaps, m, k: Int) -> Bool = if k == 0 || m == MZero {
+  true
+} else {
+  let ms = gap_measures(gaps)
+  if k > 0 {
+    dist(gaps, ms, MZero, m) != None || any_bounds_above(gaps, ms, m, k, ms)
+  } else {
+    dist(gaps, ms, m, MZero) != None || any_bounds_below(gaps, ms, m, k, ms)
+  }
+}
 
-fn bounds_below(gaps, ms, m, k, l) = l != MZero && at_most(dist(gaps, ms, m, l), k)
+fn any_bounds_above(gaps, ms, m, k: Int, check) -> Bool = match check {
+  [] => false,
+  [l, ...more] => l != MZero && at_most(dist(gaps, ms, l, m), 0 - k) || any_bounds_above(gaps, ms, m, k, more),
+}
+
+fn any_bounds_below(gaps, ms, m, k: Int, check) -> Bool = match check {
+  [] => false,
+  [l, ...more] => l != MZero && at_most(dist(gaps, ms, m, l), k) || any_bounds_below(gaps, ms, m, k, more),
+}
 
 fn at_most(d, c) = match d {
   Some(v) => v <= c,
@@ -1220,66 +1337,105 @@ fn at_most(d, c) = match d {
 }
 
 fn hyp_gaps(hyp) = match hyp {
-  Holds(op, TermAt(a, ka), TermAt(b, kb)) => match op {
-    BLe => [AtMost(a, b, kb - ka)],
-    BLt => [AtMost(a, b, kb - ka - 1)],
-    BGe => [AtMost(b, a, ka - kb)],
-    BGt => [AtMost(b, a, ka - kb - 1)],
-    BEq => [AtMost(a, b, kb - ka), AtMost(b, a, ka - kb)],
-    BNe => [Apart(a, b, kb - ka)],
-    BAdd | BSub | BMul | BDiv | BMod | BAnd | BOr | BConcat => [],
-  },
+  Holds(op, TermAt(a, ka), TermAt(b, kb)) => hyp_gaps_of(op, a, ka, b, kb),
+}
+
+fn hyp_gaps_of(op, a, ka: Int, b, kb: Int) = match op {
+  BLe => [AtMost(a, b, kb - ka)],
+  BLt => [AtMost(a, b, kb - ka - 1)],
+  BGe => [AtMost(b, a, ka - kb)],
+  BGt => [AtMost(b, a, ka - kb - 1)],
+  BEq => [AtMost(a, b, kb - ka), AtMost(b, a, ka - kb)],
+  BNe => [Apart(a, b, kb - ka)],
+  BAdd | BSub | BMul | BDiv | BMod | BAnd | BOr | BConcat => [],
 }
 
 fn follows(gaps, goal) = match goal {
-  Holds(op, TermAt(a, ka), TermAt(b, kb)) => match op {
-    BLe => implied(gaps, a, b, kb - ka),
-    BLt => implied(gaps, a, b, kb - ka - 1),
-    BGe => implied(gaps, b, a, ka - kb),
-    BGt => implied(gaps, b, a, ka - kb - 1),
-    BEq => implied(gaps, a, b, kb - ka) && implied(gaps, b, a, ka - kb),
-    BNe => implied(gaps, a, b, kb - ka - 1) || implied(gaps, b, a, ka - kb - 1) || any(stated_apart(a, b, kb - ka, ??), gaps),
-    BAdd | BSub | BMul | BDiv | BMod | BAnd | BOr | BConcat => false,
-  },
+  Holds(op, TermAt(a, ka), TermAt(b, kb)) => follows_of(gaps, op, a, ka, b, kb),
 }
 
-fn stated_apart(a, b, c, gap) = match gap {
-  Apart(x, y, d) => x == a && y == b && d == c || x == b && y == a && d == 0 - c,
+fn follows_of(gaps, op, a, ka: Int, b, kb: Int) -> Bool = match op {
+  BLe => implied(gaps, a, b, kb - ka),
+  BLt => implied(gaps, a, b, kb - ka - 1),
+  BGe => implied(gaps, b, a, ka - kb),
+  BGt => implied(gaps, b, a, ka - kb - 1),
+  BEq => implied(gaps, a, b, kb - ka) && implied(gaps, b, a, ka - kb),
+  BNe => implied(gaps, a, b, kb - ka - 1) || implied(gaps, b, a, ka - kb - 1) || any_stated_apart(a, b, kb - ka, gaps),
+  BAdd | BSub | BMul | BDiv | BMod | BAnd | BOr | BConcat => false,
+}
+
+fn any_stated_apart(a, b, c: Int, gaps) -> Bool = match gaps {
+  [] => false,
+  [gap, ...more] => stated_apart(a, b, c, gap) || any_stated_apart(a, b, c, more),
+}
+
+fn stated_apart(a, b, c: Int, gap) -> Bool = match gap {
+  Apart(x, y, d) => stated_apart_of(a, b, c, x, y, d),
   AtMost(_, _, _) => false,
 }
 
+fn stated_apart_of(a, b, c: Int, x, y, d: Int) -> Bool =
+  x == a && y == b && d == c || x == b && y == a && d == 0 - c
+
 // A disequation at the edge of a bound moves the bound past it: `n != 0`
 // beside `n >= 0` is `n >= 1`.
-fn tightened(gaps) = gaps ++ flat_map(apart_tightens(gaps, ??), gaps)
+fn tightened(gaps) = tighten_walk(gaps, gaps, gaps)
 
-fn apart_tightens(gaps, gap) = match gap {
-  Apart(a, b, c) => if implied(gaps, a, b, c) { [AtMost(a, b, c - 1)] } else { [] } ++ if implied(gaps, b, a, 0 - c) { [AtMost(b, a, 0 - c - 1)] } else { [] },
-  AtMost(_, _, _) => [],
+fn tighten_walk(base, scan, acc) = match scan {
+  [] => acc,
+  [gap, ...more] => tighten_walk(base, more, apart_tighten_into(base, gap, acc)),
+}
+
+fn apart_tighten_into(gaps, gap, acc) = match gap {
+  Apart(a, b, c) => apart_tighten_of(gaps, a, b, c, acc),
+  AtMost(_, _, _) => acc,
+}
+
+fn apart_tighten_of(gaps, a, b, c: Int, acc) = {
+  let acc1 = if implied(gaps, a, b, c) { push(acc, AtMost(a, b, c - 1)) } else { acc }
+  if implied(gaps, b, a, 0 - c) { push(acc1, AtMost(b, a, 0 - c - 1)) } else { acc1 }
 }
 
 // `a - b <= c` follows when the shortest path from b to a weighs at most c.
 fn implied(gaps, a, b, c) = at_most(dist(gaps, gap_measures(gaps), b, a), c)
 
-fn gap_measures(gaps) = gaps |> flat_map(gap_ends) |> unique
+fn gap_measures(gaps) = collect_gap_measures(gaps, [])
 
-fn gap_ends(gap) = match gap {
-  AtMost(a, b, _) => [a, b],
-  Apart(a, b, _) => [a, b],
+fn collect_gap_measures(gaps, acc) = match gaps {
+  [] => acc,
+  [AtMost(a, b, _), ...more] => collect_gap_measures(more, add_measure(b, add_measure(a, acc))),
+  [Apart(a, b, _), ...more] => collect_gap_measures(more, add_measure(b, add_measure(a, acc))),
+}
+
+fn add_measure(m, acc) = if measures_has(acc, m) { acc } else { push(acc, m) }
+
+fn measures_has(ms, target) -> Bool = match ms {
+  [] => false,
+  [m, ...more] => m == target || measures_has(more, target),
 }
 
 // The shortest path from `src` to `dst`, every bound `x - y <= w` an edge
 // from y to x weighing w, relaxed once per measure.
-fn dist(gaps, ms, src, dst) = ms |> map(start_dist(src, ??)) |> relaxed(gaps, ms) |> dist_at(dst)
+fn dist(gaps, ms, src, dst) = start_dists(src, ms, []) |> relaxed(gaps, ms) |> dist_at(dst)
 
-fn start_dist(src, m) = (m, if m == src { Some(0) } else { None })
+fn start_dists(src, ms, acc) = match ms {
+  [] => acc,
+  [m, ...more] => start_dists(src, more, push(acc, (m, if m == src { Some(0) } else { None }))),
+}
 
-fn relaxed(gaps, ms, ds) = fold(ds, relax_round(gaps, ??, ??), ms)
+fn relaxed(gaps, ms, ds) = match ms {
+  [] => ds,
+  [_, ...more] => relaxed(gaps, more, relax_all(gaps, ds)),
+}
 
-fn relax_round(gaps, ds, _) = fold(ds, relax, gaps)
+fn relax_all(gaps, ds) = match gaps {
+  [] => ds,
+  [gap, ...more] => relax_all(more, relax(ds, gap)),
+}
 
 fn relax(ds, gap) = match gap {
   AtMost(x, y, w) => match dist_at(y, ds) {
-    Some(dy) => if shorter(dist_at(x, ds), dy + w) { set_dist(ds, x, dy + w) } else { ds },
+    Some(dy) => if shorter(dist_at(x, ds), dy + w) { set_dist(ds, x, dy + w, []) } else { ds },
     None => ds,
   },
   Apart(_, _, _) => ds,
@@ -1290,19 +1446,14 @@ fn shorter(cur, d) = match cur {
   None => true,
 }
 
-fn dist_at(m, ds) = match find(dist_of(m, ??), ds) {
-  Some((_, d)) => d,
-  None => None,
+fn dist_at(m, ds) = match ds {
+  [] => None,
+  [(n, d), ...more] => if n == m { d } else { dist_at(m, more) },
 }
 
-fn dist_of(m, entry) = match entry {
-  (n, _) => n == m,
-}
-
-fn set_dist(ds, m, d) = ds |> map(set_entry(m, d, ??))
-
-fn set_entry(m, d, entry) = match entry {
-  (n, e) => if n == m { (n, Some(d)) } else { (n, e) },
+fn set_dist(ds, m, d, acc) = match ds {
+  [] => acc,
+  [(n, e), ...more] => set_dist(more, m, d, push(acc, (n, if n == m { Some(d) } else { e }))),
 }
 
 // Bounds that close a cycle of negative weight cannot all hold: every
@@ -1310,11 +1461,14 @@ fn set_entry(m, d, entry) = match entry {
 // path only around such a cycle.
 fn consistent(gaps) = {
   let ms = gap_measures(gaps)
-  let settled = ms |> map(at_zero) |> relaxed(gaps, ms)
-  fold(settled, relax, gaps) == settled
+  let settled = zero_dists(ms, []) |> relaxed(gaps, ms)
+  relax_all(gaps, settled) == settled
 }
 
-fn at_zero(m) = (m, Some(0))
+fn zero_dists(ms, acc) = match ms {
+  [] => acc,
+  [m, ...more] => zero_dists(more, push(acc, (m, Some(0)))),
+}
 
 // The lengths a sequence can have, read along its edges: a list literal's
 // own count, a string literal's bytes, a let's value through the reference's
@@ -1490,7 +1644,7 @@ fn field_asserts_nothing(field) = match field {
 // `!Trap` where the arm's `0` refutes it.
 fn node_excludes(h, k, bind) = match node_const_at(h, bind) {
   Some(v) => not_decide(litval_eq(v, LVInt(k))),
-  None => or_path(leaves_exclude(value_leaves(h, bind), k), h, BNe, term_of(h, bind), point_term(k)),
+  None => or_path(leaves_exclude(value_leaves(h, bind), k), h, BNe, term_of(h, bind), point_term(k), false),
 }
 
 // THE IMPLICATION READ: a contract excludes a point exactly when one of its
@@ -1620,7 +1774,7 @@ fn compare_decide_at(op, lh, rh, bind) = match leaves_decide_bool(compare_leaves
 // The path a comparison stands on is the claimed value's: a predicate's own
 // nodes sit in its type's declaration, where no condition holds.
 fn claim_on_path(verdict, op, lh, rh, bind) = match bind {
-  SelfNode(sh) => or_path(verdict, sh, op, term_of(lh, bind), term_of(rh, bind)),
+  SelfNode(sh) => or_path(verdict, sh, op, term_of(lh, bind), term_of(rh, bind), true),
   NoSelf | SelfVal(_) => verdict,
 }
 
@@ -2842,15 +2996,25 @@ fn leaf_excludes(k, leaf) = match leaf {
 // since a claim's own debt stays open at the node where it was raised.
 // The fold starts from the end that covers nothing, and no leaf at all is a
 // value nothing bounds.
-fn leaves_low(leaves) =
-  if len(leaves) == 0 { i32_min() } else { leaves |> fold(int_max_word(), low_cover) }
+fn leaves_low(leaves) = match leaves {
+  [] => i32_min(),
+  [l, ...more] => leaves_low_in(more, leaf_low(l)),
+}
 
-fn leaves_high(leaves) =
-  if len(leaves) == 0 { int_max_word() } else { leaves |> fold(i32_min(), high_cover) }
+fn leaves_low_in(leaves, acc: Int) -> Int = match leaves {
+  [] => acc,
+  [l, ...more] => leaves_low_in(more, int_min(acc, leaf_low(l))),
+}
 
-fn low_cover(acc, leaf) = int_min(acc, leaf_low(leaf))
+fn leaves_high(leaves) = match leaves {
+  [] => int_max_word(),
+  [l, ...more] => leaves_high_in(more, leaf_high(l)),
+}
 
-fn high_cover(acc, leaf) = int_max(acc, leaf_high(leaf))
+fn leaves_high_in(leaves, acc: Int) -> Int = match leaves {
+  [] => acc,
+  [l, ...more] => leaves_high_in(more, int_max(acc, leaf_high(l))),
+}
 
 // The least and the greatest value a contract admits, each a word: the one
 // home where a contract's ends are read.

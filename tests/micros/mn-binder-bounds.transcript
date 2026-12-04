@@ -1,0 +1,5 @@
+$ mentl query tests/micros/mn-binder-bounds-let.mn verification in tests/micros/mn-binder-bounds-let
+  → 0 verification obligations pending, besides the claims open at explicit calls of a partial primitive, which `census call-claims` lists
+$ mentl query tests/micros/mn-binder-bounds-wrap.mn verification in tests/micros/mn-binder-bounds-wrap
+  → 1 verification obligations pending, besides the claims open at explicit calls of a partial primitive, which `census call-claims` lists
+    0 <= self at tests/micros/mn-binder-bounds-wrap:12:3-12:20

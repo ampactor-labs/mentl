@@ -2158,6 +2158,12 @@ fn pre_contract(pre) = match pre {
   Unrefined => None,
 }
 
+// The integer bounds a let or destructured part's value holds, paired with
+// what those bounds stand on: its low and high words (open ends at the least
+// or greatest signed word), the parameter binders whose preconditions they
+// needed, and whether they stood on a claim still owed where it was stated.
+type BinderBounds = BinderBounds(Int, Int, [Int], Bool)
+
 // 14 variants, one per operator form in SYNTAX.md's operator
 // precedence table. Exhaustive set; add a variant here AND update
 // every downstream match (parser op_to_binop, infer_binop,
@@ -2877,7 +2883,8 @@ type Version = {
   accepted: [(String, Span, String, Reason)],
   arena_roots: SparseCol(ArenaRoots),
   below: Option(Version),
-  binders: [[[[[BinderFact]]]]],
+  binder_bounds: SparseCol(BinderBounds),
+  binders: [[[[BinderFact]]]],
   births: SparseCol(Int),
   boundaries: SparseCol(ExecutableBoundary),
   canon: SparseCol(Int),
@@ -2908,7 +2915,7 @@ type Version = {
   perform_installs: SparseCol(Option(Int)),
   products: [[[[CallProduct]]]],
   program: [[[[NodeBody]]]],
-  published: [[[[[(Binding, Reason, SchemeKind)]]]]],
+  published: [[[[(Binding, Reason, SchemeKind)]]]],
   rows: [[[[[EffRow]]]]],
   sigs_col: [[(String, EmitSig)]],
   span_index: [(Span, Int)],
@@ -4063,6 +4070,9 @@ effect GraphRead {
   // walk reads through — a declared parameter or a constructor field's
   // binder — by its handle; None for every other handle.
   graph_binder_of(Int) -> Option(BinderFact)
+  // The integer bounds a let or destructured part's value holds, recorded
+  // once when the binder is judged and read by the path's proof.
+  graph_binder_bounds_of(Int) -> Option(BinderBounds)
   // whether the parse made the node of a destructuring `let` — the one-arm
   // match the let becomes, born remembering it so the render writes the let
   // back. A FACT of the node, never its reason: the judgment's bind at the
@@ -4293,6 +4303,9 @@ effect GraphWrite {
   // where its pattern binds — a column of the version, so a speculative
   // judgment's notes go with it; the newest note is the fact.
   graph_binder_note(Int, BinderFact)
+  // The integer bounds a let or destructured part's value holds, a sparse
+  // column of the version written once where the binder is judged.
+  graph_binder_bounds_note(Int, BinderBounds)
   // the parse made the node of a destructuring `let`
   graph_let_born_note(Int)
   // a declaration's store claim, written where its judgment ends and again

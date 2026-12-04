@@ -1,0 +1,17 @@
+// expect: 42
+// F8: a let bound to a call returning a refined Int carries its bounds in the
+// binder_bounds sparse column, so the path's proof closes `0 <= line_end + 1`
+// under `line_end < end` without wrapping, matching lexer.mn's triple_common_indent.
+type NonNeg = Int where 0 <= self
+
+fn advance_to(limit: NonNeg, pos: NonNeg) -> NonNeg = if pos >= limit { limit } else { pos }
+
+fn step_past(pos: NonNeg, end: NonNeg) -> NonNeg = {
+  let line_end = advance_to(end, pos)
+  let next = if line_end < end { line_end + 1 } else { end }
+  take_nonneg(next)
+}
+
+fn take_nonneg(x: NonNeg) -> NonNeg = x
+
+fn main() = step_past(41, 100)

@@ -1,0 +1,19 @@
+// expect: 42
+// F8: a destructured part's recorded bounds prove both stated claims and
+// total division when the part's bound comes from a parameter precondition.
+type NonNeg = Int where 0 <= self
+
+fn step_pair(p: NonNeg, limit: NonNeg) -> NonNeg = {
+  let (lo, hi) = (p, limit)
+  let next = if lo < hi { lo + 1 } else { hi }
+  keep_nonneg(next)
+}
+
+fn keep_nonneg(x: NonNeg) -> NonNeg = x
+
+fn div_from_part(p: NonNeg) -> Int with !Trap = {
+  let (a, _) = (p, 0)
+  if a < 1000 { 420 / (a + 1) } else { 0 }
+}
+
+fn main() = step_pair(41, 100) + div_from_part(9) - 42

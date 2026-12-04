@@ -2944,6 +2944,7 @@ fn infer_stmt(ref node) = {
         NTypeAnn(ann_ty) => {
           link_written(ann)
           apply_let_annotation(ann, ann_ty, expr, graph_span_of(expr))
+          note_pat_bounds(pat)
         },
         NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => (),
       }
@@ -13780,13 +13781,144 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
 // the cell of the value at its position: a sub-pattern's node is that cell
 // itself, and a pattern a match or a let holds names the value it is handed
 // whole, whose cell it publishes.
-fn declare_binder(name: String, pat, handle, why) = env_extend(
-  name,
-  Frozen([], TVar(handle)),
-  Located(graph_span_of(pat), LetBinding(name, why)),
-  ValueScheme,
-  pat
-)
+fn declare_binder(name: String, pat, handle, why) = {
+  env_extend(
+    name,
+    Frozen([], TVar(handle)),
+    Located(graph_span_of(pat), LetBinding(name, why)),
+    ValueScheme,
+    pat
+  )
+  note_binder_bounds(handle)
+}
+
+// Record the integer bounds of a let or destructured part once, when it is
+// bound, for the path's proof to read off the sparse binder-bounds column
+// (`binder_gaps`). Parameters and handler state carry their own facts;
+// non-Int values have no integer bounds; lets whose value is already a term
+// (`term_of`) unfold to that term directly and never stand as their own
+// measure.
+fn note_binder_bounds(b) = match graph_binder_of(b) {
+  Some(ParamFact(_)) => (),
+  Some(StateFact(_)) => (),
+  Some(PartFact(_)) => if node_is_int(b) { write_binder_bounds(b) } else { () },
+  None => if node_is_int(b) && expr_may_bound(b) && term_of(b, NoSelf) == None {
+    write_binder_bounds(b)
+  } else {
+    ()
+  },
+}
+
+fn write_binder_bounds(b) = match binder_bounds_of(b) {
+  Some(bounds) => graph_binder_bounds_note(b, bounds),
+  None => (),
+}
+
+// Fast pre-filter for let expressions: skip plain unrefined calls whose
+// published return states no refinement and is neither a word primitive nor a
+// length op, so unbounded lets never allocate leaf lists.
+fn expr_may_bound(b) = if len(graph_claims_of(b)) > 0 {
+  true
+} else {
+  match graph_node_body(b) {
+    NExpr(CallExpr(callee, _)) => callee_may_bound(callee),
+    NExpr(PipeExpr(PForward, _, stage)) => callee_may_bound(stage),
+    NExpr(_) => true,
+    NStmt(_) => false,
+    NPat(_) => false,
+    NHole(_) => false,
+    NModule(_) => false,
+    NLink(_) => false,
+    NTypeAnn(_) => false,
+    NName(_) => false,
+    NRow(_) => false,
+    NParam(_) => false,
+  }
+}
+
+fn callee_may_bound(callee) = is_length_callee(callee) || match graph_chase(callee) {
+  GNode(NBound(TFun(_, ret, _)), _) => ty_carries_refinement(ret) || callee_is_word_prim(callee),
+  GNode(_, _) => true,
+}
+
+fn callee_is_word_prim(callee) = match graph_ref_decl(callee) {
+  Some(d) => match graph_published(d) {
+    Some((_, _, PrimitiveKind(_))) => true,
+    Some(_) => false,
+    None => false,
+  },
+  None => false,
+}
+
+// Re-note destructured pattern binders after a let's `: T` annotation or a
+// tuple/list scrutinee unification binds their element types.
+fn note_pat_bounds(pat) = match pat_of(pat) {
+  PVar(_) => note_binder_bounds(pat),
+  PWild => (),
+  PLit(_) => (),
+  PCon(_, subs) => note_pats_bounds(subs),
+  PTuple(subs) => note_pats_bounds(subs),
+  PList(subs, rest) => {
+    note_pats_bounds(subs)
+    match rest {
+      Some(r) => note_pat_bounds(r),
+      None => (),
+    }
+  },
+  PRecord(fields, rest) => {
+    note_fields_bounds(fields)
+    match rest {
+      Some(r) => note_pat_bounds(r),
+      None => (),
+    }
+  },
+  PAlt(branches) => note_pats_bounds(branches),
+  PAs(_, inner) => {
+    note_binder_bounds(pat)
+    note_pat_bounds(inner)
+  },
+}
+
+fn note_pats_bounds(pats: [Int]) = match pats {
+  [] => (),
+  [p, ...more] => {
+    note_pat_bounds(p)
+    note_pats_bounds(more)
+  },
+}
+
+fn note_fields_bounds(fields) = match fields {
+  [] => (),
+  [(_, sub), ...more] => {
+    note_pat_bounds(sub)
+    note_fields_bounds(more)
+  },
+}
+
+fn node_is_int(h) = match graph_chase(h) {
+  GNode(NBound(t), _) => ty_is_int(t),
+  GNode(_, _) => false,
+}
+
+fn ty_is_int(t) = match t {
+  TInt => true,
+  TAlias(_, inner) => ty_is_int(inner),
+  TRefined(base, _) => ty_is_int(base),
+  TReprPin(_, base) => ty_is_int(base),
+  TVar(h) => node_is_int(h),
+  TFloat => false,
+  TUnit => false,
+  TByte => false,
+  TAddr => false,
+  TList(_) => false,
+  TTuple(_) => false,
+  TFun(_, _, _) => false,
+  TName(_, _) => false,
+  TRecord(_) => false,
+  TRecordOpen(_, _) => false,
+  TCont(_, _, _, _) => false,
+  TValue(_) => false,
+}
 
 // A sub-pattern is the cell of the part it takes apart: its node is bound to
 // the part's type, carries the edge to the whole it was taken from, and is
@@ -13899,6 +14031,7 @@ fn infer_pat_tuple(pat, pats, parent_handle, span: ValidSpan) = {
   // an arity mismatch is a unification failure at this edge — the exact
   // constraint the sibling infer_pat_list draws for lists.
   constrain_scrutinee(pat, parent_handle, TTuple(elem_tys), span, Inferred("tuple pattern"))
+  note_pats_bounds(pats)
 }
 
 // A list's elements share one type, and each element's sub-pattern is its
@@ -13918,6 +14051,7 @@ fn infer_pat_list(pat, pats, rest, parent_handle, span: ValidSpan) = {
   )
   let list_ty = TList(elem_ty)
   constrain_scrutinee(pat, parent_handle, list_ty, span, Inferred("list pattern"))
+  note_pats_bounds(pats)
   match rest {
     None => (),
     Some(r) => {
@@ -16925,6 +17059,7 @@ fn apply_let_annotation(ann, ann_ty, value_handle, span: ValidSpan) = match quan
     // `let x: Int = "hi"` refused here (measured passing clean before this
     // edge existed).
     unify_types(TVar(value_handle), resolved, span, Inferred("let annotation pins the value"))
+    note_binder_bounds(value_handle)
   },
 }
 

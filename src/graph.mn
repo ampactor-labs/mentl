@@ -56,6 +56,7 @@ fn root_version() = Version{
   accepted: [],
   arena_roots: sp_empty(),
   below: None,
+  binder_bounds: sp_empty(),
   binders: pt_empty(),
   births: sp_empty(),
   boundaries: sp_empty(),
@@ -183,9 +184,9 @@ fn other_claim(said_at, pred, noted: (ClaimAt, ClaimVerdict)) = match noted {
   (claim, _) => claim.said_at != said_at || claim.pred != pred,
 }
 
-fn col_newest(h, col, seed: Version, pick) = {
-  let c = col_all(h, col, seed, pick)
-  if len(c) == 0 { None } else { Some(last(c)) }
+fn col_opt(h, col, seed: Version, pick) = {
+  let c = col_get(h, col, seed, pick)
+  if slot_present(c) { Some(c) } else { None }
 }
 
 // The columns of a version, each named once for the reads above.
@@ -224,6 +225,8 @@ fn version_demands(v) = v.demands
 fn version_rows(v) = v.rows
 
 fn version_binders(v) = v.binders
+
+fn version_binder_bounds(v) = v.binder_bounds
 
 fn version_births(v) = v.births
 
@@ -280,6 +283,11 @@ fn comment_at(ref comments, seed, h) = {
 // declaration not yet judged, or a binder, has none.
 fn claim_at(store_claims, seed, h) = {
   let cell = sp_col_get(h, store_claims, seed, version_store_claims)
+  if slot_present(cell) { Some(cell) } else { None }
+}
+
+fn binder_bounds_at(binder_bounds, seed, h) = {
+  let cell = sp_col_get(h, binder_bounds, seed, version_binder_bounds)
   if slot_present(cell) { Some(cell) } else { None }
 }
 
@@ -1092,7 +1100,7 @@ fn turnover_is_outermost(seed: Version) = if seed.next > 0 { trap() }
 // same live graph through the same effect discipline. State is internal to
 // the handler; callers never see the columns as a value except as a
 // Version they hand back; access is only through perform.
-handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty(), comments = sp_empty(), canon = sp_empty(), boundaries = sp_empty(), arena_roots = sp_empty(), perform_installs = sp_empty(), links = pt_empty(), module = pt_empty(), parent = pt_empty(), products = pt_empty(), spans = pt_empty(), gates = sp_empty(), instances = sp_empty(), demands = sp_empty(), rows = pt_empty(), binders = pt_empty(), births = sp_empty(), late = sp_empty(), claims = sp_empty(), verdicts = sp_empty(), in_edges = pt_empty(), published = pt_empty(), store_claims = sp_empty(), next = seed.next, span_index = seed.span_index, epoch = seed.epoch, cur_module = seed.cur_module, decls_col = seed.decls_col, emitfns_col = seed.emitfns_col, emitfns_idx = seed.emitfns_idx, emitfns_idx_covers = seed.emitfns_idx_covers, sigs_col = seed.sigs_col, holes_pend = seed.holes_pend, holes_col = seed.holes_col, guard_diags = seed.guard_diags, accepted = seed.accepted, modules_now = seed.modules_now, superseded = sp_empty(), link_now = seed.link_now, tails_idx = seed.tails_idx, let_order = seed.let_order {
+handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty(), comments = sp_empty(), canon = sp_empty(), boundaries = sp_empty(), arena_roots = sp_empty(), perform_installs = sp_empty(), links = pt_empty(), module = pt_empty(), parent = pt_empty(), products = pt_empty(), spans = pt_empty(), gates = sp_empty(), instances = sp_empty(), demands = sp_empty(), rows = pt_empty(), binders = pt_empty(), binder_bounds = sp_empty(), births = sp_empty(), late = sp_empty(), claims = sp_empty(), verdicts = sp_empty(), in_edges = pt_empty(), published = pt_empty(), store_claims = sp_empty(), next = seed.next, span_index = seed.span_index, epoch = seed.epoch, cur_module = seed.cur_module, decls_col = seed.decls_col, emitfns_col = seed.emitfns_col, emitfns_idx = seed.emitfns_idx, emitfns_idx_covers = seed.emitfns_idx_covers, sigs_col = seed.sigs_col, holes_pend = seed.holes_pend, holes_col = seed.holes_col, guard_diags = seed.guard_diags, accepted = seed.accepted, modules_now = seed.modules_now, superseded = sp_empty(), link_now = seed.link_now, tails_idx = seed.tails_idx, let_order = seed.let_order {
   graph_chase(handle) => resume(chase_node(nodes, seed, handle, 0)),
   graph_chase_handle(handle) => resume(chase_handle(nodes, seed, handle, 0)),
   graph_epoch() => resume(epoch),
@@ -1119,6 +1127,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     SparseEntries("demands", sp_entries(demands)),
     DenseLeaves("rows", pt_leaves(rows)),
     DenseLeaves("binders", pt_leaves(binders)),
+    SparseEntries("binder_bounds", sp_entries(binder_bounds)),
     SparseEntries("births", sp_entries(births)),
     SparseEntries("late", sp_entries(late)),
     SparseEntries("claims", sp_entries(claims)),
@@ -1152,6 +1161,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     accepted,
     arena_roots,
     below: Some(seed),
+    binder_bounds,
     binders,
     births,
     boundaries,
@@ -1199,7 +1209,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // (lib/imap.mn's pt_merge), and every other fact is the kept instance's
   // as it left it. O(what the kept instance wrote); FV's columns die with
   // the extent that built them.
-  resume() with nodes = pt_merge(nodes, fv.nodes), program = pt_merge(program, fv.program), comments = sp_merge(comments, fv.comments), canon = sp_merge(canon, fv.canon), boundaries = sp_merge(boundaries, fv.boundaries), arena_roots = sp_merge(arena_roots, fv.arena_roots), perform_installs = sp_merge(perform_installs, fv.perform_installs), links = pt_merge(links, fv.links), module = pt_merge(module, fv.module), parent = pt_merge(parent, fv.parent), products = pt_merge(products, fv.products), spans = pt_merge(spans, fv.spans), gates = sp_merge(gates, fv.gates), instances = sp_merge(instances, fv.instances), demands = sp_merge(demands, fv.demands), rows = pt_merge(rows, fv.rows), binders = pt_merge(binders, fv.binders), births = sp_merge(births, fv.births), late = sp_merge(late, fv.late), claims = sp_merge(claims, fv.claims), verdicts = sp_merge(verdicts, fv.verdicts), in_edges = pt_merge(in_edges, fv.in_edges), published = pt_merge(published, fv.published), store_claims = sp_merge(store_claims, fv.store_claims), next = fv.next, span_index = fv.span_index, epoch = fv.epoch, cur_module = fv.cur_module, decls_col = fv.decls_col, emitfns_col = fv.emitfns_col, emitfns_idx = fv.emitfns_idx, emitfns_idx_covers = fv.emitfns_idx_covers, sigs_col = fv.sigs_col, holes_pend = fv.holes_pend, holes_col = fv.holes_col, guard_diags = fv.guard_diags, accepted = fv.accepted, modules_now = fv.modules_now, superseded = sp_merge(superseded, fv.superseded), link_now = fv.link_now, tails_idx = fv.tails_idx, let_order = fv.let_order,
+  resume() with nodes = pt_merge(nodes, fv.nodes), program = pt_merge(program, fv.program), comments = sp_merge(comments, fv.comments), canon = sp_merge(canon, fv.canon), boundaries = sp_merge(boundaries, fv.boundaries), arena_roots = sp_merge(arena_roots, fv.arena_roots), perform_installs = sp_merge(perform_installs, fv.perform_installs), links = pt_merge(links, fv.links), module = pt_merge(module, fv.module), parent = pt_merge(parent, fv.parent), products = pt_merge(products, fv.products), spans = pt_merge(spans, fv.spans), gates = sp_merge(gates, fv.gates), instances = sp_merge(instances, fv.instances), demands = sp_merge(demands, fv.demands), rows = pt_merge(rows, fv.rows), binders = pt_merge(binders, fv.binders), binder_bounds = sp_merge(binder_bounds, fv.binder_bounds), births = sp_merge(births, fv.births), late = sp_merge(late, fv.late), claims = sp_merge(claims, fv.claims), verdicts = sp_merge(verdicts, fv.verdicts), in_edges = pt_merge(in_edges, fv.in_edges), published = pt_merge(published, fv.published), store_claims = sp_merge(store_claims, fv.store_claims), next = fv.next, span_index = fv.span_index, epoch = fv.epoch, cur_module = fv.cur_module, decls_col = fv.decls_col, emitfns_col = fv.emitfns_col, emitfns_idx = fv.emitfns_idx, emitfns_idx_covers = fv.emitfns_idx_covers, sigs_col = fv.sigs_col, holes_pend = fv.holes_pend, holes_col = fv.holes_col, guard_diags = fv.guard_diags, accepted = fv.accepted, modules_now = fv.modules_now, superseded = sp_merge(superseded, fv.superseded), link_now = fv.link_now, tails_idx = fv.tails_idx, let_order = fv.let_order,
   graph_fresh_ty(reason) => // ─── Write ops ───────────────────────────────────────────────────
   // Each write rebinds the column it wrote: pt_set answers the root as it
   // stands when the path was this version's own, else the copied root.
@@ -1488,10 +1498,12 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     application_at(module, parent, seed, superseded, ??),
     col_all(decl, in_edges, seed, version_in_edges)
   ))),
-  graph_publish(decl, scheme, reason, kind) => // What the judgment learned about a declaration, at its handle, newest
-  // last — the facts the env's entries carried by name until 2026-10-14.
-  resume() with published = col_push(decl, published, seed, version_published, (scheme, reason, kind)),
-  graph_published(decl) => resume(col_newest(decl, published, seed, version_published)),
+  graph_publish(decl, scheme, reason, kind) => // What the judgment learned about a declaration, at its handle — the facts
+  // the env's entries carried by name until 2026-10-14; each write replaces
+  // the cell with the latest binding directly rather than keeping a history
+  // list.
+  resume() with published = pt_set(published, decl, (scheme, reason, kind)),
+  graph_published(decl) => resume(col_opt(decl, published, seed, version_published)),
   graph_decl_note(decl_handle) => // The refs column's decl-granularity sibling — append-only telemetry,
   // the handler's own: judgment rounds re-note the same handle, readers
   // dedup by handle.
@@ -1532,10 +1544,13 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // notes go with its bindings.
   resume() with epoch = epoch + 1, rows = col_push(h, rows, seed, version_rows, row),
   graph_rows_at(h) => resume(col_all(h, rows, seed, version_rows)),
-  graph_binder_note(h, fact) => // THE BINDER FACT's write (P0): newest last under the binder's handle, a
-  // column of the version — a binder minted inside a speculative judgment is
+  graph_binder_note(h, fact) => // THE BINDER FACT's write (P0): newest fact directly in the binder's cell,
+  // a column of the version — a binder minted inside a speculative judgment is
   // a handle the restore hands out again, so its fact must go with it.
-  resume() with epoch = epoch + 1, binders = col_push(h, binders, seed, version_binders, fact),
+  resume() with epoch = epoch + 1, binders = pt_set(binders, h, fact),
+  graph_binder_bounds_note(h, bounds) => // The integer bounds a let or destructured part's value holds, a sparse
+  // column of the version so a speculation's notes go with it.
+  resume() with binder_bounds = sp_set(binder_bounds, h, bounds),
   graph_let_born_note(h) => // The parse's note that it made the node of a destructuring `let`, a
   // column of the version for the same reason a binder's fact is: a node
   // minted inside a speculation is a handle the restore hands out again.
@@ -1547,7 +1562,8 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // its cycle's rounds settle, and the rounds a cell kept as a list were the
   // self-compile's line peak (2026-10-21).
   resume() with epoch = epoch + 1, store_claims = sp_set(store_claims, h, claim),
-  graph_binder_of(h) => resume(col_newest(h, binders, seed, version_binders)),
+  graph_binder_of(h) => resume(col_opt(h, binders, seed, version_binders)),
+  graph_binder_bounds_of(h) => resume(binder_bounds_at(binder_bounds, seed, h)),
   graph_let_born(h) => resume(sp_col_get(h, births, seed, version_births) != 0),
   graph_store_claim_of(h) => resume(claim_at(store_claims, seed, h)),
   graph_owe_late(g, payer) => // THE LATE PAYERS' write (P0): a frame called through a guard cell its

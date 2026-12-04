@@ -1,0 +1,14 @@
+// expect: refuse E_EffectMismatch
+// F8 + G1 soundness: when a let binder's recorded bound comes from a parameter
+// precondition, proving division total through that let routes Trap back to
+// the parameter's guard so an unproven caller under !Trap is refused.
+type Positive = Int where 0 < self
+
+fn div_via_let(p: Positive, flag: Bool) -> Int with !Trap = {
+  let y = if flag { p } else { 1 }
+  100 / y
+}
+
+fn call_unproven(x: Int) -> Int with !Trap = div_via_let(x, true)
+
+fn main() = call_unproven(5)

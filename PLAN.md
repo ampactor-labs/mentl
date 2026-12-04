@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `9cc38a0aca32`, on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `38ff3ab2de5f`, on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
@@ -57,7 +57,7 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   about an `if` or a `match` is decided at each branch for one part of the
   value and through a `let`. T1a followed the same day: the lexer states
   its positions where they are made, and eleven of its twelve open
-  position claims are proven; the twelfth waits for F8. The gates came
+  position claims are proven; the twelfth closed with F8. The gates came
   next. P3a landed the same day: a verb says its answer through the two
   writers its caller installs, so `mentl test` can run a verb and keep
   its text. P3b followed: what a command prints is a fixture's contract,
@@ -1121,11 +1121,8 @@ program and `mentl run` shows the break.
   nowhere when the program runs, so a read it proves can read outside its
   list; Morgan decided on 2026-11-12 that a program holding such a claim
   does not build (§4⑮), which is not built (§11.B, T1). The compiler's
-  own lexer makes one such call since 2026-11-15, where it made twelve:
-  `triple_common_indent`'s recursive call hands `next = if line_end < end
-  { line_end + 1 } else { end }` to a `ValidOffset` parameter, and the
-  claim on its first branch needs `line_end`'s own lower bound (`mentl
-  check src/lexer.mn`; §11.B, F8). A sum that can
+  own lexer closed its last open position claim with F8 (pin 38ff3ab2de5f,
+  2026-12-04). A sum that can
   wrap is such a claim since 2026-11-14:
   tests/micros/mn-sum-that-wraps-stays-open.mn prints its claim as
   pending, builds, and `mentl run` exits 4 after reading its list at the
@@ -1202,12 +1199,6 @@ program and `mentl run` shows the break.
   300, passed where a byte is wanted, is left pending where the same
   constant written in place is refused, since a call's answers are read
   as values it may take (a scratch program, 2026-11-12; §11.3).
-- The path's proof knows what a parameter is by its precondition, and not
-  what a `let` or a destructured part is by its value. After `let line_end
-  = scan_to_eol(…)`, the claim `0 <= line_end + 1` under `line_end < end`
-  stays open, since the sum can wrap for the leaves and the path holds no
-  lower bound for `line_end` (src/lexer.mn's `triple_common_indent`; §11.B,
-  F8).
 - Three programs that cannot trap are refused under `!Trap`, because the
   guard a callee's parameter carries is paid where it need not be. A
   let's claim that was proven is still read as owed: `let k: Positive =
@@ -1805,9 +1796,14 @@ leave, and the landing deletes them.
    F2, how an allocation keeps its identity across a call, which of the
    programs F3a refuses it accepts again, and what the count falls to. F5:
    a module is a scope (§11.4's first part).
-   F8, after F2: what a `let` or a destructured part can be is a fact at
-   its binder, held in a column and read by the path's proof, which
-   closes T1a's twelfth claim. L1b, the second half of L1, reads only
+   F8 landed on 2026-12-04 (pin 678 · 38ff3ab2de5f): integer bounds of a `let`
+   or destructured pattern binder sit in the sparse `binder_bounds` column
+   (`SparseCol`) with parameter/owed provenance (`admit_owed` keeping owed
+   postconditions out of `!Trap` row proofs) and cycle-guarded `term_of`,
+   closing T1a's twelfth and last open claim in `src/lexer.mn`; the same
+   landing retires `col_newest` and the unread history-list wrappers on
+   `binders` and `published`, dropping the self-compile line peak to 281,755 KB
+   (peak RSS 267 MB). L1b, the second half of L1, reads only
    carried facts and goes here; it leaves alone the case Morgan has yet to
    decide.
 4. The mechanisms. Each lands first with the answers that today's separate
@@ -2046,7 +2042,7 @@ minute, and no expectation kept by hand.
   the verifier reads as still owed, or a let's own claim. The callee leans
   on the claim in 73 of them. T1a states the lexer's positions where they
   are made (built 2026-11-15): of the twelve open position claims in
-  src/lexer.mn, eleven are proven, and the twelfth waits for F8. T1b refuses a call that leaves open a
+  src/lexer.mn, eleven proved at T1a and the twelfth closed with F8. T1b refuses a call that leaves open a
   claim its callee's body leans on, with the guard that settles it. A
   callee leans on a parameter's claim when a proof in its body stood on it:
   the proof says so as it runs, `guard_stood` (src/infer.mn) moves the
@@ -2626,14 +2622,6 @@ comes.
   discharge it, lesson 7's four lines first. `mentl teach` ranks its steps
   by what each unlocks, and the refusal classes after the first each offer
   their proven fix (§11.5).
-- F8. What a `let` or a part of a value taken apart can be is a fact at its
-  binder, so the path's proof can read it: after `let line_end =
-  scan_to_eol(…)`, the claim `0 <= line_end + 1` under `line_end < end`
-  needs `line_end`'s own lower bound of 0. Read by walking the binder's
-  value at every proof, as a probe compiler did on 2026-11-15, it proved
-  that claim and multiplied the self-compile's peak memory by five
-  (1,597,101 KB against the pin's 287,047 KB), so the bound is a column
-  written once where the value is judged, after F2.
 - R3. The host's clock, randomness and sleep are real (§11.11). With it comes
   the first run of the whole medium on a small Linux machine: the engine's
   probe (`bash tools/wasmtime-get.sh probe <engine>`), the compiler

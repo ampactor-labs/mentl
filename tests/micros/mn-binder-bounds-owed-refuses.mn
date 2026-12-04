@@ -1,0 +1,13 @@
+// expect: refuse E_EffectMismatch
+// F8 + G1 soundness: an owed return postcondition (LPost) on a let binder
+// must NEVER discharge Trap for a row fact such as integer division under !Trap.
+type Positive = Int where 0 < self
+
+fn unverified_pos(x: Int) -> Positive = x
+
+fn div_owed(x: Int) -> Int with !Trap = {
+  let y = unverified_pos(x)
+  100 / y
+}
+
+fn main() = div_owed(0)

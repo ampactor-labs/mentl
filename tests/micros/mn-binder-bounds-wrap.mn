@@ -1,0 +1,17 @@
+// expect: 42
+// F8 + F4 wrapping safety: a let with `0 <= line_end` and no upper bound
+// cannot prove `0 <= line_end + 1` because `INT_MAX + 1` wraps negative.
+// The transcript confirms `0 <= self` remains pending here.
+type NonNeg = Int where 0 <= self
+
+fn get_offset(x: NonNeg) -> NonNeg = x
+
+fn unchecked_step(pos: NonNeg) -> NonNeg = {
+  let line_end = get_offset(pos)
+  let next = line_end + 1
+  take_nonneg(next)
+}
+
+fn take_nonneg(x: NonNeg) -> NonNeg = x
+
+fn main() = unchecked_step(41)

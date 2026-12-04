@@ -486,33 +486,33 @@ fn sp_entries_keys(ref keys: [Int]) = {
 fn sp_cap_for(cap: Int, need: Int) -> Int =
   if need * 2 <= cap { cap } else { sp_cap_for(cap * 2, need) }
 
-fn sp_copy(fkeys: [Int], fvals, gkeys: [Int], gvals, gcap: Int, idxs: [Int]) = match idxs {
-  [] => (),
+fn sp_copy(fkeys: [Int], fvals, gkeys: [Int], gvals, gcap: Int, idxs: [Int], added: Int) = match idxs {
+  [] => if added > 0 && 0 <= gcap && gcap < len(gkeys) {
+    list_set(gkeys, gcap, gkeys[gcap] + added)
+    ()
+  } else {
+    ()
+  },
   [i, ...more] => {
-    if 0 <= i && i < len(fkeys) && i < len(fvals) {
+    let inc = if 0 <= i && i < len(fkeys) && i < len(fvals) {
       let tag = fkeys[i]
       if tag != 0 {
         let slot = sp_find_slot(gkeys, tag, i32_and(sp_hash(tag - 1), gcap - 1), gcap - 1)
-        if 0 <= slot && slot < len(gkeys) {
-          if gkeys[slot] == 0 {
-            list_set(gkeys, slot, tag)
-            if 0 <= gcap && gcap < len(gkeys) { list_set(gkeys, gcap, gkeys[gcap] + 1) } else { gkeys }
-            ()
-          } else {
-            ()
-          }
+        let fresh = if 0 <= slot && slot < len(gkeys) && gkeys[slot] == 0 {
+          list_set(gkeys, slot, tag)
+          1
         } else {
-          ()
+          0
         }
         list_set(gvals, slot, fvals[i])
-        ()
+        fresh
       } else {
-        ()
+        0
       }
     } else {
-      ()
+      0
     }
-    sp_copy(fkeys, fvals, gkeys, gvals, gcap, more)
+    sp_copy(fkeys, fvals, gkeys, gvals, gcap, more, added + inc)
   },
 }
 
@@ -526,73 +526,67 @@ fn sp_set(col, k: Int, v) = match col {
     list_set(keys, 8, 1)
     SparseMap(keys, vals)
   },
-  SparseMap(keys, vals) => sp_set_in(col, keys, vals, k, v),
-}
-
-fn sp_set_in(col, keys: [Int], vals, k: Int, v) = {
-  let cap = len(vals)
-  let mask = cap - 1
-  let tag = k + 1
-  let slot = sp_find_slot(keys, tag, i32_and(sp_hash(k), mask), mask)
-  if 0 <= slot && slot < len(keys) && keys[slot] == tag {
-    list_set(vals, slot, v)
-    col
-  } else {
-    let count = if 0 <= cap && cap < len(keys) { keys[cap] } else { 0 }
-    if (count + 1) * 2 > cap {
-      let next_cap = cap * 2
-      let nkeys = make_list(next_cap + 1)
-      let nvals = make_list(next_cap)
-      sp_copy(keys, vals, nkeys, nvals, next_cap, range(0, cap))
-      let nslot = sp_find_slot(nkeys, tag, i32_and(sp_hash(k), next_cap - 1), next_cap - 1)
-      list_set(nkeys, nslot, tag)
-      list_set(nvals, nslot, v)
-      list_set(nkeys, next_cap, count + 1)
-      SparseMap(nkeys, nvals)
-    } else {
-      list_set(keys, slot, tag)
+  SparseMap(keys, vals) => {
+    let cap = len(vals)
+    let mask = cap - 1
+    let tag = k + 1
+    let slot = sp_find_slot(keys, tag, i32_and(sp_hash(k), mask), mask)
+    if 0 <= slot && slot < len(keys) && keys[slot] == tag {
       list_set(vals, slot, v)
-      list_set(keys, cap, count + 1)
       col
+    } else {
+      let count = if 0 <= cap && cap < len(keys) { keys[cap] } else { 0 }
+      if (count + 1) * 2 > cap {
+        let next_cap = cap * 2
+        let nkeys = make_list(next_cap + 1)
+        let nvals = make_list(next_cap)
+        sp_copy(keys, vals, nkeys, nvals, next_cap, range(0, cap), 0)
+        let nslot = sp_find_slot(nkeys, tag, i32_and(sp_hash(k), next_cap - 1), next_cap - 1)
+        list_set(nkeys, nslot, tag)
+        list_set(nvals, nslot, v)
+        list_set(nkeys, next_cap, count + 1)
+        SparseMap(nkeys, nvals)
+      } else {
+        list_set(keys, slot, tag)
+        list_set(vals, slot, v)
+        list_set(keys, cap, count + 1)
+        col
+      }
     }
-  }
+  },
 }
 
 fn sp_merge(into, from) = match from {
   SparseEmpty => into,
-  SparseMap(fkeys, fvals) => sp_merge_from(into, fkeys, fvals),
-}
-
-fn sp_merge_from(into, fkeys: [Int], fvals) = {
-  let fcount = sp_entries_keys(fkeys)
-  if fcount == 0 {
-    into
-  } else {
-    let target = sp_cap_for(8, sp_entries(into) + fcount)
-    match into {
-      SparseEmpty => {
-        let nkeys = make_list(target + 1)
-        let nvals = make_list(target)
-        sp_copy(fkeys, fvals, nkeys, nvals, target, range(0, len(fvals)))
-        SparseMap(nkeys, nvals)
-      },
-      SparseMap(ikeys, ivals) => sp_merge_into(into, ikeys, ivals, fkeys, fvals, target),
+  SparseMap(fkeys, fvals) => {
+    let fcount = sp_entries_keys(fkeys)
+    if fcount == 0 {
+      into
+    } else {
+      let target = sp_cap_for(8, sp_entries(into) + fcount)
+      match into {
+        SparseEmpty => {
+          let nkeys = make_list(target + 1)
+          let nvals = make_list(target)
+          sp_copy(fkeys, fvals, nkeys, nvals, target, range(0, len(fvals)), 0)
+          SparseMap(nkeys, nvals)
+        },
+        SparseMap(ikeys, ivals) => {
+          let icap = len(ivals)
+          if icap >= target {
+            sp_copy(fkeys, fvals, ikeys, ivals, icap, range(0, len(fvals)), 0)
+            into
+          } else {
+            let nkeys = make_list(target + 1)
+            let nvals = make_list(target)
+            sp_copy(ikeys, ivals, nkeys, nvals, target, range(0, icap), 0)
+            sp_copy(fkeys, fvals, nkeys, nvals, target, range(0, len(fvals)), 0)
+            SparseMap(nkeys, nvals)
+          }
+        },
+      }
     }
-  }
-}
-
-fn sp_merge_into(into, ikeys: [Int], ivals, fkeys: [Int], fvals, target: Int) = {
-  let icap = len(ivals)
-  if icap >= target {
-    sp_copy(fkeys, fvals, ikeys, ivals, icap, range(0, len(fvals)))
-    into
-  } else {
-    let nkeys = make_list(target + 1)
-    let nvals = make_list(target)
-    sp_copy(ikeys, ivals, nkeys, nvals, target, range(0, icap))
-    sp_copy(fkeys, fvals, nkeys, nvals, target, range(0, len(fvals)))
-    SparseMap(nkeys, nvals)
-  }
+  },
 }
 
 fn sp_keys_below(ref col, below: Int) -> [Int] = match col {
