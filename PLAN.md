@@ -2005,11 +2005,27 @@ own trap had hidden them. T5 and F9 close them, and R1a lands after.
    hand-off through `fold` (tests/micros/mn-refine-handon-channel.mn,
    mn-refine-sink-learn.mn) have passed since then on the trap of the
    library's own walk: their refusal names prelude:118 and never the
-   handed function. Not yet known: which step of that landing drops the
-   demand. Its box starts by reading the landing's changes to
-   src/verify.mn against the rule that charges a function value with what
-   each function it can be demands (src/infer.mn, the learning
-   parameters).
+   handed function. The cause, read and tested on 2026-12-05: that
+   landing made `built_path_read` (src/verify.mn) answer nothing for a
+   part whose memory may be written, and a call whose callback is the
+   caller's own parameter counts as a writer of every list it is handed.
+   The channel's source reader (`sources_at`, src/infer.mn) then sees a
+   part out of sight where it saw the function. The fix is built and kept
+   as a stash on Morgan's machine: the channel reads what a part MAY be,
+   the functions it was built with and those a writer in sight stored,
+   and a writer out of sight adds a source nothing names. On its
+   candidate the failing program and two more shapes (the list bound by a
+   let; the callback and the function both parameters, with the function
+   also applied in the body) are refused naming the function, eleven
+   programs that were refused stay refused, and with R1a's library both
+   fixtures are refused for the hand-off. A second idea, reading the
+   contract of the part's type when a writer is out of sight, was tried
+   and made two of the programs accepted again, so it is out. It is held
+   on one count: the new reader's own code adds 19 values the verifier
+   cannot place, 30,033 against a ceiling of 30,014, and a board ceiling
+   cannot rise. That is Morgan's rule to decide. Not closed by it, and
+   hidden today by the trap in every list store: a function with a
+   precondition stored into a list that also has a writer out of sight.
 2. F9. Two function values whose rows differ sit in one list behind a
    constructor's field. tests/frontier/mn-stored-fn-effect-poly.mn puts
    `(xs) => total(xs)` and `(xs) => xs[0]` in one list of `Cmd`. It runs
