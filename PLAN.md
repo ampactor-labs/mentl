@@ -31,6 +31,19 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
 - The pin is `40d32798f19e`, on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
+- The pin was reviewed on 2026-12-05, after five landings another model
+  made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
+  written to break them. F5a and F8 held. Five checks let a program past
+  today (§7): a negation through a recursive pair, information flow
+  through an operation's answer or a handler's state, a list an arena
+  frees while older memory points to it (F3c's own, in six programs), a
+  handler arm's write, and a stated range. The wheel also moved away from
+  the five operators: `|>` sites fell from 1,100 to 1,049 and `match`
+  sites rose from 6,769 to 7,109 between pins 674 and 679, and the board's
+  comments say counts were paid by walking lists by hand. An L1b build
+  the same model left in the working tree is held as a stash and is not
+  landed. §11.B holds the order Morgan approved that day, which closes
+  the five wrong proofs first.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -180,11 +193,11 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   the values the walk cannot place fell from 31,240 to 30,404. An answer
   that names one of the first four parameters is a shared value, which
   keeps the claims' memory under the line ratchet. The testers' 313
-  programs answer as before. `fold`, `flat_map`, `find`,
-  `wmap_get` and `pt_get` still answer `older` until F3c, the column of
-  what a store puts into a list. Building F3b also met a false proof: a
-  module value read before it is set (§7), which is the next wheel box,
-  before F3c.
+  programs answer as before. `fold`, `flat_map` and `find` still answer
+  `older` on pin `40d32798f19e`, after F3c built the column of what a
+  store puts into a list; a stage's answer is placed when its summary is
+  read with its function argument's (§11.B, K2b). Building F3b also met a
+  false proof, a module value read before it is set, which F5a closed.
 - The fanout branch's fix landed on 2026-11-20 (pin 087e88858d71): a closure called from a `><`
   or `<|` branch inside an arena roots the arena its write predates. On the
   pin before it, `mentl check` accepted such a program and `mentl run`
@@ -215,8 +228,10 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   schedule, read from what the target offers (§4㉒), so wasmtime 47's
   removal of wasi-threads changes no program; and the medium's version is
   its pin, written `pin 674 · 8a201af57d54` (§4㉓).
-- Open decisions of Morgan's: the one-line license statement, whether
-  `??` in a constructor's field is a value hole (§11.B, L1b), and
+- Decided by Morgan on 2026-12-05, by accepting the builder's
+  recommendation: a call that holds `??` is read by the type the judgment
+  solves for it (§4㉔), which settles `??` in a constructor's field.
+- Open decisions of Morgan's: the one-line license statement, and
   whether an alias that names itself, `type Tree = [Tree]`, means a
   recursive type. It is refused as an infinite type since 2026-11-15
   (tests/micros/mn-alias-names-itself.mn), and stays refused until he
@@ -886,6 +901,36 @@ boxes** (Morgan, 2026-11-19). A host box changes `ide/`, `examples/`,
 documents or pictures, needs no pin and reads only what the pin carries.
 One box is in flight at a time. This lifts ⑭'s freeze on the page.
 
+**㉔ A call that holds `??` is read by the type the judgment solves for
+it** (Morgan, 2026-12-05, accepting the builder's recommendation; not
+built). SYNTAX's Call-Hole Law makes `f(a, ??)` a function of the missing
+argument. Where the position wants what the call answers, the person
+means a call with an argument still missing, and the compiler proposes
+fills for it. Where the position wants a function, they mean the function.
+The solved type tells the two apart, for a constructor as for any call:
+`unbox(Box(??))` is a `Box` with a missing field, and `xs |> map(Box(??))`
+is the function that makes a `Box`. Naming the call with `let` never
+changes its meaning, since the type is read after the uses are judged.
+Where neither reading is decided, the program is refused with that one
+question. Measured on 2026-12-05: pin `40d32798f19e` refuses
+`unbox(Box(??))` with "(Int) -> Box with Alloc vs Box", and a build that
+decided by where the call is written took the direct form as a hole and
+still refused `let b = Box(??)` followed by `unbox(b)` (§11.B, L1b).
+
+**㉕ A place the compiler names for a value's memory is a claim about
+every list the value can be** (the builder, 2026-12-05, under Morgan's
+permission of 2026-11-12; not built). The board counts the values whose
+memory the verifier cannot place, and landings lowered that count by
+naming a place. Nothing checked that the place was right. Two placements
+were not: an operation's answer read as "memory the install holds"
+(2026-11-06), which lets an untrusted value past the label check, and a
+list's recorded contents trusted after a store the record never saw
+(2026-12-04), which frees a list older memory still points to (§7). So a
+reader of where a value's memory can be answers with places that include
+every list the value can be, or answers "any memory". A landing that
+places a class of values commits programs written to break the
+placement, and the count is reported with the places that moved read.
+
 Four decisions of 2026-11-05 to 2026-11-10 are about method and are
 written in CLAUDE.md: the work runs as boxes (2026-11-10), a change that
 measures wrong is fixed forward, a cost ceiling bends only by a dated
@@ -1106,8 +1151,13 @@ not run counts as unknown, never as passing.
 
 **Programs the check accepts and the run breaks.** Four false proofs were
 open on 2026-11-10, each run again that day on pin b46b71133838, and a
-fifth was found on 2026-11-20. `mentl check` accepts each
-program and `mentl run` shows the break.
+fifth was found on 2026-11-20. Two more were measured on 2026-12-05 on
+pin `40d32798f19e`: a list an arena frees while older memory points to
+it, and an untrusted value that reaches a trusted input. `mentl check`
+accepts each program and `mentl run` shows the break. The programs of
+2026-12-05 and what each printed are in `.build/review-2026-12-05/` on
+Morgan's machine until the landing that closes each commits them as
+fixtures (§11.B).
 
 - A `!Trap` recursion a million calls deep stops with "call stack
   exhausted": running out of stack is a trap that no row shows (§11.2).
@@ -1116,7 +1166,12 @@ program and `mentl run` shows the break.
   the run stops (§11.12).
 - A function that picks a member of its own recursive group in an `if`
   publishes none of that member's effects, so `fn quiet() with !Name =
-  r(5)` is accepted and the run performs `ask` (§11.1).
+  r(5)` is accepted and the run performs `ask` (§11.1). Measured again on
+  2026-12-05: a 20-line program in which `quiet() with !Ask` calls `r`,
+  and `r` picks between a pure function and one that calls `ask` and then
+  `r`, builds with no message. The test that keeps a use from binding a
+  member's row, `row_kept_by_exit` (src/infer.mn), covers two open rows
+  and not a member's row meeting a closed one (§11.B, T2).
 - A refinement claim left pending is assumed by its callee and checked
   nowhere when the program runs, so a read it proves can read outside its
   list; Morgan decided on 2026-11-12 that a program holding such a claim
@@ -1145,16 +1200,41 @@ program and `mentl run` shows the break.
   configuration whole, through a part and through a record's field, a
   closure as the configuration, and the install around a function that
   opens the arena (§11.1(a), the install that answers each operation).
-- A function that writes the parts of memory it built itself (fresh grid
-  literals, `make_list` filled directly or via a helper, fresh grids returned
-  by a helper, `push`, or `><` branches under `parallel_compose` filling
-  their own fresh rows) is accepted under `with !Mutate` since F3c landed on
-  2026-12-04 (pin `40d32798f19e`), while storing an older value into a fresh
-  container directly, through a helper, through a closure, or across a nested
-  depth still refuses `!Mutate` (`tests/micros/mn-alloc-contents-*.mn`).
-  Parts extracted from an opaque or shallow-only fresh return (depth 2+ of a
-  callee whose nested contents could not be tracked, such as `Some(map(...))`)
-  still widen conservatively to older memory.
+- F3c (2026-12-04, pin `40d32798f19e`) made the judgment record what each
+  store puts into a list it built, so a function that fills a grid of its
+  own is accepted under `with !Mutate`
+  (`tests/micros/mn-alloc-contents-*.mn`). The record is wrong when the
+  list has a second name the judgment does not follow. Six programs,
+  written on 2026-12-05, each build a list inside an arena, give it a
+  second name, store an older list through that name, and then store a new
+  list into what the first name holds. `mentl check` accepts each. Each
+  answers 7 on pins 674 to 678 and 0 on pin `40d32798f19e`, and 7 again
+  with the arena removed. The six second names: a closure that returns
+  the list, a closure that stores into the list it captured, an
+  operation whose handler answers its argument, a handler's state, an
+  `each` stage whose function stores into each element, and a `map` stage
+  that returns each element. For the first, the two pins' modules differ
+  in one call: the store is journaled on pin 678 and plain on pin
+  `40d32798f19e`, so the arena frees a list the older one still points to.
+  The cause is `apply_put_to_dests` (src/infer.mn). It records a store
+  whose target is a named fresh list or a parameter, and for the six other
+  kinds of target it records nothing and marks no list as changed. The
+  compiler's own module is the same under both pins, so the compiler is
+  not exposed. F3c did not change what a stage answers: `mentl query
+  src/main.mn "claim of fold"` still says `returns: older` (§11.B, F3d).
+- An untrusted value reaches a trusted input through a handler, on pins
+  `8a201af57d54` and `40d32798f19e` (2026-12-05). A list is handed to an
+  operation whose handler answers it back, an untrusted string is stored
+  through the answer, and `exec(cmds[0])` reads it through the first name:
+  the 26-line program builds with no message. A second program does the
+  same through a handler's state, `put(cmds)` and then `got()`. The same
+  store through a closure's answer, a closure's capture, an `each` stage
+  or a `map` stage is refused. The verifier reads an operation's answer as
+  "memory the install holds" (`root_of_stop`, src/verify.mn) and a state
+  field as its own memory, so the store and the read name two places and
+  never meet (`store_meets`). The judgment reads the same perform by what
+  the answering arm resumes with (`answered_targets`, src/infer.mn)
+  (§11.B, K1b).
 - A wrong proof is caught only where a fixture asks for a witness build
   with `// witness: N` on its first line, as
   tests/micros/mn-witness-proven-read-stops.mn does. No battery builds its
@@ -1190,6 +1270,26 @@ program and `mentl run` shows the break.
   obligations, claims left open at explicit calls, and places that can trap
   with no claim. No command says how the counts relate (§11.3, §11.10,
   §11.13).
+- Most of the compiler's unproven trap places are eight lines of the
+  library. Of 3,005 on pin `40d32798f19e`, 1,981 end at one index in
+  `lib/prelude.mn`, the walk every list stage runs (`iterate_from`). With
+  that walk's position stated as at least 0, in a scratch copy of the
+  library, the count is 2,196 with no change to `src/`, and five
+  functions that pipe into `fold`, `any`, `all`, `count` and `find` under
+  `!Trap` go from refused to checked. Of the 2,196, 1,411 end at
+  `make_list`'s size guard, reached with the literal 16, and 635 at seven
+  other library lines; 150 are the compiler's own. Every program also
+  links 75 unproven reads from `lib/` (54 in strings, 17 in prelude, 3 in
+  lists, 1 in threading), which `mentl compile` prints (§11.B, R1a and
+  T1c).
+- The wheel moved away from the five operators between pins
+  `8a201af57d54` and `40d32798f19e`: `|>` sites 1,100 to 1,049, `match`
+  sites 6,769 to 7,109 (`census`). The board's comments of 2026-11-27 to
+  2026-12-04 say counts were lowered by walking lists "by pattern rather
+  than through the library's trapping list stages", and `str_eq_loop`
+  (lib/strings.mn) gained three tests it runs on every byte and an answer
+  of `true` on a branch that cannot run. No census shape counts a list
+  walk written by hand in place of a stage, or a let-chain (§11.B, P7).
 - A claim proven only through the program's calls leaves the `Trap` in the
   row, so `with !Trap` cannot rest on it yet (§11.3).
 - `i32_or` and a signed shift over a value that is no constant are out of
@@ -1809,8 +1909,7 @@ leave, and the landing deletes them.
    landing retires `col_newest` and the unread history-list wrappers on
    `binders` and `published`, dropping the self-compile line peak to 281,755 KB
    (peak RSS 267 MB). L1b, the second half of L1, reads only
-   carried facts and goes here; it leaves alone the case Morgan has yet to
-   decide.
+   carried facts; the order of 2026-12-05 below places it.
 4. The mechanisms. Each lands first with the answers that today's separate
    walks give, then deletes those walks. K1: the reach (§11.1(c)). K2: the
    face's contract part, in which each declaration publishes the claim
@@ -1835,6 +1934,134 @@ leave, and the landing deletes them.
    requires; M5, M7, O3 and O4; R3; a seeded world (§11.15).
 7. The native projection, last: the chip part of M9, N0 to N4, and
    MENTL_MEMORY's M11.
+
+**The order from 2026-12-05** (Morgan approved it that day). The review
+of pin `40d32798f19e` found five checks a program gets past (§7) and a
+wheel that had moved away from the five operators. This order takes those
+first. It replaces the sequence of stages 2 to 5 above for the landings it
+names, and every landing it does not name keeps its place. No landing is
+moved because it arrives sooner: each move is a wrong proof taken first,
+or a landing whose reads are already carried. Each entry says what is not
+yet known, and its box is made exact from that before it is built.
+
+1. P7. The board holds the five operators. Two census shapes join
+   `CsIterationCostume` in src/query.mn, which counts only a walk that
+   threads an index: a let-chain, and a function that recurses on a list
+   pattern's rest where a stage says the same. Each gets a ceiling in
+   src/board.mn at its measured count. `mentl verify` enforces a ceiling
+   inside the landing pass and in the commit hook, so it binds any author,
+   and nothing is added under `tools/`, which the commit gate does not let
+   grow (`mentl land` is tools/state.sh). The same landing closes two verb
+   gaps logged on 2026-12-05: `mentl check -` reads a program from
+   standard input, and a `trap-causes` facet beside `unplaced-causes`
+   tallies unproven trap places by the library line they end at. Not yet
+   known: the test that tells a restated stage from a recursion no stage
+   expresses, and its count; what pays for the code on the board. P7's
+   older wording asks the pass to print the places that moved against the
+   pin. That needs the pin's reading of the committed source, so a verb
+   that reads a second source tree or a line swapped inside
+   tools/state.sh, and it joins this landing only in a form that adds
+   nothing under `tools/`.
+2. R1a. The library states where each walk stands. `iterate_from(xs, i:
+   NonNeg)` in lib/prelude.mn reads `len(xs)` itself, `iterate` calls it
+   with 0, and `type NonNeg = Int where 0 <= self` goes at the end of the
+   file, so no library line moves. Measured in a scratch copy: the
+   compiler's unproven trap places fall from 3,005 to 2,196 with no change
+   to `src/`, and a pipeline into `fold`, `any`, `all`, `count` or `find`
+   checks under `!Trap`. The same statement is made at each walk in
+   lib/strings.mn and lib/lists.mn that already guards its index from
+   above, and `str_eq_loop` loses its three tests and its invented `true`.
+   It reads nothing new: this is T1a's method. No transcript and no
+   document quotes the lines it changes (0 of 83 transcripts,
+   2026-12-05). Not yet known: how many of the library's 75 open reads
+   close, since about half are a plain position under a length guard and
+   the rest are cuts and computed positions; which transcripts' trap
+   counts change, which `mentl test --write` rewrites.
+3. F3d. A list's record is trusted only where every store into it was
+   recorded. In `apply_put_to_dests` (src/infer.mn) a store whose target
+   is neither a named fresh list nor a parameter may have gone into any
+   list whose handle has left the judgment's sight, and those lists'
+   records are marked opaque through `mark_targets_opaque`. A call that
+   ends in "wrote memory nothing names" (`ages_mutate_older`) marks its
+   arguments opaque, as the three kept paths of `mutation_masked` already
+   do. A closure that writes a part of its capture marks the capture's
+   record in the frame that declared it (`closure_target_in_declarer`).
+   The six arena programs of §7 answer 7, and F3c's 13 fixtures are run
+   again. Not yet known: which lists "have left sight" can be named
+   without a new record; whether any of the 13 stops passing; the
+   candidate's unplaced count, which the verifier reads from the same
+   column. A board ceiling cannot rise (tools/obey-gate.py refuses it and
+   has no other form for a board bound), and pin `40d32798f19e`'s ceiling
+   counts records this landing stops trusting. If the corrected count
+   reads above the ceiling, the builder stops and brings Morgan the
+   number.
+4. K1b. The verifier reads an operation's answer and a state field as the
+   judgment does. `root_of_stop` (src/verify.mn) answers, for a perform,
+   the roots of what each serving arm resumes with (`serving_arms`), and
+   for a state field the roots of what was written into it
+   (`StateFact.writes`). The two information-flow programs of §7 are
+   refused, with a sound twin each. Not yet known: whether the walk's
+   cycle guard covers an arm that resumes with its own state.
+5. T2. A negation holds through a recursive group. Where a use first
+   meets a group member's pre-registered row with a closed one, the bind
+   becomes a cap the member's exit judges (§11.1(a)); the site is
+   `unify_row`'s test `row_kept_by_exit`. Not yet known: the form of the
+   cap. The attempt of 2026-10-30 refused the compiler's own label walk,
+   and its box starts by reading why.
+6. K4a. A perform is charged with what the answering arm writes. The
+   judgment already reads the answering arm's resume values
+   (`answered_targets`), by the install where one stands in the function
+   and by every provider of the operation where none does. This reads the
+   arm's writes into what it is handed by the same two routes. §7's seven
+   programs are written again in its box. Not yet known: whether such a
+   charge is the compensation the 2026-11-20 note says K4 would delete.
+   If it is, this landing is K4 and moves behind K1c.
+7. K2a, the face's contract part, then 8. T1b, both as described below.
+   The range program of §7 is T1b's failing test.
+9. P8, as its box below says, with the two projections.
+10. K1c. One reader says where a value's memory can be. One walk finds
+    where a value's memory can come from (`stops_of`, src/graph.mn, 14
+    kinds of stop). Two readers interpret it: `root_of_stop` in
+    src/verify.mn, which the label check and the unplaced count ask, and
+    `target_of_stop` in src/infer.mn, which `!Mutate`, the store barrier
+    and arena roots ask. Landings 3 and 4 close two disagreements between
+    them. This landing makes them one reading, of which each question is a
+    projection. It first gives the answers both give on the wheel, the
+    batteries and the programs of §7, with each difference read, and then
+    one reader is deleted. The two modules hold 10,285 of the 30,014
+    values the board counts as unplaced, and 543 of its 1,316 roster arms
+    (pin `40d32798f19e`). This entry is a direction. Not yet known:
+    whether the verifier's answer can be a projection of the judgment's,
+    which is taken against a scope and one of three views the verifier
+    does not have; what the merge costs the self-compile's memory; how a
+    call keeps its own answer apart from other calls of the same
+    function. Its box is the design, written after landings 3 to 6, and
+    Morgan sees it before it is built.
+11. K2b. One flow summary per declaration replaces the store claim's 12
+    fields and the label walk's summary: where each parameter, capture
+    and state field can go. A stage's summary is read with its function
+    argument's at each call, so `fold`, `flat_map` and `find` stop
+    answering `older`, which §11.8 names as what stands between a fork
+    and a second thread. Written with K1c's box.
+12. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
+    its target may belong to. Its check is MENTL_MEMORY's: the
+    self-compile's journal count falls and the line peak does not rise.
+    The compiler's module journals 231 of its 2,870 list stores (pin
+    `40d32798f19e`). Written with K1c's box.
+13. T1c, with the library's guards as claims. Five guards in lib/lists.mn
+    call `trap`: `make_list`'s size (1,411 of the trap places left after
+    R1a), `list_index`'s (201), `store_strided`'s (143), `list_set`'s (54)
+    and `slice`'s (53). Each becomes a claim on its parameter, proven at
+    the call. This is sound only after T1b, since before it a caller that
+    left the claim open would run unchecked. Not yet known: how many
+    callers do not prove the claim today.
+14. The wheel in its own idiom. With stages free of `Trap` and values
+    placed, the board stops charging for records, options and pipelines.
+    The functions the board's comments name get their stages back, and
+    §4⑩ and §4⑪ are built (R1's other parts, below).
+15. L1b, built again from its box below.
+
+Then the keystone (K3) and the rest of stages 6 and 7 as written above.
 
 The landings are described once below, by letter. A letter names a landing
 in this list alone. T3, L1b and P8 are written out as boxes after the
@@ -2416,9 +2643,16 @@ first two.
 
 2. **L1b · A proposal is a whole expression, and a hole is filled only
    where the program decides the answer.** Written under the reins of
-   2026-11-10 and not built; it stands in stage 3 of the order. It leaves
-   alone `??` in a constructor's field until Morgan says whether that is a
-   value hole.
+   2026-11-10 and not built; it stands last in the order of 2026-12-05.
+   Morgan decided on 2026-12-05 how a call that holds `??` is read (§4㉔),
+   which settles `??` in a constructor's field. Another model built this
+   box on 2026-12-05 and left it unlanded. Its `written-back` measure
+   moved, from 0 to 5 written back of 14 on
+   tests/proposals/written-back.mn. It also decided the hole by where the
+   call is written, changed nine other source files, the memory proof
+   among them, and answered "no candidate proved" where the pin asks
+   which type the position holds. It is kept as a stash on Morgan's
+   machine, as a reference and not as a base.
 
    What a person sees. At a hole the compiler offers calls and
    constructions complete, with their arguments, beside the names it
@@ -2445,9 +2679,10 @@ first two.
      `??`.
 
    The form, all in `src/synth_proposer.mn`.
-   - A hole whose type is still an unbound variable proposes nothing:
-     `synth_propose` answers `VNone` before it enumerates, and the caret's
-     Query line already says what would bring the proposals. The arm of
+   - A hole whose type is still an unbound variable is never filled. Where
+     two candidates of different types both prove there, the answer keeps
+     the question the pin asks today, "which type does this position
+     hold?" (tests/frontier/mn-type-tie.mn, line 17). The arm of
      `enumerate_typed` that offered `??` for such a hole leaves with its
      enumerator.
    - `vocabulary_step` offers a function that takes arguments. For a
@@ -2483,11 +2718,18 @@ first two.
    call is listed among the refusals only when no call of that function
    proved.
 
+   A call that holds `??` (§4㉔). The judgment reads it by the type it
+   solves: a call with an argument missing where its answer is wanted, the
+   function of that argument where a function is wanted, and a refusal
+   with the one question where neither is decided. `unbox(Box(??))` and
+   `let b = Box(??)` followed by `unbox(b)` answer the same. This part
+   changes the judgment, so it is a box of its own, written before this
+   one is built. Not yet known: where the choice waits until the type is
+   solved; the graph's `late` column is the first place to read.
+
    Left alone. What the answer says about a tie between two calls (the
-   next item). A lone candidate that holds a hole is still the fill, so
-   `tests/proposals/box-fill.mn` keeps its contract until Morgan answers
-   whether `??` in a constructor's field is a value hole. No literal is
-   proposed as an argument: a number is the author's decision.
+   next item). No literal is proposed as an argument: a number is the
+   author's decision.
 
    What pays for its code on the board. The enumerator for a free hole
    and the lambda-only rule leave. The rest is measured on the candidate
@@ -2555,6 +2797,18 @@ first two.
    - The results gain the fields the revision requires.
    - Both servers read the server's version from one value.
 
+   One answer, two projections (Morgan's idea of 2026-12-05). The gate
+   serves two readers at once: the agent that called, which wants the most
+   exact form in the fewest tokens, and the person watching, who wants
+   what `mentl` prints at a terminal. A verb already says its answer
+   through the writers its caller installs (P3a). The server installs two
+   over each tool call. One fills the result's `structuredContent` with a
+   compact form: handles, positions and counts, with no prose. The other
+   fills a text block whose annotation names the person
+   (`"audience": ["user"]`) with the terminal's text. Neither is computed
+   from the other, so they cannot disagree. The box lists the compact form
+   of each tool before it is built.
+
    What it reads. Nothing from the graph. The JSON reader and writer
    (lib/json.mn) and the session the gate already holds.
 
@@ -2594,9 +2848,9 @@ comes.
   `Box(??)` and `mentl check` refuses the file; `speed(d, t)` is never
   proposed; lesson 8 has three fills its author did not write. The
   measure: on lesson 8 and on tests/proposals/written-back.mn, "filled
-  otherwise" reaches zero and no expression moves to a worse answer. One
-  question is Morgan's: whether `??` in a constructor's field, where the
-  construction stands as a value, should be a value hole (§11.5).
+  otherwise" reaches zero and no expression moves to a worse answer.
+  Morgan decided on 2026-12-05 that the type the judgment solves reads a
+  call that holds `??` (§4㉔, §11.5).
 - L3. The answer says what was searched: how many candidates were tried and
   how many proved, a question asked at the outermost place the proven ones
   differ and in the program's own names, and a refusal that names the
