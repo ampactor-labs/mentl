@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `40d32798f19e`, on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `91d1ab6fb95c` (pin 680, P9), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -955,7 +955,8 @@ to itself, and agents' compiler runs share two slots outside it
 
 **㉗ A count that grows with the source it reads is held against the pin
 compiling the same source** (Morgan, 2026-12-06: "make it meet its own
-rule"; not built). A stored ceiling on such a count is a copy of what one
+rule"; built the same day, pin 680 · 91d1ab6fb95c). A stored ceiling on
+such a count is a copy of what one
 pin measured on one source, so it reads new code as a compiler that knows
 less, and it pushed the wheel away from the language's own forms (§4⑳).
 The march already holds the line peak and the journal this way. The count
@@ -2025,28 +2026,12 @@ landed one at a time (§4㉖), so a box that shares no reads with the
 soundness chain lands whenever its patch is ready. P10 moved up for the
 same reason: every later landing runs the batteries it speeds.
 
-1. P9. The count of values the verifier cannot place is held against the
-   pin on the same source. Fails today: on T5's source the candidate's
-   `mentl verify` prints "30033 value(s) whose memory the verifier's walk
-   cannot place — ROSE past 30014", and the pinned compiler run over the
-   same source counts 30,033 as well (2026-12-05). So T5 changes no
-   placement, and the ceiling refuses it only for being new code. The
-   bound on `QCensus(CsUnplaced)` and its history leave `board_bounds()`
-   in src/board.mn. A list of counts held against the boot, `boot_held()`,
-   holds that question, and `verify_board` (src/main.mn) prints its count
-   with the words that say who holds it. In tools/march.sh a reader beside
-   `read_line` runs `verify src/main.mn` with the candidate and with the
-   boot in the same hermetic wheel root (`wt_wheel_root`), each cached by
-   compiler and wheel digest as `gen_once` caches a leg. It reads the count
-   from both answers and refuses the blessing when the candidate's is above
-   the boot's plus `unplaced_over_boot_max` (tools/verify-baseline.txt, 0).
-   A landing that truthfully places less pays the difference on one dated
-   `# paid` line, closed by the next commit. tools/obey-gate.py reads
-   reshape records from both files, so the bound moves by the gate's own
-   `reshaped:` form, and lines under tools/ do not grow. Seen red first: a
-   scratch candidate whose `root_of_stop` answers "any memory" for a
-   product, an allocation and a static value is refused by the march,
-   which prints both counts.
+1. P9 landed on 2026-12-06 (pin 680 · 91d1ab6fb95c): the count of values
+   the verifier cannot place is held to the pinned boot's count on the
+   same source (§4㉗). The march asks both compilers `query src/main.mn
+   "census unplaced"` over the same wheel and refuses a candidate whose
+   count is higher; both read 30,027 at the pin, and a candidate with one
+   placement switched off was refused at 55,393.
 2. T5. A function handed through a handler owes its precondition where a
    callback applies it. The failing test builds on pin `40d32798f19e` with
    no message and divides by zero: the library's `fold` written out in the

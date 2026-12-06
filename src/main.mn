@@ -2747,9 +2747,11 @@ fn verify_run(target_opt) = {
 // unseen.
 fn verify_board(entry_module: String) = {
   let board = board_read() ~> query_context
+  let held = boot_held() |> held_read ~> query_context
   let narrated = diag_narrations()
   print("verify: the medium's verdict on {entry_module}\n")
   each(print_board_line, board)
+  held |> held_line |> print
   let listed = ((self_compile_bounds()) >< (self_compile_listing)) |> join("", ??)
   print(listed)
   let narration_breach = if narrated > 0 {
@@ -2759,7 +2761,8 @@ fn verify_board(entry_module: String) = {
     print("  · 0 narration(s) over every module of the link — within 0\n")
     0
   }
-  let breached = len(filter(board_breached, board)) + narration_breach
+  let held_breach = if held_breached(held) { 1 } else { 0 }
+  let breached = len(filter(board_breached, board)) + held_breach + narration_breach
   if breached > 0 {
     print("verify: {int_to_str(breached)} bound(s) breached — a count the medium keeps about itself rose.\n")
     1

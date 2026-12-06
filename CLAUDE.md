@@ -338,11 +338,14 @@ order they run.
 - PLAN §11.B holds one order, derived from these lists of reads. A box is
   never moved ahead because it arrives sooner.
 - A box that adds code to the wheel says what pays for it. The board's
-  counts of values the memory walk cannot place and of places that can trap
-  with no claim grow with code, and neither limit may rise. So the box
-  names the class of values the walk learns to place, or the code that
-  leaves, with the count measured on a candidate (`MENTL_BOOT=<candidate>
-  mentl verify`).
+  count of places that can trap with no claim grows with code, and its
+  limit may not rise, so the box names the code that leaves or the places
+  that gain a claim, with the count measured on a candidate
+  (`MENTL_BOOT=<candidate> mentl verify`). The count of values the memory
+  walk cannot place grows with code too, so the march holds it to the
+  pin's count on the same source (PLAN §4㉗): code alone cannot move it,
+  and a box that places less than the pin names the dated allowance it
+  needs.
 - Before a box is built, make it exact: run its failing measurement, read
   the code it names, and remove every guess. Morgan gated each box himself
   until 2026-11-12, when he gave the builder full permission to shape,
@@ -619,12 +622,14 @@ Each rule here was paid for by a stop or a wrong answer.
   162 places off the count and made printing trap-free in every program.
 - A line added to a library file goes below every line a fixture cites,
   since contracts name library lines.
-- A helper that hands the next helper a pair or an optional number adds
-  values the memory walk cannot place, and the board refuses the rise.
-  Hand words. On 2026-11-12 a first shape that passed a value's two ends
-  as optional numbers raised three counts, by 3, 52 and 2; with each end a
-  word, where an end nothing bounds is the least or the greatest word,
-  every count came to or under its limit.
+- A stored ceiling on a count that grows with the code it reads pushes
+  code away from the language's own forms. From 2026-11-12 to 2026-12-05
+  the ceiling on values the memory walk cannot place made landings hand
+  words instead of pairs and options and walk lists by hand instead of
+  with stages, and on 2026-12-05 it refused a fix for a wrong proof
+  because the fix was new code: the pin counted the same 30,033 values on
+  the fix's source as the fix's compiler did. Such a count is held to the
+  pin compiling the same source (PLAN §4㉗).
 - Before a route is built, read every passage that describes the same
   mechanism, and build the one they agree on. On 2026-11-12 one decision
   (PLAN §4⑱) chose to translate the emitted WebAssembly for the Daisy Seed,

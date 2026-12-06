@@ -13,17 +13,13 @@
 # rules TRANSITION (m3 == m4: pin again from m3) or BROKEN (m3 differs from m4).
 # The m2 leg reads the one kept compile (wt_m2_ensure, .build/m2cache).
 #
-# Artifacts land in .build/march (luks-backed, per PLAN §8), NEVER /tmp — /tmp is
-# RAM-backed tmpfs here, and a 50MB objdump + 12MB m2.wat × repeated runs OOMs the
-# box (it did, 2026-06-30). .build is on disk; override with MARCH_OUT=<dir>.
+# Artifacts land in .build/march, never /tmp (a RAM-backed tmpfs here); MARCH_OUT=<dir> overrides.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 source "$(dirname "$0")/wt-env.sh"   # WT, WT_RUN_FLAGS, wt_asm — the one home
 OUT="${MARCH_OUT:-$(pwd)/.build/march}"; mkdir -p "$OUT"
-# Boot from the PINNED FIXPOINT WHEEL (boot/mentl.wasm — boot/PROVENANCE.md).
-# m2 := boot(wheel) is wheel-emitted, so m2 == m3 IS the fixed point. The
-# hand-WAT seed is DELETED (7401c4b); the cold-ladder recipe lives at tag
-# first-light (band J archaeology).
+# Boot from the pinned wheel (boot/mentl.wasm, boot/PROVENANCE.md): m2 := boot(wheel),
+# so m2 == m3 is the fixed point.
 FIXPOINT=0
 for a in "$@"; do case "$a" in
   --fixpoint)  FIXPOINT=1 ;;
@@ -33,18 +29,12 @@ esac; done
 # trap signatures: a wasmtime runtime trap OR a name-section frame of the known
 # trap site. Empty match = the gate is GREEN.
 trap_lines() { grep -nE 'out of bounds|wasm trap|undefined element|unreachable|op_each_handler_yield' "$1" 2>/dev/null; }
-# timeout execs a real binary (not the wt_run function), so it uses the same
-# constants wt_run projects from — WT + WT_RUN_FLAGS, the one home (wt-env.sh).
-# 9000s: pass-2 measured ~2h-class on the seed-idiom m2 (2026-07-05 —
-# ~300 wheel-lines/min, ~19MB/min; the profile is Hβ.m2.compile-alloc-profile,
-# instantiate tree-clones the prime suspect). The old 480s cap predates the
-# union_row-divergence fix, when every long run meant the infinite loop.
-# Every leg is measured. GNU time writes `<wall-s> <peak-rss-KB>` beside the
-# wat; the march prints both, the pin's mechanical block carries them, and
-# selfcompile_peak_kb_max in tools/verify-baseline.txt holds the RSS peak.
-# The image's own readings (the guest's `arena:` line: the bump line's peak
-# and the journal's high-water) depend on the computation alone, so read_line
-# holds each against the boot compiling the same wheel; RSS varies by machine.
+# timeout execs a real binary, so it uses wt_run's constants (WT, WT_RUN_FLAGS in
+# wt-env.sh); 9000 s caps a leg.
+# Every leg is measured: GNU time writes `<wall-s> <peak-rss-KB>` beside the wat,
+# and selfcompile_peak_kb_max holds the RSS peak. The guest's own readings (the
+# line peak, the journal's high-water) depend on the computation alone, so
+# read_line holds each against the boot compiling the same wheel.
 # The wheel is src/main.mn's import DAG, judged cold in a hermetic root
 # (wt_wheel_root): the march's input is the module tree, never an assembled
 # text. A generation leg runs the compiler's own `march` verb — the fixed
@@ -319,21 +309,10 @@ read_cost() {  # read_cost <leg> <compiler> — sets MARCH_COST from $OUT/<leg>.
   peak_max=$(grep -E '^selfcompile_peak_kb_max:' "$BASELINE" 2>/dev/null | head -1 | cut -d: -f2 | tr -d ' ')
   [ -n "${peak_max:-}" ] || return 0
   [ "${rss_kb:-0}" -gt "$peak_max" ] || return 0
-  # ── RE-MEASURE BEFORE CONVICTING (the march's own arbitration shape: the
-  # fixpoint leg re-runs m4 ITSELF rather than ruling on one reading). Peak
-  # RSS is not a symmetric measurement — allocator and OS jitter can only
-  # push an OBSERVED peak ABOVE the true requirement, never below it — so a
-  # single sample is biased HIGH and the MINIMUM is the honest estimator. A
-  # genuine regression survives the min undiminished; only the jitter dies.
-  # The extra legs are paid ONLY on a breach, so the green path is unchanged.
-  # (Refused a repin at 2326460 vs a 2326000 ceiling — 0.02%, inside the
-  # measured run-variance — which is the reading that named the defect. The
-  # answer to a noisy gate is a better estimator, never a raised ceiling:
-  # bumping it launders jitter as headroom and the ratchet stops meaning
-  # anything. Hβ.tools.cost-ratchet-reads-one-sample.) The re-reads run the
-  # LEG'S OWN compiler: until 2026-09-28 they always ran m2, so an m4 breach
-  # was "re-measured" on the previous generation's footprint and the minimum
-  # could clear a peak the m4 leg genuinely held.
+  # Re-measure before convicting: allocator and OS jitter only push an observed
+  # peak up, so the minimum of three readings of the leg's own compiler is the
+  # honest estimate. Only a breach pays for the extra legs, and the answer to a
+  # noisy reading is this estimator, never a raised ceiling.
   local best="$rss_kb" i r_wall r_rss
   echo "· peak ${rss_kb}KB over the ${peak_max}KB ceiling — re-measuring before convicting"
   for i in 1 2; do
@@ -402,12 +381,24 @@ read_wall() {  # read_wall <leg> <compiler>
   costok=0
 }
 read_wall m3 "$OUT/m2.wasm"
-# ── the CENSUS gate (the 25-divergence lesson, 2026-08-08): a repin with a
-# rising census rode the TRANSITION path — verify's ratchet caught it only
-# post-pin, after the boot was already blessed. The march reads the same
-# count verify ratchets (the m3 leg IS the self-compile) and refuses the
-# blessing on a rise; the reproduction verdict (CLEAN/TRANSITION) stays a
-# separate fact. Missing baseline key = not yet enforced (the -n guard).
+# ── a count that grows with the code it reads, held to the pinned boot's on the
+# same wheel (PLAN §4㉗): both compilers answer one census question over the
+# hermetic root, each answer cached by compiler and wheel as a leg is.
+held_count() {  # held_count <compiler> <name> — the count on the first line of `census unplaced`
+  local key; key="$(sha256sum "$1" | cut -d' ' -f1) $(wt_wheel_digest | sha256sum | cut -d' ' -f1)"
+  [ -s "$OUT/held-$2.out" ] && [ "$(cat "$OUT/held-$2.key" 2>/dev/null)" = "$key" ] || { wt_wheel_root "$1" "$OUT/held-$2.out" "$OUT/held-$2.err" "" "" "" query src/main.mn "census unplaced"; echo "$key" > "$OUT/held-$2.key"; }
+  head -1 "$OUT/held-$2.out" | grep -oE '[0-9]+' | head -1
+}
+cand_held=$(held_count "$OUT/m2.wasm" cand); boot_held=$(held_count "$BOOT" boot)
+held_allow=$(grep -E '^unplaced_over_boot_max:' "$BASELINE" 2>/dev/null | head -1 | cut -d: -f2 | tr -d ' ')
+MARCH_COST="${MARCH_COST:+$MARCH_COST · }unplaced ${cand_held:-?} (boot ${boot_held:-?} on the same wheel)"
+echo "· held: ${cand_held:-?} values the verifier cannot place; the pinned boot on the same wheel ${boot_held:-?}"
+if [ -z "${cand_held:-}" ] || [ -z "${boot_held:-}" ] || [ "$cand_held" -gt $(( boot_held + ${held_allow:-0} )) ]; then
+  echo "✗ HELD RATCHET: ${cand_held:-?} values the verifier cannot place against the boot's ${boot_held:-?} on the same wheel plus ${held_allow:-0} (unplaced_over_boot_max in $BASELINE): the candidate places less than the pin; repin refused."
+  costok=0
+fi
+# ── the census gate: the m3 leg's error count against census_errors_max, read
+# here so a rise refuses the blessing before the boot is replaced.
 censusok=1
 m3census=$(grep -cE 'E_[A-Za-z]+ error' "$OUT/m3.err" 2>/dev/null)
 census_max=$(grep -E '^census_errors_max:' "$BASELINE" 2>/dev/null | head -1 | cut -d: -f2 | tr -d ' ')

@@ -9,9 +9,9 @@ refuses, with no flag that lets a commit through:
   1. a ceiling raised     — src/board.mn `Bound({ceiling: N, …})` and every
                             `*_max:` line of tools/verify-baseline.txt (a key a dated `# paid` line names excepted)
   2. a bound deleted      — the same entries, gone, unless the ceiling was 0
-                            or the human reshaped it into a bound born in the
-                            same commit (`reshaped: old -> new` in the staged
-                            file, refused in any later one), never raised
+                            or it was reshaped into a bound born in the same
+                            commit in either file (`reshaped: old -> new` in
+                            either, refused in any later commit), never raised
   3. a gate silenced      — more `drift-audit: ignore` markers in .mn source
   4. work left unfinished — more "landed in part" or "NOT LANDED" records in
                             the documents: a landing is committed whole
@@ -73,7 +73,7 @@ def silencers(rev):
 
 PARTIAL = re.compile(r"\b(landed in part|partially landed|landed partially)\b", re.I)
 NOT_LANDED = re.compile(r"\bNOT LANDED\b")
-RESHAPED = re.compile(r"^reshaped: ([a-z0-9_]+) -> ([a-z0-9_]+)$", re.M)
+RESHAPED = re.compile(r"^reshaped: (\S+) -> ([a-z0-9_]+)$", re.M)
 
 
 def unfinished(rev, paths):
@@ -90,15 +90,17 @@ SCRIPT = re.compile(r"\.(sh|py|js|mjs|ts)$")
 
 def main():
     refusals = []
-    for path, read in (("src/board.mn", board_bounds), ("tools/verify-baseline.txt", baseline_maxes)):
-        texts = show("HEAD", path), show(":", path)
-        head, staged = map(read, texts)
-        was_moved, moved = (dict(RESHAPED.findall(t)) for t in texts)
-        refusals += [f"{path}: the reshape record of `{k}` outlived its commit" for k in moved.keys() & was_moved.keys()]
+    bounds = (("src/board.mn", board_bounds), ("tools/verify-baseline.txt", baseline_maxes))
+    texts = {path: (show("HEAD", path), show(":", path)) for path, _ in bounds}
+    was_moved, moved = (dict(RESHAPED.findall("\n".join(t[i] for t in texts.values()))) for i in (0, 1))
+    refusals += [f"the reshape record of `{k}` outlived its commit" for k in moved.keys() & was_moved.keys()]
+    born = set().union(*(read(texts[p][1]).keys() - read(texts[p][0]).keys() for p, read in bounds))
+    for path, read in bounds:
+        head, staged = (read(t) for t in texts[path])
         for key, was in head.items():
-            if key not in staged and was != 0 and moved.get(key) not in staged.keys() - head.keys():
+            if key not in staged and was != 0 and moved.get(key) not in born:
                 refusals.append(f"{path}: the bound on `{key}` (ceiling {was}) is gone")
-            elif key in staged and staged[key] > was and not re.search(rf"^# paid \d{{4}}-\d\d-\d\d \({key}\): .+", texts[1], re.M):
+            elif key in staged and staged[key] > was and not re.search(rf"^# paid \d{{4}}-\d\d-\d\d \({key}\): .+", texts[path][1], re.M):
                 refusals.append(f"{path}: `{key}` raised {was} -> {staged[key]}")
 
     head_paths, paths = tracked("HEAD"), tracked(":")
