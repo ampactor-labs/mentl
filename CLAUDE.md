@@ -349,15 +349,21 @@ order they run.
   design and implement the medium. Since then the builder decides, each
   landing's receipt is his to review, and he reverses a landing by saying
   so. A question about what the language should mean is still his.
-- A box is built exactly as written, one at a time. Design happens in the
-  box's text and never during the build. A box that turns out unclear or
-  wrong is a stop: report what was found, rewrite the box, and ask for the
-  gate again.
+- A box is built exactly as written. Design happens in the box's text and
+  never during the build. A box that turns out unclear or wrong is a stop:
+  report what was found, rewrite the box, and ask for the gate again.
+- Boxes are built side by side and landed one at a time (Morgan,
+  2026-12-06; PLAN §4㉖). The session writes every box and lands every
+  change: it applies a built patch to the main tree, runs `mentl land`,
+  writes the receipt, commits and pushes. Each box is built by one agent in
+  a worktree of its own. One landing is in flight at a time, because each
+  pin is built by the one before it, and a patch whose base moved is built
+  again on the new pin. The soundness chain lands in §11.B's order; a box
+  that shares no reads with it lands whenever its patch is ready.
 - A box that changes no compiler source is a host box: the page's code in
   `ide/`, an example program, a document or a picture. It needs no pin and
-  reads only what the pin carries. Host boxes take turns with the wheel's
-  boxes, and one box is in flight at a time (Morgan, 2026-11-19; PLAN
-  §4㉑). MENTL_MEMORY.md's landings lead the wheel's order (PLAN §4⑲).
+  reads only what the pin carries. MENTL_MEMORY.md's landings lead the
+  wheel's order (PLAN §4⑲).
 - When a box lands, its commit deletes it from PLAN §11.B and brings §7 up
   to date, and its message is the receipt: the files changed, the output of
   the command that proves it, and anything that was unclear.
@@ -467,16 +473,23 @@ The hooks and gates enforce these rules. They are not suggestions.
   holds the decisions, and the compiler derives the rest. Delete dead code,
   side indexes, workarounds, decoration and leftovers from history on sight
   (`mentl query src/main.mn unreachable`, `census`, `mentl verify`).
-- **Agents are for breadth.** Morgan paused them on 2026-11-10 and lifted
-  the pause on 2026-11-11 ("I explicitly give you permission to use agents
-  however you deem best"); MENTL_MEMORY.md's standing rule is the older
-  word and cannot be edited. Use them for reading many files or writing
-  fixtures: pass the model explicitly, and start each agent from the map
-  and the parts its brief names. Give each agent a hard budget of tool
-  calls, and a cheaper model for mechanical work: three agents with no
-  budget used a whole five-hour allowance on 2026-11-12. Listening to the compiler and designing
-  stay with the session. Never use an agent to review a design or a
-  document. Running the artifact is what proves a design wrong.
+- **Agents build, measure and test; the session designs and lands.**
+  Morgan lifted the pause on agents on 2026-11-11 ("I explicitly give you
+  permission to use agents however you deem best") and on 2026-12-06 asked
+  for agents to implement, at most ten at a time; MENTL_MEMORY.md's
+  standing rule is the older word and cannot be edited. An agent does one
+  of three jobs: build one box exactly as written, measure what makes a
+  box exact, or write programs meant to break a claim and run them on the
+  pin and on the candidate. Pass the model explicitly, start each agent
+  from the map and the parts its brief names, and give each a hard budget
+  of tool calls: three agents with no budget used a whole five-hour
+  allowance on 2026-11-12. An agent never lands, commits, pushes or
+  stashes, and never edits src/board.mn, PLAN.md, CLAUDE.md,
+  MENTL_MEMORY.md or boot/. It writes what it made under
+  `.build/queue/<box>/` before it returns, so a cut-off loses nothing.
+  Listening to the compiler and designing stay with the session. Never use
+  an agent to review a design or a document. Running the artifact is what
+  proves a design wrong.
 
 ## No unfinished work
 
@@ -665,9 +678,15 @@ Each rule here was paid for by a stop or a wrong answer.
 - Comments say what the code does and why, in plain English, as the
   developer would explain it. A name in backticks is a reference and must
   resolve to a declaration visible from that module. Leave history to git.
-- Run nothing beside the march or a profile, because they measure. Other
-  compiler-sized jobs run one at a time until the landing pass itself runs
-  them side by side (PLAN §11, "The order from 2026-11-12").
+- Run nothing beside a landing pass or a profile, because they measure.
+  The session runs every pass as `flock -x /tmp/mentl-gate flock -x
+  /tmp/mentl-quiet mentl land`. Every other compiler-sized command, an
+  agent's or the session's, starts with `flock -s -n -E 75 /tmp/mentl-gate
+  true && flock -s -w 540 -E 75 /tmp/mentl-quiet flock -w 540 -E 75
+  /tmp/mentl-slot-$((RANDOM % 2 + 1))`: two slots outside a pass, none
+  during one, and exit 75 means wait. Two slots fit the memory Morgan's
+  machine has free (2026-12-06: 4 cores, 7.6 GiB, 1.9 GiB free with two
+  browsers open).
 - Decide what a measurement can decide: answer a design question with the
   nine questions and by running the artifact, and write the answer into the
   box for Morgan's gate. A question about what the language should mean is

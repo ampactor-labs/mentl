@@ -48,7 +48,11 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   as a stash: its landing pass showed a sixth wrong proof, a function
   with a precondition handed through a handler, which the trap of the
   library's own walk had hidden since 2026-10-22, and a correct program
-  the row check refuses. T5 and F9 close them first (§7, §11.B).
+  the row check refuses. T5 and F9 close them first (§7, §11.B). On
+  2026-12-06 Morgan asked for the boxes to be built by agents, at most
+  ten at a time, with the session designing and landing them one at a
+  time (§4㉖), and for the count of values the verifier cannot place to be
+  held against the pin on the same source (§4㉗, §11.B's P9).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -904,7 +908,8 @@ a version.
 **㉑ Boxes that change no compiler source take turns with the wheel's
 boxes** (Morgan, 2026-11-19). A host box changes `ide/`, `examples/`,
 documents or pictures, needs no pin and reads only what the pin carries.
-One box is in flight at a time. This lifts ⑭'s freeze on the page.
+One landing is in flight at a time; since 2026-12-06 several boxes are
+built side by side (㉖). This lifts ⑭'s freeze on the page.
 
 **㉔ A call that holds `??` is read by the type the judgment solves for
 it** (Morgan, 2026-12-05, accepting the builder's recommendation; not
@@ -935,6 +940,30 @@ reader of where a value's memory can be answers with places that include
 every list the value can be, or answers "any memory". A landing that
 places a class of values commits programs written to break the
 placement, and the count is reported with the places that moved read.
+
+**㉖ Boxes are built side by side and landed one at a time** (Morgan,
+2026-12-06, asking for implementation by agents, "no more than 10 agents
+at a time"). The session writes every box, decides every design question,
+lands every change and writes every receipt. An agent builds one box
+exactly as written in a worktree of its own and hands back a patch,
+measures what makes a box exact, or writes programs meant to break a claim
+and runs them on the pin and the candidate. One landing is in flight at a
+time, because each pin is built by the one before it, and a patch whose
+base moved is built again on the new pin. A landing pass has the machine
+to itself, and agents' compiler runs share two slots outside it
+(CLAUDE.md, Conventions). This replaces ㉑'s one box in flight.
+
+**㉗ A count that grows with the source it reads is held against the pin
+compiling the same source** (Morgan, 2026-12-06: "make it meet its own
+rule"; not built). A stored ceiling on such a count is a copy of what one
+pin measured on one source, so it reads new code as a compiler that knows
+less, and it pushed the wheel away from the language's own forms (§4⑳).
+The march already holds the line peak and the journal this way. The count
+of values the verifier cannot place is the first held so (§11.B, P9). A
+landing that truthfully knows less than the pin pays the difference on one
+dated line, closed by the next commit. Counts an author closes at the site
+(open claims, unproven trap places, index walks, rosters) keep their
+stored ceilings.
 
 Four decisions of 2026-11-05 to 2026-11-10 are about method and are
 written in CLAUDE.md: the work runs as boxes (2026-11-10), a change that
@@ -1988,7 +2017,37 @@ contracts in its landing pass. They show a sixth wrong proof and the
 refusal of a correct program (§7). Both are older than R1a, and the walk's
 own trap had hidden them. T5 and F9 close them, and R1a lands after.
 
-1. T5. A function handed through a handler owes its precondition where a
+Two more changed on 2026-12-06, with Morgan's word. The count of values the
+verifier cannot place is held against the pin compiling the same source
+rather than against a stored number (P9, §4㉗), since its ceiling refused
+T5 for being new code. And boxes are built side by side by agents and
+landed one at a time (§4㉖), so a box that shares no reads with the
+soundness chain lands whenever its patch is ready. P10 moved up for the
+same reason: every later landing runs the batteries it speeds.
+
+1. P9. The count of values the verifier cannot place is held against the
+   pin on the same source. Fails today: on T5's source the candidate's
+   `mentl verify` prints "30033 value(s) whose memory the verifier's walk
+   cannot place — ROSE past 30014", and the pinned compiler run over the
+   same source counts 30,033 as well (2026-12-05). So T5 changes no
+   placement, and the ceiling refuses it only for being new code. The
+   bound on `QCensus(CsUnplaced)` and its history leave `board_bounds()`
+   in src/board.mn. A list of counts held against the boot, `boot_held()`,
+   holds that question, and `verify_board` (src/main.mn) prints its count
+   with the words that say who holds it. In tools/march.sh a reader beside
+   `read_line` runs `verify src/main.mn` with the candidate and with the
+   boot in the same hermetic wheel root (`wt_wheel_root`), each cached by
+   compiler and wheel digest as `gen_once` caches a leg. It reads the count
+   from both answers and refuses the blessing when the candidate's is above
+   the boot's plus `unplaced_over_boot_max` (tools/verify-baseline.txt, 0).
+   A landing that truthfully places less pays the difference on one dated
+   `# paid` line, closed by the next commit. tools/obey-gate.py reads
+   reshape records from both files, so the bound moves by the gate's own
+   `reshaped:` form, and lines under tools/ do not grow. Seen red first: a
+   scratch candidate whose `root_of_stop` answers "any memory" for a
+   product, an allocation and a static value is refused by the march,
+   which prints both counts.
+2. T5. A function handed through a handler owes its precondition where a
    callback applies it. The failing test builds on pin `40d32798f19e` with
    no message and divides by zero: the library's `fold` written out in the
    program, its list walked by pattern, a handler holding the callback as
@@ -2020,13 +2079,13 @@ own trap had hidden them. T5 and F9 close them, and R1a lands after.
    programs that were refused stay refused, and with R1a's library both
    fixtures are refused for the hand-off. A second idea, reading the
    contract of the part's type when a writer is out of sight, was tried
-   and made two of the programs accepted again, so it is out. It is held
-   on one count: the new reader's own code adds 19 values the verifier
-   cannot place, 30,033 against a ceiling of 30,014, and a board ceiling
-   cannot rise. That is Morgan's rule to decide. Not closed by it, and
+   and made two of the programs accepted again, so it is out. It waited on
+   one count, which P9 settles: its own code adds 19 values the verifier
+   cannot place, and the pin counts the same 30,033 on its source. Not
+   closed by it, and
    hidden today by the trap in every list store: a function with a
    precondition stored into a list that also has a writer out of sight.
-2. F9. Two function values whose rows differ sit in one list behind a
+3. F9. Two function values whose rows differ sit in one list behind a
    constructor's field. tests/frontier/mn-stored-fn-effect-poly.mn puts
    `(xs) => total(xs)` and `(xs) => xs[0]` in one list of `Cmd`. It runs
    to 42 on the pin, where the first row holds everything the second
@@ -2036,7 +2095,7 @@ own trap had hidden them. T5 and F9 close them, and R1a lands after.
    Diverge`, and the code here uses Alloc + MemoryWrite". Not yet known:
    where the two uses of the constructor come to share one row, and why
    the meeting is a cap and not a join.
-3. R1a. The library states where each walk stands. Built and measured on
+4. R1a. The library states where each walk stands. Built and measured on
    2026-12-05 and kept as a stash on Morgan's machine. A type `WalkAt`, a
    position counted from 0, stands at the end of lib/lists.mn. The name is
    new because 17 fixtures declare their own `ValidOffset` and 9 their own
@@ -2056,7 +2115,31 @@ own trap had hidden them. T5 and F9 close them, and R1a lands after.
    carry the length as a separate number, so stating a position does not
    close their reads. They are R1b, which stands with T1c below and is
    measured by the 74.
-4. P7. The board holds the five operators. Two census shapes join
+5. P10. A battery judges its library once. Measured in R1a's landing pass
+   on 2026-12-05, on Morgan's machine: tests/micros 396 seconds,
+   tests/frontier 231, tests/crown 148, tests/frontier/arena 55,
+   tests/proposals 51, tests/teach 45, tests/syntax 41, and the format
+   check 202. §11.8 says why: a fixture's compile is about 0.45 seconds,
+   and nearly all of it is the library judged again. The direction is
+   §4⑧'s fork: the library judged once in the battery's process, and each
+   fixture judged in a fork of that graph. Every later landing runs these
+   batteries, which is why this box stands here. Not yet known: the time
+   `mentl test` spends judging the library against the time it spends on
+   each fixture, and whether the warm image a compile already keeps
+   (`driver_warm_path`) or the fork can hold the judged library. If the
+   box is more than one bounded change, Morgan sees it before it is built.
+6. K1b. The verifier reads an operation's answer and a state field as the
+   judgment does. `root_of_stop` (src/verify.mn) answers, for a perform,
+   the roots of what each serving arm resumes with (`serving_arms`), and
+   for a state field the roots of what was written into it
+   (`StateFact.writes`). The two information-flow programs of §7 are
+   refused, with a sound twin each. Not yet known: whether the walk's
+   cycle guard covers an arm that resumes with its own state.
+7. P8a, the protocol part of the P8 box below: the versions the gate
+   serves, `server/discover`, and the fields the 2026-07-28 revision
+   requires of every result. P8b, the two projections, follows once the
+   compact form of each tool's answer is written into the box.
+8. P7. The board holds the five operators. Two census shapes join
    `CsIterationCostume` in src/query.mn, which counts only a walk that
    threads an index: a let-chain, and a function that recurses on a list
    pattern's rest where a stage says the same. Each gets a ceiling in
@@ -2074,7 +2157,7 @@ own trap had hidden them. T5 and F9 close them, and R1a lands after.
    that reads a second source tree or a line swapped inside
    tools/state.sh, and it joins this landing only in a form that adds
    nothing under `tools/`.
-5. F3d. A list's record is trusted only where every store into it was
+9. F3d. A list's record is trusted only where every store into it was
    recorded. In `apply_put_to_dests` (src/infer.mn) a store whose target
    is neither a named fresh list nor a parameter may have gone into any
    list whose handle has left the judgment's sight, and those lists'
@@ -2087,36 +2170,36 @@ own trap had hidden them. T5 and F9 close them, and R1a lands after.
    again. Not yet known: which lists "have left sight" can be named
    without a new record; whether any of the 13 stops passing; the
    candidate's unplaced count, which the verifier reads from the same
-   column. A board ceiling cannot rise (tools/obey-gate.py refuses it and
-   has no other form for a board bound), and pin `40d32798f19e`'s ceiling
-   counts records this landing stops trusting. If the corrected count
-   reads above the ceiling, the builder stops and brings Morgan the
-   number.
-6. K1b. The verifier reads an operation's answer and a state field as the
-   judgment does. `root_of_stop` (src/verify.mn) answers, for a perform,
-   the roots of what each serving arm resumes with (`serving_arms`), and
-   for a state field the roots of what was written into it
-   (`StateFact.writes`). The two information-flow programs of §7 are
-   refused, with a sound twin each. Not yet known: whether the walk's
-   cycle guard covers an arm that resumes with its own state.
-7. T2. A negation holds through a recursive group. Where a use first
-   meets a group member's pre-registered row with a closed one, the bind
-   becomes a cap the member's exit judges (§11.1(a)); the site is
-   `unify_row`'s test `row_kept_by_exit`. Not yet known: the form of the
-   cap. The attempt of 2026-10-30 refused the compiler's own label walk,
-   and its box starts by reading why.
-8. K4a. A perform is charged with what the answering arm writes. The
-   judgment already reads the answering arm's resume values
-   (`answered_targets`), by the install where one stands in the function
-   and by every provider of the operation where none does. This reads the
-   arm's writes into what it is handed by the same two routes. §7's seven
-   programs are written again in its box. Not yet known: whether such a
-   charge is the compensation the 2026-11-20 note says K4 would delete.
-   If it is, this landing is K4 and moves behind K1c.
-9. K2a, the face's contract part, then 10. T1b, both as described below.
-   The range program of §7 is T1b's failing test.
-11. P8, as its box below says, with the two projections.
-12. K1c. One reader says where a value's memory can be. One walk finds
+   column. Since P9 that count is held against the pin on the same source,
+   so a landing that truthfully places less pays the difference on one
+   dated line of tools/verify-baseline.txt (`unplaced_over_boot_max`),
+   closed by the next commit.
+10. T2. A negation holds through a recursive group. Where a use first
+    meets a group member's pre-registered row with a closed one, the bind
+    becomes a cap the member's exit judges (§11.1(a)); the site is
+    `unify_row`'s test `row_kept_by_exit`. Not yet known: the form of the
+    cap. The attempt of 2026-10-30 refused the compiler's own label walk,
+    and its box starts by reading why.
+11. R1c. The walks written by hand to keep the board's counts down become
+    stages again, after R1a: `pt_keys_below`, `pt_leaves`, `smap_retain`,
+    `link_held`, `put_parents`, `distinct_handles`, `product_filled`,
+    `handed_at`, and the path-proof, binder-bound and store-contents
+    helpers the board's comments of 2026-11-27 to 2026-12-05 name. Until
+    T1c only stages that keep no buffer come back (`fold`, `any`, `all`,
+    `count`, `find`, `each`), since `map`, `filter` and `flat_map` still
+    trap at `make_list`'s guard. One box per module group, each receipt
+    carrying the module's census on the pin beside the candidate's.
+12. K4a. A perform is charged with what the answering arm writes. The
+    judgment already reads the answering arm's resume values
+    (`answered_targets`), by the install where one stands in the function
+    and by every provider of the operation where none does. This reads the
+    arm's writes into what it is handed by the same two routes. §7's seven
+    programs are written again in its box. Not yet known: whether such a
+    charge is the compensation the 2026-11-20 note says K4 would delete.
+    If it is, this landing is K4 and moves behind K1c.
+13. K2a, the face's contract part, then 14. T1b, both as described below.
+    The range program of §7 is T1b's failing test.
+15. K1c. One reader says where a value's memory can be. One walk finds
     where a value's memory can come from (`stops_of`, src/graph.mn, 14
     kinds of stop). Two readers interpret it: `root_of_stop` in
     src/verify.mn, which the label check and the unplaced count ask, and
@@ -2134,18 +2217,18 @@ own trap had hidden them. T5 and F9 close them, and R1a lands after.
     call keeps its own answer apart from other calls of the same
     function. Its box is the design, written after F3d, K1b, T2 and K4a,
     and Morgan sees it before it is built.
-13. K2b. One flow summary per declaration replaces the store claim's 12
+16. K2b. One flow summary per declaration replaces the store claim's 12
     fields and the label walk's summary: where each parameter, capture
     and state field can go. A stage's summary is read with its function
     argument's at each call, so `fold`, `flat_map` and `find` stop
     answering `older`, which §11.8 names as what stands between a fork
     and a second thread. Written with K1c's box.
-14. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
+17. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
     its target may belong to. Its check is MENTL_MEMORY's: the
     self-compile's journal count falls and the line peak does not rise.
     The compiler's module journals 231 of its 2,870 list stores (pin
     `40d32798f19e`). Written with K1c's box.
-15. T1c, with R1b and the library's guards as claims. R1b: each library
+18. T1c, with R1b and the library's guards as claims. R1b: each library
     walk that carries its list's length as a separate number reads the
     length itself and states its position, as R1a's five do, measured by
     the library's 74 open reads. Five guards in lib/lists.mn call `trap`:
@@ -2157,11 +2240,9 @@ own trap had hidden them. T5 and F9 close them, and R1a lands after.
     with no trap of its own is what lets a handed function's precondition
     go unpaid today. Not yet known: how many callers do not prove the
     claim today.
-16. The wheel in its own idiom. With stages free of `Trap` and values
-    placed, the board stops charging for records, options and pipelines.
-    The functions the board's comments name get their stages back, and
-    §4⑩ and §4⑪ are built (R1's other parts, below).
-17. L1b, built again from its box below.
+19. The wheel in its own idiom: after T1c the stages that keep a buffer
+    come back, and §4⑩ and §4⑪ are built (R1's other parts, below).
+20. P8b, then L1b, built again from its box below.
 
 Then the keystone (K3) and the rest of stages 6 and 7 as written above.
 
