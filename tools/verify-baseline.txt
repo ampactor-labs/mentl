@@ -49,7 +49,6 @@ head_round_trip_max: 0
 # the same wheel by this many (tools/march.sh, the held count). A landing that
 # places less than the pin pays its measured difference on one dated line.
 unplaced_over_boot_max: 0
-reshaped: QCensus(CsUnplaced) -> unplaced_over_boot_max
 
 # The nodes the medium mints to judge `fn main() = 7` — the prelude a trivial
 # program links, never its layout (tools/frontier-gate.sh, the cost facet).

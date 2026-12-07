@@ -1,0 +1,40 @@
+// expect: refuse E_EffectMismatch
+// The same written-out fold, called by a function whose callback and whose
+// handed function are both its own parameters. The body also applies the
+// handed function at a value its precondition allows, so what the body sees
+// of it is harmless, and the use that breaks the precondition is the
+// caller's callback, reached through the list. Pin 40d32798f19e built it
+// with no message, and the run divided by zero.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) = 100 / n
+
+effect Walk {
+  step(element)
+  done() -> r
+}
+
+handler folder(f, init) with acc = init {
+  step(elem) => resume() with acc = f(acc, elem),
+  done() => resume(acc),
+}
+
+fn walk(xs) = match xs {
+  [] => (),
+  [x, ...more] => {
+    step(x)
+    walk(more)
+  },
+}
+
+fn my_fold(init, f, xs) = {
+  walk(xs)
+  done()
+} ~> folder(f, init)
+
+fn run(g, h) = {
+  let _ = h(5)
+  my_fold(0, g, [h])
+}
+
+fn main() with !Trap = run((acc, k) => acc + k(0), inv)

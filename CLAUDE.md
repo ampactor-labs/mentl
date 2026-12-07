@@ -597,6 +597,12 @@ Each rule here was paid for by a stop or a wrong answer.
 - Before a check is deleted or weakened, list the facts it covered and the
   edge that now carries each, then run the old check's own fixtures and the
   case it guarded.
+- A fixture whose first line expects a refusal passes on any refusal of
+  that class, so read the refusal's text before trusting it, and keep its
+  text as a transcript's contract. On 2026-12-05 two fixtures that test a
+  handed function's precondition had passed since 2026-10-22 on the trap
+  of the library's own list walk, never naming the handed function, and
+  the wrong proof they were written to catch stood all that time.
 - A step that adds work per claim, per node or per call runs the
   self-compile by hand and reads its arena line before the landing pass.
 - Before a failing gate is fixed, name the design that owns its mechanism.

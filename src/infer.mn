@@ -19354,14 +19354,26 @@ fn arg_sources(path, end, sub, a) = match end {
 }
 
 // The values at a path of an argument, along its edges: each part the value
-// was built with in sight, and its function leaves; a part out of sight is
-// the whole with the rest of the path.
+// was built with in sight or a writer in sight stored there, and its
+// function leaves; a part out of sight is the whole with the rest of the
+// path.
 fn sources_at(h, path) = match path {
   [] => fn_leaves(h) |> map(SrcLeaf),
-  [step, ...rest] => match part_read(h, step, sources_read(rest, ??)) {
-    Some(sources) => sources,
-    None => [SrcPart(h, path)],
-  },
+  [step, ...rest] => part_sources(h, step, rest, path),
+}
+
+// The sources at a part are read as what the part MAY be (`part_may_read`).
+// A function that may be there is owed its precondition where a callback
+// applies it, so a list handed to a call that could write it still hands
+// the callback the functions it was built with. Read as what the part IS,
+// such a list was out of sight, and a function with a precondition inside
+// it was charged nowhere when the callback was the caller's own parameter.
+// A writer out of sight adds a source nothing here names.
+fn part_sources(h, step, rest, path) = may_sources(h, step, rest, path) ~> writers_seen
+
+fn may_sources(h, step, rest, path) = match part_may_read(h, step, sources_read(rest, ??)) {
+  Some(sources) => if writers_unseen() { sources ++ [SrcUnknown] } else { sources },
+  None => [SrcPart(h, path)],
 }
 
 fn sources_read(rest, n) = Some(sources_at(n, rest))

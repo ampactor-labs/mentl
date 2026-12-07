@@ -2346,82 +2346,120 @@ fn node_leaves_read(n) = Some(node_leaves(n))
 // of them again is cut there: a state's writer can read the state it writes
 // (`with acc = {count: acc.count + 1}`), and a walk that handed its nodes
 // back to be read after it returned recursed until the stack ran out.
-fn part_read(whole, step, read) = path_read(whole, [step], read)
+fn part_read(whole, step, read) = path_read(whole, [step], read, written_hides)
+
+// The nodes a part MAY be: what it was built with, and what each writer of
+// its memory stored there since. A reader that asks which functions a value
+// can be reads this way, since a function that may be there is owed its
+// precondition wherever it is applied. A writer out of sight is noted
+// (`writer_unseen`), so the reader can add a value nothing here names.
+fn part_may_read(whole, step, read) = path_read(whole, [step], read, written_shows)
 
 // The value at a path inside a whole. A destructured part's binder extends
 // the path into its own whole, so the reader is only ever forwarded and
-// applied where the path ends.
-fn path_read(whole, path, read) = match path {
+// applied where the path ends. `written` says how the reader takes a part
+// whose memory was written after it was built.
+fn path_read(whole, path, read, written) = match path {
   [] => read(whole),
   [step, ...rest] => match graph_binder_of(whole) {
     Some(fact) => match fact {
-      PartFact(f) => path_read(f.whole, [f.step] ++ path, read),
+      PartFact(f) => path_read(f.whole, [f.step] ++ path, read, written),
       ParamFact(_) => None,
-      StateFact(f) => state_path_read(whole, f.writes, path, read),
+      StateFact(f) => state_path_read(whole, f.writes, path, read, written),
     },
-    None => expr_path_read(whole, step, rest, read),
+    None => expr_path_read(whole, step, rest, read, written),
   },
 }
 
 // The path into an expression: through each tail, or its construction.
-fn expr_path_read(whole, step, rest, read) = match value_tails(whole) {
-  Some(tails) => read_all(tails, path_read(??, [step] ++ rest, read)),
-  None => built_path_read(whole, step, rest, read),
+fn expr_path_read(whole, step, rest, read, written) = match value_tails(whole) {
+  Some(tails) => read_all(tails, path_read(??, [step] ++ rest, read, written)),
+  None => built_path_read(whole, step, rest, read, written),
 }
 
 // A state's path is each writer's, read off the writer as an expression,
-// while nothing stores into the state's memory there; inside its own
-// writers the state is out of sight.
-fn state_path_read(b, writes, path, read) = if walking_state(b) {
+// with what the stores into the state's memory put there as `written` takes
+// them; inside its own writers the state is out of sight.
+fn state_path_read(b, writes, path, read, written) = if walking_state(b) {
   None
 } else {
-  match read_all(writes, writer_path_read(path, read, ??)) ~> walking_state_of(b) {
+  match read_all(writes, writer_path_read(path, read, written, ??)) ~> walking_state_of(b) {
     Some(found) => match path {
-      [step, ..._] => if nothing_written(memory_writes(b, step)) { Some(found) } else { None },
+      [step, ...rest] => match written(memory_writes(b, step)) {
+        Some(stored) => match nodes_path_read(Some(stored), rest, read, written) {
+          Some(more) => Some(found ++ more),
+          None => None,
+        },
+        None => None,
+      },
       [] => Some(found),
     },
     None => None,
   }
 }
 
-fn writer_path_read(path, read, w) = match path {
-  [step, ...rest] => expr_path_read(w, step, rest, read),
+fn writer_path_read(path, read, written, w) = match path {
+  [step, ...rest] => expr_path_read(w, step, rest, read, written),
   [] => read(w),
 }
 
 // A reference's path is its binder's; a constructor named bare is a
 // construction with no fields; any other construction continues at the node
-// in the step's position.
-fn built_path_read(whole, step, rest, read) = match graph_node_body(whole) {
+// in the step's position, beside what `written` takes of the stores into
+// its memory.
+fn built_path_read(whole, step, rest, read, written) = match graph_node_body(whole) {
   NExpr(VarRef(_)) => if ref_is_constructor(whole) {
-    nodes_path_read(bare_construction_part(step), rest, read)
+    nodes_path_read(bare_construction_part(step), rest, read, written)
   } else {
     match binder_read_by(whole) {
-      Some(b) => path_read(b, [step] ++ rest, read),
+      Some(b) => path_read(b, [step] ++ rest, read, written),
       None => None,
     }
   },
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => match built_part(whole, step) {
-    Some(placed) => if nothing_written(memory_writes(whole, step)) {
-      nodes_path_read(Some(placed), rest, read)
-    } else {
-      None
+    Some(placed) => match written(memory_writes(whole, step)) {
+      Some(stored) => nodes_path_read(Some(placed ++ stored), rest, read, written),
+      None => None,
     },
     None => None,
   },
 }
 
-// A node read answers what the part IS; a value a writer stored there is one
-// the part MAY hold, which only the leaves can say (`LMay`), so a written
-// memory is out of a node reader's sight.
-fn nothing_written(w) = match w {
-  WrittenBy(written) => len(written) == 0,
-  WrittenUnseen => false,
+// How a reader of what a part IS takes a written memory: it cannot see it.
+// A value a writer stored there is one the part MAY hold, which only the
+// leaves can say (`LMay`), so the node read answers nothing. A memory no
+// writer stored into adds no node to the ones it was built with.
+fn written_hides(w) = match w {
+  WrittenBy(stored) => if len(stored) == 0 { Some([]) } else { None },
+  WrittenUnseen => None,
 }
 
-fn nodes_path_read(found, rest, read) = match found {
-  Some(nodes) => read_all(nodes, path_read(??, rest, read)),
+// How a reader of what a part MAY be takes a written memory: the values the
+// writers in sight stored stand beside the ones it was built with, and a
+// writer out of sight is noted.
+fn written_shows(w) = match w {
+  WrittenBy(stored) => Some(stored),
+  WrittenUnseen => {
+    writer_unseen()
+    Some([])
+  },
+}
+
+// A reader of what a part may be is told when a writer of the part's memory
+// is out of sight, and asks at its end whether one was.
+effect WriterSight {
+  writer_unseen()
+  writers_unseen() -> Bool
+}
+
+handler writers_seen with unseen = false {
+  writer_unseen() => resume() with unseen = true,
+  writers_unseen() => resume(unseen),
+}
+
+fn nodes_path_read(found, rest, read, written) = match found {
+  Some(nodes) => read_all(nodes, path_read(??, rest, read, written)),
   None => None,
 }
 

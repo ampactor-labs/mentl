@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `91d1ab6fb95c` (pin 680, P9), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `3c66cc352743` (pin 681, T5), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -48,11 +48,12 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   as a stash: its landing pass showed a sixth wrong proof, a function
   with a precondition handed through a handler, which the trap of the
   library's own walk had hidden since 2026-10-22, and a correct program
-  the row check refuses. T5 and F9 close them first (§7, §11.B). On
-  2026-12-06 Morgan asked for the boxes to be built by agents, at most
-  ten at a time, with the session designing and landing them one at a
-  time (§4㉖), and for the count of values the verifier cannot place to be
-  held against the pin on the same source (§4㉗, §11.B's P9).
+  the row check refuses. T5 closed the first on 2026-12-06 (pin 681),
+  and F9 closes the second before R1a lands (§7, §11.B). On 2026-12-06
+  Morgan asked for the boxes to be built by agents, at most ten at a
+  time, with the session designing and landing them one at a time (§4㉖),
+  and for the count of values the verifier cannot place to be held
+  against the pin on the same source (§4㉗, built as P9, pin 680).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -960,7 +961,7 @@ such a count is a copy of what one
 pin measured on one source, so it reads new code as a compiler that knows
 less, and it pushed the wheel away from the language's own forms (§4⑳).
 The march already holds the line peak and the journal this way. The count
-of values the verifier cannot place is the first held so (§11.B, P9). A
+of values the verifier cannot place is the first held so (P9, pin 680). A
 landing that truthfully knows less than the pin pays the difference on one
 dated line, closed by the next commit. Counts an author closes at the site
 (open claims, unproven trap places, index walks, rosters) keep their
@@ -1186,15 +1187,16 @@ not run counts as unknown, never as passing.
 
 **Programs the check accepts and the run breaks.** Four false proofs were
 open on 2026-11-10, each run again that day on pin b46b71133838, and a
-fifth was found on 2026-11-20. Three more were measured on 2026-12-05 on
+fifth was found on 2026-11-20. Two more were measured on 2026-12-05 on
 pin `40d32798f19e`: a list an arena frees while older memory points to
-it, an untrusted value that reaches a trusted input, and a function with
-a precondition handed through a handler to a callback that breaks it.
-`mentl check`
-accepts each program and `mentl run` shows the break. The programs of
-2026-12-05 and what each printed are in `.build/review-2026-12-05/` on
-Morgan's machine until the landing that closes each commits them as
-fixtures (§11.B).
+it, and an untrusted value that reaches a trusted input. A third found
+that day, a function with a precondition handed through a handler to a
+callback that breaks it, was closed by T5 on 2026-12-06 (pin 681), and
+its programs are fixtures (tests/micros/mn-handon-*.mn). `mentl check`
+accepts each program below and `mentl run` shows the break. The
+programs of 2026-12-05 were not kept, so each entry describes its
+program well enough to write it again as the failing test of the
+landing that closes it (§11.B).
 
 - A `!Trap` recursion a million calls deep stops with "call stack
   exhausted": running out of stack is a trap that no row shows (§11.2).
@@ -1272,27 +1274,6 @@ fixtures (§11.B).
   never meet (`store_meets`). The judgment reads the same perform by what
   the answering arm resumes with (`answered_targets`, src/infer.mn)
   (§11.B, K1b).
-- A function with a precondition, handed through a handler to a callback
-  that applies it at a value the precondition excludes, is accepted under
-  `!Trap` (2026-12-05, pin `40d32798f19e`). The program writes the
-  library's `fold` out: a handler holds the callback as configuration and
-  the accumulator as state, its arm applies the callback to each element
-  performed, the list is walked by pattern, `inv(n: Positive) = 100 / n`
-  is the list's element, and the callback calls it with 0. `mentl check`
-  prints nothing and the run stops with "integer divide by zero". The
-  same hand-off through a direct call, a list walked by hand, or an
-  operation whose arm applies the callback is refused, naming `inv`. The
-  pins were bisected with that program: 2e6689a3 (2026-10-21) refuses it
-  and ceb3cd55 (2026-10-22) accepts it. Two fixtures test this hand-off
-  through the library's own `fold`
-  (tests/micros/mn-refine-handon-channel.mn, mn-refine-sink-learn.mn),
-  and since that day they have been refused for another reason, the trap
-  of the library's walk. No pin from `8a201af57d54` to `40d32798f19e`
-  names the handed function in its refusal, and on the last the refusal
-  ends "at prelude:118:9, the index". With that walk
-  proven (R1a's candidate) both are accepted and both divide by zero. So
-  every list stage that takes a callback rests on the same hidden trap
-  (§11.B, T5).
 - A wrong proof is caught only where a fixture asks for a witness build
   with `// witness: N` on its first line, as
   tests/micros/mn-witness-proven-read-stops.mn does. No battery builds its
@@ -2024,53 +2005,10 @@ rather than against a stored number (P9, §4㉗), since its ceiling refused
 T5 for being new code. And boxes are built side by side by agents and
 landed one at a time (§4㉖), so a box that shares no reads with the
 soundness chain lands whenever its patch is ready. P10 moved up for the
-same reason: every later landing runs the batteries it speeds.
+same reason: every later landing runs the batteries it speeds. P9 landed
+that day (pin 680), and T5 after it (pin 681).
 
-1. P9 landed on 2026-12-06 (pin 680 · 91d1ab6fb95c): the count of values
-   the verifier cannot place is held to the pinned boot's count on the
-   same source (§4㉗). The march asks both compilers `query src/main.mn
-   "census unplaced"` over the same wheel and refuses a candidate whose
-   count is higher; both read 30,027 at the pin, and a candidate with one
-   placement switched off was refused at 55,393.
-2. T5. A function handed through a handler owes its precondition where a
-   callback applies it. The failing test builds on pin `40d32798f19e` with
-   no message and divides by zero: the library's `fold` written out in the
-   program, its list walked by pattern, a handler holding the callback as
-   configuration and the accumulator as state, a function with a
-   precondition as the list's element, and a callback that applies it at
-   0, under `main() with !Trap`. The same hand-off through a direct call,
-   through a list walked by hand, and through an operation whose arm
-   applies the callback is refused on that pin, naming the function. The
-   pins were bisected: the last that refuses the program is 2e6689a3
-   (2026-10-21), and the first that accepts it is ceb3cd55 (2026-10-22,
-   "A memory's parts are what its writers put there"), which made a value
-   read through memory or a handler's state one the part may hold, able to
-   prove a claim and never to refute one. The two fixtures that test this
-   hand-off through `fold` (tests/micros/mn-refine-handon-channel.mn,
-   mn-refine-sink-learn.mn) have passed since then on the trap of the
-   library's own walk: their refusal names prelude:118 and never the
-   handed function. The cause, read and tested on 2026-12-05: that
-   landing made `built_path_read` (src/verify.mn) answer nothing for a
-   part whose memory may be written, and a call whose callback is the
-   caller's own parameter counts as a writer of every list it is handed.
-   The channel's source reader (`sources_at`, src/infer.mn) then sees a
-   part out of sight where it saw the function. The fix is built and kept
-   as a stash on Morgan's machine: the channel reads what a part MAY be,
-   the functions it was built with and those a writer in sight stored,
-   and a writer out of sight adds a source nothing names. On its
-   candidate the failing program and two more shapes (the list bound by a
-   let; the callback and the function both parameters, with the function
-   also applied in the body) are refused naming the function, eleven
-   programs that were refused stay refused, and with R1a's library both
-   fixtures are refused for the hand-off. A second idea, reading the
-   contract of the part's type when a writer is out of sight, was tried
-   and made two of the programs accepted again, so it is out. It waited on
-   one count, which P9 settles: its own code adds 19 values the verifier
-   cannot place, and the pin counts the same 30,033 on its source. Not
-   closed by it, and
-   hidden today by the trap in every list store: a function with a
-   precondition stored into a list that also has a writer out of sight.
-3. F9. Two function values whose rows differ sit in one list behind a
+1. F9. Two function values whose rows differ sit in one list behind a
    constructor's field. tests/frontier/mn-stored-fn-effect-poly.mn puts
    `(xs) => total(xs)` and `(xs) => xs[0]` in one list of `Cmd`. It runs
    to 42 on the pin, where the first row holds everything the second
@@ -2080,7 +2018,7 @@ same reason: every later landing runs the batteries it speeds.
    Diverge`, and the code here uses Alloc + MemoryWrite". Not yet known:
    where the two uses of the constructor come to share one row, and why
    the meeting is a cap and not a join.
-4. R1a. The library states where each walk stands. Built and measured on
+2. R1a. The library states where each walk stands. Built and measured on
    2026-12-05 and kept as a stash on Morgan's machine. A type `WalkAt`, a
    position counted from 0, stands at the end of lib/lists.mn. The name is
    new because 17 fixtures declare their own `ValidOffset` and 9 their own
@@ -2100,7 +2038,7 @@ same reason: every later landing runs the batteries it speeds.
    carry the length as a separate number, so stating a position does not
    close their reads. They are R1b, which stands with T1c below and is
    measured by the 74.
-5. P10. A battery judges its library once. Measured in R1a's landing pass
+3. P10. A battery judges its library once. Measured in R1a's landing pass
    on 2026-12-05, on Morgan's machine: tests/micros 396 seconds,
    tests/frontier 231, tests/crown 148, tests/frontier/arena 55,
    tests/proposals 51, tests/teach 45, tests/syntax 41, and the format
@@ -2113,18 +2051,18 @@ same reason: every later landing runs the batteries it speeds.
    each fixture, and whether the warm image a compile already keeps
    (`driver_warm_path`) or the fork can hold the judged library. If the
    box is more than one bounded change, Morgan sees it before it is built.
-6. K1b. The verifier reads an operation's answer and a state field as the
+4. K1b. The verifier reads an operation's answer and a state field as the
    judgment does. `root_of_stop` (src/verify.mn) answers, for a perform,
    the roots of what each serving arm resumes with (`serving_arms`), and
    for a state field the roots of what was written into it
    (`StateFact.writes`). The two information-flow programs of §7 are
    refused, with a sound twin each. Not yet known: whether the walk's
    cycle guard covers an arm that resumes with its own state.
-7. P8a, the protocol part of the P8 box below: the versions the gate
+5. P8a, the protocol part of the P8 box below: the versions the gate
    serves, `server/discover`, and the fields the 2026-07-28 revision
    requires of every result. P8b, the two projections, follows once the
    compact form of each tool's answer is written into the box.
-8. P7. The board holds the five operators. Two census shapes join
+6. P7. The board holds the five operators. Two census shapes join
    `CsIterationCostume` in src/query.mn, which counts only a walk that
    threads an index: a let-chain, and a function that recurses on a list
    pattern's rest where a stage says the same. Each gets a ceiling in
@@ -2142,7 +2080,7 @@ same reason: every later landing runs the batteries it speeds.
    that reads a second source tree or a line swapped inside
    tools/state.sh, and it joins this landing only in a form that adds
    nothing under `tools/`.
-9. F3d. A list's record is trusted only where every store into it was
+7. F3d. A list's record is trusted only where every store into it was
    recorded. In `apply_put_to_dests` (src/infer.mn) a store whose target
    is neither a named fresh list nor a parameter may have gone into any
    list whose handle has left the judgment's sight, and those lists'
@@ -2159,22 +2097,22 @@ same reason: every later landing runs the batteries it speeds.
    so a landing that truthfully places less pays the difference on one
    dated line of tools/verify-baseline.txt (`unplaced_over_boot_max`),
    closed by the next commit.
-10. T2. A negation holds through a recursive group. Where a use first
-    meets a group member's pre-registered row with a closed one, the bind
-    becomes a cap the member's exit judges (§11.1(a)); the site is
-    `unify_row`'s test `row_kept_by_exit`. Not yet known: the form of the
-    cap. The attempt of 2026-10-30 refused the compiler's own label walk,
-    and its box starts by reading why.
-11. R1c. The walks written by hand to keep the board's counts down become
-    stages again, after R1a: `pt_keys_below`, `pt_leaves`, `smap_retain`,
-    `link_held`, `put_parents`, `distinct_handles`, `product_filled`,
-    `handed_at`, and the path-proof, binder-bound and store-contents
-    helpers the board's comments of 2026-11-27 to 2026-12-05 name. Until
-    T1c only stages that keep no buffer come back (`fold`, `any`, `all`,
-    `count`, `find`, `each`), since `map`, `filter` and `flat_map` still
-    trap at `make_list`'s guard. One box per module group, each receipt
-    carrying the module's census on the pin beside the candidate's.
-12. K4a. A perform is charged with what the answering arm writes. The
+8. T2. A negation holds through a recursive group. Where a use first
+   meets a group member's pre-registered row with a closed one, the bind
+   becomes a cap the member's exit judges (§11.1(a)); the site is
+   `unify_row`'s test `row_kept_by_exit`. Not yet known: the form of the
+   cap. The attempt of 2026-10-30 refused the compiler's own label walk,
+   and its box starts by reading why.
+9. R1c. The walks written by hand to keep the board's counts down become
+   stages again, after R1a: `pt_keys_below`, `pt_leaves`, `smap_retain`,
+   `link_held`, `put_parents`, `distinct_handles`, `product_filled`,
+   `handed_at`, and the path-proof, binder-bound and store-contents
+   helpers the board's comments of 2026-11-27 to 2026-12-05 name. Until
+   T1c only stages that keep no buffer come back (`fold`, `any`, `all`,
+   `count`, `find`, `each`), since `map`, `filter` and `flat_map` still
+   trap at `make_list`'s guard. One box per module group, each receipt
+   carrying the module's census on the pin beside the candidate's.
+10. K4a. A perform is charged with what the answering arm writes. The
     judgment already reads the answering arm's resume values
     (`answered_targets`), by the install where one stands in the function
     and by every provider of the operation where none does. This reads the
@@ -2182,9 +2120,9 @@ same reason: every later landing runs the batteries it speeds.
     programs are written again in its box. Not yet known: whether such a
     charge is the compensation the 2026-11-20 note says K4 would delete.
     If it is, this landing is K4 and moves behind K1c.
-13. K2a, the face's contract part, then 14. T1b, both as described below.
+11. K2a, the face's contract part, then 12. T1b, both as described below.
     The range program of §7 is T1b's failing test.
-15. K1c. One reader says where a value's memory can be. One walk finds
+13. K1c. One reader says where a value's memory can be. One walk finds
     where a value's memory can come from (`stops_of`, src/graph.mn, 14
     kinds of stop). Two readers interpret it: `root_of_stop` in
     src/verify.mn, which the label check and the unplaced count ask, and
@@ -2202,18 +2140,18 @@ same reason: every later landing runs the batteries it speeds.
     call keeps its own answer apart from other calls of the same
     function. Its box is the design, written after F3d, K1b, T2 and K4a,
     and Morgan sees it before it is built.
-16. K2b. One flow summary per declaration replaces the store claim's 12
+14. K2b. One flow summary per declaration replaces the store claim's 12
     fields and the label walk's summary: where each parameter, capture
     and state field can go. A stage's summary is read with its function
     argument's at each call, so `fold`, `flat_map` and `find` stop
     answering `older`, which §11.8 names as what stands between a fork
     and a second thread. Written with K1c's box.
-17. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
+15. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
     its target may belong to. Its check is MENTL_MEMORY's: the
     self-compile's journal count falls and the line peak does not rise.
     The compiler's module journals 231 of its 2,870 list stores (pin
     `40d32798f19e`). Written with K1c's box.
-18. T1c, with R1b and the library's guards as claims. R1b: each library
+16. T1c, with R1b and the library's guards as claims. R1b: each library
     walk that carries its list's length as a separate number reads the
     length itself and states its position, as R1a's five do, measured by
     the library's 74 open reads. Five guards in lib/lists.mn call `trap`:
@@ -2221,13 +2159,15 @@ same reason: every later landing runs the batteries it speeds.
     `list_index`'s (201), `store_strided`'s (143), `list_set`'s (54) and
     `slice`'s (53). Each becomes a claim on its parameter, proven at the
     call. This is sound only after T1b, since before it a caller that left
-    the claim open would run unchecked, and only after T5, since a stage
-    with no trap of its own is what lets a handed function's precondition
-    go unpaid today. Not yet known: how many callers do not prove the
-    claim today.
-19. The wheel in its own idiom: after T1c the stages that keep a buffer
+    the claim open would run unchecked. T5 (pin 681) left one hand-off
+    open that the trap in every list store hides today: a function with a
+    precondition stored into a list that also has a writer out of sight.
+    When `list_set`'s guard becomes a claim, that program is this
+    landing's failing test. Not yet known: how many callers do not prove
+    the claim today.
+17. The wheel in its own idiom: after T1c the stages that keep a buffer
     come back, and §4⑩ and §4⑪ are built (R1's other parts, below).
-20. P8b, then L1b, built again from its box below.
+18. P8b, then L1b, built again from its box below.
 
 Then the keystone (K3) and the rest of stages 6 and 7 as written above.
 
