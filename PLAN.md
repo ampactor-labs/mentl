@@ -53,7 +53,11 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   Morgan asked for the boxes to be built by agents, at most ten at a
   time, with the session designing and landing them one at a time (§4㉖),
   and for the count of values the verifier cannot place to be held
-  against the pin on the same source (§4㉗, built as P9, pin 680).
+  against the pin on the same source (§4㉗, built as P9, pin 680). The
+  same day, programs written to break the label check found sixteen that
+  `mentl check` accepts on pin 681 while the run hands the untrusted
+  string to the trusted sink, and fourteen it leaves pending (§7; K1b,
+  K4a and T1c own them).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1270,10 +1274,71 @@ landing that closes it (§11.B).
   store through a closure's answer, a closure's capture, an `each` stage
   or a `map` stage is refused. The verifier reads an operation's answer as
   "memory the install holds" (`root_of_stop`, src/verify.mn) and a state
-  field as its own memory, so the store and the read name two places and
-  never meet (`store_meets`). The judgment reads the same perform by what
-  the answering arm resumes with (`answered_targets`, src/infer.mn)
-  (§11.B, K1b).
+  field as its own memory, and the judgment reads the same perform by
+  what the answering arm resumes with (`answered_targets`, src/infer.mn).
+  Changing those two answers of `root_of_stop` on 2026-12-06 left both
+  programs building, so why the label check misses the store is not yet
+  known (§11.B, K1b). Both still build on pin 681 and run to 8.
+- The label check misses routes through patterns, handlers and stored
+  data (2026-12-06). Agents wrote programs to break it on pin 679, and
+  the session ran each again on pin 681. All share five lines: `effect
+  Trust { untrusted(v: String) -> Bool }`, `type Untrusted = String where
+  untrusted(self)`, `type Trusted = String where !untrusted(self)`, `fn
+  read_cmd() -> Untrusted = "rm -rf /"` and `fn exec(cmd: Trusted) =
+  len(cmd)`. Sixteen, the two above among them, pass `mentl check` with
+  no message about the label, and each run hands `exec` the untrusted
+  string (exit 8) or a constant the untrusted string chose (exit 2 or 3):
+  - a pair nested in a pair and taken apart two levels deep, `match
+    (("ls", read_cmd()), "x") { ((_, c), _) => exec(c) }`, and the same
+    through `let ((a, b), d) = …` and `exec(b)`;
+  - a handler's state that starts as its configuration, `handler
+    held(src: String) with kept = src { ask() => resume(kept) }` with
+    `exec(ask()) ~> held(read_cmd())`, or as a call of the source, `with
+    kept = read_cmd()`;
+  - an arm that stores into the list its operation is handed, `put_in(xs,
+    v) => { let _ = list_set(xs, 0, v) resume() }` with `put_in(cmds,
+    read_cmd())` and then `exec(cmds[0])`, also with the handler
+    installed around the whole body;
+  - a sink handed to an operation and applied by the arm, `apply_to(f, c)
+    => resume(f(c))` with `apply_to(exec, read_cmd()) ~> direct`;
+  - implicit flows through stored data: a state set to "rm" or "ls -l" by
+    a branch on `read_cmd()`, in the body through `put` or in the arm,
+    and then answered to `exec`; a constant stored over `cmds[0]` with
+    `list_set` under such a branch, and `exec(cmds[0])` after it; and an
+    arm that resumes the body, which then calls `exec("ls")`, only when
+    its configuration or its state, holding the untrusted string, equals
+    "rm -rf /". The same choice made through a let's value or through a
+    record, pair or list built in the branch is refused, and so is a
+    resume decided by the operation's argument.
+  The handler routes are K1b's failing tests, the arm's store into its
+  argument is K4a's charge as the label check reads it, and the nested
+  pair and the list store under a branch join K1b's measurement, which
+  names the mechanism each goes through (§11.B). Fourteen more are left
+  pending, so they build and their runs leak, until T1c makes a pending
+  claim refuse the build: the sink as `map`'s stage over `[read_cmd()]`,
+  by name or through a let-bound function literal; the sink composed
+  behind a closure; the sink as a handler's configuration that the arm
+  applies; a function value chosen by a branch on the untrusted string;
+  a share whose first branch calls the sink; a split whose product fills
+  the sink's slots; recursion that wraps the sink in closures; an arm
+  that resumes with the sink as a function value; a record field holding
+  a function literal that calls the sink; a let-bound function literal
+  the untrusted value is piped into; `fold` starting from the untrusted
+  value; `find` and `any` whose predicates compare with it. A list of
+  sinks that a `map` stage applies to the untrusted value is refused,
+  naming where the label entered. On pin 679 a refusal in a file with
+  several functions named another function's call of the source as where
+  the label entered (not run again on pin 681).
+- A correct program is refused when a line opens with `[` after a `let`
+  whose value is a function literal (2026-12-06, pin 681). In `fn main()
+  = { let f = (c) => c + 1`, then `[f(2)] |> head }` on the next line,
+  the parser reads `[f(2)]` as a subscript of the function literal, and
+  `mentl check` prints "E_MissingVariable error: f" and "(Int) -> Int
+  with Pure vs [a] — inferred from subscript receiver". After `let n =
+  len("ab")` the same line starts a new statement and the program runs to
+  2. SYNTAX says a newline separates statements and is transparent only
+  around binary operators, so the parser misses a rule (§11.6, where the
+  parser learns the rules it misses).
 - A wrong proof is caught only where a fixture asks for a witness build
   with `// witness: N` on its first line, as
   tests/micros/mn-witness-proven-read-stops.mn does. No battery builds its
@@ -2008,16 +2073,78 @@ soundness chain lands whenever its patch is ready. P10 moved up for the
 same reason: every later landing runs the batteries it speeds. P9 landed
 that day (pin 680), and T5 after it (pin 681).
 
-1. F9. Two function values whose rows differ sit in one list behind a
-   constructor's field. tests/frontier/mn-stored-fn-effect-poly.mn puts
-   `(xs) => total(xs)` and `(xs) => xs[0]` in one list of `Cmd`. It runs
-   to 42 on the pin, where the first row holds everything the second
-   does. With the walk proven the first row no longer holds `Trap`, the
-   two rows are then unlike in both directions, and the program is
-   refused: "the declaration says `with Trap + Memory + Address +
-   Diverge`, and the code here uses Alloc + MemoryWrite". Not yet known:
-   where the two uses of the constructor come to share one row, and why
-   the meeting is a cap and not a join.
+1. F9. Every function stored in a constructor's field adds its row to
+   the field's row, in any order. tests/frontier/mn-stored-fn-effect-poly.mn
+   puts `(xs) => total(xs)` and `(xs) => xs[0]` in one list of `Cmd`. It
+   runs to 42 on the pin, where the first function's row holds
+   everything the second's does. With the library's walk proven (R1a)
+   the first row no longer holds `Trap`, and the program is refused: "the
+   declaration says `with Trap + Memory + Address + Diverge`, and the
+   code here uses Alloc + MemoryWrite". Measured on 2026-12-06 on pin
+   679, with the code read on pin 680's source:
+   - A field of function type has one row cell for the whole program.
+     `register_type_constructors` (src/infer.mn) leaves row handles out
+     of the constructor's quantified handles, so `instantiate` shares the
+     cell with every construction and every match, in every function.
+   - The first construction the judgment meets binds the cell. The cell
+     is free, so `directional_step` takes its open-tail branch, and
+     `learn_flow_row` binds the cell to that function's row.
+   - Every later construction meets a closed row, and `row_cap_form`
+     reads any closed row as a cap, whether an author wrote it or the cell
+     learned it. So `directional_step`'s cap branch requires each later
+     function's row to fit inside the first one's, and source order
+     decides. With `effect E { op() -> Int }` and `type Cmd = Cmd(String,
+     (Int) -> Int)`, a program that constructs `Cmd("pure", (n) => n + 1)`
+     and then `Cmd("ask", (n) => op() + n)` is refused at the second
+     construction, and the same two in the other order are accepted. Two
+     constructions in two separate functions are refused the same way, so
+     the list plays no part. A plain list of the same two functions is
+     refused by another route, `unify_list_elems`, which unifies each
+     element with the last.
+   - The refusal swaps the two rows. `directional_step` hands
+     `report_effect_mismatch` the argument's row first, and
+     `effect_breach` (src/types.mn) prints its first row as the
+     declaration's clause. So the pure-first program prints "the
+     declaration says `with E`, and the code here uses Pure", and in the
+     fixture the effect outside the cap is `Trap` while the message names
+     Alloc + MemoryWrite. Of the 11 other calls of
+     `report_effect_mismatch`, `gate_judge` passes the declaration's gate
+     first, and the ten in `unify_row_canonical` pass their rows in the
+     order `unify_row`'s caller gave them.
+   - A gate on the cell judges only a write to that cell.
+     `gate_check_push` (src/effects.mn) reads the gates of the cell being
+     written, and `gate_push` carries a gate onto the written value's free
+     terminals only, so a cell already bound closed gets no gate. With
+     `fn use_it(h) with !E = match h { Holds(f) => f() }` and a
+     construction `Holds(() => op())` in a function `make`, `make` above
+     `use_it` is refused at `f()`, and `make` below `use_it` is refused at
+     the construction, through the gate carried on the free cell. Both
+     stay refused. tests/crown/leak-field-row-unwritten.mn is the first
+     shape.
+   - The compiler's own use: `VerbSpec` (src/cli.mn) holds a builder of
+     type `([String]) -> EntryHandlerInvocation`. Its 29 constructions are
+     in `verb_specs()`. The first, `run_verb_args`, has the row Address +
+     Memory + Alloc + MemoryWrite + Diverge + Trap, so every later builder
+     is judged against those six effects today. Only `parse_cli_args`
+     calls a builder taken out of the table.
+   The box: while constructions are judged, the cell keeps an open tail,
+   and each construction joins its function's row into the cell through
+   `graph_bind_row`, so the cell's gates judge every addition. A call of a
+   function taken out of the field is charged the cell, as it is today.
+   The refusal names the declaration's row first. What a person sees: the
+   pure-first program above is accepted, and the fixture stays accepted
+   with R1a's library. The comments that still say each use of the
+   constructor gets a fresh row (above the function arm of
+   `quantify_ctor_ty`, and the fixture's lines 8 to 10) are corrected.
+   Not yet known: what closes the cell's last tail, since no pass closes
+   rows when a whole program's judgment ends; where the judgment's mint
+   ceiling stands against `register_type_constructors`, which decides
+   whether a declaration's exit keeps the cell open; the order in which
+   `infer_expr_list` judges a list's elements; what `directional_step`'s
+   branch for a parameter row with named effects and an open tail, which
+   returns its accumulator and leaves the meeting to `unify`, does when
+   the cell holds a row with a live tail; whether joining changes any of
+   `VerbSpec`'s 29 builders' rows.
 2. R1a. The library states where each walk stands. Built and measured on
    2026-12-05 and kept as a stash on Morgan's machine. A type `WalkAt`, a
    position counted from 0, stands at the end of lib/lists.mn. The name is
@@ -2026,7 +2153,23 @@ that day (pin 680), and T5 after it (pin 681).
    as that type: `iterate_from` (which reads `len(xs)` itself),
    `join_loop`, `str_eq_loop`, `sum_byte_lens` and `fill_concat_all`; the
    last three lose a test of `i < 0` and the answer they invented for it.
-   No library line moves. Measured on its candidate: the five-stage
+   No library line moves. The change, for a session that does not hold
+   the stash: `type WalkAt = Int where 0 <= self` below lib/lists.mn's
+   last line, with a comment saying what it is; `fn iterate_from(xs, i:
+   WalkAt) = if i < len(xs) { yield(xs[i]) iterate_from(xs, i + 1) } else
+   { () }`, and `fn iterate(xs) = iterate_from(list_to_flat(xs), 0)`;
+   `join_loop(ref xs: [String], sep: String, i: WalkAt, acc: String)`;
+   `str_eq_loop(a: String, b: String, i: WalkAt) -> Bool = if i >= len(a)
+   || i >= len(b) { true } else …`; `sum_byte_lens(xs: [String], i:
+   WalkAt, acc)` and `fill_concat_all(xs: [String], i: WalkAt, dest, w)`,
+   each testing `i >= len(xs)` alone. Its fixture,
+   tests/micros/mn-stage-walk-keeps-no-trap.mn (`// expect: 9`), declares
+   `total`, `has_two`, `all_two`, `twos` and `first_two`, each `with
+   !Trap` over one stage of `[1, 2, 3]` (`fold(0, plus)`, `any(is_two)`,
+   `all(is_two)`, `count(is_two)`, `find(is_two)` matched to its value or
+   0), and `main` answers `total(xs) + a + b + twos(xs) + first_two(xs) -
+   1`, where `a` is 1 when `has_two` holds and `b` is 100 when `all_two`
+   does. Measured on its candidate: the five-stage
    `!Trap` program checks with no message and runs to 9; the compiler's
    unproven trap places are 2,099 where the pin counts 3,005 (809 left
    with `iterate_from`'s read, 97 with `join_loop`'s); the open obligations
@@ -2042,22 +2185,70 @@ that day (pin 680), and T5 after it (pin 681).
    on 2026-12-05, on Morgan's machine: tests/micros 396 seconds,
    tests/frontier 231, tests/crown 148, tests/frontier/arena 55,
    tests/proposals 51, tests/teach 45, tests/syntax 41, and the format
-   check 202. §11.8 says why: a fixture's compile is about 0.45 seconds,
-   and nearly all of it is the library judged again. The direction is
-   §4⑧'s fork: the library judged once in the battery's process, and each
-   fixture judged in a fork of that graph. Every later landing runs these
-   batteries, which is why this box stands here. Not yet known: the time
-   `mentl test` spends judging the library against the time it spends on
-   each fixture, and whether the warm image a compile already keeps
-   (`driver_warm_path`) or the fork can hold the judged library. If the
-   box is more than one bounded change, Morgan sees it before it is built.
-4. K1b. The verifier reads an operation's answer and a state field as the
-   judgment does. `root_of_stop` (src/verify.mn) answers, for a perform,
-   the roots of what each serving arm resumes with (`serving_arms`), and
-   for a state field the roots of what was written into it
-   (`StateFact.writes`). The two information-flow programs of §7 are
-   refused, with a sound twin each. Not yet known: whether the walk's
-   cycle guard covers an arm that resumes with its own state.
+   check 202. Every later landing runs these batteries, which is why this
+   box stands here. Measured on 2026-12-06 on pin 679, one command at a
+   time (another agent may have held the second compile slot):
+   - Starting the engine costs 0.13 seconds. `mentl test tests/syntax`
+     took 6.62 seconds for its 21 fixtures, 0.31 seconds each above that
+     start, the same as one cold compile of `fn main() = 3`. So most of
+     the landing pass's 41 seconds for that battery is spent outside the
+     compiler (tools/wt-env.sh copying the folder and assembling and
+     running each module, on the candidate and on the new boot) and in
+     sharing four cores with 19 other checks. That part was not traced.
+   - Every fixture links, parses, judges and verifies the whole library
+     again, and prints the library's 75 open obligations again. The
+     route: `test_run`, `battery_run`, `battery_loop` (each member under
+     `~> arena`), `battery_member_step`, `battery_step`,
+     `battery_compile`, then `gated_compile` under `compile_context`,
+     whose `infer_context` installs a fresh graph. A fixture whose
+     contract is a check goes through `battery_check` and
+     `driver_link_scoped` the same way.
+   - The library is nearly the whole graph. `mentl query FILE cost`
+     counts 11,936 nodes for `fn main() = 7` and 11,932 for a module with
+     no declarations, so the program adds 4. `cost` has no per-module
+     form, so this was measured by difference: a verb gap the box closes.
+   - The warm image a compile keeps does not serve a battery. A second
+     `mentl compile` of the same program restores it in 0.17 to 0.18
+     seconds against 0.44 cold, but the file is named by a hash of the
+     entry module's name, only `compile` reads it, and `check` and the
+     batteries never do. Nothing deletes an old image.
+   - The fork cannot hold the judged library today. Minting a module node
+     for a file the graph has never held calls `turnover_is_outermost`
+     (src/graph.mn), which traps in any instance seeded from a version
+     that holds nodes, because the by-file table and the in-edge purge
+     are written in place. `infer_modules_converged` judges every module
+     of the link it is given and takes no set of modules already judged.
+     A compile's handler chain holds the diagnostics bank and
+     `no_state_walked`, which a fork's chain does not.
+   So P10 needs a design before it is built: whether a battery restores
+   an image of the judged library that any entry can use, or forks a
+   graph that may mint a module, and what each pays. The session writes
+   it into this box, and Morgan sees it before it is built. Not yet
+   known: what the rest of `fork_seed` costs; why `check` of a one-line
+   program takes as long as a cold compile.
+4. K1b. The label check follows a value through a handler: an
+   operation's answer, a handler's state and configuration, and a
+   function an arm applies. The sweep of 2026-12-06 (§7) found ten
+   programs of this kind that `mentl check` accepts on pin 681 with no
+   message, and each run hands `exec` the untrusted string or a constant
+   it chose. This box was first written as: `root_of_stop`
+   (src/verify.mn) answers, for a perform, the roots of what each serving
+   arm resumes with, and for a state field the roots of what was written
+   into it (`StateFact.writes`). An agent built that on 2026-12-06, with
+   the perform read along the perform's callee edge, and stopped: on its
+   candidate the count of values the verifier cannot place fell from
+   30,043 to 29,776 on the same source, unproven trap places rose by 5
+   and roster arms by 1, the walk's cycle guard held, and both programs
+   of §7 that the box was written for still built. So the label check
+   does not reach those two stores through `root_of_stop`'s perform and
+   state arms. The box is measured again before it is rebuilt: which
+   reader the label check asks for the list in `exec(cmds[0])`, and why
+   it misses the store `list_set(a, 0, read_cmd())`; then the same
+   question for each of the ten programs, and the box is split by the
+   mechanism each one goes through. Each of the two has a sound twin
+   that must stay accepted: there the arm resumes with a list of its own
+   (`echo(_) => resume(["pwd"])`), or the state holds one, so the store
+   never reaches `cmds`, and the run answers 2, the length of "ls".
 5. P8a, the protocol part of the P8 box below: the versions the gate
    serves, `server/discover`, and the fields the 2026-07-28 revision
    requires of every result. P8b, the two projections, follows once the
@@ -2117,7 +2308,10 @@ that day (pin 680), and T5 after it (pin 681).
     (`answered_targets`), by the install where one stands in the function
     and by every provider of the operation where none does. This reads the
     arm's writes into what it is handed by the same two routes. §7's seven
-    programs are written again in its box. Not yet known: whether such a
+    programs are written again in its box, and the label check reads the
+    same charge, so §7's two programs whose arm stores the untrusted
+    string into the list its operation is handed are its failing tests
+    too. Not yet known: whether such a
     charge is the compensation the 2026-11-20 note says K4 would delete.
     If it is, this landing is K4 and moves behind K1c.
 11. K2a, the face's contract part, then 12. T1b, both as described below.
@@ -2163,8 +2357,10 @@ that day (pin 680), and T5 after it (pin 681).
     open that the trap in every list store hides today: a function with a
     precondition stored into a list that also has a writer out of sight.
     When `list_set`'s guard becomes a claim, that program is this
-    landing's failing test. Not yet known: how many callers do not prove
-    the claim today.
+    landing's failing test. So are §7's fourteen label programs that are
+    left pending today, since T1c makes an undecided stated claim refuse
+    the build. Not yet known: how many callers do not prove the claim
+    today.
 17. The wheel in its own idiom: after T1c the stages that keep a buffer
     come back, and §4⑩ and §4⑪ are built (R1's other parts, below).
 18. P8b, then L1b, built again from its box below.
