@@ -694,10 +694,14 @@ Each rule here was paid for by a stop or a wrong answer.
   /tmp/mentl-quiet mentl land`. Every other compiler-sized command, an
   agent's or the session's, starts with `flock -s -n -E 75 /tmp/mentl-gate
   true && flock -s -w 540 -E 75 /tmp/mentl-quiet flock -w 540 -E 75
-  /tmp/mentl-slot-$((RANDOM % 2 + 1))`: two slots outside a pass, none
-  during one, and exit 75 means wait. Two slots fit the memory Morgan's
-  machine has free (2026-12-06: 4 cores, 7.6 GiB, 1.9 GiB free with two
-  browsers open).
+  /tmp/mentl-slot-$((RANDOM % 4 + 1))`: four slots outside a pass, none
+  during one, and exit 75 means wait. A slot is one core. The largest
+  compile, `mentl check src/main.mn`, keeps one core busy for 13.5
+  seconds and peaks at 812 MB resident (the build container, 2026-12-07).
+  That container has 4 cores and 15.0 GiB free of 15.7 GiB, so four slots
+  fit in it with 11 GiB to spare. Morgan's machine has 4 cores and 1.9 GiB
+  free of 7.6 GiB with two browsers open (2026-12-06), so only two fit
+  there, and a session on it writes `% 2` in place of `% 4`.
 - Decide what a measurement can decide: answer a design question with the
   nine questions and by running the artifact, and write the answer into the
   box for Morgan's gate. A question about what the language should mean is
