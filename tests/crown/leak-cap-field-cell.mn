@@ -1,0 +1,31 @@
+// check: refuse E_EffectMismatch
+// A function taken out of a constructor's field and handed to a parameter
+// whose type closes its row is held to that row. When `use_it` is judged,
+// the field's row is still free, because the construction that stores a
+// function performing F stands below it. On pin 681 the check admitted
+// the free row and the run stopped at a perform nothing handled. Now the
+// construction in `make_f` is refused, naming `with E` as the clause, F as
+// the effect, and the call of `run` whose parameter it breaks.
+effect E {
+  op() -> Int
+}
+
+effect F {
+  fop() -> Int
+}
+
+type Holds = Holds(() -> Int)
+
+handler give_e {
+  op() => resume(7),
+}
+
+fn run(g: () -> Int with E) = g()
+
+fn use_it(h) = match h {
+  Holds(f) => run(f),
+}
+
+fn make_f() = Holds(() => fop())
+
+fn main() = use_it(make_f()) ~> give_e

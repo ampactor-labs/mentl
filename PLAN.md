@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `3c66cc352743` (pin 681, T5), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `47678efe4087` (pin 682, F9a), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -51,10 +51,10 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   the row check refuses. T5 closed the first on 2026-12-06 (pin 681),
   and F9b closes the second before R1a lands (§7, §11.B). On 2026-12-07
   six more programs that `mentl check` accepts and the run breaks were
-  found while F9 was measured: two hand a function whose row is still
-  free to a parameter whose type closes its row, and four store a
-  function in a field through a function polymorphic in its row (§7;
-  F9a and F9b). On 2026-12-06
+  found while F9 was measured. Two hand a function whose row is still
+  free to a parameter whose type closes its row, and F9a closed them the
+  same day (pin 682). Four store a function in a field through a
+  function polymorphic in its row (§7, F9b). On 2026-12-06
   Morgan asked for the boxes to be built by agents, at most ten at a
   time, with the session designing and landing them one at a time (§4㉖),
   and for the count of values the verifier cannot place to be held
@@ -1202,7 +1202,9 @@ it, and an untrusted value that reaches a trusted input. A third found
 that day, a function with a precondition handed through a handler to a
 callback that breaks it, was closed by T5 on 2026-12-06 (pin 681), and
 its programs are fixtures (tests/micros/mn-handon-*.mn). Six more were
-measured on 2026-12-07 on pin 681, in the two shapes F9a and F9b close.
+measured on 2026-12-07 on pin 681. F9a closed two of them the same day
+(pin 682), and they are fixtures (tests/crown/leak-cap-*.mn). The other
+four are below.
 `mentl check` accepts each program below and `mentl run` shows the break. The
 programs of 2026-12-05 were not kept, so each entry describes its
 program well enough to write it again as the failing test of the
@@ -1335,15 +1337,6 @@ landing that closes it (§11.B).
   naming where the label entered. On pin 679 a refusal in a file with
   several functions named another function's call of the source as where
   the label entered (not run again on pin 681).
-- A function handed to a parameter whose type closes its row, such as
-  `g: () -> Int with E`, is judged only by what its own row holds at the
-  call (2026-12-07, pin 681). A free part of its row is admitted, and
-  nothing judges what that part comes to hold. With `fn run(g: () -> Int
-  with E) = g()` and a `main` that installs a handler of `E` alone, two
-  programs stop with "a perform found no handler", naming `F`: `fn
-  outer(k) = run(() => k())` with `outer(() => fop())`, and `fn use_it(h)
-  = match h { Holds(f) => run(f) }` above `fn make_f() = Holds(() =>
-  fop())` (§11.B, F9a).
 - A function stored in a field by a function polymorphic in its row is
   lost to the field's readers (2026-12-07, pin 681). With `type Holds =
   Holds(() -> Int)` and `fn wrap(g) = Holds(() => g())`, `fn use_it(h)
@@ -1427,10 +1420,13 @@ landing that closes it (§11.B).
   the library's walk proven it does not, the rows of `(xs) => total(xs)`
   and `(xs) => xs[0]` are then unlike in both directions, and the program
   is refused with `E_EffectMismatch` (2026-12-05, R1a's candidate; §11.B,
-  F9b). On pin 681 a pure function stored in a field before an effectful
-  one is refused for the same reason, through a constructor or a nominal
-  record, in one function or in two, with the two rows named the wrong
-  way round (2026-12-07; §11.B, F9a and F9b). A function value joined in
+  F9b). A pure function stored in a field before an effectful one is
+  refused for the same reason, through a constructor or a nominal
+  record, in one function or in two (2026-12-07). On pin 682 the
+  constructor's refusal says "the declaration says `with Pure`, and the
+  code here uses E", and the record's still names the two rows the wrong
+  way round, "the declaration says `with E`, and the code here uses
+  Pure" (§11.B, F9b). A function value joined in
   an `if` with a pure function literal takes the literal's empty row:
   `fn pick(f, b) = if b { f } else { () => 1 }` refuses `pick(() =>
   op(), true)` (§11.B, F9c).
@@ -2110,74 +2106,9 @@ found six programs that `mentl check` accepts and the run breaks (§7).
 F9 became two landings. F9a holds a function handed to a parameter whose
 type states its effects to that row, and F9b joins every function stored
 in a field into the field's row. F9c holds a correct program that a
-branch join refuses.
+branch join refuses. F9a landed the same day (pin 682).
 
-1. F9a. A function handed to a parameter whose type states its effects
-   is held to that row, whatever its own row comes to hold. Measured on
-   2026-12-07 on pin 681:
-   - `directional_step` (src/infer.mn) meets a function argument with a
-     parameter whose row is closed, such as `g: () -> Int with E`, through
-     `row_subsumes(arow, prow)`. That test admits an argument row with a
-     free part and records nothing, so what the free part is bound to
-     later is never judged against the parameter's row. Two programs show
-     it. Each declares `effect F { fop() -> Int }` beside `E`, `fn run(g:
-     () -> Int with E) = g()`, and a `main` that installs a handler of `E`
-     alone. In the first, `fn outer(k) = run(() => k())`, and `main` calls
-     `outer(() => fop())`: the lambda's row is `k`'s row, free inside
-     `outer`. In the second, `type Holds = Holds(() -> Int)`, `fn use_it(h)
-     = match h { Holds(f) => run(f) }` stands above `fn make_f() =
-     Holds(() => fop())`, and `main` calls `use_it(make_f())`: `f`'s row is
-     the field's cell, still free when `use_it` is judged. `mentl check`
-     accepts both, and each run stops with "a perform found no handler",
-     naming `F`. The first program's twin, which passes `() => op()`, runs
-     to 7.
-   - The same test prints the two rows the wrong way round. It hands
-     `report_effect_mismatch` the argument's row first, and `effect_breach`
-     (src/types.mn) prints the first row as the declaration's clause. `fn
-     apply_capped(g) = run(g)` called with `() => fop()` is refused with
-     "the declaration says `with F`, and the code here uses E". Of the 11
-     other calls of `report_effect_mismatch`, `gate_judge` passes the
-     gate's row first, and the ten in `unify_row_canonical` pass their rows
-     in the order `unify_row`'s caller gave them.
-   The box: the branch of `directional_step` for a closed parameter row
-   judges the argument the way a declared negation is judged,
-   `gate_judge_push(mk_gate(resolve_row(prow), Located(span, Inferred("the
-   type of the parameter this function is passed to"))),
-   resolve_row(arow), span)` (src/effects.mn). `gate_judge` refuses what
-   the argument's row already holds beyond the parameter's row and names
-   the parameter's row first. `gate_push` installs the same gate on each
-   free part of the argument's row, through that edge's mask, so the
-   `row_gate` install judges a later bind of that part where it happens,
-   and instantiation copies the gate (`gates_copy` in
-   `build_inst_mapping`). The `row_subsumes` test and its call of
-   `report_effect_mismatch` leave. The box reads three facts, each carried
-   today: the parameter's row, from the callee's instantiated type at the
-   call; the argument's row and its free parts, from the whole-truth row;
-   and the gates and instance columns, which `gate_install`, `gate_push`
-   and `gates_copy` already use for a declared negation (`mentl check
-   tests/crown/leak-gate-scc-forward.mn` shows `run`'s `!E` reaching the
-   copy of its parameter's row that `a` minted before `run` was judged).
-   What a person
-   sees: both programs are refused where the free part is bound, the
-   second at `make_f`'s construction and the first at `main`'s call, with
-   "the declaration says `with E`, and the code here uses F, which that
-   clause does not allow", followed by where `run` was called, and every
-   refusal this branch makes names the parameter's row first. New
-   fixtures in tests/crown: leak-cap-lambda-over-param.mn and
-   leak-cap-field-cell.mn are refused, their twins
-   sound-cap-lambda-over-param.mn and sound-cap-field-cell.mn are
-   accepted, and cap-gate.transcript keeps `mentl check` of the two leaks
-   and of the `apply_capped` program, so the order of the rows and the
-   place are the contract. The box leaves alone the branch for a
-   parameter row that is a free variable and the branch for named effects
-   beside an open tail. A program that stores a pure function in a field
-   before an effectful one stays refused, now with "the declaration says
-   `with Pure`" (F9b). Measured on the candidate before the landing pass:
-   what the gate refuses in the wheel and the library, the count of
-   unproven trap places, and the first program with `main` above `outer`,
-   where the copy of `k`'s row is minted before `outer` is judged and is
-   reached through the instance column.
-2. F9b. Every function stored in a constructor's field adds its row to
+1. F9b. Every function stored in a constructor's field adds its row to
    the field's row, in any order, and a function polymorphic in its row
    adds the row each caller hands it.
    tests/frontier/mn-stored-fn-effect-poly.mn puts `(xs) => total(xs)` and
@@ -2206,8 +2137,8 @@ branch join refuses.
      constructions in two separate functions are refused the same way, so
      the list plays no part. A plain list of the same two functions is
      refused by another route, `unify_list_elems`, which unifies each
-     element with the last. The refusal names the rows the wrong way round,
-     which F9a corrects.
+     element with the last. On pin 681 the refusal named the rows the
+     wrong way round; F9a corrected that (pin 682).
    - A gate on the cell judges only a write to that cell.
      `gate_check_push` (src/effects.mn) reads the gates of the cell being
      written, and `gate_push` carries a gate onto the written value's free
@@ -2241,8 +2172,10 @@ branch join refuses.
      tail returns its accumulator, and the call's symmetric unify meets
      the two rows.
    - Each of the 28 later builders in `verb_specs()` is accepted under
-     `run_verb_args`'s row as a cap, so their union is that row unless one
-     of them has a free part, which F9a's candidate shows.
+     `run_verb_args`'s row as a cap. Since pin 682 the cap also holds
+     what each builder's free parts come to hold, and `mentl check
+     src/main.mn` printed the same text on pins 681 and 682, so no
+     builder's row holds an effect outside that row.
    - Four programs that `mentl check` accepts break when run, all through
      a function polymorphic in its row. Each declares `type Holds =
      Holds(() -> Int)` and `fn wrap(g) = Holds(() => g())`. With `fn
@@ -2282,7 +2215,8 @@ branch join refuses.
      (`graph_instance_note`). The position is masked, and its parameters
      and return meet as they do today (`fn_arg_component_meet`). A cell
      that another route bound during the walk keeps its row, and the
-     construction meets it through F9a's gate.
+     construction meets it through `cap_gate`, the gate F9a put on a
+     parameter whose type closes its row.
    - A gate installed on `c` later reaches every contribution, since
      `gate_install` walks a root's instances, so a reader's `with !E`
      judges each construction above it as well as each one below it.
@@ -2326,7 +2260,7 @@ branch join refuses.
    `row_keep_completion` keeps a free part that carries the demand, or
    must; the count of unproven trap places and of values the memory walk
    cannot place on the candidate; whether `VerbSpec`'s union changes.
-3. R1a. The library states where each walk stands. Built and measured on
+2. R1a. The library states where each walk stands. Built and measured on
    2026-12-05 and kept as a stash on Morgan's machine. A type `WalkAt`, a
    position counted from 0, stands at the end of lib/lists.mn. The name is
    new because 17 fixtures declare their own `ValidOffset` and 9 their own
@@ -2362,7 +2296,7 @@ branch join refuses.
    carry the length as a separate number, so stating a position does not
    close their reads. They are R1b, which stands with T1c below and is
    measured by the 74.
-4. P10. A battery judges its library once. Measured in R1a's landing pass
+3. P10. A battery judges its library once. Measured in R1a's landing pass
    on 2026-12-05, on Morgan's machine: tests/micros 396 seconds,
    tests/frontier 231, tests/crown 148, tests/frontier/arena 55,
    tests/proposals 51, tests/teach 45, tests/syntax 41, and the format
@@ -2407,7 +2341,7 @@ branch join refuses.
    it into this box, and Morgan sees it before it is built. Not yet
    known: what the rest of `fork_seed` costs; why `check` of a one-line
    program takes as long as a cold compile.
-5. K1b. The label check follows a value through a handler: an
+4. K1b. The label check follows a value through a handler: an
    operation's answer, a handler's state and configuration, and a
    function an arm applies. The sweep of 2026-12-06 (§7) found ten
    programs of this kind that `mentl check` accepts on pin 681 with no
@@ -2430,12 +2364,13 @@ branch join refuses.
    that must stay accepted: there the arm resumes with a list of its own
    (`echo(_) => resume(["pwd"])`), or the state holds one, so the store
    never reaches `cmds`, and the run answers 2, the length of "ls".
-6. F9c. A function value that meets another at a branch join keeps the
+5. F9c. A function value that meets another at a branch join keeps the
    row each branch brings. Measured on 2026-12-07 on pin 681: `fn pick(f,
    b) = if b { f } else { () => 1 }` closes the row of `pick`'s parameter
    to the pure function's empty row, so `pick(() => op(), true)` under a
-   handler of `E` is refused with "the declaration says `with E`, and the
-   code here uses Pure" (F9a puts the rows the right way round). The same
+   handler of `E` was refused with "the declaration says `with E`, and the
+   code here uses Pure", and on pin 682 with "the declaration says `with
+   Pure`, and the code here uses E". The same
    join over a function taken out of a field binds the field's cell for
    the whole program: `match h { Holds(f) => if b { f } else { () => 1 }
    }` refuses a later `Holds(() => op())`, and F9b leaves a cell bound by
@@ -2443,11 +2378,11 @@ branch join refuses.
    closed at its own exit or by the join; which unify the join runs;
    whether a join can take the union of its branches' rows, as
    `learn_flow_rows` takes the union of a call's positions.
-7. P8a, the protocol part of the P8 box below: the versions the gate
+6. P8a, the protocol part of the P8 box below: the versions the gate
    serves, `server/discover`, and the fields the 2026-07-28 revision
    requires of every result. P8b, the two projections, follows once the
    compact form of each tool's answer is written into the box.
-8. P7. The board holds the five operators. Two census shapes join
+7. P7. The board holds the five operators. Two census shapes join
    `CsIterationCostume` in src/query.mn, which counts only a walk that
    threads an index: a let-chain, and a function that recurses on a list
    pattern's rest where a stage says the same. Each gets a ceiling in
@@ -2465,7 +2400,7 @@ branch join refuses.
    that reads a second source tree or a line swapped inside
    tools/state.sh, and it joins this landing only in a form that adds
    nothing under `tools/`.
-9. F3d. A list's record is trusted only where every store into it was
+8. F3d. A list's record is trusted only where every store into it was
    recorded. In `apply_put_to_dests` (src/infer.mn) a store whose target
    is neither a named fresh list nor a parameter may have gone into any
    list whose handle has left the judgment's sight, and those lists'
@@ -2482,13 +2417,13 @@ branch join refuses.
    so a landing that truthfully places less pays the difference on one
    dated line of tools/verify-baseline.txt (`unplaced_over_boot_max`),
    closed by the next commit.
-10. T2. A negation holds through a recursive group. Where a use first
+9. T2. A negation holds through a recursive group. Where a use first
    meets a group member's pre-registered row with a closed one, the bind
    becomes a cap the member's exit judges (§11.1(a)); the site is
    `unify_row`'s test `row_kept_by_exit`. Not yet known: the form of the
    cap. The attempt of 2026-10-30 refused the compiler's own label walk,
    and its box starts by reading why.
-11. R1c. The walks written by hand to keep the board's counts down become
+10. R1c. The walks written by hand to keep the board's counts down become
    stages again, after R1a: `pt_keys_below`, `pt_leaves`, `smap_retain`,
    `link_held`, `put_parents`, `distinct_handles`, `product_filled`,
    `handed_at`, and the path-proof, binder-bound and store-contents
@@ -2497,7 +2432,7 @@ branch join refuses.
    `count`, `find`, `each`), since `map`, `filter` and `flat_map` still
    trap at `make_list`'s guard. One box per module group, each receipt
    carrying the module's census on the pin beside the candidate's.
-12. K4a. A perform is charged with what the answering arm writes. The
+11. K4a. A perform is charged with what the answering arm writes. The
     judgment already reads the answering arm's resume values
     (`answered_targets`), by the install where one stands in the function
     and by every provider of the operation where none does. This reads the
@@ -2508,9 +2443,9 @@ branch join refuses.
     too. Not yet known: whether such a
     charge is the compensation the 2026-11-20 note says K4 would delete.
     If it is, this landing is K4 and moves behind K1c.
-13. K2a, the face's contract part, then 14. T1b, both as described below.
+12. K2a, the face's contract part, then 13. T1b, both as described below.
     The range program of §7 is T1b's failing test.
-15. K1c. One reader says where a value's memory can be. One walk finds
+14. K1c. One reader says where a value's memory can be. One walk finds
     where a value's memory can come from (`stops_of`, src/graph.mn, 14
     kinds of stop). Two readers interpret it: `root_of_stop` in
     src/verify.mn, which the label check and the unplaced count ask, and
@@ -2528,18 +2463,18 @@ branch join refuses.
     call keeps its own answer apart from other calls of the same
     function. Its box is the design, written after F3d, K1b, T2 and K4a,
     and Morgan sees it before it is built.
-16. K2b. One flow summary per declaration replaces the store claim's 12
+15. K2b. One flow summary per declaration replaces the store claim's 12
     fields and the label walk's summary: where each parameter, capture
     and state field can go. A stage's summary is read with its function
     argument's at each call, so `fold`, `flat_map` and `find` stop
     answering `older`, which §11.8 names as what stands between a fork
     and a second thread. Written with K1c's box.
-17. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
+16. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
     its target may belong to. Its check is MENTL_MEMORY's: the
     self-compile's journal count falls and the line peak does not rise.
     The compiler's module journals 231 of its 2,870 list stores (pin
     `40d32798f19e`). Written with K1c's box.
-18. T1c, with R1b and the library's guards as claims. R1b: each library
+17. T1c, with R1b and the library's guards as claims. R1b: each library
     walk that carries its list's length as a separate number reads the
     length itself and states its position, as R1a's five do, measured by
     the library's 74 open reads. Five guards in lib/lists.mn call `trap`:
@@ -2555,9 +2490,9 @@ branch join refuses.
     left pending today, since T1c makes an undecided stated claim refuse
     the build. Not yet known: how many callers do not prove the claim
     today.
-19. The wheel in its own idiom: after T1c the stages that keep a buffer
+18. The wheel in its own idiom: after T1c the stages that keep a buffer
     come back, and §4⑩ and §4⑪ are built (R1's other parts, below).
-20. P8b, then L1b, built again from its box below.
+19. P8b, then L1b, built again from its box below.
 
 Then the keystone (K3) and the rest of stages 6 and 7 as written above.
 

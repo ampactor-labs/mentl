@@ -1,0 +1,21 @@
+// check: accepted
+// The sound twin of leak-cap-lambda-over-param: the function `main` hands
+// `outer` performs E, which the type of `run`'s parameter allows, so the
+// program is accepted and runs to 7.
+effect E {
+  op() -> Int
+}
+
+effect F {
+  fop() -> Int
+}
+
+handler give_e {
+  op() => resume(7),
+}
+
+fn run(g: () -> Int with E) = g()
+
+fn outer(k) = run(() => k())
+
+fn main() = outer(() => op()) ~> give_e

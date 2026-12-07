@@ -1,0 +1,25 @@
+// check: refuse E_EffectMismatch
+// A function handed to a parameter whose type closes its row is held to
+// that row, even when its own row is still free at the call. `outer`
+// passes `run` a lambda whose row is its own parameter's, and `main` hands
+// `outer` a function that performs F. On pin 681 the check admitted the
+// free row and the run stopped at a perform nothing handled. Now `main`'s
+// call is refused, naming `with E` as the clause, F as the effect, and the
+// call of `run` whose parameter it breaks.
+effect E {
+  op() -> Int
+}
+
+effect F {
+  fop() -> Int
+}
+
+handler give_e {
+  op() => resume(7),
+}
+
+fn run(g: () -> Int with E) = g()
+
+fn outer(k) = run(() => k())
+
+fn main() = outer(() => fop()) ~> give_e

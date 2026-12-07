@@ -6222,8 +6222,14 @@ fn unify_slot(ah, p, span: ValidSpan) = {
 //
 // A position masks when BOTH sides are bound TFuns of equal arity: the
 // non-row components meet symmetrically here (nested params, the
-// return), the TOP rows meet by row_subsumes(arg, param) — the param's
-// declared row is the CAP, and a quieter argument always fits under it.
+// return). Where the param's row is closed, it is a gate on the
+// argument's row, as a declared negation is: what the argument's row
+// holds now is judged against it, so a quieter argument fits under it,
+// and each free part of the argument's row carries it, so what that part
+// comes to hold later is judged where it is bound. Admitting the free
+// part with nothing carried let `fn outer(k) = run(() => k())`, over `fn
+// run(g: () -> Int with E)`, accept `outer(() => fop())`, and the run
+// stopped at a perform nothing handled.
 // An arg not yet TFun-bound keeps the symmetric path whole (a lambda
 // learns its shape FROM the param); an arity mismatch keeps it too (the
 // wholesale unify owns that refusal). Returns the masked positions.
@@ -6252,16 +6258,7 @@ fn directional_step(span: ValidSpan, acc, entry) = match acc {
         match fn_arg_of(ah, len(pps)) {
           Some((aps, aret, arow)) => {
             fn_arg_component_meet(aps, pps, aret, pret, span)
-            if row_subsumes(arow, prow) {
-              ()
-            } else {
-              report_effect_mismatch(
-                arow,
-                prow,
-                span,
-                Inferred("a fn argument's row exceeds its param's declared cap")
-              )
-            }
+            cap_gate(resolve_row(prow), resolve_row(arow), span)
             (push(masked, i), flows)
           },
           None => acc,
@@ -6298,6 +6295,17 @@ fn directional_step(span: ValidSpan, acc, entry) = match acc {
       | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => acc,
     },
   },
+}
+
+// A parameter's closed row `cap` held against a function argument's row
+// `v`. The row is judged at the call, and a refusal there names the call's
+// place once, as every diagnostic does. Each free part of the row carries
+// the gate with the call's place in its reason, so a refusal where that
+// part is bound later says which call's parameter it breaks.
+fn cap_gate(cap, v, span: ValidSpan) = {
+  let why = Inferred("the type of the parameter this function is passed to")
+  gate_judge(mk_gate(cap, why), v, span)
+  gate_push(mk_gate(cap, Located(span, why)), v, span)
 }
 
 // The argument at a function-typed position, when it is a bound function of

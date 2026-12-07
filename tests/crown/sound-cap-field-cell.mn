@@ -1,0 +1,23 @@
+// check: accepted
+// The sound twin of leak-cap-field-cell: the function stored in the field
+// performs E, which the type of `run`'s parameter allows, so the program
+// is accepted and runs to 7.
+effect E {
+  op() -> Int
+}
+
+type Holds = Holds(() -> Int)
+
+handler give_e {
+  op() => resume(7),
+}
+
+fn run(g: () -> Int with E) = g()
+
+fn use_it(h) = match h {
+  Holds(f) => run(f),
+}
+
+fn make_e() = Holds(() => op())
+
+fn main() = use_it(make_e()) ~> give_e

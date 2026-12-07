@@ -1,0 +1,9 @@
+$ mentl check tests/crown/leak-cap-lambda-over-param.mn
+! effects: E_EffectMismatch error: the declaration says `with E`, and the code here uses F, which that clause does not allow: at 23:15-23:29: inferred from the type of the parameter this function is passed to at tests/crown/leak-cap-lambda-over-param:25:13-25:31
+[exit 1]
+$ mentl check tests/crown/leak-cap-field-cell.mn
+! effects: E_EffectMismatch error: the declaration says `with E`, and the code here uses F, which that clause does not allow: at 26:15-26:21: inferred from the type of the parameter this function is passed to at tests/crown/leak-cap-field-cell:29:15-29:33
+[exit 1]
+$ mentl check tests/crown/leak-cap-through-param.mn
+! effects: E_EffectMismatch error: the declaration says `with E`, and the code here uses F, which that clause does not allow: inferred from the type of the parameter this function is passed to at tests/crown/leak-cap-through-param:22:13-22:38
+[exit 1]

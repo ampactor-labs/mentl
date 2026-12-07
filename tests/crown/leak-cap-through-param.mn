@@ -1,0 +1,22 @@
+// check: refuse E_EffectMismatch
+// `apply_capped` passes its parameter to `run`, so the parameter takes the
+// closed row of `run`'s parameter, and `main` hands it a function that
+// performs F. The refusal names that row, `with E`, as the clause and F as
+// the effect the code uses. On pin 681 it named them the other way round.
+effect E {
+  op() -> Int
+}
+
+effect F {
+  fop() -> Int
+}
+
+handler give_e {
+  op() => resume(7),
+}
+
+fn run(g: () -> Int with E) = g()
+
+fn apply_capped(g) = run(g)
+
+fn main() = apply_capped(() => fop()) ~> give_e
