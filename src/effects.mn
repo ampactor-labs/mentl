@@ -1326,13 +1326,24 @@ fn gate_install(cell, g: Gate, span) = if gate_present(graph_gates_of(cell), g) 
   graph_gate_add(cell, g)
   match graph_chase(cell) {
     GNode(kind, _) => match edge_row_of(kind) {
-      Some(content) => gate_judge_push(g, resolve_row(content), span),
+      Some(content) => gate_judge_push(g, resolve_row(content), bound_at(cell, span)),
       None => (),
     },
   }
   gate_install_instances(graph_instances_of(cell), g, span)
   let r = graph_chase_handle(cell)
   if r == cell { () } else if row_var_is_free_cell(r) { gate_install(r, g, span) } else { () }
+}
+
+// Where a cell's content was written: the place the write's reason carries.
+// A gate that reaches a cell after the write judges the content there, as
+// `row_gate` judges a write that reaches a gate after it, so a refusal
+// stands at the same place in either order: the call that passes a
+// function, or the construction that stores one in a field. A write that
+// carries no place is judged where the gate arrives.
+fn bound_at(cell, span) = match reason_place(graph_reason_at(graph_chase_handle(cell))) {
+  Some(place) => place,
+  None => span,
 }
 
 fn gate_install_instances(is, g: Gate, span) = match is {

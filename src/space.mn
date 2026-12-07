@@ -1796,7 +1796,9 @@ fn line_distance(s, gline) = match s {
 
 // The query line's type: a declaration node's own graph cell is a free var (the scheme lives in
 // the env — read it there, never render the raw t-var); every other node
-// shows its inferred type.
+// shows its inferred type. Both are read through `chase_deep`, which folds a
+// row cell bound after the type was written: a constructor's function field
+// takes its row only once the whole program is judged (`field_rows_close`).
 //
 // EVERY declaration kind, not just the fn (2026-08-16). The law above was
 // written for FnStmt and the other six fell to the catch-all, which is
@@ -1812,9 +1814,9 @@ fn line_distance(s, gline) = match s {
 fn node_query_line(h, kind) = match graph_node_body(h) {
   NStmt(FnStmt(name, _, _, _, _)) => match env_lookup(name) {
     Some(entry) => match entry {
-      (scheme, _, _) => show_type(judgment_ty(scheme)),
+      (scheme, _, _) => scheme |> judgment_ty |> chase_deep |> show_type,
     },
-    None => show_type(ty_of_kind(h, kind)),
+    None => ty_of_kind(h, kind) |> chase_deep |> show_type,
   },
   NStmt(RefineStmt(name, base, pred)) => "{name} = {show_type(base)} where {show_predicate(node_to_predicate(pred))}",
   NStmt(AliasStmt(name, ty)) => "{name} = {show_type(ty)}",
@@ -1855,7 +1857,7 @@ fn node_query_line(h, kind) = match graph_node_body(h) {
   NExpr(LitInt(_)) => "Int",
   NExpr(LitString(_)) => "String",
   NExpr(LitBool(_)) => "Bool",
-  NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => show_type(ty_of_kind(h, kind)),
+  NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => ty_of_kind(h, kind) |> chase_deep |> show_type,
 }
 
 // The addressed source itself: the text the judgment read, sliced to the

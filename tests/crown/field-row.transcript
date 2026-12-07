@@ -1,0 +1,12 @@
+$ mentl check tests/crown/leak-field-row-reader-between.mn
+! effects: E_EffectMismatch error: use_it is declared `with !E`, and a function use_it calls comes from here and uses E, which that clause does not allow at tests/crown/leak-field-row-reader-between:24:15-24:32
+[exit 1]
+$ mentl check tests/crown/leak-field-row-poly-wrap.mn
+! effects: E_EffectMismatch error: use_it is declared `with !E`, and a function use_it calls comes from here and uses E, which that clause does not allow at tests/crown/leak-field-row-poly-wrap:23:20-23:36
+[exit 1]
+$ mentl check tests/crown/leak-field-row-bound-later.mn
+! effects: E_EffectMismatch error: the declaration says `with Pure`, and the code here uses E, which that clause does not allow: inferred from the type of the parameter this function is passed to at tests/crown/leak-field-row-bound-later:16:15-16:32
+[exit 1]
+$ mentl check tests/crown/leak-field-row-unwritten.mn
+! effects: E_EffectMismatch error: bad is declared `with !E`, and a function bad calls comes from here and uses E, which that clause does not allow at tests/crown/leak-field-row-unwritten:21:13-21:30
+[exit 1]

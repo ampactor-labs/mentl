@@ -22,7 +22,7 @@ $ mentl tests/frontier/lede-demo/lede.mn:5
        its type: int literal, at tests/frontier/lede-demo/lede:4
 $ mentl tests/frontier/lede-demo/lede.mn:12
   Lede: the anonymous step — a lambda is a node like any other, and its line is its own
-  Query: (x) => x * 3 : (x: Int) -> Int with Pure
+  Query: (x) => x * 3 : (x: Int) -> Int
   Effects: Alloc, and Pure when called
   Why: lambda, at tests/frontier/lede-demo/lede:12
 $ mentl doc tests/frontier/lede-demo/lede.mn
@@ -38,9 +38,9 @@ $ mentl doc examples/hello/five.mn
       The feedback, <~, adds each number to the total before it.
       `!Alloc` is checked on every build: a version
       of this stage that allocates does not build.
-  bar(own n: Int) -> String with Alloc + Memory + MemoryWrite + Address + Diverge + Trap
+  bar(own n: Int) -> String with Alloc + Memory + MemoryWrite + Address + Diverge
   say(own n: a, own b: b) with Alloc + Memory + MemoryWrite + Address + Console
-  row(ref x: Int) with Mutate + Alloc + Memory + MemoryWrite + Address + Console + Diverge + Trap
+  row(ref x: Int) with Mutate + Alloc + Memory + MemoryWrite + Address + Console + Diverge
       The share, <|, sends each total to two stages, and
       the pipe, |>, hands both answers to `say`.
   main() -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + Mutate + WASI

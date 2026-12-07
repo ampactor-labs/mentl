@@ -80,7 +80,7 @@ $ mentl tests/frontier/caret-facets/walk.mn:13:32
        its type: returned from ramp
        return of 'ramp'
 $ mentl tests/frontier/caret-facets/walk.mn:15:38
-  Query: { (a, b) => a + b } : ((Int, Int)) -> Int with Pure
+  Query: { (a, b) => a + b } : ((Int, Int)) -> Int
   Topology: stage 1 of 1 of the |> at tests/frontier/caret-facets/walk:15:14
   Effects: Pure when called
   Why: lambda, at tests/frontier/caret-facets/walk:15

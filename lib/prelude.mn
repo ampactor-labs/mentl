@@ -114,14 +114,14 @@ effect Iterate {
 // snoc or concat tree, where an index read is O(i), and `list_to_flat` leaves
 // a flat list as it is. The walk is a tail call, so the stack stays bounded
 // at any length.
-fn iterate_from(xs, i, n) = if i < n {
+fn iterate_from(xs, i: WalkAt) = if i < len(xs) {
   yield(xs[i])
-  iterate_from(xs, i + 1, n)
+  iterate_from(xs, i + 1)
 } else {
   ()
 }
 
-fn iterate(xs) = iterate_from(list_to_flat(xs), 0, len(xs))
+fn iterate(xs) = iterate_from(list_to_flat(xs), 0)
 
 // One handler per `~>` install: the transform and the collection fused into
 // one state record, its buffer grown in place and sliced at `result`, so a
@@ -400,7 +400,7 @@ fn sort_flat(xs) = if len(xs) <= 1 {
 // ++ xs[i]` has no sequence to concatenate. The order is the Stage Law's —
 // the separator first, the flowing datum last — so `names |> join(", ")`
 // fills `xs`.
-fn join_loop(ref xs: [String], sep: String, i, acc: String) =
+fn join_loop(ref xs: [String], sep: String, i: WalkAt, acc: String) =
   if i >= len(xs) { acc } else { join_loop(xs, sep, i + 1, acc ++ sep ++ xs[i]) }
 
 fn join(sep: String, ref xs: [String]) =

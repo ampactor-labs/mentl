@@ -1527,6 +1527,9 @@ fn infer_program_once(stmts, parse_start, parse_end) = {
   let name_idx = layer_name_index(map(stmt_decl_name, stmts), 0, smap_new())
   let groups = scc_groups(frees_all, name_idx)
   trial_group_walk(stmts, groups, 0)
+  // Every construction is judged, so each constructor's function field takes
+  // the row of everything stored in it before any settle reads a row.
+  field_rows_close(stmts) ~> arena
   phase("settling the judgment")
   // The prose gate reads THIS judgment's own cells and nothing older: the
   // comment cells are the one generation the parse minted, [parse_start,
@@ -1556,6 +1559,120 @@ fn infer_program_once(stmts, parse_start, parse_end) = {
   root_settle(stmts) ~> arena
   step_ended()
 } ~> judgment_core
+
+// THE FIELD ROWS CLOSE once every declaration is judged. A constructor's
+// function-typed field has one row cell for the program, and each
+// construction noted the row of the function it stored under that cell
+// (`field_contribution`). The cells are read from each type declaration's
+// face, which holds every variant's field types (`TypeVariants`); a nominal
+// record publishes none and is not read here. Two fields that name one row
+// variable share a cell, which closes once.
+fn field_rows_close(stmts) = stmts |> flat_map(type_field_cells) |> unique |> fields_closed
+
+fn fields_closed(fields) = fields |> each(field_row_close(fields, ??))
+
+fn type_field_cells(h) = match graph_published(h) {
+  Some((_, _, TypeVariants(specs))) => specs |> flat_map(spec_field_cells),
+  None | Some(_) => [],
+}
+
+fn spec_field_cells(spec) = match spec {
+  (_, _, tys) => tys |> flat_map(field_row_cells),
+}
+
+// The cells of a function field's row, read from the type as the declaration
+// wrote it, with the row's cells left as cells: a read that folds the row
+// would put a cell's content in its place, and a cell another route bound
+// before the close would leave the close's list unjudged.
+fn field_row_cells(ty) = match fn_ty_parts(fold_strip(chase_ty(ty))) {
+  Some((_, _, row)) => match row {
+    EfRow(_, _, EtOpen(edges)) => edges |> flat_map(field_ends),
+    EfRow(_, _, EtClosed) | EfRow(_, _, EtAll) => [],
+  },
+  None => [],
+}
+
+// Where a field's row cell ends, each cell at the end of its own aliases. A
+// free cell closes as the field's own row. A cell that another route bound
+// to a closed row, such as a declared return type or a `let` annotation,
+// stays in the list, so the close holds each function stored before that
+// bind to the row (`field_row_close`). A cell bound to an open row passed
+// what was noted under it to the free cells at that row's ends
+// (`notes_follow`), and those close in its place.
+fn field_ends(e) = {
+  let r = edge_root(e)
+  if row_var_is_free_cell(r) {
+    [r]
+  } else {
+    match resolve_row(mk_ef_open([], r)) {
+      EfRow(_, _, EtOpen(edges)) => edges |> map(edge_root),
+      EfRow(_, _, EtClosed) | EfRow(_, _, EtAll) => [r],
+    }
+  }
+}
+
+fn edge_root(e) = graph_chase_handle(edge_cell(e))
+
+// A field's cell that is still free is bound to the union of what its
+// constructions stored. A cell that another route bound while the program
+// was judged keeps that row, and each function stored in the field is held
+// to it as to a parameter's closed row (`cap_gate`), at the place its
+// construction stored it, which the contribution's reason carries.
+fn field_row_close(fields, r) = if row_var_is_free_cell(r) {
+  graph_bind_row(
+    r,
+    field_union(fields, [], r),
+    Inferred("every function a construction stores in this field")
+  )
+} else {
+  graph_instances_of(r) |> each(contribution_capped(r, ??))
+}
+
+fn contribution_capped(r, k) = cap_gate(
+  resolve_row(mk_ef_open([], r)),
+  contribution_row(k),
+  reason_span_or_zero(graph_reason_at(k))
+)
+
+// The union of the rows a field's constructions stored. A contribution that
+// breaks one of the field's gates was refused where it met the gate, and is
+// left out.
+fn field_union(fields, seen, r) =
+  graph_instances_of(r) |> map(contribution_row) |> filter(gates_hold(gates_at(r), ??)) |> map(row_stored(fields, push(seen, r), ??)) |> fold(mk_ef_pure(), union_row)
+
+fn contribution_row(k) = resolve_row(mk_ef_open([], k))
+
+fn gates_hold(gs, row) = gs |> all(gate_holds(row, ??))
+
+fn gate_holds(row, g) = row_subsumes(row, gate_row(g))
+
+// What a stored function's row adds to its field: its named effects, and
+// what each free part of the row adds (`part_stored`).
+fn row_stored(fields, seen, row) = match row {
+  EfRow(p, _, EtOpen(edges)) => edges |> map(part_stored(fields, seen, ??)) |> fold(mk_ef_closed(p), union_row),
+  EfRow(_, _, EtClosed) | EfRow(_, _, EtAll) => row,
+}
+
+// A free part of a stored row is a row variable. One that is another
+// field's free cell brings that field's union, past the mask on its way.
+// Each field is read once on the way (`seen`), so two fields that store each
+// other's functions close to one row, and a field met a second time adds
+// nothing more. Any other free part stays in the field's row as it is: a
+// handler's world, which the root reads through what the handler's installs
+// hand out, or the row variable of a function polymorphic in its row.
+// Leaving one out would lose what the stored function performs: a
+// continuation that an arm stores in a field and `main` resumes would reach
+// the root with none of its remainder's effects.
+fn part_stored(fields, seen, e) = {
+  let root = edge_root(e)
+  if !(fields |> any({ f => f == root })) {
+    ef_make([], [], EtOpen([e]))
+  } else if seen |> any({ s => s == root }) {
+    mk_ef_pure()
+  } else {
+    diff_row(field_union(fields, seen, root), mk_ef_closed(edge_mask(e)))
+  }
+}
 
 // THE EXECUTABLE ROOT, judged where the program is judged. `main`'s row is
 // every effect no install absorbed, read through the instances of its free
@@ -6239,10 +6356,43 @@ fn unify_slot(ah, p, span: ValidSpan) = {
 // -> Int with e`) hand it the union of their rows, a lower bound. Bound at
 // the first position met, the variable read as a closed cap at the next, and
 // a pure callback beside an effectful one refused the call.
-fn fn_arg_directional_positions(dps, arg_handles, span: ValidSpan) = {
+fn fn_arg_directional_positions(dps, arg_handles, fh, span: ValidSpan) = {
   let (masked, flows) = zip(dps, arg_handles) |> enumerate |> fold(([], []), directional_step(span, ??, ??))
-  learn_flow_rows(flows, span)
+  flows_learned(flows, fh, span)
   masked
+}
+
+// What a call does with the rows handed to its parameters whose rows are
+// open, read from the callee's face. A constructor stores each function in
+// its field, so each row is one contribution to the field's row
+// (`field_contribution`); for any other callee the parameter's cell learns
+// the rows (`learn_flow_rows`).
+fn flows_learned(flows, fh, span: ValidSpan) = match flows {
+  [] => (),
+  _ => match callee_binding(fh) {
+    Some((_, _, ConstructorScheme(_, _))) => flows |> each(field_contribution(span, ??)),
+    None | Some(_) => learn_flow_rows(flows, span),
+  },
+}
+
+// A function a construction stores in a field adds its row to the field's
+// row. The row is bound to a cell of its own, which takes the field's
+// gates, so a gate a reader of the field installed before this construction
+// judges the row here (`row_gate`), and the cell is noted under the field's
+// cell, so a gate installed after it reaches the row too (`gate_install`).
+// The field's cell is bound once, when the whole program is judged
+// (`field_rows_close`).
+fn field_contribution(span: ValidSpan, flow) = match flow {
+  (cell, row) => {
+    let k = graph_fresh_row(Inferred("the row of a function a construction stores in a field"))
+    gates_copy(gates_at(cell), k)
+    graph_instance_note(graph_chase_handle(cell), k)
+    graph_bind_row(
+      k,
+      row,
+      Located(span, Inferred("the function this construction stores in its field"))
+    )
+  },
 }
 
 fn directional_step(span: ValidSpan, acc, entry) = match acc {
@@ -6264,17 +6414,14 @@ fn directional_step(span: ValidSpan, acc, entry) = match acc {
           None => acc,
         }
       } else {
-        // B2 (rung 3, the arg edge goes TOTAL-directional): the pure-flow
-        // shape — the param's row resolving to EfRow([], [], EtOpen(vs)),
-        // every surviving edge free by the chase's own construction — masks
-        // the position and binds ONE-WAY: the instantiated caller-private
-        // param cells learn the arg's row (`learn_flow_rows`), the arg's
-        // SHARED cell is never written, so a named fn passed to map's f stops
-        // teaching its own decl cell one edge per call site while the
-        // 297-site flow survives as a read. A MIXED open shape (presents or
-        // absents beside the var tail) keeps the symmetric path with the
-        // named census marker — expected zero on the wheel; a nonzero grep
-        // is the counter.
+        // A parameter whose row is only free cells, with no effect named
+        // beside them, is how a function polymorphic in its row hands the
+        // argument's row on to its caller (`map`'s `f`). The position is
+        // masked and the row flows one way: the parameter's cells, private
+        // to this call, learn the argument's row (`flows_learned`), and the
+        // argument's own cell is never written, so a named function passed
+        // to `map` takes no row from each call. A row that names effects
+        // beside its free cells keeps the call's two-way meet.
         match chase_row_deep(prow, 0) {
           EfRow(pres2, abs2, EtOpen(vs)) => if len(pres2) == 0 && len(abs2) == 0 && edges_unmasked(vs) {
             match fn_arg_of(ah, len(pps)) {
@@ -6285,7 +6432,6 @@ fn directional_step(span: ValidSpan, acc, entry) = match acc {
               None => acc,
             }
           } else {
-            said("B2-mixed-open arg-edge\n")
             acc
           },
           EfRow(_, _, _) => acc,
@@ -6302,7 +6448,7 @@ fn directional_step(span: ValidSpan, acc, entry) = match acc {
 // place once, as every diagnostic does. Each free part of the row carries
 // the gate with the call's place in its reason, so a refusal where that
 // part is bound later says which call's parameter it breaks.
-fn cap_gate(cap, v, span: ValidSpan) = {
+fn cap_gate(cap, v, span) = {
   let why = Inferred("the type of the parameter this function is passed to")
   gate_judge(mk_gate(cap, why), v, span)
   gate_push(mk_gate(cap, Located(span, why)), v, span)
@@ -6311,12 +6457,18 @@ fn cap_gate(cap, v, span: ValidSpan) = {
 // The argument at a function-typed position, when it is a bound function of
 // the position's arity: its parameters, return and row.
 fn fn_arg_of(ah, arity) = match graph_chase(ah) {
-  GNode(NBound(aty), _) => match fold_strip(chase_deep(aty)) {
-    TFun(aps, aret, arow) => if len(aps) == arity { Some((aps, aret, arow)) } else { None },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
+  GNode(NBound(aty), _) => match fn_ty_parts(fold_strip(chase_deep(aty))) {
+    Some((aps, aret, arow)) => if len(aps) == arity { Some((aps, aret, arow)) } else { None },
+    None => None,
   },
   GNode(_, _) => None,
+}
+
+// A function type's parameters, return and row, as the type holds them.
+fn fn_ty_parts(ty) = match ty {
+  TFun(ps, ret, row) => Some((ps, ret, row)),
+  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
+  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
 }
 
 fn flow_pair(arow, w) = (edge_cell(w), arow)
@@ -6500,7 +6652,7 @@ fn infer_call_saturated(args, fh, handle, answer, span: ValidSpan, cname) = {
       // runs the counts are equal by construction and the evidence is gone.
       // The refusal lives at that drop (src/types.mn place_positional).
       replay_barrier_gate(dps0, args, span, 0)
-      fn_arg_directional_positions(dps0, args, span)
+      fn_arg_directional_positions(dps0, args, fh, span)
     },
     GNode(_, _) => [],
   }
@@ -19648,14 +19800,14 @@ fn register_type_constructors(type_name, variants, decl) = {
       // result_ty's argument list is the TYPE parameters only (the type is applied
       // as `TName(type_name, [params])`). A function field's ROW the author did
       // not write is no parameter of the type, so it is one cell of the
-      // declaration, quantified by no scheme: every construction writes the row
-      // of the function it stores into that cell, and every match reads the
-      // cell back, so a function taken out of the field performs what any
-      // function put in it performs. Freshened per use, as it was until
-      // 2026-10-16, it was a different row at each construction and each
-      // match, so `fn bad() with !E = match make() { Holds(f) => f(), … }`
-      // over `Holds(() -> Int)` checked clean and performed E
-      // (tests/crown/leak-field-row-unwritten.mn).
+      // declaration, quantified by no scheme: every construction adds the row
+      // of the function it stores to that cell (`field_contribution`), the
+      // cell is bound to their union once the program is judged
+      // (`field_rows_close`), and every match reads the cell back, so a
+      // function taken out of the field performs what any function put in it
+      // performs. A row freshened at each use let `fn bad() with !E = match
+      // make() { Holds(f) => f(), … }` over `Holds(() -> Int)` check clean and
+      // perform E (tests/crown/leak-field-row-unwritten.mn).
       let all_handles = map({ (_, h) => h }, qmap)
       let param_handles = filter((h) => !is_row_handle(h), all_handles)
       let result_ty = TName(type_name, map(TVar, param_handles))
@@ -19740,21 +19892,20 @@ fn quantify_ty_list(tys, qmap, owner) = if len(tys) == 0 {
   }
 }
 
-// quantify_ctor_row — re-mint a function field's OPEN row edges as genuine row
-// variables and quantify them (push onto qmap; result_ty filters row handles out).
-// A CLOSED row (`-> B with IO`) is monomorphic — no polymorphic tail — so it
-// passes through unchanged; each open edge (the default `-> B`'s, or one an
-// author named, `with e`) becomes a quantified row var (`quantify_row_edge`).
-// AN AUTHORED NEGATION on a function type (`f: () -> Int with !E`) is a
-// GATED quantified row var, never a universe VALUE: it used to pass
-// through as `([], [E], EtAll)`, which every fold beside it read as
-// "anything" — `fn both(f: () -> Int with !E, g) with !F = f() + g()`
-// refused `!F + Any vs Any` with g performing nothing forbidden, and the
-// sibling terminal was dropped from the published row (measured
-// 2026-09-27). The cell is free, each use instantiates it fresh with the
-// gate copied (build_inst_mapping), and the argument edge's write is
-// where the negation is judged. `owner` names the declaration the
-// annotation belongs to, so the refusal at a call site can say so.
+// quantify_ctor_row — re-mint a function field's OPEN row edges as row
+// variables, each pushed onto qmap, whose row handles result_ty filters out.
+// A CLOSED row (`-> B with IO`) passes through unchanged; each open edge (the
+// default `-> B`'s, or one an author named, `with e`) becomes a row variable
+// of its own (`quantify_row_edge`). AN AUTHORED NEGATION on a function type
+// (`f: () -> Int with !E`) is a GATED row variable, never a universe VALUE:
+// it used to pass through as `([], [E], EtAll)`, which every fold beside it
+// read as "anything" — `fn both(f: () -> Int with !E, g) with !F = f() +
+// g()` refused `!F + Any vs Any` with g performing nothing forbidden, and
+// the sibling terminal was dropped from the published row (measured
+// 2026-09-27). The cell is one for the program, so every function stored in
+// the field is judged against the gate where it is stored
+// (`field_contribution`). `owner` names the declaration the annotation
+// belongs to, so the refusal at a call site can say so.
 fn quantify_ctor_row(row, qmap, owner) = match row {
   EfRow(names, ab, t) => match t {
     EtOpen(edges) => match fold(([], qmap), quantify_row_edge, edges) {
@@ -19861,16 +20012,14 @@ fn quantify_ctor_ty(ty, qmap, owner) = match ty {
   },
   TFun(params, ret, row) => match quantify_tparam_list(params, qmap, owner) {
     (ps2, q1) => match quantify_ctor_ty(ret, q1, owner) {
-      // A function-typed FIELD is effect-POLYMORPHIC: its open row tail must be a
-      // genuine ROW variable, quantified into the ctor scheme so each USE of the
-      // ctor instantiates a FRESH row (a stored function carries its own effects;
-      // a table of them unifies their rows by the row algebra). parse_type_ty
+      // A function-typed FIELD's open row tail must be a ROW variable: the row
+      // of everything stored in the field (`field_rows_close`). parse_type_ty
       // mints the tail as a TYPE handle (fresh_handle → graph_fresh_ty), which
-      // free_in_row never collects and instantiate can't freshen, so the tail
-      // stayed a single free var that finalize closed to Pure — every effectful
-      // stored closure then "violated Pure" (the CLI verb table). Re-mint the tail
-      // as a row var here and quantify it; result_ty filters row handles out by
-      // node-kind, so the type stays non-parametric.
+      // free_in_row never collects, so the tail stayed a free var that finalize
+      // closed to Pure, and every effectful stored closure then "violated Pure"
+      // (the CLI verb table). The tail is minted again here as a row variable;
+      // result_ty filters row handles out by node-kind, so the type stays
+      // non-parametric.
       (r2, q2) => match quantify_ctor_row(written_fn_row(row, owner), q2, owner) {
         (row2, q3) => (TFun(ps2, r2, row2), q3),
       },

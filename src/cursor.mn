@@ -976,13 +976,15 @@ fn said_without(cells, r) with !Mutate = match r {
 
 fn wait_outside(cells, w) = cell_absent(cells, wait_cell(w))
 
-// A row at a position as the caret says it. A row with no free cell is
-// closed. An open row keeps the effects it names and, for each free cell,
+// A row at a position as the caret says it, read through the fold. A row
+// with no free cell is closed, and is said as the fold leaves it, so a cell
+// bound after the row was written shows its effects once, past the masks on
+// its way. An open row keeps the effects it names and, for each free cell,
 // the values that cell waits on: until a caller supplies them, the row there
 // is whatever those values perform, and a variable's letter says none of it.
 fn said_at(h, row) with !Mutate = match resolve_row(row) {
   EfRow(named, _, EtOpen(edges)) => SaidOpen(named, row_waits(h, edges |> fold([], rooted_edge))),
-  EfRow(_, _, EtClosed) | EfRow(_, _, EtAll) => SaidClosed(row),
+  folded @ (EfRow(_, _, EtClosed) | EfRow(_, _, EtAll)) => SaidClosed(folded),
 }
 
 // Two edges that chase to one free cell are one thing the row waits on: the

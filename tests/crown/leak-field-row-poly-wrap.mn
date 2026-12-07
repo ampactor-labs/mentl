@@ -1,0 +1,23 @@
+// check: refuse E_EffectMismatch
+// A function polymorphic in its row stores a closure over its parameter in a
+// field, and `use_it` reads the field under `with !E`. The caller hands
+// `wrap` a function that performs E. The reader's clause reaches `wrap`'s
+// parameter through what `wrap` stores, so the call that hands it the
+// function is refused. Must refuse.
+effect E {
+  op() -> Int
+}
+
+type Holds = Holds(() -> Int)
+
+handler give {
+  op() => resume(7),
+}
+
+fn wrap(g) = Holds(() => g())
+
+fn use_it(h) with !E = match h {
+  Holds(f) => f(),
+}
+
+fn main() = use_it(wrap(() => op())) ~> give

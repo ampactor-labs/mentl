@@ -32,6 +32,8 @@
 // mode (the canon-weave read), not a bolted-on pass.
 import types
 
+import arena
+
 import effects
 
 import graph
@@ -261,12 +263,15 @@ fn saturate_range_until(start, bound, pass) = if pass > bound - start {
   if fired == 0 { () } else { saturate_range_until(start, bound, pass + 1) }
 }
 
-// The saturation pass: populate the e-graph over the whole node space
-// (graph_next bounds it at entry), then pass the program through unchanged — the
-// equivalence edges are the side effect lower reads via egraph_extract. A `|>`
-// stage between frontend and lower in the pipeline spine.
+// The saturation pass tries the rewrite rules at every node the graph holds
+// (`graph_next` bounds the walk when it starts) and hands the program on
+// unchanged: what it adds are equivalence edges, which the lowering reads
+// through `egraph_extract`. It runs in an arena of its own. The edges it
+// draws and the nodes a fold mints are stores into the graph, so the arena
+// keeps them, and what the rules allocate while they read each node is
+// reclaimed when the pass ends.
 fn saturate_pass(program) = {
-  saturate(graph_next())
+  saturate(graph_next()) ~> arena
   program
 }
 

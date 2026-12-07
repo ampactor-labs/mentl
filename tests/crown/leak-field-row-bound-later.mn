@@ -1,0 +1,29 @@
+// check: refuse E_EffectMismatch
+// A field whose function type names no row takes the row of what is stored
+// in it, unless another route binds that row while the program is judged.
+// Here `take_fn`'s declared return type says a call of the function it takes
+// out of `Holds` performs nothing, which binds the field's row to Pure.
+// `make_e`, above it, stores a function that performs E. Each function
+// stored before the bind is held to the bound row once every declaration is
+// judged, so the construction in `make_e` is refused. Accepted, the run
+// would perform `op` with no handler to answer it. Must refuse.
+effect E {
+  op() -> Int
+}
+
+type Holds = Holds(() -> Int)
+
+fn make_e() = Holds(() => op())
+
+fn take_fn(h) -> (() -> Int with Pure) = match h {
+  Holds(f) => f,
+}
+
+fn run_it(h) = {
+  let g = take_fn(h)
+  g()
+}
+
+fn make_pure() = Holds(() => 1)
+
+fn main() = run_it(make_pure()) + run_it(make_e())

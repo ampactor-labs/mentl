@@ -562,3 +562,6 @@ fn copy_element(dst, src, stride) = if stride == 1 {
 } else {
   scalar_copy(dst, src, stride)
 }
+
+// A position in a list, counted from 0.
+type WalkAt = Int where 0 <= self

@@ -1,0 +1,24 @@
+// expect: 43
+// A pure function and a function that performs E stored in one field, each
+// by a function of its own, the pure one judged first. The field's row is
+// the union of both, so neither construction is refused, and `main` handles
+// E. `pick` calls each stored function at 1, which answers 2 + 41.
+effect E {
+  op() -> Int
+}
+
+type Cmd = Cmd(String, (Int) -> Int)
+
+handler give {
+  op() => resume(40),
+}
+
+fn pick(c) = match c {
+  Cmd(_, f) => f(1),
+}
+
+fn make_pure() = Cmd("pure", (n) => n + 1)
+
+fn make_ask() = Cmd("ask", (n) => op() + n)
+
+fn main() = (pick(make_pure()) + pick(make_ask())) ~> give

@@ -170,8 +170,12 @@ fn board_bounds() = [
   // walk that took a stage's filled hole off the pending list left, since
   // the lowering never visits a hole a pipe filled. 122 -> 121 (2026-12-04):
   // `row_of_subtree` reads the joined row directly from the node's cell
-  // instead of folding a list of row notes through a closure.
-  Bound({ceiling: 121, question: QCensus(CsEffectfulLambda)}),
+  // instead of folding a list of row notes through a closure. 121 -> 120
+  // (2026-12-07): the query's own deep chase of a type left, and with it the
+  // lambda that rebuilt each parameter around its chased type, because every
+  // reader of a declaration's type now takes `chase_deep`, which also folds
+  // its rows.
+  Bound({ceiling: 120, question: QCensus(CsEffectfulLambda)}),
   // Drift mode 10 — a wildcard answering zero. A catch-all over a sum
   // refuses (E_CatchAllOverSum), so a zero answers by meaning: a roster for
   // an honest total, a demand where a name is required, an invariant's
@@ -304,8 +308,11 @@ fn board_bounds() = [
   // newline, which `ends_with` does not prove has a byte. 78 -> 77
   // (2026-12-04): a binder's inferred bounds sit in `BinderBounds` on
   // `SparseCol`, so the verifier reads a let binding's non-negative bound off
-  // the column and closes the lexer's twelfth and last open claim.
-  Bound({ceiling: 77, question: QVerifyDebt}),
+  // the column and closes the lexer's twelfth and last open claim. 77 -> 76
+  // (2026-12-07): the library's list walk takes its position as a `WalkAt`,
+  // which counts from 0, and stops at its list's own length, so its read of
+  // each element, `xs[i]` in `iterate_from`, is proven.
+  Bound({ceiling: 76, question: QVerifyDebt}),
   // THE CLAIMS LEFT OPEN AT EXPLICIT CALLS OF A PARTIAL PRIMITIVE (`mentl
   // query src/main.mn "census call-claims"`): a read's or a cut's bounds,
   // owed where `list_index(xs, i)` or `slice(xs, a, b)` is called, as `xs[i]`
@@ -424,8 +431,21 @@ fn board_bounds() = [
   // `BinderBounds` closes the lexer's last open claim. 3,015 -> 3,005
   // (2026-12-04): the rows column stores its joined row directly without list
   // folding, and the store-contents walks iterate by pattern rather than
-  // calling trapping list stages.
-  Bound({ceiling: 3005, question: QCensus(CsSilentTrap)}),
+  // calling trapping list stages. 3,005 -> 2,102 (2026-12-07): the library's
+  // list walk, `iterate_from`, takes its position as a `WalkAt`, which counts
+  // from 0, and reads its list's length itself, so its read of each element
+  // is proven and no list stage uses `Trap` for it; `join_loop` states its
+  // position the same way. 906 places left the count. Three came with the
+  // close of a constructor's function fields once the program is judged
+  // (`field_rows_close`): its call of `flat_map`, which can stop at the size
+  // check of `make_list`; its call of `unique`, which can stop at the range
+  // check of `store_strided` through `push`; and the call of `each` that
+  // closes each field (`fields_closed`), which reaches the size check of
+  // `make_list` through the `map` in `field_union`. 2,102 ->
+  // 2,099 the same day: the query's own deep chase of a type left, and its
+  // three calls of `map`, each of which can stop at the size check of
+  // `make_list`, left with it.
+  Bound({ceiling: 2099, question: QCensus(CsSilentTrap)}),
   // THE ARENAS WHOSE ROOTS THE JUDGMENT CANNOT PLACE (`ArenaRoots`, PLAN
   // §4⑨): an install whose body applies a function nothing names (a field
   // of a parameter, a value out of sight), writes memory nothing names, or
@@ -585,8 +605,11 @@ fn board_bounds() = [
   // over the roles a verb frame can hold. The transcript's refusal gives
   // each verb an arm of its own. 1,346 -> 1,316 (2026-12-04): store-age and
   // root-walk matches over `Returns`, `StoreTarget`, and `MemoryStop` group
-  // their arms into pairs rather than three-way wildcard rosters.
-  Bound({ceiling: 1316, question: QCensus(CsWildcardRoster)}),
+  // their arms into pairs rather than three-way wildcard rosters. 1,316 ->
+  // 1,314 (2026-12-07): the query's own deep chase of a type left with its
+  // two such arms, one over the kinds of a graph node and one over the
+  // types it returned unchanged.
+  Bound({ceiling: 1314, question: QCensus(CsWildcardRoster)}),
   // The ghosts — cells the parser minted and the judgment never bound
   // (`mentl query <entry> ghosts`): names, parameters, predicates and
   // annotations that are not yet cells inference writes, which is why `refs

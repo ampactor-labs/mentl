@@ -1,0 +1,29 @@
+// expect: 9
+// A stage over a list keeps a `!Trap` promise. The library's walk takes its
+// position as a `WalkAt`, which counts from 0, and stops at the list's own
+// length, so its read of each element is proven in bounds. If the walk read
+// an element at a position it could not prove in bounds, each stage below
+// would charge `Trap` and every `!Trap` would be refused.
+fn plus(a, b) = a + b
+
+fn is_two(x) = x == 2
+
+fn total(xs) with !Trap = xs |> fold(0, plus)
+
+fn has_two(xs) with !Trap = xs |> any(is_two)
+
+fn all_two(xs) with !Trap = xs |> all(is_two)
+
+fn twos(xs) with !Trap = xs |> count(is_two)
+
+fn first_two(xs) with !Trap = match xs |> find(is_two) {
+  Some(v) => v,
+  None => 0,
+}
+
+fn main() = {
+  let xs = [1, 2, 3]
+  let a = if has_two(xs) { 1 } else { 0 }
+  let b = if all_two(xs) { 100 } else { 0 }
+  total(xs) + a + b + twos(xs) + first_two(xs) - 1
+}

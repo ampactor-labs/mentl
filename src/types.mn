@@ -3025,16 +3025,23 @@ fn span_overlaps(a, b) with Pure = match a {
 // reads ValidSpan by type.
 fn span_zero() -> ValidSpan = Span(0, 0, 0, 0)
 
-// The span a Reason edge carries, when it carries one — Located wraps the
-// site; anything else is genuinely unlocated. The occurs-check's coordinates
-// read THIS instead of flooring to 0:0 (SYNTAX principle 5).
-fn reason_span_or_zero(ref reason) = match reason {
-  Located(span, _) => span,
+// The place a Reason edge carries, when it carries one: Located wraps the
+// site, and anything else is unlocated.
+fn reason_place(reason) = match reason {
+  Located(span, _) => Some(span),
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
   | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
   | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => span_zero(),
+  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => None,
+}
+
+// The place a reason carries, or 0:0 where it carries none. The
+// occurs-check's coordinates read this instead of flooring every reason to
+// 0:0 (SYNTAX principle 5).
+fn reason_span_or_zero(ref reason) = match reason_place(reason) {
+  Some(span) => span,
+  None => span_zero(),
 }
 
 // The judgment decides each claim where it is raised and writes its verdict
@@ -6890,8 +6897,9 @@ fn op_terminal(ename: String, site, next) with !Mutate = match next {
 
 // A refused effect claim in words: the clause, the effect it does not allow,
 // and the path that effect takes from the declaration to the operation that
-// performs it. A refusal at a call, where a function handed to the
-// declaration carries the effect, names the effects that function uses.
+// performs it. A refusal where a function the declaration calls comes from,
+// the call that passes it or the construction that stores it in a field the
+// declaration reads, names the effects that function uses.
 fn effect_breach(declared, inferred, why) = {
   let clause = "`with {render_row(declared)}`"
   match unlocated(why) {
@@ -6911,7 +6919,7 @@ fn effect_breach(declared, inferred, why) = {
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
       | NRow(_) | NParam(_) => "the declaration says {clause}, which does not allow {eff}: {show_reason(EffectEnters(eff, site, next))}",
     },
-    Declared(name) => "{name} is declared {clause}, and the function passed to it here uses {row_breach(declared, inferred)}, which that clause does not allow",
+    Declared(name) => "{name} is declared {clause}, and a function {name} calls comes from here and uses {row_breach(declared, inferred)}, which that clause does not allow",
     Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
     | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
     | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)

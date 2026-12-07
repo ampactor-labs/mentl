@@ -8,7 +8,6 @@ $ mentl check tests/micros/mn-flow-field.mn
 [exit 1]
 $ mentl check tests/micros/mn-flow-hof.mn
 ! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !untrusted(...) — untrusted enters at tests/micros/mn-flow-hof:18:13 through what `read_args` is declared to answer at tests/micros/mn-flow-hof:18:50-18:57
-! verify: 1 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/micros/mn-flow-hof traps` lists each with its claim
 [exit 1]
 $ mentl check tests/micros/mn-flow-implicit-branch.mn
 ! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !untrusted(...) — untrusted enters at tests/micros/mn-flow-implicit-branch:17:16 through what `read_cmd` is declared to answer at tests/micros/mn-flow-implicit-branch:17:38-17:48

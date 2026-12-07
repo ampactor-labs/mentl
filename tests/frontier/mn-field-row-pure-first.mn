@@ -1,0 +1,25 @@
+// expect: 43
+// A field whose function type names no row stores a pure function and then
+// a function that performs E, both built in `main`. The field's row is the
+// union of what every construction stores in it, closed once the program is
+// judged, so the order of the two constructions does not matter, and `main`
+// handles E. `pick` calls each stored function at 1, which answers 2 + 41.
+effect E {
+  op() -> Int
+}
+
+type Cmd = Cmd(String, (Int) -> Int)
+
+handler give {
+  op() => resume(40),
+}
+
+fn pick(c) = match c {
+  Cmd(_, f) => f(1),
+}
+
+fn main() = {
+  let a = Cmd("pure", (n) => n + 1)
+  let b = Cmd("ask", (n) => op() + n)
+  pick(a) + pick(b)
+} ~> give

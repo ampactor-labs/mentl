@@ -45,7 +45,7 @@ fn byte_at(s, i) = list_index(s, i)
 
 // Equality and ordering — walk via index checks so view/flat dispatch is
 // transparent at observer sites and str_eq proves its bounds without Trap.
-fn str_eq_loop(a: String, b: String, i) -> Bool = if i < 0 || i >= len(a) || i >= len(b) {
+fn str_eq_loop(a: String, b: String, i: WalkAt) -> Bool = if i >= len(a) || i >= len(b) {
   true
 } else if a[i] != b[i] {
   false
@@ -175,10 +175,10 @@ fn str_concat_all(xs: [String]) = {
   str_of_buf(dest)
 }
 
-fn sum_byte_lens(xs: [String], i, acc) =
-  if i < 0 || i >= len(xs) { acc } else { sum_byte_lens(xs, i + 1, acc + byte_len(xs[i])) }
+fn sum_byte_lens(xs: [String], i: WalkAt, acc) =
+  if i >= len(xs) { acc } else { sum_byte_lens(xs, i + 1, acc + byte_len(xs[i])) }
 
-fn fill_concat_all(xs: [String], i, dest, w) = if i < 0 || i >= len(xs) {
+fn fill_concat_all(xs: [String], i: WalkAt, dest, w) = if i >= len(xs) {
   ()
 } else {
   let s = xs[i]

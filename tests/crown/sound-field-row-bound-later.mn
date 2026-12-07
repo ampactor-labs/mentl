@@ -1,0 +1,23 @@
+// check: accepted
+// A field whose function type names no row takes the row of what is stored
+// in it, unless another route binds that row while the program is judged.
+// Here `take_fn`'s declared return type says a call of the function it takes
+// out of `Holds` performs nothing, which binds the field's row to Pure.
+// `make_two`, above it, stores a pure function, so every function stored in
+// the field fits the bound row, and main answers 1 + 2. Must accept.
+type Holds = Holds(() -> Int)
+
+fn make_two() = Holds(() => 2)
+
+fn take_fn(h) -> (() -> Int with Pure) = match h {
+  Holds(f) => f,
+}
+
+fn run_it(h) = {
+  let g = take_fn(h)
+  g()
+}
+
+fn make_one() = Holds(() => 1)
+
+fn main() = run_it(make_one()) + run_it(make_two())

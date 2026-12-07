@@ -1,0 +1,26 @@
+// check: accepted
+// A function polymorphic in its row stores a closure over its parameter in a
+// field, and `use_it` reads the field under `with !E`. The caller hands `wrap`
+// a function that performs F, not E, so the reader's clause holds through
+// `wrap`'s parameter, and `main` handles F. Must accept.
+effect E {
+  op() -> Int
+}
+
+effect F {
+  fop() -> Int
+}
+
+type Holds = Holds(() -> Int)
+
+handler give_f {
+  fop() => resume(7),
+}
+
+fn wrap(g) = Holds(() => g())
+
+fn use_it(h) with !E = match h {
+  Holds(f) => f(),
+}
+
+fn main() = use_it(wrap(() => fop())) ~> give_f

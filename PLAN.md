@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `47678efe4087` (pin 682, F9a), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `c4c5b4e92486` (pin 683, F9b and R1a), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -44,17 +44,26 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   the same model left in the working tree is held as a stash and is not
   landed. §11.B holds the order Morgan approved that day, which closes
   the wrong proofs first. Its first landing, R1a (the library's walks
-  state their position), was built and measured the same day and is held
-  as a stash: its landing pass showed a sixth wrong proof, a function
-  with a precondition handed through a handler, which the trap of the
-  library's own walk had hidden since 2026-10-22, and a correct program
-  the row check refuses. T5 closed the first on 2026-12-06 (pin 681),
-  and F9b closes the second before R1a lands (§7, §11.B). On 2026-12-07
-  six more programs that `mentl check` accepts and the run breaks were
-  found while F9 was measured. Two hand a function whose row is still
-  free to a parameter whose type closes its row, and F9a closed them the
-  same day (pin 682). Four store a function in a field through a
-  function polymorphic in its row (§7, F9b). On 2026-12-06
+  state their position), was built and measured the same day and held:
+  its landing pass showed a sixth wrong proof, a function with a
+  precondition handed through a handler, which the trap of the library's
+  own walk had hidden since 2026-10-22, and a correct program the row
+  check refuses. T5 closed the first on 2026-12-06 (pin 681). On
+  2026-12-07 six more programs that `mentl check` accepts and the run
+  breaks were found while F9 was measured. Two hand a function whose row
+  is still free to a parameter whose type closes its row, and F9a closed
+  them the same day (pin 682). Four store a function in a field through a
+  function polymorphic in its row. F9b and R1a landed together the same
+  day (pin 683): every function a constructor stores in a field adds its
+  row to the field's row, in any order, so the correct program is
+  accepted, and the first of the four is refused. The other three wait
+  for F9d and F9e. The cells those rows are kept in cost the compiler
+  compiling itself 5 KB at its peak, and the same landing pays for them:
+  the e-graph's saturation pass reclaims its scratch when it ends, so that
+  peak falls by about 8 MB (§7). While F9b was built, four more programs were found,
+  each judged the same way on pin 682: two that build and break when
+  run, and two correct programs that are still refused (§7, §11.B). On
+  2026-12-06
   Morgan asked for the boxes to be built by agents, at most ten at a
   time, with the session designing and landing them one at a time (§4㉖),
   and for the count of values the verifier cannot place to be held
@@ -1340,15 +1349,28 @@ landing that closes it (§11.B).
 - A function stored in a field by a function polymorphic in its row is
   lost to the field's readers (2026-12-07, pin 681). With `type Holds =
   Holds(() -> Int)` and `fn wrap(g) = Holds(() => g())`, `fn use_it(h)
-  with !E = match h { Holds(f) => f() }` performs `op` when `main` calls
-  `use_it(wrap(() => op()))`, whether `main` calls `wrap` itself or
-  through a function between them. With no clause and no handler,
-  `use_it(wrap(() => op()))` builds and the run stops with "a perform
-  found no handler", naming `E`; so does the same store into a nominal
-  record's field. The field's row is one cell for the program, the first
-  construction binds it to the row of `wrap`'s parameter, and each
-  reader's exit drops that variable from its row (§11.B: F9b, F9d and
-  F9e).
+  with !E = match h { Holds(f) => f() }` performed `op` when `main`
+  called `use_it(wrap(() => op()))`; since F9b (pin 683) that program is
+  refused, naming `use_it`'s clause. Through a function judged before
+  `use_it` that calls `wrap(() => op())`, `use_it` still performs `op` on
+  pin 683. With no clause and no handler, `use_it(wrap(() => op()))`
+  builds and the run stops with "a perform found no handler", naming
+  `E`; so does the same store into a nominal record's field. A handler
+  installed inside such a function loses its world the same way: with
+  `fn under_pause(f) = f() ~> pause`, a continuation that `pause`'s arm
+  stores in a field, and that `main` resumes after the handler of `Get`
+  has ended, builds, and the run stops naming `Get` (pins 682 and 683).
+  The row variable of the polymorphic function stays in the field's row
+  as an open edge, and the copy each caller makes of it joins nothing
+  (§11.B: F9d and F9e).
+- A field typed through an alias of a function type is read as pure
+  (2026-12-07, pins 682 and 683). With `type Thunk = () -> Int` and
+  `type Holds = Holds(Thunk)`, `fn call(h) = match h { Holds(f) => f()
+  }` has no row, so `fn main() = call(Holds(() => op()))` builds with no
+  handler of `E`, and the run stops with "a perform found no handler",
+  naming `E`. Written `Holds(() -> Int)`, the program is refused with
+  E_EffectUnhandled, which names the reader's call of `f`. No program in
+  src/, lib/ or examples/ declares such an alias (§11.B, F9f).
 - A correct program is refused when a line opens with `[` after a `let`
   whose value is a function literal (2026-12-06, pin 681). In `fn main()
   = { let f = (c) => c + 1`, then `[f(2)] |> head }` on the next line,
@@ -1394,18 +1416,16 @@ landing that closes it (§11.B).
   obligations, claims left open at explicit calls, and places that can trap
   with no claim. No command says how the counts relate (§11.3, §11.10,
   §11.13).
-- Most of the compiler's unproven trap places are eight lines of the
-  library. Of 3,005 on pin `40d32798f19e`, 1,981 end at one index in
-  `lib/prelude.mn`, the walk every list stage runs (`iterate_from`). With
-  that walk's position stated as at least 0, in a scratch copy of the
-  library, the count is 2,196 with no change to `src/`, and five
-  functions that pipe into `fold`, `any`, `all`, `count` and `find` under
-  `!Trap` go from refused to checked. Of the 2,196, 1,411 end at
-  `make_list`'s size guard, reached with the literal 16, and 635 at seven
-  other library lines; 150 are the compiler's own. Every program also
-  links 75 unproven reads from `lib/` (54 in strings, 17 in prelude, 3 in
-  lists, 1 in threading), which `mentl compile` prints (§11.B, R1a and
-  T1c).
+- Most of the compiler's unproven trap places end in the library. Of
+  3,005 on pin `40d32798f19e`, 1,981 ended at one index in
+  `lib/prelude.mn`, the walk every list stage runs (`iterate_from`).
+  R1a states that walk's position (pin 683), so five functions that pipe
+  into `fold`, `any`, `all`, `count` and `find` under `!Trap` check, and
+  `mentl verify` counts 2,099. On R1a's first build (2026-12-05), 1,411
+  of the places left ended at `make_list`'s size guard, reached with the
+  literal 16, and 150 were the compiler's own. That build left 74
+  unproven reads in `lib/`, where the pin before it had 76 (§11.B, T1c
+  with R1b).
 - The wheel moved away from the five operators between pins
   `8a201af57d54` and `40d32798f19e`: `|>` sites 1,100 to 1,049, `match`
   sites 6,769 to 7,109 (`census`). The board's comments of 2026-11-27 to
@@ -1414,23 +1434,23 @@ landing that closes it (§11.B).
   (lib/strings.mn) gained three tests it runs on every byte and an answer
   of `true` on a branch that cannot run. No census shape counts a list
   walk written by hand in place of a stage, or a let-chain (§11.B, P7).
-- Two function values in one list behind a constructor's field are
-  accepted only when one's row holds everything the other's does.
-  tests/frontier/mn-stored-fn-effect-poly.mn runs to 42 on pin
-  `40d32798f19e`, where `total`'s row holds `Trap` through `fold`. With
-  the library's walk proven it does not, the rows of `(xs) => total(xs)`
-  and `(xs) => xs[0]` are then unlike in both directions, and the program
-  is refused with `E_EffectMismatch` (2026-12-05, R1a's candidate; §11.B,
-  F9b). A pure function stored in a field before an effectful one is
-  refused for the same reason, through a constructor or a nominal
-  record, in one function or in two (2026-12-07). On pin 682 the
-  constructor's refusal says "the declaration says `with Pure`, and the
-  code here uses E", and the record's still names the two rows the wrong
-  way round, "the declaration says `with E`, and the code here uses
-  Pure" (§11.B, F9b). A function value joined in
-  an `if` with a pure function literal takes the literal's empty row:
-  `fn pick(f, b) = if b { f } else { () => 1 }` refuses `pick(() =>
-  op(), true)` (§11.B, F9c).
+- Two functions stored in one field are accepted in either order since
+  F9b (pin 683), when each is stored by a construction.
+  tests/frontier/mn-stored-fn-effect-poly.mn, whose two functions' rows
+  are unlike in both directions once the library's walk is proven, runs
+  to 42, and a pure function stored before an effectful one runs to 43,
+  in one function and in two (tests/frontier/mn-field-row-pure-first.mn
+  and its twin). Three routes still refuse a correct program by binding
+  a field's row too early. A nominal record's field refuses the pure-first
+  program, naming the two rows the wrong way round, "the declaration
+  says `with E`, and the code here uses Pure" (§11.B, F9e). A
+  constructor used as a value, `[() => 1] |> map(Holds)`, or applied
+  with a hole, `Cmd("pure", ??)`, before a direct construction of an
+  effectful function is refused with "the declaration says `with Pure`,
+  and the code here uses E", though no declaration says `with Pure`
+  (§11.B, F9g). And a function value joined in an `if` with a pure
+  function literal takes the literal's empty row: `fn pick(f, b) = if b
+  { f } else { () => 1 }` refuses `pick(() => op(), true)` (§11.B, F9c).
 - A claim proven only through the program's calls leaves the `Trap` in the
   row, so `with !Trap` cannot rest on it yet (§11.3).
 - `i32_or` and a signed shift over a value that is no constant are out of
@@ -1582,6 +1602,20 @@ landing that closes it (§11.B).
   kind and writes a schedule's performs by spelling (§11.2, §11.3, §11.4).
 - A scheme is a value: a declaration's type is frozen at its exit and
   copied at each use (§11.3).
+- A call that hands a function to a parameter reads the function's type
+  through `chase_deep` (`fn_arg_of`, src/infer.mn), which folds each bound
+  row into a new row value. The parameter's cell, or the cell of a field's
+  contribution, is bound to that copy where an edge to the function's own
+  row belongs. A probe compiler that reads the type through `chase_ty`
+  instead held 952 bytes less when it had planned its own module, moved 5
+  KB less out of its arenas, and allocated 221 KB more that its arenas
+  reclaimed (2026-12-07; §11.3).
+- The e-graph's saturation tries its six rules at every handle the graph
+  holds, the judgment's own cells among them: 534,608 handles when the
+  compiler compiles itself, where it draws no equivalence edge (`canon 0
+  entries` on the columns line that `march` prints, 2026-12-07). Since pin
+  683 what the pass allocates is reclaimed when it ends, so the walk costs
+  time and no memory (§11.7).
 - Each mechanism is built more than once. Every interprocedural fact keeps
   a ledger of its own, some keyed by spelling. Absence, the effect-enters
   chain, the race rule, the schedule's demand, the edit cone, `refs of` and
@@ -2088,10 +2122,11 @@ yet known, and its box is made exact from that before it is built.
 Two things changed the same day, when R1a was built. It was taken before
 P7: P7 adds code to the compiler, and until the stages lose their trap,
 that code could use none without adding to a count that cannot rise. And
-R1a is held. With the library's walk proven, three fixtures broke their
-contracts in its landing pass. They show a sixth wrong proof and the
+R1a was held. With the library's walk proven, three fixtures broke their
+contracts in its landing pass. They showed a sixth wrong proof and the
 refusal of a correct program (§7). Both are older than R1a, and the walk's
-own trap had hidden them. T5 and F9b close them, and R1a lands after.
+own trap had hidden them. T5 closed the first (pin 681), and F9b the
+second, in one landing with R1a (pin 683).
 
 Two more changed on 2026-12-06, with Morgan's word. The count of values the
 verifier cannot place is held against the pin compiling the same source
@@ -2113,190 +2148,40 @@ correct program that a branch join refuses. F9a landed the same day (pin
 682). A session that judges a construction an edit moved meets the row
 the first judgment bound, and refuses what `mentl check` accepts; K2c
 makes the session judge the type's readers again when that row moves.
+F9b landed with R1a the same day (pin 683). Programs written to break it
+found a handler installed inside a function polymorphic in its row, which
+joins F9d, and two forms of construction that still fix the field's row
+at the first store, which became F9g. A field typed through an alias of a
+function type, found the same day, became F9f.
 
-1. F9b. Every function stored in a constructor's field adds its row to
-   the field's row, in any order.
-   tests/frontier/mn-stored-fn-effect-poly.mn puts `(xs) => total(xs)` and
-   `(xs) => xs[0]` in one list of `Cmd`. It runs to 42 on the pin, where
-   the first function's row holds everything the second's does. With the
-   library's walk proven (R1a) the first row no longer holds `Trap`, and
-   the program is refused. On R1a's candidate over pin 682 (2026-12-07)
-   the refusal reads "the declaration says `with Alloc + Address +
-   Memory + MemoryWrite + Diverge`, and the code here uses Trap".
-   Measured on 2026-12-06 on pin 679, with the code read on pin 680's
-   source:
-   - A field of function type has one row cell for the whole program.
-     `register_type_constructors` (src/infer.mn) leaves row handles out
-     of the constructor's quantified handles, so `instantiate` shares the
-     cell with every construction and every match, in every function.
-   - The first construction the judgment meets binds the cell. The cell
-     is free, so `directional_step` takes its open-tail branch, and
-     `learn_flow_row` binds the cell to that function's row.
-   - Every later construction meets a closed row, and `row_cap_form`
-     reads any closed row as a cap, whether an author wrote it or the cell
-     learned it. So `directional_step`'s cap branch requires each later
-     function's row to fit inside the first one's, and source order
-     decides. With `effect E { op() -> Int }` and `type Cmd = Cmd(String,
-     (Int) -> Int)`, a program that constructs `Cmd("pure", (n) => n + 1)`
-     and then `Cmd("ask", (n) => op() + n)` is refused at the second
-     construction, and the same two in the other order are accepted. Two
-     constructions in two separate functions are refused the same way, so
-     the list plays no part. A plain list of the same two functions is
-     refused by another route, `unify_list_elems`, which unifies each
-     element with the last. On pin 681 the refusal named the rows the
-     wrong way round; F9a corrected that (pin 682).
-   - A gate on the cell judges only a write to that cell.
-     `gate_check_push` (src/effects.mn) reads the gates of the cell being
-     written, and `gate_push` carries a gate onto the written value's free
-     terminals only, so a cell already bound closed gets no gate. With
-     `fn use_it(h) with !E = match h { Holds(f) => f() }` and a
-     construction `Holds(() => op())` in a function `make`, `make` above
-     `use_it` is refused at `f()`, and `make` below `use_it` is refused at
-     the construction, through the gate carried on the free cell. Both
-     stay refused. tests/crown/leak-field-row-unwritten.mn is the first
-     shape.
-   - The compiler's own use: `VerbSpec` (src/cli.mn) holds a builder of
-     type `([String]) -> EntryHandlerInvocation`. Its 29 constructions are
-     in `verb_specs()`. The first, `run_verb_args`, has the row Address +
-     Memory + Alloc + MemoryWrite + Diverge + Trap, so every later builder
-     is judged against those six effects today. Only `parse_cli_args`
-     calls a builder taken out of the table.
-   Measured on 2026-12-07 on pin 681, answering what the first form of
-   this box left unknown:
-   - No pass closes rows when a program's whole judgment ends.
-     `root_settle` reads main's row through the instances of its free
-     cells, one level deep (`row_through_instances`).
-   - The field's cells are minted while the declarations are
-     pre-registered, below the mint ceiling, so a declaration's exit keeps
-     a free one in its row. Once a cell is bound, every write folds it into
-     its content, so a reader judged after a construction holds the row
-     the cell held then. The first form of this box, an open tail on the
-     cell that each construction joins, would leave such a reader blind to
-     every later construction, so it is not built.
-   - `infer_expr_list` judges a list's elements first to last.
-   - The branch of `directional_step` for named effects beside an open
-     tail returns its accumulator, and the call's symmetric unify meets
-     the two rows.
-   - Each of the 28 later builders in `verb_specs()` is accepted under
-     `run_verb_args`'s row as a cap. Since pin 682 the cap also holds
-     what each builder's free parts come to hold, and `mentl check
-     src/main.mn` printed the same text on pins 681 and 682, so no
-     builder's row holds an effect outside that row.
-   - Four programs that `mentl check` accepts break when run, all through
-     a function polymorphic in its row. Each declares `type Holds =
-     Holds(() -> Int)` and `fn wrap(g) = Holds(() => g())`. With `fn
-     use_it(h) with !E = match h { Holds(f) => f() }` below `wrap` and a
-     `main` that calls `use_it(wrap(() => op()))` under a handler of `E`,
-     the run performs `op` inside `use_it` and exits 7. With a function
-     `make` that calls `wrap(() => op())` between them, the same. With no
-     `!E` and no handler, `mentl check` accepts `use_it(wrap(() =>
-     op()))` and the run stops with "a perform found no handler", naming
-     `E`, where storing `() => op()` directly is refused with
-     E_EffectUnhandled. The first construction binds the field's cell to
-     the row of `wrap`'s parameter, a variable that `wrap`'s exit
-     quantifies. Each reader's exit drops that variable from its own row,
-     because it was minted during the pass and the reader's signature
-     does not reach it (`row_keep_completion`, src/effects.mn), and each
-     instantiation of `wrap` copies it into a cell nothing joins into the
-     field. The fourth program is the same store into a nominal record,
-     `type Ops = Ops({f: (Int) -> Int})` with `fn wrap(g) = Ops{f: (n) =>
-     g(n)}`: accepted with no handler, and stopped when run with "a
-     perform found no handler", naming `E`.
-     On pin 682 all four still build, the first two run to 7, and the
-     last two stop the same way. F9b closes the first, F9d the second
-     and the third, and F9e with F9d the fourth.
-   - A nominal record's function field also refuses a pure function
-     stored before an effectful one. `check_nominal_record_loop`
-     (src/infer.mn) unifies each provided field with the declared one, so
-     building `Ops{f: (n) => n + 1}` and then `Ops{f: (n) => op() + n}` is
-     refused with "the declaration says `with E`, and the code here uses
-     Pure", the rows again the wrong way round (F9e).
-   Measured on 2026-12-07 on pin 682: a session judges only the
-   declarations an edit reads again (`edit_round`, src/driver.mn, hands
-   them to `infer_program_once`), so a field's cell keeps the row the
-   first judgment bound. Over a program whose `make_a` stores `() =>
-   op()` and whose `make_b` stores `() => 2` in `Holds`, with a `main`
-   that installs handlers of `E` and of `F`, an edit that makes `make_a`
-   store `() => fop()` is refused by the session with "the declaration
-   says `with E`, and the code here uses F", after it "re-judged 2
-   declaration(s)", while `mentl check` of the edited text prints nothing
-   and the run answers 42 (K2c).
-   The box:
-   - At a call whose callee is a constructor (`callee_binding` answers
-     `ConstructorScheme`), an argument at a function-typed position whose
-     row is a free field cell `c` is a contribution to the field. The
-     construction mints a contribution cell `k`, installs `c`'s gates on
-     it (`gates_copy` of `gates_at(c)`), binds `k` to the argument's row
-     through `graph_bind_row`, so `row_gate` judges that row against them
-     at the construction, and notes `k` under `c`'s root in the instance
-     column (`graph_instance_note`). The position is masked, and its
-     parameters and return meet as they do today
-     (`fn_arg_component_meet`). Where `c` is already bound, the
-     construction meets its row through `cap_gate`, the gate F9a put on a
-     parameter whose type closes its row.
-   - A gate installed on `c` later reaches every contribution, since
-     `gate_install` walks a root's instances, so a reader's `with !E`
-     judges each construction above it as well as each one below it.
-   - After the last declaration is judged (`trial_group_walk` in
-     `infer_program_once`) and before the settles that read rows, each
-     type declaration's function-field cells close, read from each
-     variant's face (`graph_published` of the variant's node answers its
-     `ConstructorScheme` and type). A free cell is bound to the union of
-     its contributions' rows. A contribution that broke one of the cell's
-     gates is left out, since it was refused where the two met. A free
-     part of a contribution's row that is another field's cell brings
-     that field's union, and the close keeps the set of cells it has
-     visited, so two fields that feed each other close to one row. Any
-     other free part is left out: it is a variable of a function
-     polymorphic in its row, whose callers' copies nothing joins until
-     F9d, as today's reader exit drops it. A cell that another route bound
-     during the walk keeps its row, and the close judges each
-     contribution against it with `cap_gate`, at the span of the
-     contribution's bind.
-   The box reads four facts, each carried on pin 682: the callee's face
-   at the call (`callee_binding`); each variant's face at the close
-   (`mentl where src/main.mn VerbSpec` prints the builder's row as the
-   variable `a`); the gates and the instance column of the whole-truth
-   row (`mentl check tests/crown/leak-gate-scc-forward.mn` refuses
-   through a gate that reached a copy minted before the gate's
-   declaration was judged); and a bind's reason, which locates each
-   contribution (tests/crown/cap-gate.transcript prints a reason located
-   at a call). What leaves: `learn_flow_row`'s write of a field's
-   cell at a construction, and the comments that still say each use of
-   the constructor gets a fresh row (above the function arm of
-   `quantify_ctor_ty`, at `quantify_ctor_row`, and the fixture's lines 8
-   to 10). What a person sees: the programs that store a pure function
-   before an effectful one, in one function and in two, run to 43; the
-   fixture stays accepted with R1a's library; a reader judged between two
-   constructions is refused naming its own clause, where today the first
-   construction's row refuses the second; and the first of the four
-   programs above is refused, since the reader's gate reaches `wrap`'s
-   parameter row through the contribution and each later copy of it. New
-   fixtures: the pure-first programs in tests/frontier (`// expect: 43`),
-   the reader-between programs as leaks in tests/crown with sound twins,
-   and field-row.transcript there keeping their refusals' text. It
-   leaves alone a function row nested inside a field's type (a list of
-   functions, a function a stored function returns, a stored function's
-   parameter), which still meets by unify, so the first write binds that
-   cell; the copies of a polymorphic store (F9d); a record's function
-   field (F9e); a branch join (F9c); and a session's re-judgment (K2c).
-   Not yet known: whether the union of `VerbSpec`'s 29 builders changes;
-   the count of unproven trap places on the candidate; whether anything
-   that lowers the program reads a field's row before the close, which
-   the pure-first programs answer by running to 43 on the candidate.
-2. F9d. A function polymorphic in its row that stores a closure over
+1. F9d. A function polymorphic in its row that stores a closure over
    its parameter adds the row each caller hands it to the field's row.
-   The second and third of F9b's four programs: with `fn wrap(g) =
-   Holds(() => g())`, a function `make` that calls `wrap(() => op())` is
-   judged before `fn use_it(h) with !E = match h { Holds(f) => f() }`,
-   and `use_it(make())` performs `op` (exit 7); and with no clause and no
-   handler, `use_it(wrap(() => op()))` builds and stops when run with "a
-   perform found no handler", naming `E`. After F9b the construction in
-   `wrap` is a contribution whose row is the variable of `wrap`'s
-   parameter row. A gate installed on the field reaches that variable and
-   every copy instantiation makes after it, but a copy made before the
-   gate is installed is reached by nothing, and at the close no copy is
-   part of the union. The box:
+   Two of the four programs in §7 that store a function through such a
+   function, each judged the same way on pins 682 and 683: with `fn
+   wrap(g) = Holds(() => g())`, a function `make` that calls `wrap(() =>
+   op())` is judged before `fn use_it(h) with !E = match h { Holds(f) =>
+   f() }`, and `use_it(make())` performs `op` (exit 7); and with no
+   clause and no handler, `use_it(wrap(() => op()))` builds and stops
+   when run with "a perform found no handler", naming `E`. Since F9b
+   (pin 683) the construction in `wrap` is a contribution whose row is
+   the variable of `wrap`'s parameter row. A gate installed on the field
+   reaches that variable and every copy instantiation makes after it,
+   but a copy made before the gate is installed is reached by nothing,
+   and the close (`field_rows_close`, src/infer.mn) keeps the variable
+   in the field's row as an open edge that no copy joins. A handler
+   installed inside such a function stores the same kind of variable.
+   With `type Step = Done(Int) | Paused((Int) -> Step)`, `handler pause
+   { ask() => Paused({ x => resume(x) }) }` and `fn under_pause(f) = f()
+   ~> pause`, where `body` performs `ask` and then `get`, `match
+   under_pause(body) ~> const_get(10) { Paused(k) => k(1) |> val,
+   Done(n) => n }` builds on both pins, and the run stops with "a perform
+   found no handler", naming `Get`: `k(1)` resumes `body` after
+   `const_get`'s extent has ended. The install's world is the row
+   variable of `under_pause`'s parameter, the stored continuation puts
+   that variable into `Paused`'s field, and `main`'s copy of it joins
+   nothing. Written as `fn under_pause() = body() ~> pause`, the same
+   program is refused with E_EffectUnhandled, and resumed under
+   `const_get(5)` it runs to 6. The box:
    - Each free part of a contribution's row takes a new demand,
      `DemandFeeds(c)` in `TypeDemand` (src/types.mn), which says that what
      the part comes to hold flows into the field's cell `c`.
@@ -2307,87 +2192,65 @@ makes the session judge the type's readers again when that row moves.
      is itself polymorphic passes it on to its own callers. Placing the
      demand on a cell reaches the cell's noted instances, as `spill_mark`
      reaches them for a spill.
-   - The close of F9b reads each noted copy as a contribution and leaves
-     out a free part that carries the demand, since each bind of it is a
-     noted contribution.
+   - The close reads each noted copy as a contribution and leaves out a
+     free part that carries the demand, since each bind of it is a noted
+     contribution.
    The box reads the demand column, which carries a spill across
    instantiation today (`DemandSpill`, `spill_mark`, `relations_copy`),
-   and F9b's contributions and close. What a person sees: both programs
-   are refused, the first naming `use_it`'s clause and the second saying
-   that nothing handles `E`. New fixtures: both as leaks in tests/crown
-   with sound twins. Not yet known: whether the `row_gate` install can
-   read a cell's demands at every row write without moving the line
-   peak, since today it reads only gates and instance notes; whether a
-   demand reaches a copy minted while `wrap` was still open; whether
-   `row_keep_completion` keeps a free part that carries the demand.
-3. F9e. A nominal record's function field adds each stored function's
-   row to the field's row, as F9b does for a constructor's. Measured on
-   2026-12-07 on pin 682, with `type Ops = Ops({f: (Int) -> Int})`:
-   building `Ops{f: (n) => n + 1}` and then `Ops{f: (n) => op() + n}` is
-   refused with "the declaration says `with E`, and the code here uses
-   Pure, which that clause does not allow: operator record field
-   constrains inferred from declared with inferred from provided", since
-   `check_nominal_record_loop` (src/infer.mn) unifies each provided field
-   with the declared one; and `fn wrap(g) = Ops{f: (n) => g(n)}` with
-   `use_it(wrap((n) => op() + n))` and no handler builds and stops when
-   run with "a perform found no handler", naming `E` (the fourth of
-   F9b's programs). The box: a function-typed declared field
-   takes F9b's contribution in place of the unify of its row, in
+   and the contributions and close F9b built (`field_contribution`,
+   `field_rows_close`). What a person sees: the three programs are
+   refused, the first naming `use_it`'s clause, the second saying that
+   nothing handles `E` and the third that nothing handles `Get`. New
+   fixtures: the three as leaks in tests/crown with sound twins. Not yet
+   known: whether the `row_gate` install can read a cell's demands at
+   every row write without moving the line peak, since today it reads
+   only gates and instance notes; whether a demand reaches a copy minted
+   while `wrap` was still open; whether `row_keep_completion` keeps a
+   free part that carries the demand; whether a demand on an install's
+   world reaches the copy each call of `under_pause` makes, since the
+   install's frame mints the world, and not an instantiation.
+2. F9e. A nominal record's function field adds each stored function's
+   row to the field's row, as a constructor's field does since F9b.
+   Measured on 2026-12-07 on pin 682 and again on F9b's candidate, with
+   `type Ops = Ops({f: (Int) -> Int})`: building `Ops{f: (n) => n + 1}`
+   and then `Ops{f: (n) => op() + n}` is refused with "the declaration
+   says `with E`, and the code here uses Pure, which that clause does
+   not allow: operator record field constrains inferred from declared
+   with inferred from provided", since `check_nominal_record_loop`
+   (src/infer.mn) unifies each provided field with the declared one; and
+   `fn wrap(g) = Ops{f: (n) => g(n)}` with `use_it(wrap((n) => op() +
+   n))` and no handler builds and stops when run with "a perform found
+   no handler", naming `E` (the fourth of the four programs in §7). The
+   box: a function-typed declared field takes a contribution
+   (`field_contribution`) in place of the unify of its row, in
    `check_nominal_record_loop` and in the call of a record's constructor
    with a record literal (`Ops({f: …})`, which `record_ctor_arrow_view`
-   turns into a call), and F9b's close reads each record's declared
-   fields from its face (`RecordSchemeKind`). What a person sees: the
-   pure-first record program runs to 43, and with F9d the store through
-   `wrap` is refused. Not yet known: where a record literal's fields meet
-   the declared ones in the `Ops({…})` form.
-4. R1a. The library states where each walk stands. Built and measured on
-   2026-12-05 and kept as a stash on Morgan's machine. A type `WalkAt`, a
-   position counted from 0, stands at the end of lib/lists.mn. The name is
-   new because 17 fixtures declare their own `ValidOffset` and 9 their own
-   `NonNeg`, and the link is one namespace. Five walks take their position
-   as that type: `iterate_from` (which reads `len(xs)` itself),
-   `join_loop`, `str_eq_loop`, `sum_byte_lens` and `fill_concat_all`; the
-   last three lose a test of `i < 0` and the answer they invented for it.
-   No library line moves. The change, for a session that does not hold
-   the stash: `type WalkAt = Int where 0 <= self` below lib/lists.mn's
-   last line, with a comment saying what it is; `fn iterate_from(xs, i:
-   WalkAt) = if i < len(xs) { yield(xs[i]) iterate_from(xs, i + 1) } else
-   { () }`, and `fn iterate(xs) = iterate_from(list_to_flat(xs), 0)`;
-   `join_loop(ref xs: [String], sep: String, i: WalkAt, acc: String)`;
-   `str_eq_loop(a: String, b: String, i: WalkAt) -> Bool = if i >= len(a)
-   || i >= len(b) { true } else …`; `sum_byte_lens(xs: [String], i:
-   WalkAt, acc)` and `fill_concat_all(xs: [String], i: WalkAt, dest, w)`,
-   each testing `i >= len(xs)` alone. Its fixture,
-   tests/micros/mn-stage-walk-keeps-no-trap.mn (`// expect: 9`), declares
-   `total`, `has_two`, `all_two`, `twos` and `first_two`, each `with
-   !Trap` over one stage of `[1, 2, 3]` (`fold(0, plus)`, `any(is_two)`,
-   `all(is_two)`, `count(is_two)`, `find(is_two)` matched to its value or
-   0), and `main` answers `total(xs) + a + b + twos(xs) + first_two(xs) -
-   1`, where `a` is 1 when `has_two` holds and `b` is 100 when `all_two`
-   does. Measured on its candidate: the five-stage
-   `!Trap` program checks with no message and runs to 9; the compiler's
-   unproven trap places are 2,099 where the pin counts 3,005 (809 left
-   with `iterate_from`'s read, 97 with `join_loop`'s); the open obligations
-   are 76 where the pin counts 77; the library's open reads are 74 where
-   the pin counts 76; no other count moves; m2 equals m3, with the line
-   peak and the journal equal to the boot's on the same source. Four
-   transcripts change with it and are written again by `mentl test
-   --write`: flow, edit, lede and prelude-doc. The library's other walks
-   carry the length as a separate number, so stating a position does not
-   close their reads. They are R1b, which stands with T1c below and is
-   measured by the 74. Built again from this text on 2026-12-07 over pin
-   682, in a worktree: `iterate_from` and `join_loop` are in
-   lib/prelude.mn and the other three walks in lib/strings.mn; the
-   fixture checks with no message and runs to 9; `mentl verify` counts
-   2,099 unproven trap places against the pin's 3,005 and 76 open
-   obligations against 77, and no other bound moves; and a fifth
-   transcript changes, tests/micros/handon.transcript, which T5 added
-   after this entry was measured: `mentl check
-   tests/micros/mn-refine-handon-channel.mn` prints 1 place that can
-   trap, 0 of them inside the library, where the pin prints 2 and 1.
-   tests/frontier/mn-stored-fn-effect-poly.mn is refused until F9b
-   lands.
-5. P10. A battery judges its library once. Measured in R1a's landing pass
+   turns into a call), and the close reads each record's declared fields
+   from its face (`RecordSchemeKind`), where today it reads only each
+   type's variants (`TypeVariants`). What a person sees: the pure-first
+   record program runs to 43, and with F9d the store through `wrap` is
+   refused. Not yet known: where a record literal's fields meet the
+   declared ones in the `Ops({…})` form.
+3. F9f. A reader of a field typed through an alias of a function type
+   takes the field's row. Measured on 2026-12-07 on pin 682 and on F9b's
+   candidate, with `type Thunk = () -> Int`, `type Holds =
+   Holds(Thunk)` and `fn call(h) = match h { Holds(f) => f() }`: `mentl
+   where` prints `call(ref h: Holds) -> Int`, with no row, and `main` as
+   `main() -> Int with Alloc`, so `fn main() = call(Holds(() => op()))`
+   builds with no handler of `E`, and the run stops with "a perform found
+   no handler", naming `E`. With the field written `Holds(() -> Int)`,
+   the same program is refused with E_EffectUnhandled, naming the
+   function value `f`. The constructions do meet through the alias:
+   storing `() => 2` and then `() => op() + 1` under a handler of `E` is
+   refused on pin 682 and accepted on F9b's candidate, which runs it to
+   43. So the reader's call of `f` reads a row that is not the field's
+   cell. No program in src/, lib/ or examples/ declares an alias whose
+   body holds a function type, by a search logged as a verb gap on
+   2026-12-07: no census shape lists such aliases, and F9f adds that
+   shape. Not yet known: whether the call reads the alias's own row
+   (`TAlias` around the function type) or a copy that `instantiate` made;
+   where the match's pattern gives `f` its type.
+4. P10. A battery judges its library once. Measured in R1a's landing pass
    on 2026-12-05, on Morgan's machine: tests/micros 396 seconds,
    tests/frontier 231, tests/crown 148, tests/frontier/arena 55,
    tests/proposals 51, tests/teach 45, tests/syntax 41, and the format
@@ -2432,7 +2295,7 @@ makes the session judge the type's readers again when that row moves.
    it into this box, and Morgan sees it before it is built. Not yet
    known: what the rest of `fork_seed` costs; why `check` of a one-line
    program takes as long as a cold compile.
-6. K1b. The label check follows a value through a handler: an
+5. K1b. The label check follows a value through a handler: an
    operation's answer, a handler's state and configuration, and a
    function an arm applies. The sweep of 2026-12-06 (§7) found ten
    programs of this kind that `mentl check` accepts on pin 681 with no
@@ -2455,37 +2318,62 @@ makes the session judge the type's readers again when that row moves.
    that must stay accepted: there the arm resumes with a list of its own
    (`echo(_) => resume(["pwd"])`), or the state holds one, so the store
    never reaches `cmds`, and the run answers 2, the length of "ls".
-7. F9c. A function value that meets another at a branch join keeps the
+6. F9c. A function value that meets another at a branch join keeps the
    row each branch brings. Measured on 2026-12-07 on pin 681: `fn pick(f,
    b) = if b { f } else { () => 1 }` closes the row of `pick`'s parameter
    to the pure function's empty row, so `pick(() => op(), true)` under a
    handler of `E` was refused with "the declaration says `with E`, and the
-   code here uses Pure", and on pin 682 with "the declaration says `with
-   Pure`, and the code here uses E". The same
-   join over a function taken out of a field binds the field's cell for
-   the whole program: `match h { Holds(f) => if b { f } else { () => 1 }
-   }` refuses a later `Holds(() => op())`, and F9b leaves a cell bound by
-   that route bound. Not yet known: whether the pure function's row is
+   code here uses Pure", and on pins 682 and 683 with "the declaration
+   says `with Pure`, and the code here uses E". The same join over a
+   function taken out of a field binds the field's cell for the whole
+   program: `match h { Holds(f) => if b { f } else { () => 1 } }` refuses
+   a later `Holds(() => op())` with the same text on both pins, since the
+   close F9b built holds every function stored in a field to a row that
+   another route bound (`contribution_capped`). Not yet known: whether the pure function's row is
    closed at its own exit or by the join; which unify the join runs;
    whether a join can take the union of its branches' rows, as
    `learn_flow_rows` takes the union of a call's positions.
+7. F9g. A constructor used as a value adds the row of each function it
+   stores to the field's row, as a direct construction does since F9b.
+   Measured on 2026-12-07 on pin 682 and on F9b's candidate, each program
+   with a `main` under a handler of `E`. With `type Holds = Holds(() ->
+   Int)`, `[() => 1] |> map(Holds)` before a direct construction
+   `Holds(() => op())` is refused at the direct construction with "the
+   declaration says `with Pure`, and the code here uses E". So is `let m
+   = Cmd("pure", ??)` with `m(() => 1)` before `Cmd("ask", () => op())`,
+   for `type Cmd = Cmd(String, () -> Int)`. No declaration says `with
+   Pure`: the Pure is the row of the function stored first, which the
+   first use binds into the field's cell. Written as a pipe stage, `g |>
+   Holds`, the store is a construction, and the candidate accepts the
+   program and runs it to 8, where pin 682 refused it. A reader declared
+   `with !E` of a function stored through either form is refused on both
+   compilers, so the two forms refuse correct programs and let no wrong
+   one through. The box, made exact before it is built: where a
+   constructor is a value, or a construction leaves a function-typed
+   position open with `??`, the value's type carries a cell of its own in
+   place of the field's cell, gated and noted under the field's cell as
+   `field_contribution` (src/infer.mn) does at a direct construction.
+   Not yet known: where a constructor named as a value is instantiated;
+   whether a partial's hole reaches `flows_learned`; what a constructor
+   stored in a list or in a field carries further.
 8. K2c. A type's face holds each function field's row, and a session
    judges again what reads that row when it moves. Measured on
-   2026-12-07 on pin 682 (F9b above): a session re-judges only the
+   2026-12-07 on pin 682, before F9b: a session re-judges only the
    declarations an edit reads again, so a construction the edit moved
    meets the field's row as the first judgment left it, and the session
-   refuses an edit that `mentl check` of the same text accepts. After
-   F9b the cell holds the union the close bound, so the session refuses
-   any edit that stores a function whose row holds an effect the union
-   lacks. Two facts the box stands on are carried today: a session's
+   refuses an edit that `mentl check` of the same text accepts. Since
+   F9b (pin 683) the cell holds the union the close bound, so the session
+   refuses any edit that stores a function whose row holds an effect the
+   union lacks: on F9b's candidate the edit above, which makes `make_a`
+   store `() => fop()`, is refused with the same text. Two facts the box stands on are carried today: a session's
    cone (`cone_of`, src/driver.mn) is its seeds and every statement
    holding a reference into one of them, so a type declaration as a seed
    brings every construction and every pattern that names its
    constructors; and `edit_round` already judges a second round when a
    replaced handler grades an operation differently (`served_moved`,
    src/infer.mn). The box, made exact before it is built: a construction
-   whose field cell an earlier judgment bound is a contribution as F9b
-   makes one, and at the end of the round a contribution whose row holds
+   whose field cell an earlier judgment bound is a contribution, as
+   `field_contribution` (src/infer.mn) makes one, and at the end of the round a contribution whose row holds
    an effect the cell's row lacks makes the type declaration the seed of
    a round of its own, in which the type registers again with fresh cells
    and every construction and reader is judged again. Not yet known: how
@@ -2539,9 +2427,10 @@ makes the session judge the type's readers again when that row moves.
    cap. The attempt of 2026-10-30 refused the compiler's own label walk,
    and its box starts by reading why.
 13. R1c. The walks written by hand to keep the board's counts down become
-   stages again, after R1a: `pt_keys_below`, `pt_leaves`, `smap_retain`,
-   `link_held`, `put_parents`, `distinct_handles`, `product_filled`,
-   `handed_at`, and the path-proof, binder-bound and store-contents
+   stages again, now that R1a states the library walk's position (pin
+   683): `pt_keys_below`, `pt_leaves`, `smap_retain`, `link_held`,
+   `put_parents`, `distinct_handles`, `product_filled`, `handed_at`,
+   and the path-proof, binder-bound and store-contents
    helpers the board's comments of 2026-11-27 to 2026-12-05 name. Until
    T1c only stages that keep no buffer come back (`fold`, `any`, `all`,
    `count`, `find`, `each`), since `map`, `filter` and `flat_map` still
@@ -2593,9 +2482,9 @@ makes the session judge the type's readers again when that row moves.
     walk that carries its list's length as a separate number reads the
     length itself and states its position, as R1a's five do, measured by
     the library's 74 open reads. Five guards in lib/lists.mn call `trap`:
-    `make_list`'s size (1,411 of the trap places left after R1a),
-    `list_index`'s (201), `store_strided`'s (143), `list_set`'s (54) and
-    `slice`'s (53). Each becomes a claim on its parameter, proven at the
+    `make_list`'s size (1,411 of the trap places R1a's first build left,
+    on 2026-12-05), `list_index`'s (201), `store_strided`'s (143),
+    `list_set`'s (54) and `slice`'s (53). Each becomes a claim on its parameter, proven at the
     call. This is sound only after T1b, since before it a caller that left
     the claim open would run unchecked. T5 (pin 681) left one hand-off
     open that the trap in every list store hides today: a function with a
@@ -3517,6 +3406,14 @@ section says: a stated claim is proven or the program does not build,
 and a call that does not prove what its callee relies on is refused
 (§4⑮; §11.B, T1). A label, whose predicate is an effect's operation,
 stays a claim the flow walk decides.
+A refusal or a query renders a row by folding each row variable's
+content itself (`render_var`, src/types.mn), where it should read the row
+whole. Over a reader whose body calls a function taken out of a field and
+`op` directly, pin 682 printed the reader's row as `with E + E`, in `mentl
+where` and in a type refusal. On pin 683 `mentl where` prints `with E`,
+since `value_where` reads the type through `chase_deep`, and the type
+refusal, printed while the judgment runs and before the close binds the
+field's row, prints `with E + e` (2026-12-07).
 (c) The reach is one walk (`Hβ.graph.reach-is-one-walk`): `reach(from, edge kinds, stop)`, cached as
 columns, answers absence, the effect-enters chain, the race rule, the
 schedule's demand, the edit cone, `refs of`, `unreachable` and the
@@ -3537,6 +3434,14 @@ the installing function's own, with no path into the library (`mentl
 query FILE traps` says so of `main` in a scratch program whose handler
 arm reads a list by an unbounded index, where `mentl why FILE main Trap`
 follows the install into the arm; 2026-11-11).
+The effect-enters chain finds no site for an effect that reaches `main`
+through a continuation stored in a field. With `pause`'s arm storing `{ x
+=> resume(x) }` in `Paused`, and `main` resuming it after the handler of
+`Get` has ended, the refusal says "main uses Get: the body's row without a
+site — a guard a callee's precondition hands to its caller" (pins 682 and
+683, 2026-12-07), though no precondition is involved. Nor does the chain
+enter a handler's arms, so a handler's own clause is refused naming its
+declaration alone (§11.5).
 
 ### §11.2 · The keystone: lowering is a column, and the graph gains its evaluator
 
@@ -3831,6 +3736,26 @@ the body still holds a hole, and says a function never uses an effect
 when its row, to which a hole adds nothing, lacks it; at a hole it says
 the hole's row is not known yet. All measured on 2026-11-06 by running
 programs against the pin.
+Four refusals of a function's row say the wrong thing, each measured on
+2026-12-07 on pin 682 and on F9b's candidate. A refusal at a construction
+says "the declaration says `with Pure`" where no declaration says it: the
+Pure is the row of a function stored first (§11.B, F9g). A function
+stored in a field whose row a declared return type, a join or a list
+binds later is refused at its construction with "inferred from the type
+of the parameter this function is passed to", though no parameter is
+involved and the text names none of the three
+(tests/crown/field-row.transcript keeps one, where the row comes from
+`take_fn`'s return type). Where the clause is a parameter's type, the
+refusal says "the declaration says" and names neither the function nor
+the parameter. And a handler declared `with !F` whose own arm performs
+`fop` is refused at its declaration with "h is declared `with !F`, and a
+function h calls comes from here and uses F" (pin 682: "and the function
+passed to it here uses F"), though no function is passed or called: at a
+handler's exit the reason carries the declaration alone
+(`mismatch_reason`, src/infer.mn), and `effect_breach` (src/types.mn)
+words that reason for a function a gate judged at a call or a
+construction. The chain that would name the arm does not enter a
+handler's arms (§11.1(c)).
 The verbs themselves, each run on pin b46b71133838 with its whole answer
 read (2026-11-09). `mentl teach src/main.mn` stops after 67 seconds
 saying memory is exhausted, at 4.2 GB. `mentl check` and `mentl teach`
@@ -4348,7 +4273,11 @@ two-parameter stage: `pairs |> each(f)` is refused with "function arity
 mismatch: 2 param(s) vs 1 param(s)", though a pattern parameter, `fn
 g((a, b))`, is accepted.
 `census iteration` does not count a walk that counts down
-(`branch_replay_verify`, src/infer.mn). The wheel's `match` sites rose
+(`branch_replay_verify`, src/infer.mn). `census wildcard-roster` does not count
+an arm that binds a name over three or more constructors with only `_`
+arguments, `shown @ (TInt | TFloat | … )`: `value_type` and
+`width_badge` in src/query.mn each hold one, and the census counts 0 in
+each (2026-12-07). The wheel's `match` sites rose
 from 6,123 on 2026-10-27 to 6,748, against 1,044 `|>`, 5 `><`, 2 `<|`
 and 1 `<~`; the board bounds rosters and costumes, and nothing bounds
 the total.

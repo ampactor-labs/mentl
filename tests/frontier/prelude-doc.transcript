@@ -40,12 +40,12 @@ $ mentl doc lib/prelude.mn
     yield(element)
     result() -> r
       One effect.  Every collection operation is a handler on it.
-  iterate_from(ref xs: [a], own i: Int, ref n: Int) with Trap + Memory + Address + Diverge + Iterate(a, b)
+  iterate_from(ref xs: [a], own i: WalkAt) with Memory + Address + Diverge + Iterate(a, b)
       Flattened once, so each `xs[i]` is O(1): a list built by push or `++` is a
       snoc or concat tree, where an index read is O(i), and `list_to_flat` leaves
       a flat list as it is. The walk is a tail call, so the stack stays bounded
       at any length.
-  iterate(own xs: [a]) with Address + Memory + Alloc + MemoryWrite + Diverge + Trap + Iterate(a, b)
+  iterate(own xs: [a]) with Address + Memory + Alloc + MemoryWrite + Diverge + Iterate(a, b)
   map_collector(f: (a) -> b with e) -> Handler(Iterate(a, [b]), c)
       One handler per `~>` install: the transform and the collection fused into
       one state record, its buffer grown in place and sliced at `result`, so a
@@ -73,26 +73,26 @@ $ mentl doc lib/prelude.mn
   find_handler(pred: (a) -> Bool with e) -> Handler(Iterate(a, Option(a)), b)
   find_map_handler(f: (a) -> Option(b) with e) -> Handler(Iterate(a, Option(b)), c)
   count_handler(pred: (a) -> Bool with e) -> Handler(Iterate(a, Int), b)
-  fold(ref init: a, ref f: (a, b) -> a with e, own xs: [b]) -> a with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
-  each(ref f: (a) -> () with e, own xs: [a]) with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
+  fold(ref init: a, ref f: (a, b) -> a with e, own xs: [b]) -> a with Alloc + Address + Memory + MemoryWrite + Diverge + e
+  each(ref f: (a) -> () with e, own xs: [a]) with Alloc + Address + Memory + MemoryWrite + Diverge + e
       The stage of an iteration for effect answers `()`: the arm resumes with the
       stage's answer and `yield` answers unit, so a stage answering anything else
       is refused — a value the program would silently lose (SYNTAX, the Stage
       Law).
-  any(ref pred: (a) -> Bool with e, own xs: [a]) -> Bool with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
-  all(ref pred: (a) -> Bool with e, own xs: [a]) -> Bool with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
-  find(ref pred: (a) -> Bool with e, own xs: [a]) -> Option(a) with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
-  find_map(ref f: (a) -> Option(b) with e, own xs: [a]) -> Option(b) with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
+  any(ref pred: (a) -> Bool with e, own xs: [a]) -> Bool with Alloc + Address + Memory + MemoryWrite + Diverge + e
+  all(ref pred: (a) -> Bool with e, own xs: [a]) -> Bool with Alloc + Address + Memory + MemoryWrite + Diverge + e
+  find(ref pred: (a) -> Bool with e, own xs: [a]) -> Option(a) with Alloc + Address + Memory + MemoryWrite + Diverge + e
+  find_map(ref f: (a) -> Option(b) with e, own xs: [a]) -> Option(b) with Alloc + Address + Memory + MemoryWrite + Diverge + e
       The first answer `f` gives: `f` of the first element it maps to `Some`.
-  count(ref pred: (a) -> Bool with e, own xs: [a]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
+  count(ref pred: (a) -> Bool with e, own xs: [a]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + e
   head(ref xs: [a]) -> a with Trap + Memory + Address + Diverge
   rest(ref xs: [a]) -> [a] with Memory + Trap + Address + Alloc + MemoryWrite
-  reverse(own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
-  flatten(own xss: [[a]]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
+  reverse(own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
+  flatten(own xss: [[a]]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
   flat_map(ref f: (a) -> [b] with e, own xs: [a]) -> [b] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
-  sum(own xs: [Int]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
-  product(own xs: [Int]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
-  concat(own xss: [[a]]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
+  sum(own xs: [Int]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge
+  product(own xs: [Int]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge
+  concat(own xss: [[a]]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
   reduce(ref xs: [a], ref f: (a, a) -> a with e) -> a with Trap + Memory + Address + Diverge + Alloc + MemoryWrite + e
   zip_with_fill(ref f: (a, b) -> c with e, ref xs: [a], ref ys: [b], own buf: [c], ref i: Int, ref n: Int) -> [c] with Trap + Memory + Address + Diverge + MemoryWrite + Mutate + e
       One exact-size flat buffer and one tail-recursive fill: O(min(n)) work and
@@ -107,7 +107,7 @@ $ mentl doc lib/prelude.mn
   scanl(ref xs: [a], own init: b, ref f: (b, a) -> b with e) -> [b] with Address + Memory + Alloc + MemoryWrite + e
   repeat(own n: Int, own x: a) -> [a] with Alloc + Memory + MemoryWrite + Address + Diverge
   chunk(ref n: Int, ref xs: [a]) -> [[a]] with Memory + Alloc + Address + MemoryWrite + Diverge + Trap
-  sum_by(ref f: (a) -> Int with e, own xs: [a]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
+  sum_by(ref f: (a) -> Int with e, own xs: [a]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + e
   max_by(ref f: (a) -> b with e, ref xs: [a]) -> a with Alloc + Trap + Memory + Address + Diverge + MemoryWrite + e
   min_by(ref f: (a) -> b with e, ref xs: [a]) -> a with Alloc + Trap + Memory + Address + Diverge + MemoryWrite + e
   compose(ref f: (a) -> b with e, ref g: (b) -> c with e1) -> ((a) -> c with e + e1) with Alloc
@@ -118,7 +118,7 @@ $ mentl doc lib/prelude.mn
     with Pure (declared)
   not(ref x: Bool) -> Bool
     with Pure (declared)
-  build_pipeline(own steps: [(a) -> a with e]) -> ((a) -> a) with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
+  build_pipeline(own steps: [(a) -> a with e]) -> ((a) -> a) with Alloc + Address + Memory + MemoryWrite + Diverge
       A pipeline from a list of functions, composed left to right:
       `x |> build_pipeline([f, g, h])` is `x |> f |> g |> h`.
   nth(ref xs: [a], ref n: Int, own default: a) -> a with Memory + Address + Diverge
@@ -141,16 +141,16 @@ $ mentl doc lib/prelude.mn
       constant time, and each merge writes a flat buffer the next level reads
       the same way, so the sort costs n log n and recurses only log n deep.
   sort_flat(own xs: [a]) -> [a] with Memory + Trap + Address + Alloc + MemoryWrite + Diverge
-  join_loop(ref xs: [String], own sep: String, own i: Int, own acc: String) -> String with Memory + Alloc + MemoryWrite + Address + Trap + Diverge
+  join_loop(ref xs: [String], own sep: String, own i: WalkAt, own acc: String) -> String with Memory + Alloc + MemoryWrite + Address + Diverge
       The pins are the representation: with the element type free, `acc ++ sep
       ++ xs[i]` has no sequence to concatenate. The order is the Stage Law's —
       the separator first, the flowing datum last — so `names |> join(", ")`
       fills `xs`.
-  join(own sep: String, ref xs: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite + Trap
+  join(own sep: String, ref xs: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite
   words(own s: String) -> [String] with Memory + Alloc + Trap + MemoryWrite + Address + Diverge
-  unwords(ref ws: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite + Trap
+  unwords(ref ws: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite
   lines(own s: String) -> [String] with Memory + Alloc + Trap + MemoryWrite + Address + Diverge
-  unlines(ref ls: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite + Trap
+  unlines(ref ls: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite
   starts_with(ref s: String, ref prefix: String) -> Bool with Memory + Address + Alloc + MemoryWrite + Diverge
       A string is read here through its byte-level view, `str_slice`, and
       compared byte by byte, `str_eq`.

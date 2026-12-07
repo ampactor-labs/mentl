@@ -1154,7 +1154,7 @@ fn doc_render_decl(h) = {
 // A value's line: a function's head, anything else `name : T`, its free
 // variables named as a developer writes them.
 fn doc_value_line(name: String) = match env_lookup(name) {
-  Some((sch, _, _)) => match chase_type_deep(judgment_ty(sch)) {
+  Some((sch, _, _)) => match chase_deep(judgment_ty(sch)) {
     TFun(params, ret, row) => show_head(name, params, ret, row),
     ty @ (
       TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)

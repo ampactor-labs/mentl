@@ -454,7 +454,7 @@ fn query_answer(q) = match q {
   QTypeOf(name) => match env_lookup(name) {
     None => QRError("not found: {name}"),
     Some(entry) => match entry {
-      (scheme, reason, _kind) => QRType(scheme |> judgment_ty |> chase_type_deep, reason),
+      (scheme, reason, _kind) => QRType(scheme |> judgment_ty |> chase_deep, reason),
     },
   },
   QUnresolved => match env_snapshot() {
@@ -463,7 +463,7 @@ fn query_answer(q) = match q {
   QEffects(name) => match env_lookup(name) {
     None => QRError("not found: {name}"),
     Some(entry) => match entry {
-      (scheme, _, _) => match chase_type_deep(judgment_ty(scheme)) {
+      (scheme, _, _) => match chase_deep(judgment_ty(scheme)) {
         TFun(_, _, row) => QREffects(row),
         TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
         | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => QRError("{name} is not a function"),
@@ -473,7 +473,7 @@ fn query_answer(q) = match q {
   QOwnership(name) => match env_lookup(name) {
     None => QRError("not found: {name}"),
     Some(entry) => match entry {
-      (scheme, _, _) => match chase_type_deep(judgment_ty(scheme)) {
+      (scheme, _, _) => match chase_deep(judgment_ty(scheme)) {
         TFun(params, _, _) => QROwnership(params),
         TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
         | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => QRError("{name} is not a function"),
@@ -590,7 +590,7 @@ fn type_at_span(span) = match graph_snapshot() {
     None => None,
     Some(handle) => match graph_chase(handle) {
       GNode(kind, reason) => match kind {
-        NBound(ty) => Some((chase_type_deep(ty), reason)),
+        NBound(ty) => Some((chase_deep(ty), reason)),
         NFree(_) | NRowBound(_) | NRecordRowBound(_, _) | NRowFree(_) | NErrorHole(_) => Some((TVar(handle), reason)),
       },
     },
@@ -691,39 +691,6 @@ fn noted_at(place, site) = site_in_place(place, noted_address(site))
 fn named_at_place(place, named) = site_in_place(place, name_site(named))
 
 fn obligation_at(place, ob) = site_in_place(place, debt_site(ob))
-
-fn chase_type_deep(ref ty) = match ty {
-  TVar(h) => match graph_chase(h) {
-    GNode(kind, _) => match kind {
-      NBound(inner) => chase_type_deep(inner),
-      NFree(_) | NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => ty,
-    },
-  },
-  TList(elem) => TList(chase_type_deep(elem)),
-  TTuple(elems) => TTuple(chase_list_deep(elems)),
-  TFun(params, ret, eff) => TFun(chase_params_deep(params), chase_type_deep(ret), eff),
-  TName(name, args) => TName(name, chase_list_deep(args)),
-  TRecord(fields) => TRecord(chase_fields_deep(fields)),
-  TRecordOpen(fields, v) => mk_record_open(chase_fields_deep(fields), v),
-  TRefined(base, pred) => TRefined(chase_type_deep(base), pred),
-  TCont(input, answer, disc, world) => TCont(chase_type_deep(input), chase_type_deep(answer), disc, world),
-  TAlias(name, inner) => TAlias(name, chase_type_deep(inner)),
-  TInt | TFloat | TUnit | TByte | TAddr | TReprPin(_, _) | TValue(_) => ty,
-}
-
-// Order-preserving BY the vocabulary form (Hβ.query.param-render-reversed's
-// root): the last/drop_last-prepend walks rebuilt every list REVERSED, so
-// `type of pair` answered `(beta, alpha)` for a declared (alpha, beta) —
-// the voice lying about order at the exact projection that must replace
-// reading the source. map preserves; declaration order is the truth. This
-// private deep-chase family is one of the nineteen Ty descents the
-// traversal-is-a-handler peer consolidates; its one home arrives there.
-fn chase_list_deep(ref tys) = map(chase_type_deep, tys)
-
-fn chase_params_deep(ref params) with !Mutate =
-  map((p) => param_with_ty(p, chase_type_deep(param_ty(p))), params)
-
-fn chase_fields_deep(ref fields) = map({ (name, ty) => (name, chase_type_deep(ty)) }, fields)
 
 // Collect all env entries whose type still chases to a free `TVar`.
 // Returned by `QUnresolved` — the set of names with incomplete types
@@ -3054,7 +3021,7 @@ fn head_failures(decl) = match decl {
   (name, params, retty, effs, _) => {
     let authored = render_fn_head(name, params, graph_node_body(retty), effs)
     let eye = match env_lookup(name) {
-      Some((sch, _, _)) => match chase_type_deep(judgment_ty(sch)) {
+      Some((sch, _, _)) => match chase_deep(judgment_ty(sch)) {
         TFun(ps, ret, row) => "fn {show_head(name, ps, ret, row)} =",
         TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
         | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => authored,
@@ -3118,7 +3085,7 @@ fn value_where(name: String, scope: String) with !Mutate = match env_lookup(name
       | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
       | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => {
         let ty = judgment_ty(scheme)
-        match chase_type_deep(ty) {
+        match chase_deep(ty) {
           TFun(params, ret, row) => decl_badges(name, params, ret, row),
           TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
           | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => QRWhere([value_badge(name, ty) ~> var_names], []),
@@ -3213,7 +3180,7 @@ fn param_badge(p) with !Mutate = value_badge(param_name(p), param_ty(p))
 // base beside the width rather than twice.
 fn value_badge(name: String, ty) with !Mutate = "{name} : {value_type(ty)} @ {width_badge(ty)}"
 
-fn value_type(ty) with !Mutate = match chase_type_deep(ty) {
+fn value_type(ty) with !Mutate = match chase_deep(ty) {
   TReprPin(_, base) => render_ty(base),
   shown @ (
     TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
@@ -3226,7 +3193,7 @@ fn value_type(ty) with !Mutate = match chase_type_deep(ty) {
 // no one width: every instantiation is specialized and takes its own (the
 // total monomorphization), so the floor the variable would read is not
 // what any caller runs.
-fn width_badge(ty) with !Mutate = match chase_type_deep(ty) {
+fn width_badge(ty) with !Mutate = match chase_deep(ty) {
   TVar(_) => "per instantiation",
   chased @ (
     TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
@@ -3368,7 +3335,7 @@ fn ctor_arity(scheme) = match judgment_ty(scheme) {
   | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => 0,
 }
 
-fn op_resume_ty(scheme) with !Mutate = match chase_type_deep(judgment_ty(scheme)) {
+fn op_resume_ty(scheme) with !Mutate = match chase_deep(judgment_ty(scheme)) {
   TFun(_, ret, _) => show_type(ret),
   other @ (
     TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)

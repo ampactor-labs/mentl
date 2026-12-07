@@ -1,0 +1,26 @@
+// check: refuse E_EffectMismatch
+// A field whose function type names no row has one row for the program, the
+// union of what every construction stores in it. `use_it` reads the field
+// under `with !E` between two constructions: the one above stores a pure
+// function, and the one below a function that performs E. The reader's
+// clause reaches the construction below it, which is refused where it
+// stores the function. Must refuse.
+effect E {
+  op() -> Int
+}
+
+type Holds = Holds(() -> Int)
+
+handler give {
+  op() => resume(7),
+}
+
+fn make_pure() = Holds(() => 1)
+
+fn use_it(h) with !E = match h {
+  Holds(f) => f(),
+}
+
+fn make_e() = Holds(() => op())
+
+fn main() = (use_it(make_e()) + use_it(make_pure())) ~> give

@@ -94,4 +94,3 @@ $ mentl edit tests/frontier/gradient-module-demo/main
 >
 > fn quiet() with !Fail = add(3, 4)
 $ mentl check tests/frontier/gradient-module-demo/main.mn
-! verify: 1 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/frontier/gradient-module-demo/main traps` lists each with its claim

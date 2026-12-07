@@ -18,11 +18,11 @@ $ mentl check tests/micros/mn-refine-handon-channel.mn
 ! effects: E_EffectMismatch error: main is declared `with !Trap`, which does not allow Trap, and main uses Trap: at tests/micros/mn-refine-handon-channel:16:52, what is built from `inv` here at tests/micros/mn-refine-handon-channel:16:1-16:56
 ! verify: pending comparison 0 < self at tests/micros/mn-refine-handon-channel:16:24-16:56
 ! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-refine-handon-channel:16:24-16:56
-! verify: 2 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/micros/mn-refine-handon-channel traps` lists each with its claim
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-refine-handon-channel traps` lists each with its claim
 [exit 1]
 $ mentl check tests/micros/mn-refine-sink-learn.mn
 ! effects: E_EffectMismatch error: run is declared `with !Trap`, which does not allow Trap, and run uses Trap: at tests/micros/mn-refine-sink-learn:13:33, creating a function value at tests/micros/mn-refine-sink-learn:13:1-13:60
 ! verify: pending comparison 0 < self at tests/micros/mn-refine-sink-learn:13:24-13:60
 ! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-refine-sink-learn:13:24-13:60
-! verify: 2 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/micros/mn-refine-sink-learn traps` lists each with its claim
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-refine-sink-learn traps` lists each with its claim
 [exit 1]
