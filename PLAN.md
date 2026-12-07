@@ -73,7 +73,9 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   string to the trusted sink, and fourteen it leaves pending (§7). On
   2026-12-07 ten of them were measured again with probe lines in the
   label check, which showed where each loses the untrusted value, and
-  K1b, K1d, K1e, K1f, K4a and T1c own them (§11.B).
+  K1b, K1d, K1e, K1f, K4a and T1c own them (§11.B). P10 was measured the
+  same day, and its box holds the design Morgan sees before it is built:
+  a battery judges the library once and each fixture in a fork over it.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1645,6 +1647,19 @@ landing that closes it (§11.B).
   modules and reported 83 `E_EffectMismatch` errors; with the saved
   analysis removed, the same source compiled (2026-11-13; the gates
   compile in a fresh directory and never reuse one; §11.6).
+- A compile that finds a saved image builds the program the image
+  holds, whatever entry it was asked for. The image's file is named by a
+  32-bit hash of the entry's name (`driver_warm_path`, src/driver.mn),
+  and after the restore the entry is read from the restored link. With
+  one program's image copied to a second program's file name, `mentl
+  compile` of the second printed only "warm: reusing the analysis saved
+  by the last run", exited 0 and wrote the first program's module, which
+  exits 7 where the second's own exits 9 (2026-12-07, pin 683). Two entry
+  names whose hashes collide would do the same with nothing copied. On
+  the same route a refusal can name the wrong module: a program that
+  declares `fn len` is refused cold with E_DuplicateFnName at its own
+  first line, and warm with the same 44 errors but this one placed at
+  `prelude:1:1-1:15` (§11.6).
 
 **What a person meets.**
 
@@ -2262,51 +2277,118 @@ each of its programs loses the untrusted value: K1b, K1d, K1e and K1f.
    shape. Not yet known: whether the call reads the alias's own row
    (`TAlias` around the function type) or a copy that `instantiate` made;
    where the match's pattern gives `f` its type.
-4. P10. A battery judges its library once. Measured in R1a's landing pass
-   on 2026-12-05, on Morgan's machine: tests/micros 396 seconds,
-   tests/frontier 231, tests/crown 148, tests/frontier/arena 55,
-   tests/proposals 51, tests/teach 45, tests/syntax 41, and the format
-   check 202. Every later landing runs these batteries, which is why this
-   box stands here. Measured on 2026-12-06 on pin 679, one command at a
-   time (another agent may have held the second compile slot):
-   - Starting the engine costs 0.13 seconds. `mentl test tests/syntax`
-     took 6.62 seconds for its 21 fixtures, 0.31 seconds each above that
-     start, the same as one cold compile of `fn main() = 3`. So most of
-     the landing pass's 41 seconds for that battery is spent outside the
-     compiler (tools/wt-env.sh copying the folder and assembling and
-     running each module, on the candidate and on the new boot) and in
-     sharing four cores with 19 other checks. That part was not traced.
-   - Every fixture links, parses, judges and verifies the whole library
-     again, and prints the library's 75 open obligations again. The
-     route: `test_run`, `battery_run`, `battery_loop` (each member under
-     `~> arena`), `battery_member_step`, `battery_step`,
-     `battery_compile`, then `gated_compile` under `compile_context`,
-     whose `infer_context` installs a fresh graph. A fixture whose
-     contract is a check goes through `battery_check` and
-     `driver_link_scoped` the same way.
-   - The library is nearly the whole graph. `mentl query FILE cost`
-     counts 11,936 nodes for `fn main() = 7` and 11,932 for a module with
-     no declarations, so the program adds 4. `cost` has no per-module
-     form, so this was measured by difference: a verb gap the box closes.
-   - The warm image a compile keeps does not serve a battery. A second
-     `mentl compile` of the same program restores it in 0.17 to 0.18
-     seconds against 0.44 cold, but the file is named by a hash of the
-     entry module's name, only `compile` reads it, and `check` and the
-     batteries never do. Nothing deletes an old image.
-   - The fork cannot hold the judged library today. Minting a module node
-     for a file the graph has never held calls `turnover_is_outermost`
-     (src/graph.mn), which traps in any instance seeded from a version
-     that holds nodes, because the by-file table and the in-edge purge
-     are written in place. `infer_modules_converged` judges every module
-     of the link it is given and takes no set of modules already judged.
-     A compile's handler chain holds the diagnostics bank and
-     `no_state_walked`, which a fork's chain does not.
-   So P10 needs a design before it is built: whether a battery restores
-   an image of the judged library that any entry can use, or forks a
-   graph that may mint a module, and what each pays. The session writes
-   it into this box, and Morgan sees it before it is built. Not yet
-   known: what the rest of `fork_seed` costs; why `check` of a one-line
-   program takes as long as a cold compile.
+4. P10. A battery judges its library once. Every landing runs the
+   batteries, which is why this box stands here: R1a's landing pass of
+   2026-12-05, on Morgan's machine, spent 396 seconds on tests/micros,
+   231 on tests/frontier, 148 on tests/crown, 55 on tests/frontier/arena,
+   51 on tests/proposals, 45 on tests/teach, 41 on tests/syntax and 202
+   on the format check. Measured again on 2026-12-07 on pin 683, in the
+   build container, by three agents; the one that timed had the machine
+   to itself:
+   - Every fixture does the library's work again. `mentl check` of `fn
+     main() = 7` takes 0.23 to 0.26 seconds, as long as a cold `mentl
+     compile`, where `mentl help` takes 0.06 to 0.07. The program links
+     six modules and 2,610 lines (`mentl query FILE cost`). Guest
+     profiles taken every millisecond put about 93% of the work above the
+     engine's start in the library: finding its modules (3%), parsing
+     them (7%), judging its functions (40%), each function group in a
+     fork of its own whose set-up, merge and close take another 18%, the
+     verifier asking its open obligations again (9%), and the rest of the
+     judgment's own work (12%). A check then plans the program as a
+     compile does, on purpose (`pipeline_check`, src/pipeline.mn; 6%),
+     and never reads the warm image a compile keeps
+     (`driver_compile_entry`, src/driver.mn, is its only reader).
+     `mentl test` takes 0.18 seconds per one-line fixture above the
+     engine's start, the same work: each fixture's arena frees the
+     judged library, 3.97 MB, which the next fixture builds again, and
+     each prints the library's 74 open obligations again. `mentl test
+     tests/syntax` takes 3.84 seconds for its 21 fixtures. `cost` has no
+     form that counts one module, so the library's share of the nodes
+     was measured by difference, a verb gap this box closes.
+   - The image route. The warm image is the whole memory below the heap
+     line and every mutable global, taken once the link is judged and
+     before lowering (`driver_warm_persist`; 6.8 MB for `fn main() =
+     7`). Restoring it costs about 2.5 ms of guest time, where judging
+     the library costs about 180 ms, and the restored graph is the
+     outermost one, so its edit route (`edit_judged`, src/driver.mn)
+     mints a module the image never held and judges only what changed: a
+     new sibling module was judged as 3 declarations in 2 modules, and
+     two tests/syntax fixtures, each in a process of its own, took 124
+     to 183 ms against 241 to 325 ms cold. Serving a battery this way
+     needs an entry that survives the restore, which zeroes the caller's
+     heap (`$image_restore`); an image keyed by the build and the
+     handler world alone; a battery compile that installs no fresh
+     `compile_context`; the restore in place of each member's arena; a
+     way to keep the handler state the restore would bring back from
+     another run, for the witness, propose, teach and transcript steps;
+     the diagnostics scope set again; no write-back; and a read of the
+     6.8 MB file for every member.
+   - The fork route. `fork_seed` (src/infer.mn) copies nothing: a probe
+     compiler made 10,000 empty forks over the judged library, about 36
+     microseconds each, and kept 256 bytes of heap across all of them. A
+     fork that mints a module node traps at `turnover_is_outermost`
+     (src/graph.mn), which refuses any instance seeded from a live
+     version. What a fork shares or lacks: the by-file table
+     `modules_now` and the tails table `tails_idx`, each a 4,096-bucket
+     table that `smap_add` writes in place through `list_set`, so a
+     fork's write lands in the version below; the intern table, which a
+     fork reads through `intern_view` and cannot add to; the link walk
+     (`driver_judge_link`), which mints every module of the link again;
+     and `fork_seed` itself, which reads `infer_ctx` and `store_ages`,
+     installed only inside a judgment. The fork's other handlers already
+     serve a fixture: `diag_branch` keeps a fork's reports and answers
+     the bank's reads, and `no_state_walked` holds no state.
+   The design, which Morgan sees before it is built, is the fork route.
+   The battery judges the library once, in the outermost instance. Each
+   member then forks over that version, mints its own module and any
+   library module it imports that the library did not hold, judges only
+   those statements (`infer_program_once` over them, as `edit_round`
+   does at the root), lowers and plans inside the fork with
+   `emit_context` installed there, reads its verdict and its reports
+   from the fork, and drops it. Why this route: the fork is the kernel's
+   own way to try a program over a version and keep or drop it, and a
+   battery tries one program per fixture over one library as the
+   proposer tries one candidate per fork (§4⑧); a fork costs
+   microseconds where a restore reads and copies 6.8
+   MB; nothing leaves the process; and each fix makes the fork follow its
+   own rule, that every fact lives in the version and is read through
+   `below`, which the two tables and the intern table break today. The
+   image route keeps serving `compile` from one process to the next.
+   Three boxes, each complete:
+   - P10a. The by-file and tails tables are facts of the version, read
+     through `below` like every column, so a fork may mint a module node,
+     and `turnover_is_outermost` leaves. `rewritten_judged`
+     (src/driver.mn) already runs `infer_program_once` inside a
+     `speculate` fork, which writes the tails table first, so by reading
+     the code a session's speculative rewrite leaves its tails in the
+     version below; the box measures that first and makes it its failing
+     test.
+   - P10b. A fork interns a new word over the table below, as the env's
+     view extends the env (src/env.mn). A probe compiler that parsed a
+     word the table lacked inside a fork ran 453.5 seconds and stopped at
+     "memory is exhausted" (4.38 GB), where `intern_view` means to refuse
+     with a message. With every word already interned the same parse
+     answered, though that run took 2.31 seconds and 203 MB against 0.63
+     seconds and 52 MB for a fork that only minted, which was not traced.
+   - P10c. The battery route above, with the link walk keeping each held
+     module node whose text is unchanged and minting only new paths, as
+     `edit_judged` does, and each member's fork seeded from the root
+     seeds (`ctx_root`, `ages_root`). What a person sees: each battery of
+     the landing pass takes a fraction of its time, and prints the
+     library's open obligations once. Measured by `mentl test
+     tests/syntax` against its 3.84 seconds today.
+   Not yet known: whether the settles at the end of `infer_program_once`
+   (`reask_settle`, `flow_settle`, `root_settle`) decide the library's
+   open obligations again for every fixture; what lowering and planning
+   cost a fixture, since each lowers what its `main` reaches; what
+   installing `emit_context`'s nine handlers costs; whether any battery
+   contract quotes a node number, since a fork numbers a fixture's nodes
+   after the library's; how a fixture that declares a library name, such
+   as `fn len`, is refused inside a fork, since on the warm route the
+   same refusal names the wrong module (§7); how the witness, propose,
+   teach and transcript steps run inside a fork; and the battery's
+   diagnostics scope, which every fork would set in the one instance
+   outside it.
 5. K1b. The label check places an arm's parameter at what each perform
    hands it. Four programs that `mentl check` accepts with no message
    about the label, each with §7's five shared lines, and each run hands
