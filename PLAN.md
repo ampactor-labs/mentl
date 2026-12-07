@@ -70,8 +70,10 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   against the pin on the same source (§4㉗, built as P9, pin 680). The
   same day, programs written to break the label check found sixteen that
   `mentl check` accepts on pin 681 while the run hands the untrusted
-  string to the trusted sink, and fourteen it leaves pending (§7; K1b,
-  K4a and T1c own them).
+  string to the trusted sink, and fourteen it leaves pending (§7). On
+  2026-12-07 ten of them were measured again with probe lines in the
+  label check, which showed where each loses the untrusted value, and
+  K1b, K1d, K1e, K1f, K4a and T1c own them (§11.B).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1294,8 +1296,11 @@ landing that closes it (§11.B).
   field as its own memory, and the judgment reads the same perform by
   what the answering arm resumes with (`answered_targets`, src/infer.mn).
   Changing those two answers of `root_of_stop` on 2026-12-06 left both
-  programs building, so why the label check misses the store is not yet
-  known (§11.B, K1b). Both still build on pin 681 and run to 8.
+  programs building. Probe lines in the label check (2026-12-07, pin 682)
+  showed why: the store's target, the operation's answer, is placed at
+  the install, and the arm's parameter `xs` at itself, never at the list
+  the perform handed the arm, so the store meets no read and is dropped
+  (§11.B, K1b). Both still build on pin 683 and run to 8.
 - The label check misses routes through patterns, handlers and stored
   data (2026-12-06). Agents wrote programs to break it on pin 679, and
   the session ran each again on pin 681. All share five lines: `effect
@@ -1317,7 +1322,8 @@ landing that closes it (§11.B).
     read_cmd())` and then `exec(cmds[0])`, also with the handler
     installed around the whole body;
   - a sink handed to an operation and applied by the arm, `apply_to(f, c)
-    => resume(f(c))` with `apply_to(exec, read_cmd()) ~> direct`;
+    => resume(f(c))` with `apply_to(exec, read_cmd()) ~> direct`, which
+    pins 682 and 683 report as a pending claim, and which still builds;
   - implicit flows through stored data: a state set to "rm" or "ls -l" by
     a branch on `read_cmd()`, in the body through `put` or in the arm,
     and then answered to `exec`; a constant stored over `cmds[0]` with
@@ -1327,10 +1333,14 @@ landing that closes it (§11.B).
     "rm -rf /". The same choice made through a let's value or through a
     record, pair or list built in the branch is refused, and so is a
     resume decided by the operation's argument.
-  The handler routes are K1b's failing tests, the arm's store into its
-  argument is K4a's charge as the label check reads it, and the nested
-  pair and the list store under a branch join K1b's measurement, which
-  names the mechanism each goes through (§11.B). Fourteen more are left
+  Measured again on 2026-12-07 with probe lines in the label check, they
+  split by where the source is lost (§11.B). The operation's answer, the
+  state passed through `put` and `got`, and the arm's store into what it
+  is handed are K1b's failing tests, since an arm's parameter is placed
+  at itself as memory; the arm's store is K4a's charge as well. The state
+  that starts as its configuration or as a call is K1d's, the nested pair
+  K1e's, and the list store under a branch K1f's. The sink the arm
+  applies waits for T1c. Fourteen more are left
   pending, so they build and their runs leak, until T1c makes a pending
   claim refuse the build: the sink as `map`'s stage over `[read_cmd()]`,
   by name or through a let-bound function literal; the sink composed
@@ -2152,7 +2162,9 @@ F9b landed with R1a the same day (pin 683). Programs written to break it
 found a handler installed inside a function polymorphic in its row, which
 joins F9d, and two forms of construction that still fix the field's row
 at the first store, which became F9g. A field typed through an alias of a
-function type, found the same day, became F9f.
+function type, found the same day, became F9f. K1b was measured again
+the same day, with probe lines in the label check, and split by where
+each of its programs loses the untrusted value: K1b, K1d, K1e and K1f.
 
 1. F9d. A function polymorphic in its row that stores a closure over
    its parameter adds the row each caller hands it to the field's row.
@@ -2295,30 +2307,87 @@ function type, found the same day, became F9f.
    it into this box, and Morgan sees it before it is built. Not yet
    known: what the rest of `fork_seed` costs; why `check` of a one-line
    program takes as long as a cold compile.
-5. K1b. The label check follows a value through a handler: an
-   operation's answer, a handler's state and configuration, and a
-   function an arm applies. The sweep of 2026-12-06 (§7) found ten
-   programs of this kind that `mentl check` accepts on pin 681 with no
-   message, and each run hands `exec` the untrusted string or a constant
-   it chose. This box was first written as: `root_of_stop`
-   (src/verify.mn) answers, for a perform, the roots of what each serving
-   arm resumes with, and for a state field the roots of what was written
-   into it (`StateFact.writes`). An agent built that on 2026-12-06, with
-   the perform read along the perform's callee edge, and stopped: on its
-   candidate the count of values the verifier cannot place fell from
-   30,043 to 29,776 on the same source, unproven trap places rose by 5
-   and roster arms by 1, the walk's cycle guard held, and both programs
-   of §7 that the box was written for still built. So the label check
-   does not reach those two stores through `root_of_stop`'s perform and
-   state arms. The box is measured again before it is rebuilt: which
-   reader the label check asks for the list in `exec(cmds[0])`, and why
-   it misses the store `list_set(a, 0, read_cmd())`; then the same
-   question for each of the ten programs, and the box is split by the
-   mechanism each one goes through. Each of the two has a sound twin
-   that must stay accepted: there the arm resumes with a list of its own
-   (`echo(_) => resume(["pwd"])`), or the state holds one, so the store
-   never reaches `cmds`, and the run answers 2, the length of "ls".
-6. F9c. A function value that meets another at a branch join keeps the
+5. K1b. The label check places an arm's parameter at what each perform
+   hands it. Four programs that `mentl check` accepts with no message
+   about the label, each with §7's five shared lines, and each run hands
+   `exec` the untrusted string (exit 8, on pins 682 and 683, 2026-12-07).
+   In the first, `echo(xs) => resume(xs)` answers the list a perform
+   hands it, `main` takes `let a = echo(cmds)`, stores `list_set(a, 0,
+   read_cmd())` and calls `exec(cmds[0])`. The second passes the list
+   through a handler's state, `put(xs) => resume() with kept = xs` and
+   `got() => resume(kept)`, with `put(cmds)` and then `let a = got()`. In
+   the third and fourth an arm stores into the list it is handed,
+   `put_in(xs, v) => { let _ = list_set(xs, 0, v) resume() }`, with
+   `put_in(cmds, read_cmd())` and then `exec(cmds[0])`, the handler
+   installed around the call in one and around the whole body in the
+   other. Measured with probe lines in src/verify.mn on 2026-12-07: the
+   label check (`flow_settle`) reads `cmds[0]` through `part_flow` and
+   then `stores_flow`, which keeps a store only when `store_meets` finds
+   a node the store's roots share with the read's. The read's roots are
+   the list literal `["ls"]`. The store's target is an operation's
+   answer, which `root_of_stop`'s perform arm places at the install, or
+   an arm's parameter, which `stops_of_binder` (src/graph.mn) gives as a
+   configuration stop and `root_of_stop` places at the parameter itself.
+   Neither is the list the perform handed the arm, so the store is
+   dropped and the claim is decided as proven. The first form of this
+   box, built on 2026-12-06, changed only the perform and state arms. By
+   the probe's reading, which explains that attempt and did not rebuild
+   it, the store's roots then move from the install to the parameter,
+   which still meets nothing. So the box: an arm's parameter, read as memory, is what
+   every perform hands it at its position, as `handler_param_flow`
+   (src/verify.mn) already reads it as a value, and the perform and state
+   arms read what the serving arm resumes with and what the state was
+   given. Each program has a sound twin that must stay accepted:
+   `echo(_) => resume(["pwd"])`, and `put(_) => resume()` with the state
+   keeping `["pwd"]`, where the store stays local and each run answers 2.
+   Not yet known: whether `param_roots` can carry an arm's parameter
+   while the walk is not linked, as it is not during the settle
+   (`walk_linked`); what the count of values the verifier cannot place
+   and the unproven trap places do; how the box meets K4a's charge, which
+   reads the same writes of an arm for `!Mutate`.
+6. K1d. The label check reads a handler state's initializer. Two
+   programs build with no message and run to 8 (pins 682 and 683,
+   2026-12-07): `handler held(src: String) with kept = src { ask() =>
+   resume(kept) }` with `exec(ask()) ~> held(read_cmd())`, and `handler
+   held with kept = read_cmd()` with `exec(ask()) ~> held`. The state's
+   binder is the node of its own initializer
+   (`bind_handler_state_name`, src/infer.mn), listed first among the
+   state's writes. `binder_flow` (src/verify.mn) marks the binder as met
+   before it reads the writes, so it finds the initializer already met
+   and reads nothing from it. Not yet known: whether the binder can be a
+   node of its own, apart from its initializer; whether reading `src`
+   then reaches `read_cmd()` at the install through `config_flow`, which
+   is expected and not measured.
+7. K1e. The label check follows a nested pattern to the value it takes
+   apart. Two programs build with no message and run to 8 (pins 682 and
+   683, 2026-12-07): `match (("ls", read_cmd()), "x") { ((_, c), _) =>
+   exec(c) }`, and `let ((a, b), d) = (("ls", read_cmd()), "x")` with
+   `exec(b)`. The binder's whole is the inner pattern `(_, c)`, and
+   `part_flow_at` (src/verify.mn) does not follow a pattern to its whole,
+   so `built_flow` finds no construction and the value walk's pattern arm
+   answers nothing. The memory walk and the value walk's `path_read` both
+   follow that edge (`PartFact`) to the inner tuple. Not yet known:
+   whether `part_flow_at` can read the whole through the edge the memory
+   walk follows; what else reads `part_flow_at`.
+8. K1f. The label check reads what decides whether a store runs. One
+   program builds with no message (pins 682 and 683, 2026-12-07): `if
+   read_cmd() == "rm -rf /" { list_set(cmds, 0, "rm") } else { cmds }`
+   and then `exec(cmds[0])`, whose run answers 2, the length of the
+   constant the untrusted string chose. The store meets the read
+   (`store_meets`), but `write_atoms` (src/verify.mn) reads only what the
+   store writes, here constants. A `let`'s value takes an `if`'s
+   condition into its walk (`expr_flow`), and calls and installs take
+   what decides them through `reach_flow`, but nothing does so for a
+   store `flow_stores` gathers. Not yet known: the two other implicit
+   flows of §7, a state set under such a branch and an arm that resumes
+   only when its configuration or state equals the untrusted string,
+   which the box measures first.
+   The tenth program of the measurement, a sink an arm applies,
+   `apply_to(f, c) => resume(f(c))` with `apply_to(exec, read_cmd()) ~>
+   direct`, is reported as a pending claim since pin 682 and still
+   builds. It waits for T1c, after which a program that holds a pending
+   claim does not build.
+9. F9c. A function value that meets another at a branch join keeps the
    row each branch brings. Measured on 2026-12-07 on pin 681: `fn pick(f,
    b) = if b { f } else { () => 1 }` closes the row of `pick`'s parameter
    to the pure function's empty row, so `pick(() => op(), true)` under a
@@ -2333,7 +2402,7 @@ function type, found the same day, became F9f.
    closed at its own exit or by the join; which unify the join runs;
    whether a join can take the union of its branches' rows, as
    `learn_flow_rows` takes the union of a call's positions.
-7. F9g. A constructor used as a value adds the row of each function it
+10. F9g. A constructor used as a value adds the row of each function it
    stores to the field's row, as a direct construction does since F9b.
    Measured on 2026-12-07 on pin 682 and on F9b's candidate, each program
    with a `main` under a handler of `E`. With `type Holds = Holds(() ->
@@ -2356,7 +2425,7 @@ function type, found the same day, became F9f.
    Not yet known: where a constructor named as a value is instantiated;
    whether a partial's hole reaches `flows_learned`; what a constructor
    stored in a list or in a field carries further.
-8. K2c. A type's face holds each function field's row, and a session
+11. K2c. A type's face holds each function field's row, and a session
    judges again what reads that row when it moves. Measured on
    2026-12-07 on pin 682, before F9b: a session re-judges only the
    declarations an edit reads again, so a construction the edit moved
@@ -2381,11 +2450,11 @@ function type, found the same day, became F9f.
    whether a refusal made in the first round is withdrawn when the second
    round judges its statement again; what the second round costs over
    `VerbSpec`'s 29 constructions.
-9. P8a, the protocol part of the P8 box below: the versions the gate
+12. P8a, the protocol part of the P8 box below: the versions the gate
    serves, `server/discover`, and the fields the 2026-07-28 revision
    requires of every result. P8b, the two projections, follows once the
    compact form of each tool's answer is written into the box.
-10. P7. The board holds the five operators. Two census shapes join
+13. P7. The board holds the five operators. Two census shapes join
    `CsIterationCostume` in src/query.mn, which counts only a walk that
    threads an index: a let-chain, and a function that recurses on a list
    pattern's rest where a stage says the same. Each gets a ceiling in
@@ -2403,7 +2472,7 @@ function type, found the same day, became F9f.
    that reads a second source tree or a line swapped inside
    tools/state.sh, and it joins this landing only in a form that adds
    nothing under `tools/`.
-11. F3d. A list's record is trusted only where every store into it was
+14. F3d. A list's record is trusted only where every store into it was
    recorded. In `apply_put_to_dests` (src/infer.mn) a store whose target
    is neither a named fresh list nor a parameter may have gone into any
    list whose handle has left the judgment's sight, and those lists'
@@ -2420,13 +2489,13 @@ function type, found the same day, became F9f.
    so a landing that truthfully places less pays the difference on one
    dated line of tools/verify-baseline.txt (`unplaced_over_boot_max`),
    closed by the next commit.
-12. T2. A negation holds through a recursive group. Where a use first
+15. T2. A negation holds through a recursive group. Where a use first
    meets a group member's pre-registered row with a closed one, the bind
    becomes a cap the member's exit judges (§11.1(a)); the site is
    `unify_row`'s test `row_kept_by_exit`. Not yet known: the form of the
    cap. The attempt of 2026-10-30 refused the compiler's own label walk,
    and its box starts by reading why.
-13. R1c. The walks written by hand to keep the board's counts down become
+16. R1c. The walks written by hand to keep the board's counts down become
    stages again, now that R1a states the library walk's position (pin
    683): `pt_keys_below`, `pt_leaves`, `smap_retain`, `link_held`,
    `put_parents`, `distinct_handles`, `product_filled`, `handed_at`,
@@ -2436,7 +2505,7 @@ function type, found the same day, became F9f.
    `count`, `find`, `each`), since `map`, `filter` and `flat_map` still
    trap at `make_list`'s guard. One box per module group, each receipt
    carrying the module's census on the pin beside the candidate's.
-14. K4a. A perform is charged with what the answering arm writes. The
+17. K4a. A perform is charged with what the answering arm writes. The
     judgment already reads the answering arm's resume values
     (`answered_targets`), by the install where one stands in the function
     and by every provider of the operation where none does. This reads the
@@ -2447,9 +2516,9 @@ function type, found the same day, became F9f.
     too. Not yet known: whether such a
     charge is the compensation the 2026-11-20 note says K4 would delete.
     If it is, this landing is K4 and moves behind K1c.
-15. K2a, the face's contract part, then 16. T1b, both as described below.
+18. K2a, the face's contract part, then 19. T1b, both as described below.
     The range program of §7 is T1b's failing test.
-17. K1c. One reader says where a value's memory can be. One walk finds
+20. K1c. One reader says where a value's memory can be. One walk finds
     where a value's memory can come from (`stops_of`, src/graph.mn, 14
     kinds of stop). Two readers interpret it: `root_of_stop` in
     src/verify.mn, which the label check and the unplaced count ask, and
@@ -2467,18 +2536,18 @@ function type, found the same day, became F9f.
     call keeps its own answer apart from other calls of the same
     function. Its box is the design, written after F3d, K1b, T2 and K4a,
     and Morgan sees it before it is built.
-18. K2b. One flow summary per declaration replaces the store claim's 12
+21. K2b. One flow summary per declaration replaces the store claim's 12
     fields and the label walk's summary: where each parameter, capture
     and state field can go. A stage's summary is read with its function
     argument's at each call, so `fold`, `flat_map` and `find` stop
     answering `older`, which §11.8 names as what stands between a fork
     and a second thread. Written with K1c's box.
-19. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
+22. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
     its target may belong to. Its check is MENTL_MEMORY's: the
     self-compile's journal count falls and the line peak does not rise.
     The compiler's module journals 231 of its 2,870 list stores (pin
     `40d32798f19e`). Written with K1c's box.
-20. T1c, with R1b and the library's guards as claims. R1b: each library
+23. T1c, with R1b and the library's guards as claims. R1b: each library
     walk that carries its list's length as a separate number reads the
     length itself and states its position, as R1a's five do, measured by
     the library's 74 open reads. Five guards in lib/lists.mn call `trap`:
@@ -2494,9 +2563,9 @@ function type, found the same day, became F9f.
     left pending today, since T1c makes an undecided stated claim refuse
     the build. Not yet known: how many callers do not prove the claim
     today.
-21. The wheel in its own idiom: after T1c the stages that keep a buffer
+24. The wheel in its own idiom: after T1c the stages that keep a buffer
     come back, and §4⑩ and §4⑪ are built (R1's other parts, below).
-22. P8b, then L1b, built again from its box below.
+25. P8b, then L1b, built again from its box below.
 
 Then the keystone (K3) and the rest of stages 6 and 7 as written above.
 
