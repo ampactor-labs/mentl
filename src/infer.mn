@@ -826,7 +826,7 @@ fn crc_judge_dollars(ref dollars, i, ref lvix) = if i >= len(dollars) {
         // the commented node's own handle — the same read every judgment does
         // at its stmt — or the register scopes lib prose into the user's
         // stderr (measured: eight W_CommentRefUnresolved lines from `last`,
-        // `join_loop` and `str_contains` reaching a caret projection on one
+        // join_loop and `str_contains` reaching a caret projection on one
         // eight-line file).
         graph_module_enter(graph_module_of(h))
         report(WCommentRefUnresolved(comment_owner(h), raw, graph_comment_span_at(h)))

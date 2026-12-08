@@ -47,11 +47,8 @@ handler format_default {
 // INTERFACE, for callers outside; the fn is the implementation, for the arms
 // and for every helper the arms call. Rows stay inferred (Intent Boundaries
 // only), and the arms become one line each.
-fn render_program(ast) = {
-  let stmts = ast_top_level_stmts(ast) |> imports_in_path_order
-  let rendered = stmts |> map(render_node_at)
-  join_lines(rendered)
-}
+fn render_program(ast) =
+  ast_top_level_stmts(ast) |> imports_in_path_order |> map(render_node_at) |> unlines
 
 // A module's imports are a set (the parse keeps one edge per module), and a
 // set has no authored order — each run of import statements renders in path
@@ -224,19 +221,6 @@ fn render_chain_members(h) with !Mutate = match graph_node_body(h) {
 fn spaces(n) = if n == 0 { "" } else { " {spaces(n - 1)}" }
 
 fn parenthesize(s: String) = "({s})"
-
-// Head-first join: parser lists are source-ordered (built `[x] ++ rest`),
-// so iteration walks index 0 upward — the last/drop_last form rendered
-// every list REVERSED, unseen because this module had zero callers.
-fn join_lines(lines) = join_lines_from(lines, 0)
-
-fn join_lines_from(ref lines, i) = if i >= len(lines) {
-  ""
-} else if i == len(lines) - 1 {
-  lines[i]
-} else {
-  "{lines[i]}\n{join_lines_from(lines, i + 1)}"
-}
 
 // ─── Render-aspect helpers — one per cursor-projection lens ────────
 //
@@ -1720,7 +1704,7 @@ fn respell(src: String, out: String) = {
     fold(smap_new(), spelling_queued, flat_map(literal_spelled(src, line_starts(src), ??), lex(src)))
   let rendered = flat_map(literal_spelled(out, line_starts(out), ??), lex(out))
   match fold((authored, smap_new(), []), literal_swap, rendered) {
-    (_, _, swaps) => splice_swaps(out, swaps, 0, 0, ""),
+    (_, _, swaps) => splice_swaps(out, swaps),
   }
 }
 
@@ -1773,13 +1757,17 @@ fn literal_swap(acc, lit) = match acc {
   },
 }
 
-// The rendered text with each swapped range replaced, in offset order.
-fn splice_swaps(out: String, swaps, i, from, acc) = if i >= len(swaps) {
-  acc ++ str_slice(out, from, byte_len(out))
-} else {
-  match swaps[i] {
-    ((s, e), spelled) => splice_swaps(out, swaps, i + 1, e, acc ++ str_slice(out, from, s) ++ spelled),
-  }
+// The rendered text with each swapped range replaced, in offset order: the
+// text before each swap and the swap's spelling, then the text after the
+// last, joined into one string.
+fn splice_swaps(out: String, swaps) = match fold((0, []), splice_piece(out, ??, ??), swaps) {
+  (from, pieces) => pieces ++ [str_slice(out, from, byte_len(out))] |> join(""),
+}
+
+fn splice_piece(out: String, acc, swap) = match acc {
+  (from, pieces) => match swap {
+    ((s, e), spelled) => (e, pieces ++ [str_slice(out, from, s), spelled]),
+  },
 }
 
 // A token's byte range from its span: lines count from 1, columns from 1,

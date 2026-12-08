@@ -124,13 +124,11 @@ fn str_compare(a, b) -> Int = {
   str_compare_loop(a, b, la, lb, 0)
 }
 
-// str_contains — is `needle` a byte-substring of `haystack`? One read: at
-// each start position where the needle still fits, the O(1) [Byte] VIEW of
-// that window compares by the structural `==` (the str_eq instance) — the
-// one sequence-eq derivation reused, no second byte-matcher. Empty needle
-// is contained; a needle longer than the haystack is not. The row carries
-// +Alloc honestly (each window is a 16-byte view record) until band-I
-// fusion tightens the view away.
+// str_contains — is `needle` a byte-substring of `haystack`? The haystack
+// is flattened once, so each byte is read in one step, and each window where
+// the needle still fits is compared in place by `str_eq_at`, with no view
+// made for it. An empty needle is contained; a needle longer than the
+// haystack is not.
 fn str_contains(haystack: String, needle: String) -> Bool = {
   let hlen = byte_len(haystack)
   let nlen = byte_len(needle)
@@ -139,7 +137,8 @@ fn str_contains(haystack: String, needle: String) -> Bool = {
   } else if nlen > hlen {
     false
   } else {
-    range(0, hlen - nlen + 1) |> any((i) => needle == str_slice(haystack, i, i + nlen))
+    let flat = list_to_flat(haystack)
+    range(0, hlen - nlen + 1) |> any((i) => str_eq_at(needle, flat, i, i + nlen))
   }
 }
 
@@ -162,29 +161,48 @@ fn str_hash(s) -> Int = str_hash_loop(s, 0, byte_len(s), -2128831035)
 // no-silent-fallback law).
 fn str_concat(a: String, b: String) = a ++ b
 
-// str_concat_all — the N-ary materialize: two tail-recursive passes (sum the
-// lengths, then pack each part's contiguous payload into one fresh byte
-// record). O(total) bytes, O(1) stack per part — a right-fold of ++ here
-// would build O(N) stack and a depth-N tree (the call-stack exhaustion the
-// first ladder run measured); the pairwise `++` rope stays the right shape
-// for CHAINS, the packer for N-ary joins.
-fn str_concat_all(xs: [String]) = {
-  let total = sum_byte_lens(xs, 0, 0)
-  let dest = bytes_buf(total)
-  fill_concat_all(xs, 0, dest, 0)
+// The parts packed into one flat string, with `sep` between each two. One
+// walk sums the lengths, and a second copies each part's bytes into one
+// buffer of that size, so a reader finds each byte of the answer in one
+// step. A chain of `++` would build a tree as deep as the list is long, and
+// every reader that walks the answer by position (the lexer, `==`, a hash)
+// would descend that tree at each byte. A chain of a few parts keeps `++`.
+// The list itself is read where it stands: a list a stage returns is flat
+// and a cut of one is one step from each element, so only a list built by
+// `++` costs more than one step a part. The separator comes first and the
+// flowing datum last (the Stage Law), so `names |> join(", ")` fills `xs`.
+fn join(sep: String, xs: [String]) = if len(xs) == 0 {
+  ""
+} else {
+  let n = byte_len(sep)
+  let dest = bytes_buf(sum_byte_lens(xs, 0, 0) + n * (len(xs) - 1))
+  fill_joined(xs, str_payload(sep), n, 0, dest, 0)
   str_of_buf(dest)
 }
+
+// The parts packed with nothing between them.
+fn str_concat_all(xs: [String]) = join("", xs)
 
 fn sum_byte_lens(xs: [String], i: WalkAt, acc) =
   if i >= len(xs) { acc } else { sum_byte_lens(xs, i + 1, acc + byte_len(xs[i])) }
 
-fn fill_concat_all(xs: [String], i: WalkAt, dest, w) = if i >= len(xs) {
+// Each part's bytes copied in order, with the separator's `sep_n` bytes, read
+// from `sep_at`, before every part but the first; `w` is the next byte of the
+// buffer to write. The separator's bytes are found once, by `join`, so a part
+// costs one copy of its own.
+fn fill_joined(xs: [String], sep_at, sep_n, i: WalkAt, dest, w) = if i >= len(xs) {
   ()
 } else {
+  let at = if i == 0 || sep_n == 0 { w } else { copy_bytes(dest, w, sep_at, sep_n) }
   let s = xs[i]
-  let m = byte_len(s)
-  mem_copy(addr_at(dest, 8 + w), str_payload(s), m)
-  fill_concat_all(xs, i + 1, dest, w + m)
+  fill_joined(xs, sep_at, sep_n, i + 1, dest, copy_bytes(dest, at, str_payload(s), byte_len(s)))
+}
+
+// `n` bytes read from `from` copied into the buffer at byte `w`; the answer
+// is the byte after them.
+fn copy_bytes(dest, w, from, n) = {
+  mem_copy(addr_at(dest, 8 + w), from, n)
+  w + n
 }
 
 fn str_slice(s, start, end) = slice(s, start, end)
@@ -225,15 +243,17 @@ fn str_repack_loop(flat, dest, stride, i, n) = if i >= n {
 // split — sep-delimited tokens as zero-copy views into s (one
 // str_slice per token; no byte copies). One O(N) walk; buffer-
 // counter substrate per CLAUDE.md (list_extend_to + list_set +
-// slice — no ++ in the loop). Adjacent separators yield empty
-// tokens; empty input yields [""]; empty sep yields [s].
+// slice — no ++ in the loop). A string built by `++` is flattened
+// first, so the walk reads each byte in one step and the tokens are
+// views into the flat copy. Adjacent separators yield empty tokens;
+// empty input yields [""]; empty sep yields [s].
 //
 // Separator first, datum last — the Stage Law: both arguments are String,
 // so the order is the contract `"a,b,c" |> split(",")` stands on.
 fn split(sep: String, s: String) = {
   let n = byte_len(s)
   let seplen = byte_len(sep)
-  if seplen == 0 { [s] } else { split_walk(s, sep, n, seplen, 0, 0, make_list(0), 0) }
+  if seplen == 0 { [s] } else { split_walk(list_to_flat(s), sep, n, seplen, 0, 0, make_list(0), 0) }
 }
 
 fn split_walk(s, sep, n, seplen, i, start, buf, count) = if i + seplen > n {

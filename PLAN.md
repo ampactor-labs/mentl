@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `c4c5b4e92486` (pin 683, F9b and R1a), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `e20f12260d36` (pin 684, P11), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -84,7 +84,13 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   stopped, since the build failed three of the box's own measures. The
   box is rewritten with the decisions its first text left open, and one
   of them, whether a proposal may widen what a function does, waits for
-  Morgan's answer.
+  Morgan's answer. The same day the format check that every landing pass
+  runs fell from 93 seconds to 5 for src, lib and examples (P11, pin
+  684). The library's `join` now packs its parts into one flat string,
+  and `replace`, `split` and `str_contains` read a string built by `++`
+  once. Before, the formatter's own render was a tree as deep as the file
+  had statements, and the lexer descended that tree at every byte it read
+  back.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -2304,7 +2310,9 @@ return is a type variable, joins L1c.
    2026-12-05, on Morgan's machine, spent 396 seconds on tests/micros,
    231 on tests/frontier, 148 on tests/crown, 55 on tests/frontier/arena,
    51 on tests/proposals, 45 on tests/teach, 41 on tests/syntax and 202
-   on the format check. Measured again on 2026-12-07 on pin 683, in the
+   on the format check. P11 (pin 684) took the format check of src, lib
+   and examples from 92.92 to 4.90 seconds in the build container, with
+   no saved stamp. Measured again on 2026-12-07 on pin 683, in the
    build container, by three agents; the one that timed had the machine
    to itself:
    - Every fixture does the library's work again. `mentl check` of `fn
@@ -3127,7 +3135,16 @@ fuel only by stopping when it runs out). One run varies by 7% here, so a
 count of instructions is the reading no machine moves. It replaces the
 wall time when the march is the compiler's own verb and the compiler
 counts its own work (§11.9). Until then a wall refusal is read against the
-march run alone before any code changes.
+march run alone before any code changes. On 2026-12-08 the check
+refused P11's candidate three times, at 104.1%, 103.8% and 106.7% of
+the pin, the last in the march run alone. The fuel meter put the pin
+above 88.625 billion units and the candidate at or below it, so the
+candidate executes no more than the pin. The pin's own runs read 10.86
+to 13.23 seconds within the same hour, so two groups of four of its own
+runs can differ by 9% at their minimums. The meter now needs `-W
+max-wasm-stack=4194304`: with fuel on, each frame is larger, and the
+emitter's recursion in `alloc_walk_list` exhausts the engine's default
+512 KiB stack at about 6,500 frames.
 
 The third is settled, and its cause is open in 144 more lines. On
 2026-11-13 the frontier leg for the decls facet

@@ -341,12 +341,16 @@ fn board_bounds() = [
   // index left with it. 645 -> 644 (2026-11-20): the judgment's two readers
   // of what a call handed a slot, each reading the slot by index, became one
   // reader of both ways a write reaches into it (`arg_age`). 644 -> 642
-  // (2026-11-27): `sum_byte_lens` and `fill_concat_all` guard their index
+  // (2026-11-27): `sum_byte_lens` and fill_concat_all guard their index
   // against the list's length and read through `xs[i]`, so both calls of
   // `list_index` leave the strings module. 642 -> 639 (2026-11-27):
   // `str_eq_loop` and `handed_walk` guard their index reads and read through
-  // index syntax, removing three explicit calls of `list_index`.
-  Bound({ceiling: 639, question: QCensus(CsCallClaim)}),
+  // index syntax, removing three explicit calls of `list_index`. 639 -> 636
+  // (2026-12-08): `replace` splits its string at each match and joins the
+  // pieces, so its two cuts around each match left, and `str_contains`
+  // compares each window in place with `str_eq_at`, so its cut of each
+  // window left. These are code removed, and no claim was proven.
+  Bound({ceiling: 636, question: QCensus(CsCallClaim)}),
   // THE PLACES THAT CAN TRAP WITH NO CLAIM CHECKED THERE (`mentl query
   // src/main.mn "census silent-trap"`): a place in the program's own modules
   // whose `Trap` reaches main's row while no claim stands at it, most of them
@@ -434,7 +438,7 @@ fn board_bounds() = [
   // calling trapping list stages. 3,005 -> 2,102 (2026-12-07): the library's
   // list walk, `iterate_from`, takes its position as a `WalkAt`, which counts
   // from 0, and reads its list's length itself, so its read of each element
-  // is proven and no list stage uses `Trap` for it; `join_loop` states its
+  // is proven and no list stage uses `Trap` for it; join_loop states its
   // position the same way. 906 places left the count. Three came with the
   // close of a constructor's function fields once the program is judged
   // (`field_rows_close`): its call of `flat_map`, which can stop at the size
@@ -571,8 +575,12 @@ fn board_bounds() = [
   // refuses a second declaration of a type name threaded an index through
   // its own call, and became a walk over the statements. 371 -> 368
   // (2026-11-17): the editor's three walks that built a reply's references,
-  // diagnostics and locations by index became maps.
-  Bound({ceiling: 368, question: QCensus(CsIterationCostume)}),
+  // diagnostics and locations by index became maps. 368 -> 365 (2026-12-08):
+  // the library's `join` packs its parts into one string, so the prelude's
+  // walk that joined them with `++` left, and the formatter joins its
+  // statements with `unlines` and splices its literals' spellings with a
+  // fold, so its two index walks left.
+  Bound({ceiling: 365, question: QCensus(CsIterationCostume)}),
   // The match arms that list three or more constructors with only `_` for
   // their arguments (`mentl query src/main.mn "census wildcard-roster"`).
   // Each such arm names the cases of a sum it does not take apart, so a

@@ -396,16 +396,6 @@ fn sort_flat(xs) = if len(xs) <= 1 {
   merge(sort_flat(slice(xs, 0, mid)), sort_flat(slice(xs, mid, len(xs))))
 }
 
-// The pins are the representation: with the element type free, `acc ++ sep
-// ++ xs[i]` has no sequence to concatenate. The order is the Stage Law's —
-// the separator first, the flowing datum last — so `names |> join(", ")`
-// fills `xs`.
-fn join_loop(ref xs: [String], sep: String, i: WalkAt, acc: String) =
-  if i >= len(xs) { acc } else { join_loop(xs, sep, i + 1, acc ++ sep ++ xs[i]) }
-
-fn join(sep: String, ref xs: [String]) =
-  if len(xs) == 0 { "" } else { join_loop(xs, sep, 1, xs[0]) }
-
 fn words(s) = split(" ", s)
 
 fn unwords(ws) = join(" ", ws)
@@ -445,14 +435,9 @@ fn index_of(s: String, sub: String) = {
   }
 }
 
-fn replace(s, old, new) = {
-  let idx = index_of(s, old)
-  if idx < 0 {
-    s
-  } else {
-    str_slice(s, 0, idx) ++ new ++ replace(str_slice(s, idx + byte_len(old), byte_len(s)), old, new)
-  }
-}
+// Each `old` in `s` replaced by `new`: the text between them, joined with
+// `new` between each two pieces into one flat string.
+fn replace(s, old, new) = s |> split(old) |> join(new)
 
 fn trim(s) = {
   let n = byte_len(s)

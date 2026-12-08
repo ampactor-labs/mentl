@@ -141,15 +141,9 @@ $ mentl doc lib/prelude.mn
       constant time, and each merge writes a flat buffer the next level reads
       the same way, so the sort costs n log n and recurses only log n deep.
   sort_flat(own xs: [a]) -> [a] with Memory + Trap + Address + Alloc + MemoryWrite + Diverge
-  join_loop(ref xs: [String], own sep: String, own i: WalkAt, own acc: String) -> String with Memory + Alloc + MemoryWrite + Address + Diverge
-      The pins are the representation: with the element type free, `acc ++ sep
-      ++ xs[i]` has no sequence to concatenate. The order is the Stage Law's —
-      the separator first, the flowing datum last — so `names |> join(", ")`
-      fills `xs`.
-  join(own sep: String, ref xs: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite
-  words(own s: String) -> [String] with Memory + Alloc + Trap + MemoryWrite + Address + Diverge
+  words(own s: String) -> [String] with Memory + Alloc + Address + MemoryWrite + Diverge + Trap
   unwords(ref ws: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite
-  lines(own s: String) -> [String] with Memory + Alloc + Trap + MemoryWrite + Address + Diverge
+  lines(own s: String) -> [String] with Memory + Alloc + Address + MemoryWrite + Diverge + Trap
   unlines(ref ls: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite
   starts_with(ref s: String, ref prefix: String) -> Bool with Memory + Address + Alloc + MemoryWrite + Diverge
       A string is read here through its byte-level view, `str_slice`, and
@@ -158,9 +152,11 @@ $ mentl doc lib/prelude.mn
   contains(ref s: String, ref sub: String) -> Bool with Memory + Alloc + Address + MemoryWrite + Diverge
   index_of(ref s: String, ref sub: String) -> Int with Memory + Alloc + Address + MemoryWrite + Diverge
   replace(own s: String, ref old: String, own new: String) -> String with Memory + Alloc + Address + MemoryWrite + Diverge + Trap
+      Each `old` in `s` replaced by `new`: the text between them, joined with
+      `new` between each two pieces into one flat string.
   trim(ref s: String) -> String with Memory + Trap + Address + Diverge + Alloc + MemoryWrite
   parse_int(ref s: String) -> Int with Memory + Alloc + Address + Diverge + Trap
-  type FeedbackSpec  at prelude:481
+  type FeedbackSpec  at prelude:466
     Delay(Int)
     Accumulate(a)
     FilterSpec(Int, [Float])
