@@ -76,6 +76,11 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   K1b, K1d, K1e, K1f, K4a and T1c own them (§11.B). P10 was measured the
   same day, and its box holds the design Morgan sees before it is built:
   a battery judges the library once and each fixture in a fork over it.
+  On 2026-12-08 the oracle was asked for each expression of two of the
+  compiler's own modules as a hole: it writes back 2 of src/board.mn's
+  201 and 48 of lib/lists.mn's 634, and it never offers a call that takes
+  arguments. L1b, which builds those calls, is built side by side with
+  the soundness chain (§11.B).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1532,10 +1537,10 @@ landing that closes it (§11.B).
   it, and `mentl check` refuses the file that results, since a call that
   still holds `??` is a function waiting for that argument. The proposer
   builds no call that takes arguments. Asked for each of lesson 8's own
-  expressions, it fills three with something the author did not write, one
+  expressions, it fills four with something the author did not write, one
   of them at a hole whose type nothing has fixed yet (`mentl query
   examples/pulse/course/08-hole.mn written-back`, the lines that say
-  `filled with`; §11.B, the oracle).
+  `filled with`, pin 683; §11.B, L1b and L1c).
 - A build whose claim the verifier could not decide is called proven.
   Given such a program, `mentl mcp` builds it to `.build/mcp/last.wat`,
   and a refusal that follows says that file "is the previous proven
@@ -2180,6 +2185,11 @@ at the first store, which became F9g. A field typed through an alias of a
 function type, found the same day, became F9f. K1b was measured again
 the same day, with probe lines in the label check, and split by where
 each of its programs loses the untrusted value: K1b, K1d, K1e and K1f.
+On 2026-12-08 the oracle was measured on the compiler's own source and
+L1b's box made exact against pin 683. L1b changes only the proposer and
+reads nothing the soundness chain carries, so it is built side by side
+and lands when its patch is ready (§4㉖); L1c, the judgment's reading of
+a call that holds `??`, keeps L1b's old place.
 
 1. F9d. A function polymorphic in its row that stores a closure over
    its parameter adds the row each caller hands it to the field's row.
@@ -2647,7 +2657,7 @@ each of its programs loses the untrusted value: K1b, K1d, K1e and K1f.
     today.
 24. The wheel in its own idiom: after T1c the stages that keep a buffer
     come back, and §4⑩ and §4⑪ are built (R1's other parts, below).
-25. P8b, then L1b, built again from its box below.
+25. P8b, then L1c, from L1b's box below.
 
 Then the keystone (K3) and the rest of stages 6 and 7 as written above.
 
@@ -3210,13 +3220,17 @@ proved (§5, the felt endpoint). Five measurements say where that stands.
   own expressions. It replaces one call or one name at a time with `??`,
   judges the edited file in a fork, asks at that hole, and compares the
   answer with what the author wrote. On lesson 8 it asks 41 expressions in
-  0.36 s. It writes back 5. It asks a question at 31: with the author's
-  text first at 12, further down at 6, and absent at 13. It proposes
-  nothing at 2. And it fills 3 with something the author did not write:
-  `seconds()` for `sine_voice(sr)`, at a hole whose type nothing has fixed
-  yet; `note_hz` for the call `frame(buf, build_rig(rate()))`; and
-  `{voice: ??}` for `build_rig(rate())`. A fill is the compiler saying it
-  is sure, so each of the three is a wrong answer given as certain.
+  0.36 s. Measured again on pin 683 (2026-12-08), it writes back 5. It
+  asks a question at 30: with the author's text first at 12, further down
+  at 6, and absent at 12. It proposes nothing at 2. And it fills 4 with
+  something the author did not write: `seconds()` for `sine_voice(sr)`,
+  at a hole whose type nothing has fixed yet; `""` for `wav_bytes(buf)`;
+  `note_hz` for the call `frame(buf, build_rig(rate()))`; and `{voice:
+  ??}` for `build_rig(rate())`. A fill is the compiler saying it is sure,
+  so each of the four is a wrong answer given as certain. On the
+  compiler's own source it writes back 2 of src/board.mn's 201
+  expressions and 48 of lib/lists.mn's 634, and fills 9 and 59 wrongly
+  (L1b holds the counts and their causes).
   tests/proposals/written-back.transcript holds what `mentl query
   tests/proposals/written-back.mn written-back` prints, its counts and
   each expression's answer, so the proposals battery fails when they
@@ -3230,41 +3244,69 @@ core. `written-back` on lesson 8 and on the proposals fixture measures the
 first two.
 
 2. **L1b · A proposal is a whole expression, and a hole is filled only
-   where the program decides the answer.** Written under the reins of
-   2026-11-10 and not built; it stands last in the order of 2026-12-05.
-   Morgan decided on 2026-12-05 how a call that holds `??` is read (§4㉔),
-   which settles `??` in a constructor's field. Another model built this
-   box on 2026-12-05 and left it unlanded. Its `written-back` measure
-   moved, from 0 to 5 written back of 14 on
-   tests/proposals/written-back.mn. It also decided the hole by where the
-   call is written, changed nine other source files, the memory proof
+   where the program decides the answer.** The oracle's first step from
+   offering names to writing code. It changes only src/synth_proposer.mn
+   and reads nothing a box of the soundness chain carries, so it is built
+   side by side with that chain and lands when its patch is ready (§4㉖,
+   decided 2026-12-08). The part that changes the judgment, how a call
+   that still holds `??` is read (§4㉔), is L1c, below; L1b does not wait
+   for it. Another model built an earlier form of this box on 2026-12-05
+   and left it unlanded: its `written-back` measure moved from 0 to 5 of
+   14 on tests/proposals/written-back.mn, but it decided the hole by where
+   the call is written, changed nine other source files, the memory proof
    among them, and answered "no candidate proved" where the pin asks
    which type the position holds. It is kept as a stash on Morgan's
    machine, as a reference and not as a base.
 
    What a person sees. At a hole the compiler offers calls and
    constructions complete, with their arguments, beside the names it
-   offers today. It fills the hole only when one complete expression is
-   proven and the hole's type is known. `mentl query
-   examples/pulse/course/08-hole.mn written-back` answers no line with
-   `filled with`, and on the proposals fixture the only such lines left
-   are a constructor around a `??` where the author wrote a number.
+   offers today, and each complete call is judged in a fork of its own as
+   every candidate is. It fills the hole only when one complete
+   expression is proven and the hole's type is known. With `fn speed(d:
+   Int, t: Int)` in scope and binders `d` and `t`, the caret on `let s:
+   Int = ??` offers `speed(d, t)` beside `d` and `t`, and asks which.
 
-   Fails today, on pin 11389157fa42, each read at the caret of a copy of
-   lesson 8 with one expression replaced by `??`:
-   - `fn build_rig(sr) = {voice: ??}`. The caret says the hole's type is
-     "still free", and the same answer proposes `seconds()` as the fill.
-   - `play(frames, ??)`, a hole of type `(Int) -> a`. One candidate
-     proves, `note_hz`, so it is the fill. The author wrote `frame(buf,
-     build_rig(rate()))`, a call with its last argument left open, which
-     the proposer never builds.
-   - `frame(buf, ??)`, a hole whose type is a record with a `voice` field.
-     The fill is `{voice: ??}`, an empty shape, where `build_rig(rate())`
-     is in scope and is never tried.
-   - `tests/proposals/written-back.mn`: `speed(d, t)` is filled with
-     `Speed(??)`, `show_speed(s)` is asked without the author's text, and
-     three constructions are each filled with their constructor around a
-     `??`.
+   Fails today, measured on pin 683 on 2026-12-08:
+   - That hole answers "5 proven survivors — a tie: the survivors are
+     values in scope here — d or t — or a literal, 0 or 1 or -1", and
+     `speed(d, t)` is never offered.
+   - `mentl query tests/proposals/written-back.mn written-back`: 14
+     expressions, 0 written back, 1 first, 8 among, 4 filled otherwise
+     (`Speed(m / s)`, `Meters(100.0)`, `Seconds(9.58)` and `speed(d, t)`,
+     each filled with its constructor around a `??`), and `show_speed(s)`
+     asked without the author's text.
+   - The same on examples/pulse/course/08-hole.mn: 41 expressions, 5
+     written back, 12 first, 6 among, 4 filled otherwise (`sine_voice(sr)`
+     with `seconds()`, `wav_bytes(buf)` with `""`, `frame(buf,
+     build_rig(rate()))` with `note_hz`, `build_rig(rate())` with `{voice:
+     ??}`), 12 asked without the author's text and 2 with nothing
+     proposed.
+   - The same on the compiler's own source. src/board.mn: 201
+     expressions, 2 written back, 17 first, 47 among, 9 filled otherwise,
+     70 asked without the author's text, 36 with nothing proposed and 20
+     unread, since a hole inside a string's braces does not come back from
+     the edited file (51 seconds). lib/lists.mn: 634 expressions, 48
+     written back, 112 first, 248 among, 59 filled otherwise, 158 asked
+     without the author's text and 9 with nothing proposed (4.3 seconds).
+     Nearly every expression asked without its text is a call that takes
+     arguments.
+   - Two causes of wrong fills, read in those answers. `heads_may_unify`
+     answers false for a closed record against an open one, because
+     `same_head`'s record arm takes only a closed record, although the
+     two unify and the comment above it promises it "never rejects a
+     unifiable pair", and its `TName` arm takes only a `TName`. A field
+     read's receiver is an open record, so a record in scope is never
+     judged there and an empty shape fills it: all 9 of board.mn's wrong
+     fills are `r` or `b` filled with `{ceiling: ??}`, `{counter: ??}` or
+     `{question: ??}`, where `r` is the record a constructor holds and `b`
+     is declared `b: SelfCompileBound`, a constructor around a record. A
+     scratch program shows it whole: with `r: {ceiling: Int, label:
+     String}` in scope, the caret on `??.ceiling` reads the hole as
+     `{ceiling: Int, ...e}` and answers "Propose: {ceiling: ??}". And a
+     hole of unit type where the author wrote a
+     call made for its effect is filled with `()`: 19 of lists.mn's 59
+     wrong fills, such as `store_i8(…)`, `fill_range(…)` and
+     `scalar_copy(…)` filled with `()`.
 
    The form, all in `src/synth_proposer.mn`.
    - A hole whose type is still an unbound variable is never filled. Where
@@ -3286,17 +3328,36 @@ first two.
      parameters is offered with its first arguments supplied and its last
      m left open, as SYNTAX's Stage Law writes a stage (`frame(buf,
      build_rig(rate()))`). No `??` is written in it.
-   - The search is bounded: a call inside a call, and no deeper; at most
-     three candidates for one argument, nearest first; at most 48 calls
-     built for one hole. When a bound cuts the search the answer says so.
-   - A candidate that still holds a hole (an empty lambda, a constructor or
-     a record with `??` in it) is offered only when no complete candidate
-     is proven. `reference_before_mint` becomes that rule.
+   - The search is bounded by counts, so it answers the same on every
+     machine: a call inside a call, and no deeper; at most three
+     candidates for one argument, nearest first; at most 48 calls built
+     for one hole. When a bound cuts the search the answer says so.
+   - `same_head` answers true for a closed record against an open one.
+     Whether unification takes a constructor around a record, such as
+     `SelfCompileBound`, where an open record is asked is measured first;
+     if it does, `same_head` answers true for that pair too.
+   - A candidate that still holds a hole (an empty lambda, a constructor
+     or a record with `??` in it) and the unit literal `()` are offered
+     only when no complete candidate is proven. `reference_before_mint`
+     becomes that rule.
+   - Among proven candidates a complete call ranks above a literal.
    - The levels stay as they are: the scope and the hole's own module,
      then the modules it imports, then the prelude, stopping at the first
      level with a proven candidate. One change is measured before it is
      kept: a module of the program's own folder (lesson 8's `rate`) is
      read with the hole's own module, since the developer wrote both.
+
+   The facts it reads, each carried today. The hole's type (the
+   contract claimed of the hole, else its cell, `hole_demand`): `mentl
+   tests/proposals/box-fill.mn:5:17` answers "Query: ?? : Box". The row
+   the position admits: the caret on lesson 8's hole answers "row Pure
+   admitted by !Alloc". Each function's type, parameters, return and row,
+   from its declaration's published face: `mentl where FILE NAME`. The
+   names in scope, by ring: the tie at tests/proposals/scope-binder-tie.mn
+   names "a or b or c". Whether a declaration's references reach the
+   hole's own, by the reach (`decls_reaching`). The fork that judges each
+   candidate and drops it (`speculate`, `candidate_proven`): "6 proven
+   survivors". No new mechanism.
 
    Edge cases. A function whose references reach the hole's own
    declaration is not offered, as today (`offered`). A generic parameter
@@ -3305,15 +3366,6 @@ first two.
    `Alloc`, and the gate refuses it where a clause forbids that. A refused
    call is listed among the refusals only when no call of that function
    proved.
-
-   A call that holds `??` (§4㉔). The judgment reads it by the type it
-   solves: a call with an argument missing where its answer is wanted, the
-   function of that argument where a function is wanted, and a refusal
-   with the one question where neither is decided. `unbox(Box(??))` and
-   `let b = Box(??)` followed by `unbox(b)` answer the same. This part
-   changes the judgment, so it is a box of its own, written before this
-   one is built. Not yet known: where the choice waits until the type is
-   solved; the graph's `late` column is the first place to read.
 
    Left alone. What the answer says about a tie between two calls (the
    next item). No literal is proposed as an argument: a number is the
@@ -3326,11 +3378,31 @@ first two.
    rise.
 
    Proves it. `written-back` on lesson 8: "filled otherwise" is 0. On
-   tests/proposals/written-back.mn: `speed(d, t)` and `show_speed(s)` are
-   written back, and "filled otherwise" counts only `Meters(??)` and
-   `Seconds(??)`, where the author wrote a number. On both, no expression
-   that was written back, first or among moves to a worse answer. Each of the 35 fixtures of tests/proposals whose first line
+   tests/proposals/written-back.mn: `speed(d, t)` is written back,
+   `show_speed(s)` is first, and "filled otherwise" counts only
+   `Meters(??)` and `Seconds(??)`, where the author wrote a number. On
+   src/board.mn and lib/lists.mn, "filled otherwise" falls from 9 and 59
+   and "asked without the author's text" from 70 and 158, each with the
+   expressions that moved named in the receipt. On all four, no
+   expression that was written back, first or among moves to a worse
+   answer. Each of the 35 fixtures of tests/proposals whose first line
    changes is worked out by hand and named in the receipt.
+
+   L1c · A call that holds `??` is read by the type the judgment solves
+   (§4㉔). It keeps L1b's old place in the order, after F9g, whose
+   constructor applied with a hole (`Cmd("pure", ??)`) it reads. The
+   judgment reads a call with an argument missing where its answer is
+   wanted, the function of that argument where a function is wanted, and
+   a refusal with the one question where neither is decided. `unbox(Box(??))`
+   and `let b = Box(??)` followed by `unbox(b)` answer the same. Red
+   today: the caret on tests/proposals/box-fill.mn's hole proposes
+   `Box(??)` (pin 683), and `mentl accept` writes it, which `mentl check`
+   refuses, since a call that still holds `??` is read as a function
+   waiting for that argument (§7). On src/board.mn, each of its 36
+   `Bound({…})` constructions answered "nothing proposed" (pin 683), not
+   yet traced to this reading. Not yet known: where the choice waits until
+   the type is solved; the graph's `late` column is the first place to
+   read.
 
 3. **P8 · `mentl mcp` speaks the current protocol, and claims only the
    versions it serves.** Written 2026-11-21 from a probe of pin
