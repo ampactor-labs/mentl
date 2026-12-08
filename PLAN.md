@@ -82,9 +82,9 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   arguments. L1b, which builds those calls, is built side by side with
   the soundness chain (§11.B). An agent built it the same day and
   stopped, since the build failed three of the box's own measures. The
-  box is rewritten with the decisions its first text left open, and one
-  of them, whether a proposal may widen what a function does, waits for
-  Morgan's answer. The same day the format check that every landing pass
+  box is rewritten with the decisions its first text left open, the one
+  about effects by Morgan (§4㉘), and an agent builds it again. The same
+  day the format check that every landing pass
   runs fell from 93 seconds to 5 for src, lib and examples (P11, pin
   684). The library's `join` now packs its parts into one flat string,
   and `replace`, `split` and `str_contains` read a string built by `++`
@@ -278,10 +278,14 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
 - Decided by Morgan on 2026-12-05, by accepting the builder's
   recommendation: a call that holds `??` is read by the type the judgment
   solves for it (§4㉔), which settles `??` in a constructor's field.
-- Open decisions of Morgan's: the one-line license statement; whether a
-  proposal at a hole may add effects to a function that states no row
-  (L1b's box, §11.B, with the two forms measured); and whether an alias
-  that names itself, `type Tree = [Tree]`, means a recursive type. Such
+- Decided by Morgan on 2026-12-08, by accepting the builder's
+  recommendation: only what the author states limits a proposal, so a
+  hole in a function that states no row admits any row, and a candidate
+  that adds effects to the function's row says which and names the
+  clause that would keep them out (§4㉘, built with L1b).
+- Open decisions of Morgan's: the one-line license statement, and
+  whether an alias that names itself, `type Tree = [Tree]`, means a
+  recursive type. Such
   an alias is refused as an infinite type since 2026-11-15
   (tests/micros/mn-alias-names-itself.mn), and stays refused until he
   says.
@@ -1005,6 +1009,25 @@ landing that truthfully knows less than the pin pays the difference on one
 dated line, closed by the next commit. Counts an author closes at the site
 (open claims, unproven trap places, index walks, rosters) keep their
 stored ceilings.
+
+**㉘ Only what the author states limits a proposal** (Morgan,
+2026-12-08, accepting the builder's recommendation; built with L1b). A
+hole in a declaration that states a clause admits what the clause
+allows, with every effect that a `~>` between the hole and the body
+absorbs. A hole in a declaration that states no clause admits any row:
+an inferred row is derived from the code and states no decision of the
+author's (SYNTAX, "A signature is not an inventory"). Each candidate is
+still judged in a fork with the whole program, so a negation stated on
+the declaration or on any caller refuses what reaches it. A proposal
+never widens a function's row silently: a candidate whose row adds
+effects to the declaration's inferred row says which (`fresh()  — adds
+Alloc to f's row`), and the answer names the clause that would keep
+them out (`with !Alloc` on `f`). Measured on 2026-12-08 on pin 684:
+with `fn fresh() -> [Int] = [1, 2, 3]`, the hole in `fn f() -> [Int] =
+??`, which states nothing, refuses `fresh()` "by the target row Pure",
+as the hole in `fn g() -> [Int] with !Alloc = ??` does, while the list
+shapes `[]` and `[??]`, which allocate too, pass at both, since the
+enumerator's shapes read no row.
 
 Four decisions of 2026-11-05 to 2026-11-10 are about method and are
 written in CLAUDE.md: the work runs as boxes (2026-11-10), a change that
@@ -2205,9 +2228,8 @@ ready (§4㉖); L1c, the judgment's reading of a call that holds `??`,
 keeps L1b's old place. An agent built L1b the same day and stopped:
 built as written, it failed three of its own measures, and each cause
 was a decision the box had left open. The box is rewritten with those
-decisions, except the row a hole admits, which is Morgan's question and
-is put to him with its two forms; and L1d, a call of a function whose
-return is a type variable, joins L1c.
+decisions, the row a hole admits by Morgan (§4㉘), and L1d, a call of a
+function whose return is a type variable, joins L1c.
 
 1. F9d. A function polymorphic in its row that stores a closure over
    its parameter adds the row each caller hands it to the field's row.
@@ -3274,10 +3296,9 @@ first two.
 
 2. **L1b · A proposal is a whole expression, and a hole is filled only
    where the program decides the answer.** The oracle's first step from
-   offering names to writing code. It changes src/synth_proposer.mn and
-   the answer of the `modules` query (src/query.mn), and, if Morgan
-   chooses form (b) below, the row a hole admits (`allowed_row_at`,
-   src/cursor.mn). It reads nothing a box of the
+   offering names to writing code. It changes src/synth_proposer.mn, the
+   row a hole admits (`allowed_row_at`, src/cursor.mn) and the answer of
+   the `modules` query (src/query.mn). It reads nothing a box of the
    soundness chain carries, so it is built side by side with that chain
    and lands when its patch is ready (§4㉖, decided 2026-12-08). The part
    that changes the judgment, how a call that still holds `??` is read
@@ -3410,32 +3431,26 @@ first two.
      and at most 48 calls built for one hole. When a bound cuts the
      search, one line of the answer says which bound, at which function,
      and how many calls it left out.
-   - The row a hole admits is Morgan's question, because it decides
-     whether a proposal may widen what a function does. Today
-     `allowed_row_at` (src/cursor.mn) admits the clause the hole's
-     declaration states, and where it states none, the row inferred for
-     the declaration with the hole in place, closed: its comment says the
-     medium never silently widens a function's capabilities. The first
-     build measured what that costs. `Speed(m)` was refused for `Alloc`
-     inside `speed`, whose body is pure once the hole replaces `Speed(m /
-     s)`, while the enumerator's `Speed(??)`, which no row gate reads,
-     filled the hole; and lesson 8's `frame` call was refused for
-     `Mutate`, which `main` lacks only because the hole removed the call
-     that performs it. The two forms:
-     (a) Keep the rule and gate every candidate by it, the enumerator's
-     constructions included. Where a declaration states no clause and its
-     body is pure without the hole, no construction is proposed:
-     `Speed(m / s)` answers "nothing proposed" where today it is filled
-     wrongly.
-     (b) Admit every row where the declaration states no clause. An
-     inferred row is derived from the code and states no decision of the
-     author's, and each candidate is still judged in its fork, where a
-     negation a caller states refuses it unless a handler the caller
-     installs absorbs it. `Speed(m / s)` is asked about, between
-     `Speed(m)` and `Speed(s)`.
-     The builder recommends (b): only what the author states limits a
-     proposal, and the proof still holds every negation. The box is built
-     once Morgan answers, and its measures below assume (b).
+   - The row a hole admits is what the author states (§4㉘, Morgan,
+     2026-12-08). `allowed_row_at` (src/cursor.mn) answers the clause the
+     hole's declaration states, with every effect a `~>` between the hole
+     and the body absorbs, and any row where the declaration states no
+     clause, in place of the row inferred with the hole in place; its
+     comment changes with it. The first build measured what the old rule
+     cost: `Speed(m)` was refused for `Alloc` inside `speed`, whose body
+     is pure once the hole replaces `Speed(m / s)`, while the
+     enumerator's `Speed(??)`, which no row gate reads, filled the hole;
+     and lesson 8's `frame` call was refused for `Mutate`, which `main`
+     lacks only because the hole removed the call that performs it.
+     Every candidate, built or enumerated, is judged by the same row: a
+     candidate the clause forbids is refused before its fork, and a
+     candidate whose row adds effects to the declaration's inferred row
+     says which at the end of its line (`— adds Alloc to f's row`). When
+     any candidate does, the answer ends with one line naming the clause
+     that would keep them out ("· to keep f's row as it is, write `with
+     !Alloc` on f"). The facts this reads are the candidate's row, which
+     `vocabulary_step` already holds, and the declaration's inferred row,
+     from its face (`mentl where FILE NAME`).
    - `same_head` answers true for a closed record against an open one,
      and for a named type whose constructor holds a record against an
      open record: on pin 683, `mentl check` accepts `get(Bound({ceiling:
@@ -3523,6 +3538,11 @@ first two.
      written back today may become first or among only where a complete
      call also proves there, and each such move is named in the receipt
      with that call.
+   - A new fixture, tests/proposals/hole-row-stated.mn, holds §4㉘'s two
+     holes, with the carets' answers as its transcript: at the hole in
+     `f`, which states no clause, `fresh()` is offered with `— adds Alloc
+     to f's row` and the answer names `with !Alloc` on `f`; at the hole in
+     `g`, declared `with !Alloc`, `fresh()` is refused.
    - tests/proposals: list-shape-tie, option-shape-tie and pair-shape-tie
      still ask about the shape, nested-fn-reaching still fills `id`,
      written-back.transcript is rewritten with `mentl test --write`, and
