@@ -3415,14 +3415,39 @@ first two.
       proved, turned a question about shape into a fill: `[]` was written
       where `[??]` was its rival.
 
+   What the second build showed, measured against pin 684 on 2026-12-09.
+   Most of the box held: tests/proposals/written-back.mn went from 0 to 5
+   written back with `speed(d, t)` among them and `Speed(m / s)` asked
+   about; lesson 8's wrong fills fell from 4 to 0 and lib/lists.mn's from
+   59 to 0, with no expression moved to a worse class; the new fixture
+   answered as §4㉘ says. It stopped at three measures, and four fixtures
+   moved, each for a reason the form below now settles:
+   - `time()` and `seconds()` fell from first to among. The rank read
+     "smaller" as three depths, so every call one deep tied and proximity
+     chose, and with the developer's modules in the first level a function
+     of rate.mn tied with one of the hole's own module.
+   - src/board.mn ran out of memory after 31 seconds. Every option for an
+     argument was built as graph nodes before three were kept, and a
+     compiler module's first level is the whole compiler.
+   - The answer's closing lines were rendered by a new `map` in
+     src/space.mn, one more place that can trap with no claim (2,100
+     against a limit of 2,099).
+   - box-fill, unit-fill, string-value-tie and bool-value-tie changed
+     their answers, because library calls were built with `main()` as
+     their argument: in those fixtures `main` does not call the hole's
+     function, so nothing kept it out.
+   One trial compiler could not start, which was the compiler's own size
+   and not the proposer (F10, pin 685).
+
    The form.
    - A hole whose type is still an unbound variable is never filled.
      Where candidates of two types prove there, the answer asks which
      type the position holds, as the pin does
      (tests/frontier/mn-type-tie.mn, line 17). Where one candidate proves
-     there, the answer names it and says that the program does not decide
-     the position's type. The arm of `enumerate_typed` that offered `??`
-     for such a hole leaves with its enumerator.
+     there, the answer's first line reads "1 proven candidate, and the
+     program does not decide this position's type", and names it. The arm
+     of `enumerate_typed` that offered `??` for such a hole leaves with
+     its enumerator.
    - `vocabulary_step` offers calls of functions that take arguments. A
      function is called only when its declared return type has a head of
      its own (a named type, a list, a tuple, a record, a function, a
@@ -3433,10 +3458,14 @@ first two.
      every argument chosen nearest ring first. An argument is a leaf (a
      value in scope, or a call of a function that takes no arguments) or
      a call whose own arguments are leaves and whose function obeys the
-     same rule on its return. A constructor is offered the same way,
-     called with all its fields. Each complete call is judged once, in
-     its own fork, by the gate that judges every candidate
-     (`candidate_proven`).
+     same rule on its return. A function by reference is a leaf only for
+     a parameter whose declared type is a function type. The program's
+     entry, `main`, is never offered, as a call, a reference or an
+     argument: a call of it runs the whole program again. It is read once
+     for each proposal, as the handle `env_resolve("main")` answers. A
+     constructor is offered the same way, called with all its fields.
+     Each complete call is judged once, in its own fork, by the gate that
+     judges every candidate (`candidate_proven`).
    - At a hole that wants a function of m parameters, a function of more
      parameters is offered with its first arguments supplied and its last
      m left open, as SYNTAX's Stage Law writes a stage: `frame(buf,
@@ -3445,7 +3474,18 @@ first two.
      machine: at most three candidates for one argument, nearest first,
      and at most 48 calls built for one hole. When a bound cuts the
      search, one line of the answer says which bound, at which function,
-     and how many calls it left out.
+     and how many calls it left out. The search chooses before it builds.
+     What the rings offer is indexed once for each proposal by the head
+     of the type each entry gives (a value's type, a function's return),
+     nearest ring first, so a parameter reads its own head's entries and
+     never the whole pool. A choice is a description (`ArgChoice`), and
+     only the calls the bounds keep become graph nodes. The calls left
+     out are counted by arithmetic on the numbers of choices, stopped at
+     a billion.
+   - The lines that close an answer (a bound that cut the search, the
+     clause that would keep added effects out) join the list of notes the
+     renderer already prints, where the proposal is made, so src/space.mn
+     gains no stage of its own.
    - The row a hole admits is what the author states (§4㉘, Morgan,
      2026-12-08). `allowed_row_at` (src/cursor.mn) answers the clause the
      hole's declaration states, with every effect a `~>` between the hole
@@ -3463,7 +3503,12 @@ first two.
      says which at the end of its line (`— adds Alloc to f's row`). When
      any candidate does, the answer ends with one line naming the clause
      that would keep them out ("· to keep f's row as it is, write `with
-     !Alloc` on f"). The facts this reads are the candidate's row, which
+     !Alloc` on f"). Where the declaration's inferred row is empty the
+     clause named is `with Pure`. An effect whose instance is still a
+     type variable is named without it (`!Iterate`), where `mentl check`
+     accepts that clause, which the build measures first. A reason that
+     cites the admitted row of a declaration with no clause says "f
+     states no row". The facts this reads are the candidate's row, which
      `vocabulary_step` already holds, and the declaration's inferred row,
      from its face (`mentl where FILE NAME`).
    - `same_head` answers true for a closed record against an open one,
@@ -3479,10 +3524,12 @@ first two.
      `None`, a constructor with no fields) and a literal drop nothing, so
      `[]` against `[??]` stays a question about shape.
      `reference_before_mint` becomes this rule.
-   - The rank: a candidate the sibling arms use comes first, as today;
-     then the smaller before the larger, so a value in scope comes before
-     a call, and a call before a call that holds a call; literals last;
-     within each, the proximity score.
+   - The rank, each key deciding only where the keys before it tie: a
+     candidate the sibling arms use comes first, as today; a literal
+     comes last; a value in scope comes before a call or a construction;
+     the candidate with fewer nodes comes first, so `time()` precedes
+     `note_hz(n)`; the nearer ring comes first, so the hole's own module
+     precedes a module it imports; then the proximity score.
    - The levels: the scope, the hole's own module and every module it
      imports from the developer's own code, the modules whose layer is the
      hole's module's (`Layer`: user, library or compiler), are read first;
@@ -3545,14 +3592,18 @@ first two.
      filled otherwise, each with its constructor around a `??`, since the
      author wrote a number there.
    - `written-back` on lesson 8: nothing is filled otherwise, and `time()`
-     is first or written back.
+     and `seconds()` are first or written back.
    - On src/board.mn and lib/lists.mn: "filled otherwise" falls from 9
-     and from 59, and no expression moves into it.
+     and from 59, and no expression moves into it. The run on src/board.mn
+     ends, and the receipt gives its time beside the pin's 51 seconds.
    - On all four: no expression moves from first or among to asked
      without the author's text, filled otherwise or nothing. An expression
-     written back today may become first or among only where a complete
-     call also proves there, and each such move is named in the receipt
-     with that call.
+     written back today may become first only where a complete call also
+     proves there. The receipt gives the count of such moves for each
+     file and, for five of lib/lists.mn's in five different functions,
+     the caret's whole answer at that hole.
+   - `mentl verify` on the candidate: every bound holds, the places that
+     can trap with no claim among them (2,099).
    - A new fixture, tests/proposals/hole-row-stated.mn, holds §4㉘'s two
      holes, with the carets' answers as its transcript: at the hole in
      `f`, which states no clause, `fresh()` is offered with `— adds Alloc
@@ -3560,9 +3611,9 @@ first two.
      `g`, declared `with !Alloc`, `fresh()` is refused.
    - tests/proposals: list-shape-tie, option-shape-tie and pair-shape-tie
      still ask about the shape, nested-fn-reaching still fills `id`,
-     written-back.transcript is rewritten with `mentl test --write`, and
-     each other fixture whose first line changes is worked out by hand and
-     named in the receipt.
+     box-fill, unit-fill, string-value-tie and bool-value-tie keep their
+     first lines, and written-back.transcript is rewritten with `mentl
+     test --write`. A fixture whose first line still changes is a stop.
 
    L1c · A call that holds `??` is read by the type the judgment solves
    (§4㉔). It keeps L1b's old place in the order, after F9g, whose
