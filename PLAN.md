@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `e20f12260d36` (pin 684, P11), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `6a9a5aa8e691` (pin 685, F10), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -90,7 +90,13 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   and `replace`, `split` and `str_contains` read a string built by `++`
   once. Before, the formatter's own render was a tree as deep as the file
   had statements, and the lexer descended that tree at every byte it read
-  back.
+  back. On 2026-12-09 L1b's second build stopped again, at three of its
+  measures, and one of its trial compilers could not start. The cause
+  was the compiler's own size: its per-function records, laid from
+  address 4,096, had 81 places left before the strings at 65,536, and
+  nothing checked that limit. F10 (pin 685) lays the records after the
+  strings and walks a module's declarations in one stack frame, so
+  programs of 7,801, 12,001 and 40,001 functions build and run.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1610,6 +1616,15 @@ landing that closes it (§11.B).
   step (256 pages) and the ceiling (4 GB) are the compiler's own constants.
   A program that opens an arena starts in 34 pages for that reason; `mentl
   < FILE` prints a program's footprint line (§11.8).
+- A module's string literals start at address 65,536 whatever the
+  program, so the first page of every program holds nothing above the
+  first 4,096 bytes: until pin 685 the static closure records stood
+  there, and they now follow the strings (`string_literal_collector`,
+  src/backends/wasm.mn; §11.8).
+- Compiling grows faster than the program. A program of functions in a
+  binary tree, compiled from stdin on pin 685's candidate, took 2.90
+  seconds at 7,801 functions, 5.05 at 12,001 and 35.80 at 40,001
+  (2026-12-09). No profile of it has been read (§11.6).
 - No course lesson has a constant footprint. Each allocates its file's
   buffer after the start, at a size it computes when it runs (§11.2).
 - The compiler yields, so it keeps every list-store barrier, and none of
