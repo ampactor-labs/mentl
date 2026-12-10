@@ -103,7 +103,12 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   with something the author did not write, where pin 685 filled 4, 9
   and 59 wrongly, and tests/proposals/written-back.mn's `speed(d, t)` is
   written back. A candidate that adds effects to a function that states
-  none says which, and names the clause that would keep them out.
+  none says which, and names the clause that would keep them out. On
+  2026-12-10, measuring P10a found one more program that `mentl check`
+  accepts and the run breaks: an arm that calls its own parameter is
+  graded by a module function of the same name, and the program runs to
+  3 where its value is 4 (§7). It also showed a session grading an arm
+  from a rewrite it had dropped. P10a's box closes both (§11.B).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1271,7 +1276,8 @@ callback that breaks it, was closed by T5 on 2026-12-06 (pin 681), and
 its programs are fixtures (tests/micros/mn-handon-*.mn). Six more were
 measured on 2026-12-07 on pin 681. F9a closed two of them the same day
 (pin 682), and they are fixtures (tests/crown/leak-cap-*.mn). The other
-four are below.
+four are below. One more was found on 2026-12-10 on pin 686, an arm that
+calls its own parameter.
 `mentl check` accepts each program below and `mentl run` shows the break. The
 programs of 2026-12-05 were not kept, so each entry describes its
 program well enough to write it again as the failing test of the
@@ -1437,6 +1443,16 @@ landing that closes it (§11.B).
   naming `E`. Written `Holds(() -> Int)`, the program is refused with
   E_EffectUnhandled, which names the reader's call of `f`. No program in
   src/, lib/ or examples/ declares such an alias (§11.B, F9f).
+- An arm that calls its own parameter is graded by a module function of
+  the same name (2026-12-10, pin 686). With `effect Ask { ask(f: (() ->
+  Int) -> Int) -> Int }`, `fn run(f) = f()`, `fn twice(f) = f() + f()`,
+  `handler asking { ask(run) => run(() => resume(1)) }` and `fn main() =
+  (ask(twice) + 1) ~> asking`, `mentl check` prints nothing and `mentl
+  run` exits 3. With the arm's parameter named `g` the same program
+  exits 4, its value: the arm resumes twice. An arm's grade reads the
+  functions it calls from a table keyed by spelling, and the function
+  `run`, which nothing calls, calls its parameter at its tail, so the
+  arm is lowered as a stack return (§11.B, P10a).
 - A correct program is refused when a line opens with `[` after a `let`
   whose value is a function literal (2026-12-06, pin 681). In `fn main()
   = { let f = (c) => c + 1`, then `[f(2)] |> head }` on the next line,
@@ -1680,6 +1696,11 @@ landing that closes it (§11.B).
 - An arm's resume grade and a callee's tail facts are read by spelling and
   derived again for every reader. The emit cuts a list rest, names an arm's
   kind and writes a schedule's performs by spelling (§11.2, §11.3, §11.4).
+  The tail facts are one table written in place, so a session grades an
+  arm from a rewrite it dropped: after `query FILE written-back` and an
+  edit of the handler, the caret at the arm's resume says "Effects:
+  Pure" where a cold `mentl` on the same text says Alloc
+  (tests/frontier/mn-session-tails.mn, 2026-12-10, pin 686; §11.B, P10a).
 - A scheme is a value: a declaration's type is frozen at its exit and
   copied at each use (§11.3).
 - A call that hands a function to a parameter reads the function's type
@@ -2439,14 +2460,102 @@ return is a type variable, joins it.
    `below`, which the two tables and the intern table break today. The
    image route keeps serving `compile` from one process to the next.
    Three boxes, each complete:
-   - P10a. The by-file and tails tables are facts of the version, read
-     through `below` like every column, so a fork may mint a module node,
-     and `turnover_is_outermost` leaves. `rewritten_judged`
-     (src/driver.mn) already runs `infer_program_once` inside a
-     `speculate` fork, which writes the tails table first, so by reading
-     the code a session's speculative rewrite leaves its tails in the
-     version below; the box measures that first and makes it its failing
-     test.
+   - P10a. An arm is graded once, by what its names resolve to, and the
+     module node a path holds is a value each instance continues from
+     its seed. Two tables are written in place and shared down the chain
+     of versions today, the tail facts by function name and the module
+     nodes by path, so a fork's write to either lands in the version
+     below. Both were measured on 2026-12-10 on pin 686.
+     A session's speculative rewrite leaves its tail facts behind
+     (tests/frontier/mn-session-tails.mn, the box's failing test). `fn
+     run(f) = { let once = f()`, then `f() }` calls its parameter twice,
+     so the arm `ask() => run(() => resume(1))` holds its resume, and the
+     caret at the resume says "Effects: Alloc, and whatever `resume(1)`
+     performs". `query FILE written-back` then judges `run` with the
+     let's value replaced by a hole, inside a fork it drops. After that
+     and an edit of the handler's line, the session's caret says
+     "Effects: Pure", where `mentl FILE:17:22` on the same text says
+     Alloc: the arm was graded as a stack return against the dropped
+     rewrite's `run`.
+     The table is also wrong with no fork. It is keyed by spelling, so
+     an arm that calls its own parameter is graded by the tail facts of
+     a module function of the same name. With `effect Ask { ask(f: (()
+     -> Int) -> Int) -> Int }`, `fn run(f) = f()`, `fn twice(f) = f() +
+     f()`, `handler asking { ask(run) => run(() => resume(1)) }` and `fn
+     main() = (ask(twice) + 1) ~> asking`, `mentl check` prints nothing
+     and `mentl run` exits 3. With the arm's parameter named `g` it
+     exits 4, which is the program's value. Nothing calls the function
+     `run`.
+     What the table costs on the compiler's own source: each judgment
+     writes an entry for every function among its 7,237 declarations
+     (`mentl query src/main.mn heads`), `tail_params_of` has one caller,
+     the walk of an arm's body, and that walk runs at five places for
+     each arm (`mentl query src/main.mn "refs of arm_grade"`).
+     The box, which builds §11.3's sentence about an arm's grade:
+     - The grade is a fact at the arm. A sparse column of the version,
+       `grades`, holds it at the arm's body node (`graph_arm_grade_note`
+       and `graph_arm_grade_of`, src/types.mn and src/graph.mn).
+       `arm_grade` (src/infer.mn) reads the cell, and where nothing has
+       written it, computes the grade, writes it and answers it. A
+       module's handler is graded where its op edges are drawn, before
+       any body is judged, and a handler declared inside a body at its
+       arm's judgment. The other readers (`infer_one_handler_arm`,
+       `never_resume_check`, `arm_uses`, `arm_discipline`) read the
+       cell, so all five agree and the arm's fixpoint runs once.
+     - A callee's tail facts are read from the declaration its name
+       resolves to. `tail_params_of` (the handler `arm_summaries`)
+       answers the arm's own declaration of the name first, as today.
+       Next, where a binder anywhere in the handler writes that name (a
+       parameter of the handler, a state field, an argument of the arm,
+       or a binder under the arm's body, read down the child edges with
+       `nodes_under` and `binder_name_at`), it answers none: the nearer
+       binder is what the call reaches, and the body of the value it
+       holds is out of sight. Otherwise it resolves the name in the
+       scope (`env_resolve`), and where that is a function's statement
+       it answers `tail_transparent_params` of that statement's
+       parameters and body, read at its node.
+     - `pre_register_decls` draws every handler's op edges after its
+       fold over the statements, where `pre_register_handler_sig` draws
+       them today, so each function of the statements stands in the
+       scope when an arm is graded.
+     - The table leaves with every reader: the state `tails_idx` and its
+       field of `Version`, `graph_tails_note`, `graph_tails`,
+       `program_tails`, `top_tails`, and the note at the head of
+       `infer_program_once`.
+     - The by-file table becomes a list of (path, module node) that each
+       instance continues from its seed, as it continues the link and
+       the decls column: a fork's entry is a longer list of its own, and
+       the version below keeps the list it had. A path's new node
+       replaces its entry. `graph_module_now` and the registration arm
+       scan it, 46 entries for the compiler's own link. So a fork may
+       mint a module node, and `turnover_is_outermost` leaves with its
+       two calls.
+     Edge cases, each a fixture: an arm that calls its own argument, a
+     parameter of its handler, a state field, and a binder of a let in
+     its body, each sharing a module function's name (held, and the
+     program's value is the same under any name); a handler declared
+     inside a function whose arm calls that function's parameter (held);
+     a function declared in a block beside the handler whose arm calls
+     it at the tail (the stack return, where the table held only module
+     functions); a name bound in one place of an arm and free in another
+     (held, which costs a record and is never wrong). What it leaves
+     alone: `summary_of`, which still reads a name's resume summary
+     among the arm's own declarations by spelling; the intern table
+     (P10b); the link walk (P10c). Reads: a name's declaration, through
+     the scope (`mentl tests/frontier/mn-session-tails.mn:17:12` answers
+     "declared run, at tests/frontier/mn-session-tails:11"); a
+     function's parameters and body, in the program column at its node
+     (`mentl where tests/frontier/mn-session-tails.mn run` prints
+     `run(ref f: () -> a with e) -> a with e`); the handler an arm
+     stands in, up the parent edge (`mentl query
+     tests/frontier/mn-session-tails.mn "provider of ask"` answers
+     `asking`); the version below a fork, through the fork. What pays
+     for the new code: the table's five declarations and the trap in
+     the registration arm leave, and the board's counts are read on the
+     candidate before the landing pass. Proved by `mentl test
+     tests/frontier` and `mentl test tests/micros` on the candidate,
+     with the session's caret saying Alloc and the program above
+     exiting 4.
    - P10b. A fork interns a new word over the table below, as the env's
      view extends the env (src/env.mn). A probe compiler that parsed a
      word the table lacked inside a fork ran 453.5 seconds and stopped at
@@ -2469,7 +2578,11 @@ return is a type variable, joins it.
    contract quotes a node number, since a fork numbers a fixture's nodes
    after the library's; how a fixture that declares a library name, such
    as `fn len`, is refused inside a fork, since on the warm route the
-   same refusal names the wrong module (§7); how the witness, propose,
+   same refusal names the wrong module (§7); whether the index of
+   emitted functions, which a read grows in place (`graph_emitfn_at`,
+   src/graph.mn), ever covers an entry in the version a member forks
+   from, since a member's read would then write the table below it; how
+   the witness, propose,
    teach and transcript steps run inside a fork; and the battery's
    diagnostics scope, which every fork would set in the one instance
    outside it.
