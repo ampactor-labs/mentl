@@ -1127,7 +1127,7 @@ fn propose_at(h) with !Mutate = if authored_hole(h) {
     Context(_, allowed, _, _) => synth_propose(allowed, ctx),
   }
 } else {
-  Proposal({rejected: [], verdict: VNone})
+  Proposal({closing: [], rejected: [], verdict: VNone})
 }
 
 // Synth's Context reads LIVE from the graph the cursor sits in — never
@@ -1158,26 +1158,18 @@ fn innermost_fn(path, found, i) with !Mutate = match graph_node_body(list_index(
   | NRow(_) | NParam(_) => found,
 }
 
-// What a candidate at the hole may perform: what the enclosing declaration
-// already performs — its inferred row, CLOSED, because the medium never
-// silently widens a function's capabilities — or its authored row when it
-// has one, and in both cases every effect a `~>` between the hole and the
-// declaration's body absorbs, since the handler around the hole catches it
-// and nothing outside sees it. The authored clause alone used to answer,
-// so an undeclared fn allowed Pure and `fn main() -> Int = (??) ~> h`
-// refused every candidate performing what `h` absorbs
-// (tests/frontier/mn-hole-row-absorbed.mn, measured 2026-09-25).
+// What a candidate at the hole may perform: only what the author states
+// limits it (PLAN §4㉘). A declaration that states a clause admits what the
+// clause allows; one that states none admits any row (`mk_ef_neg([])`, all
+// but nothing), since a row inferred from the code states no decision of the
+// author's. In both cases every effect a `~>` between the hole and the
+// declaration's body absorbs is admitted, since the handler around the hole
+// catches it and nothing outside sees it. Each candidate is still judged in a
+// fork with the whole program, and one that adds effects to the
+// declaration's inferred row says which, so no row widens silently.
 fn allowed_row_at(path, k, effs) = {
   let absorbed = fold([], absorbed_step(path, ??, ??), range(k + 1, len(path) - 1))
-  let base = if len(effs) == 0 {
-    match graph_chase(list_index(path, k)) {
-      GNode(kind, _) => match resolve_row(row_of_kind(kind)) {
-        EfRow(present, _, _) => mk_ef_closed(present),
-      },
-    }
-  } else {
-    build_declared_row(effs)
-  }
+  let base = if len(effs) == 0 { mk_ef_neg([]) } else { build_declared_row(effs) }
   union_row(base, mk_ef_closed(absorbed))
 }
 

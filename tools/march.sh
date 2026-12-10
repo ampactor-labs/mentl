@@ -447,7 +447,7 @@ if [ "$m3rc" = 0 ]; then
       query src/main.mn modules
     qrc=$?
     sed -n 's/^march: link //p' "$OUT/m3.verb" | tr ' ' '\n' | sed '/^$/d' | sort > "$OUT/link.verb"
-    sed -n 's/^  \([^ <][^ ]*\)$/\1/p' "$OUT/query.out" | sort > "$OUT/link.query"
+    sed -n 's/^  \([^ <][^ ]*\)\(  [a-z]*\)\{0,1\}$/\1/p' "$OUT/query.out" | sort > "$OUT/link.query"
     if [ "$qrc" != 0 ] || [ ! -s "$OUT/link.query" ] || [ ! -s "$OUT/link.verb" ]; then
       echo "✗ ONE LINK MODEL: no module set to compare (the march verb named $(wc -l < "$OUT/link.verb") modules; query exit $qrc, $(wc -l < "$OUT/link.query") modules)"
       parityok=0

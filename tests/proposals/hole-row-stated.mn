@@ -1,0 +1,12 @@
+// transcript
+// A hole admits the row its declaration states. `f` states no clause, so the
+// hole in it admits any row: `fresh()` is offered there, with the effect it
+// adds to f's row, and the answer names the clause that would keep it out.
+// `g` states `with !Alloc`, so `fresh()` is refused at the hole in `g`.
+fn fresh() -> [Int] = [1, 2, 3]
+
+fn f() -> [Int] = ??
+
+fn g() -> [Int] with !Alloc = ??
+
+fn main() = 0

@@ -1,0 +1,20 @@
+$ mentl tests/proposals/hole-row-stated.mn:8:19
+  Query: ?? : [Int]
+  Propose: 3 proven survivors — a tie:
+    fresh()  — inferred from an in-scope call fresh() — row Alloc admitted, since f states no row — adds Alloc to f's row
+    g()  — inferred from an in-scope call g() — row Pure admitted, since f states no row
+    []  — inferred from the type's list inhabitants — the empty list — adds Alloc to f's row
+    these differ in what they may DO — Alloc against Pure: which capability does this position carry?
+    · to keep f's row as it is, write `with !Alloc` on f
+  Effects: whatever its position permits — a hole states no row
+  Why: returned from f, at tests/proposals/hole-row-stated:8
+       body
+       its type: declared f, at tests/proposals/hole-row-stated:8
+$ mentl tests/proposals/hole-row-stated.mn:10:31
+  Query: ?? : [Int]
+  Propose: f()  — inferred from an in-scope call f() — row Pure admitted by !Alloc
+    · refused fresh — inferred from performs Alloc — refused by the target row !Alloc
+  Effects: whatever its position permits — a hole states no row
+  Why: returned from g, at tests/proposals/hole-row-stated:10
+       body
+       its type: declared g, at tests/proposals/hole-row-stated:10

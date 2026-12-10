@@ -349,8 +349,11 @@ fn board_bounds() = [
   // (2026-12-08): `replace` splits its string at each match and joins the
   // pieces, so its two cuts around each match left, and `str_contains`
   // compares each window in place with `str_eq_at`, so its cut of each
-  // window left. These are code removed, and no claim was proven.
-  Bound({ceiling: 636, question: QCensus(CsCallClaim)}),
+  // window left. These are code removed, and no claim was proven. 636 -> 635
+  // (2026-12-09): a hole's admitted row reads the clause its declaration
+  // states, so the read of the declaration's inferred row, by index along
+  // the path, left the cursor.
+  Bound({ceiling: 635, question: QCensus(CsCallClaim)}),
   // THE PLACES THAT CAN TRAP WITH NO CLAIM CHECKED THERE (`mentl query
   // src/main.mn "census silent-trap"`): a place in the program's own modules
   // whose `Trap` reaches main's row while no claim stands at it, most of them
@@ -780,8 +783,11 @@ fn board_bounds() = [
   // the marker over the list of effects the machine answers itself left
   // when MemoryWrite and ImageSwap joined it, since no audit pattern
   // matches the list. 84 -> 80 (2026-11-06): the markers over the pipe's own
-  // expected arrow and its stage lowering left with that code.
-  Bound({ceiling: 80, question: QCensus(CsProseClass(PcSilencer))}),
+  // expected arrow and its stage lowering left with that code. 80 -> 76
+  // (2026-12-09): the four markers over the proposer's vocabulary step left
+  // when the step that built one name at a time became the step that offers
+  // calls with their arguments.
+  Bound({ceiling: 76, question: QCensus(CsProseClass(PcSilencer))}),
   // A STOP SAYS WHAT IT IS. Every literal that writes the instruction
   // stopping the machine is one of three, each after a said stop: a site's
   // call of the stop (the emitter's stopped_with), the stop's own end once

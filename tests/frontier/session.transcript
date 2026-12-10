@@ -47,7 +47,7 @@ $ mentl session tests/frontier/mn-session-hole.mn
   Why: returned from choose, at tests/frontier/mn-session-hole:4
        body
        its type: declared choose, at tests/frontier/mn-session-hole:4
-! session: the answer cost 3512 bytes of image
+! session: the answer cost 3520 bytes of image
 < accept	tests/frontier/mn-session-hole.mn:4:27
 ! session: tree moved — re-judged 2 declaration(s) in 1 module(s); the graph is current
   Query: 1 : Int

@@ -52,8 +52,11 @@ type ProposerKind
 // proposer never offers it (T3, 2026-10-13: before that the whole rest of
 // the link was a fourth ring, and `5 |> ??` in a bare program answered six
 // survivors — four from lib/strings, one from lib/lists and the prelude's
-// `id`, which fills alone now).
-type VocabRing = Scope | OwnModule | AuthoredImport | Prelude
+// `id`, which fills alone now). A module the hole's module imports from the
+// developer's own code, one whose layer is the hole's module's (`Layer`), is
+// read with the hole's own module: lesson 8's `time()` is declared in its
+// folder's rate.mn, and the author wrote it there for the lesson to call.
+type VocabRing = Scope | OwnModule | OwnImport | AuthoredImport | Prelude
 
 // ─── EnrichedCandidate — Candidate + provenance ────────────────────
 //
@@ -129,28 +132,34 @@ handler synth_default {
       // mints into it: the form half saturates exactly the range this propose
       // minted (PLAN §5's fork/merge duality — the range is what keeps merging
       // cheap at a cursor position).
-      target_ty => match graph_next() {
-        cand_start => match enumerate_vocabulary_calls(
+      // The declaration that holds the hole, by its name and inferred row, is
+      // read once: the reasons and the closing clause both name it.
+      target_ty => match (graph_next(), declaration_face(context)) {
+        (cand_start, face) => match enumerate_vocabulary_calls(
           target_ty,
           allowed_effects,
           context,
-          vocabulary_rings(context_hole_handle(context))
+          vocabulary_rings(context_hole_handle(context)),
+          face
         ) {
-          (vocab, row_rejected) => match search_outward(vocab, row_rejected, context_hole_handle(context), cand_start) {
-            (found, vocab_refused) => match verify_each_enriched(
-              enumerate_typed(target_ty, allowed_effects, context),
-              context_hole_handle(context),
-              cand_start
-            ) {
-              (shaped, shape_refused) => {
-                let survivors =
-                  concat_candidates(found, shaped) |> collapse_equivalent |> rank_sort(context_hole_handle(context)) |> reference_before_mint
-                // Both refusal channels, one list: the ROW pruned a candidate
-                // before it was ever judged, the CELL refused one that was.
-                // A developer auditing the proposal sees every name the medium
-                // considered and why each is not here — in the rings the
-                // search reached, never the whole link.
-                resume(Proposal({rejected: vocab_refused ++ shape_refused, verdict: verdict_of(survivors, target_ty, context)}))
+          (vocab, row_rejected, cut) => match search_outward(vocab, row_rejected, context_hole_handle(context), cand_start, target_ty) {
+            (found, vocab_refused, reached) => match enumerate_typed(target_ty, allowed_effects, context) |> row_admitted(allowed_effects) {
+              (shapes, shape_row_refused) => match verify_each_enriched(shapes, context_hole_handle(context), cand_start) {
+                (shaped, shape_refused) => {
+                  let marked =
+                    concat_candidates(found, shaped) |> collapse_equivalent |> rank_sort(context_hole_handle(context)) |> program_values_first |> map(with_adds(face, allowed_effects, ??))
+                  let survivors = map(marked_candidate, marked)
+                  // Both refusal channels, one list: the ROW pruned a candidate
+                  // before it was ever judged, the CELL refused one that was.
+                  // A developer auditing the proposal sees every name the medium
+                  // considered and why each is not here — in the rings the
+                  // search reached, never the whole link, each name once.
+                  resume(Proposal({
+                    closing: cut_lines(cut, reached) ++ keep_out_line(face, marked),
+                    rejected: vocab_refused ++ shape_row_refused ++ shape_refused |> fold([], once_per_name),
+                    verdict: verdict_of(survivors, target_ty, context),
+                  }))
+                },
               },
             },
           },
@@ -172,7 +181,9 @@ handler synth_default {
 //   1. If target is a TName (ADT), enumerate constructors.
 //   2. If target is a TFun, propose lambda shapes.
 //   3. If target is TInt/TFloat/String/TUnit, propose literals.
-//   4. If target is TVar (unbound), propose ?? (nested hole).
+//   4. If target is TVar (unbound), propose no shape: nothing is known of
+//      the hole, so only the vocabulary can offer something there, and the
+//      hole is never filled (`verdict_of`).
 //
 // Each strategy yields a small set; verify_each_enriched discards
 // candidates whose tentative apply doesn't unify under the
@@ -186,7 +197,7 @@ fn enumerate_typed(target_ty, allowed_effects, context) = match target_ty {
   TUnit => one_unit_candidate(context),
   // an address has no literal: only the ops that answer one mint it
   TAddr => [],
-  TVar(_) => one_hole_candidate(context),
+  TVar(_) => [],
   TRecord(fields) => enumerate_records(fields, context),
   TRecordOpen(fields, rest) => enumerate_records(fields, context),
   // The refinement is the strongest thing known about the hole, and this arm
@@ -221,15 +232,23 @@ fn concat_candidates(a: [EnrichedCandidate], b: [EnrichedCandidate]) -> [Enriche
 
 // ─── The vocabulary enumerator — the finite in-scope call space ──────
 //
-// Every in-scope fn that could fill the hole is a candidate: a
-// ZERO-ARGUMENT fn as a call whose return fits the target, and at a
-// FUNCTION-typed hole a fn of the target's shape as a REFERENCE (SYNTAX
-// §«Function literals»: a function value is reached by reference, or
-// minted). The ALLOWED row — what the enclosing declaration may perform at
-// the hole (`allowed_row_at`) — gates each through the crown's own
-// subsumption; a reference's row is charged where the stage applies it, so
-// the same gate judges it. Three outcomes per name, each tagged with the
-// ring the name was found in:
+// Every name in scope that could fill the hole is a candidate, and each is a
+// whole expression: a value by reference; a function by REFERENCE at a
+// FUNCTION-typed hole of its shape (SYNTAX §«Function literals»: a function
+// value is reached by reference, or minted); a function with no parameters
+// as its call; and a function or a constructor that takes arguments as a
+// call with every argument chosen from the scope (`vocabulary_calls`). A
+// function is called only when its declared return has a head of its own;
+// one whose return is a bare type variable (`id`, `min`, `unwrap_or`) is
+// offered by reference alone, since its call could stand for one of its own
+// arguments at every hole. At a
+// hole that wants a function of fewer parameters, a function of more is
+// called with its first arguments and stands as a stage, as SYNTAX's Stage
+// Law writes one. The ALLOWED row — what the enclosing declaration may
+// perform at the hole (`allowed_row_at`) — gates each function through the
+// crown's own subsumption; a reference's row is charged where the stage
+// applies it, so the same gate judges it. Three outcomes per name, each
+// tagged with the ring the name was found in:
 //   admitted  — a node, minted with its Why, into the proof gate;
 //   rejected  — the row refused it; the (name, Reason) pair SURVIVES to
 //               the projection (the rejection teaches);
@@ -237,12 +256,21 @@ fn concat_candidates(a: [EnrichedCandidate], b: [EnrichedCandidate]) -> [Enriche
 //               choose() inside choose, or main() where main calls choose,
 //               is nontermination by construction (silent — a structural
 //               impossibility, not a teaching moment).
-// Calls that take arguments are the recursive-hole general form
-// (Hβ.synth.vocabulary-arg-holes).
-fn enumerate_vocabulary_calls(target_ty, allowed_row, context, rings) with !Mutate = match context {
+// The names that are neither excluded nor outside the rings also make the
+// pool every argument is chosen from, nearest ring first.
+fn enumerate_vocabulary_calls(target_ty, allowed_row, context, rings, face) with !Mutate = match context {
   Context(scope_bindings, _active, enclosing, hole_h) => {
-    let reaching = decls_reaching(enclosing)
-    scope_entries(hole_h) ++ scope_bindings |> fold(([], []), vocabulary_step(target_ty, allowed_row, rings, reaching, ??, ??))
+    let at = {
+      admitted: admitted_text(face, allowed_row),
+      allowed: allowed_row,
+      entry: env_resolve("main"),
+      reaching: decls_reaching(enclosing),
+      rings,
+      target: target_ty,
+    }
+    match scope_entries(hole_h) ++ scope_bindings |> fold(([], [], [], []), vocabulary_step(at, ??, ??)) {
+      (accepted, rejected, plans, pool) => vocabulary_calls(at, accepted, rejected, by_ring(plans), by_ring(pool)),
+    }
   },
 }
 
@@ -344,76 +372,543 @@ fn node_binders(n) with !Mutate = match graph_node_body(n) {
   NExpr(_) | NStmt(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => [],
 }
 
-fn vocabulary_step(target_ty, allowed_row, rings, reaching, acc, entry) with !Mutate = match acc {
-  (accepted, rejected) => match entry {
-    (name, scheme, reason, kind, decl) => match kind {
-      // A value binding is vocabulary exactly as a declared fn is: of
-      // function type it fills a function-typed hole by reference, and of
-      // any other type it fills a hole of that type by reference. A
-      // declaration in none of the rings is in scope through the link alone
-      // and is neither offered nor listed as refused.
-      FnScheme | ValueScheme => match ring_of_decl(rings, decl) {
-        None => (accepted, rejected),
-        Some(ring) => match judgment_ty(scheme) {
-          TFun(params, ret, row) => if len(params) == 0 && heads_may_unify(ret, target_ty) && offered(ring, reaching, decl) {
-            if row_subsumes(row, allowed_row) {
-              // drift-audit: ignore — bounded by the in-scope zero-arg vocabulary, not a loop accumulator
-              (accepted ++ [vocabulary_call_candidate(name, decl, row, allowed_row, ring)], rejected)
-            } else {
-              (
-                accepted,
-                // drift-audit: ignore — bounded by the in-scope zero-arg vocabulary, not a loop accumulator
-                rejected ++ [
-                  (
-                    name,
-                    Inferred("performs {show_effrow(row)} — refused by the target row {show_effrow(allowed_row)}"),
-                    ring
-                  )
-                ]
-              )
-            }
-          } else if fn_heads_may_unify(params, ret, target_ty) && offered(ring, reaching, decl) {
-            // A FUNCTION-typed hole is filled first by a REFERENCE to a
-            // function already in scope. The reference's row is charged
-            // where the stage applies, so the same row gate judges it.
-            if row_subsumes(row, allowed_row) {
-              // drift-audit: ignore — bounded by the in-scope vocabulary of one arity, not a loop accumulator
-              (accepted ++ [vocabulary_ref_candidate(name, decl, row, allowed_row, ring)], rejected)
-            } else {
-              (
-                accepted,
-                // drift-audit: ignore — bounded by the in-scope vocabulary of one arity, not a loop accumulator
-                rejected ++ [
-                  (
-                    name,
-                    Inferred("performs {show_effrow(row)} when applied — refused by the target row {show_effrow(allowed_row)}"),
-                    ring
-                  )
-                ]
-              )
-            }
-          } else {
-            (accepted, rejected)
-          },
-          // A value of any other type fills a hole of its type by reference:
-          // evaluating a reference performs nothing, so the row has nothing
-          // to refuse, and the proof gate judges its type and refinement. A
-          // type name shares the namespace and is never a value.
-          ty @ (
-            TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-            | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
-          ) => if offered(ring, reaching, decl) && holds_a_value(decl) && heads_may_unify(ty, target_ty) {
-            (push(accepted, vocabulary_value_candidate(name, decl, ring)), rejected)
-          } else {
-            (accepted, rejected)
-          },
-        },
-      },
-      ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_) | EffectDeclKind(_, _)
-      | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
-      | HandlerChainKind(_) | PrimitiveKind(_) => (accepted, rejected),
+// One name of the vocabulary at the hole. A value binding is vocabulary
+// exactly as a declared fn is, and a constructor is offered as a call with
+// its arguments; every other kind of name holds no value the hole could take.
+fn vocabulary_step(at, acc, entry) with !Mutate = match entry {
+  (name, scheme, _, kind, decl) => match kind {
+    FnScheme | ValueScheme => vocabulary_offer(at, acc, name, judgment_ty(scheme), decl, false),
+    ConstructorScheme(_, _) => vocabulary_offer(at, acc, name, judgment_ty(scheme), decl, true),
+    EffectOpScheme(_, _, _) | RecordSchemeKind(_) | EffectDeclKind(_, _) | HandlerKind(_, _, _, _, _)
+    | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_) | PrimitiveKind(_) => acc,
+  },
+}
+
+// A name in one of the rings whose references do not reach the hole's
+// declaration joins the pool the arguments are chosen from, and is offered at
+// the hole by what its type can put there (`offer_of`). A declaration in none
+// of the rings is in scope through the link alone and is neither offered nor
+// listed as refused.
+// The program's entry, `main`, is never offered: a call of it runs the whole
+// program again (`at.entry`, the handle `env_resolve` answers for it).
+fn vocabulary_offer(at, acc, name: String, ty, decl, ctor: Bool) with !Mutate = match ring_of_decl(at.rings, decl) {
+  None => acc,
+  Some(ring) => if offered(ring, at.reaching, decl) && !is_entry(at.entry, decl) {
+    let gives = gives_of(ty, decl)
+    match acc {
+      (accepted, rejected, plans, pool) => offer_at_hole(
+        at,
+        (accepted, rejected, plans, push(pool, {ctor, decl, gives, name, ring})),
+        {decl, name, ring},
+        offer_of(gives, at.target, ctor)
+      ),
+    }
+  } else {
+    acc
+  },
+}
+
+fn is_entry(entry, decl) with Pure = match entry {
+  Some(m) => m == decl,
+  None => false,
+}
+
+// What one name puts at the hole. A value fills a hole of its type by
+// reference: evaluating a reference performs nothing, so the row has nothing
+// to refuse, and the proof gate judges its type and refinement. A FUNCTION-
+// typed hole is filled first by a REFERENCE to a function already in scope;
+// the reference's row is charged where the stage applies, so the same row
+// gate judges it. A function with no parameters is offered as its call, and
+// one with parameters becomes a plan whose arguments `vocabulary_calls`
+// chooses. A function the row refuses keeps its Reason among the refusals.
+fn offer_at_hole(at, acc, who, offer) with !Mutate = match acc {
+  (accepted, rejected, plans, pool) => match offer {
+    None => acc,
+    Some(OfferValue) => (push(accepted, vocabulary_value_candidate(who.name, who.decl, who.ring)), rejected, plans, pool),
+    Some(OfferRef(row)) => if row_subsumes(row, at.allowed) {
+      (
+        push(accepted, vocabulary_ref_candidate(who.name, who.decl, row, at.admitted, who.ring)),
+        rejected,
+        plans,
+        pool
+      )
+    } else {
+      (
+        accepted,
+        push(
+          rejected,
+          (
+            who.name,
+            Inferred("performs {show_effrow(row)} when applied — refused by the target row {show_effrow(at.allowed)}"),
+            who.ring
+          )
+        ),
+        plans,
+        pool
+      )
+    },
+    Some(OfferCall(params, supplied, row)) => if len(params) > 0 {
+      (
+        accepted,
+        rejected,
+        push(
+          plans,
+          {
+            admits: row_subsumes(row, at.allowed),
+            decl: who.decl,
+            name: who.name,
+            params,
+            ring: who.ring,
+            row,
+            supplied,
+          }
+        ),
+        pool
+      )
+    } else if row_subsumes(row, at.allowed) {
+      (
+        push(accepted, vocabulary_call_candidate(who.name, who.decl, row, at.admitted, who.ring)),
+        rejected,
+        plans,
+        pool
+      )
+    } else {
+      (accepted, push(rejected, row_refusal(who.name, row, at.allowed, who.ring)), plans, pool)
     },
   },
+}
+
+// A call the row refuses, with its Why.
+fn row_refusal(name: String, row, allowed, ring) = (
+  name,
+  Inferred("performs {show_effrow(row)} — refused by the target row {show_effrow(allowed)}"),
+  ring
+)
+
+// What a name can put at a position: itself as a value, itself as a function
+// by reference, its row charged where it is applied, or its call, with the
+// function's parameters and how many of the first of them the call supplies.
+type Offer = OfferValue | OfferRef(EffRow) | OfferCall([TParam], Int, EffRow)
+
+// What a name's type lets it give, read once for each name: a value of its
+// type, a function with its parameters, return and row, or nothing, for a
+// name that holds no value.
+type Gives = GiveValue(Ty) | GiveFn([TParam], Ty, EffRow) | GiveNothing
+
+fn gives_of(ty, decl) with !Mutate = match ty {
+  TFun(params, ret, row) => GiveFn(params, ret, row),
+  // A type name shares the namespace and is never a value.
+  ty @ (
+    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
+    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
+  ) => if holds_a_value(decl) { GiveValue(ty) } else { GiveNothing },
+}
+
+// What a name can put at the hole, a position of type `want`, read from
+// heads alone (`heads_may_unify`), so no unifiable pair is missed and the
+// unification in the candidate's own fork decides. A value stands by
+// reference. A function stands by reference where a function of its shape is
+// wanted, and otherwise as its call, when its declared return has a head of
+// its own (`ret_has_head`): with no arguments; with its first arguments where
+// the hole wants a function of fewer parameters (`stage_split`), the closure
+// it builds charged as the `Alloc` the judgment charges for one; or with all
+// of them where its return could be wanted. A constructor stands only as a
+// call with all its arguments; its nullary form and its shape with holes are
+// the enumerator's.
+fn offer_of(gives, want, ctor: Bool) with !Mutate = match gives {
+  GiveFn(params, ret, row) => if ctor {
+    if len(params) > 0 && heads_may_unify(ret, want) {
+      Some(OfferCall(params, len(params), row))
+    } else {
+      None
+    }
+  } else if len(params) == 0 && ret_has_head(ret) && heads_may_unify(ret, want) {
+    Some(OfferCall(params, 0, row))
+  } else if fn_heads_may_unify(params, ret, want) {
+    Some(OfferRef(row))
+  } else if len(params) > 0 && ret_has_head(ret) {
+    match stage_split(params, ret, want) {
+      Some(supplied) => Some(OfferCall(params, supplied, union_row(row, alloc_only_row))),
+      None => if heads_may_unify(ret, want) { Some(OfferCall(params, len(params), row)) } else { None },
+    }
+  } else {
+    None
+  },
+  GiveValue(ty) => if heads_may_unify(ty, want) { Some(OfferValue) } else { None },
+  GiveNothing => None,
+}
+
+// How many leading arguments a function of more parameters than a wanted
+// function type supplies to stand as that function, as SYNTAX's Stage Law
+// writes a stage (`frame(buf, rig)` where a function of one parameter is
+// wanted): its last parameters, as many as the wanted ones, and its return
+// agree with the wanted type by head, and at least one argument is supplied.
+fn stage_split(params, ret, want) = match params |> enumerate |> find(stage_at(params, ret, want, ??)) {
+  Some((supplied, _)) => Some(supplied),
+  None => None,
+}
+
+fn stage_at(params, ret, want, indexed) = match indexed {
+  (supplied, _) => supplied > 0 && fn_heads_may_unify(drop(supplied, params), ret, want),
+}
+
+// Whether a declared return has a head of its own: a named type, a list, a
+// tuple, a record, a function, a number, a string or the unit. A bare type
+// variable has none, so a call of `id` or `min` could stand for one of its
+// own arguments at every hole and for every argument.
+fn ret_has_head(ret) with Pure = !type_undecided(ret)
+
+// Calls with their arguments chosen. Each plan is called with every argument
+// it supplies chosen from what the rings offer (`arg_index`), nearest first:
+// a value, a function by reference where the parameter is a function, a call
+// of a function that takes no arguments, or a call whose own arguments are
+// leaves of those kinds. No literal is chosen: a number is the author's
+// decision. The search chooses before it builds: a choice is a description
+// (`ArgChoice`), and only the calls the bounds keep become graph nodes. It is
+// bounded by counts, so it answers the same on every machine
+// (`choices_per_argument`, `calls_per_hole`), and each plan a bound cuts is
+// recorded with its ring and the number of calls the bound left out of it,
+// counted by arithmetic on the numbers of choices (`cut_lines`).
+fn vocabulary_calls(at, accepted, rejected, plans, pool) with !Mutate = {
+  let search = {admitted: at.admitted, allowed: at.allowed, index: arg_index(pool, at.allowed)}
+  let built =
+    plans |> fold({args: [], budget: [], built: 0, calls: [], refused: []}, call_step(search, ??, ??))
+  (
+    concat_candidates(accepted, built.calls),
+    rejected ++ built.refused,
+    {args: built.args, budget: built.budget}
+  )
+}
+
+// At most three candidates for one argument.
+fn choices_per_argument() with Pure = 3
+
+// At most 48 calls built for one hole.
+fn calls_per_hole() with Pure = 48
+
+// A list of the vocabulary's records, nearest ring first: the scope's
+// binders, the hole's own module, the developer's other modules it imports,
+// its other imports, then the prelude, each ring in the order the scope and
+// the environment list it.
+fn by_ring(xs) = [Scope, OwnModule, OwnImport, AuthoredImport, Prelude] |> flat_map(in_ring(xs, ??))
+
+fn in_ring(xs, ring: VocabRing) = xs |> filter(at_ring(ring, ??))
+
+fn at_ring(ring: VocabRing, x) with Pure = ring_is(x.ring, ring)
+
+// One plan's calls: the candidates for each argument it supplies, each one
+// counted and the three nearest kept, and their combinations, until the
+// hole's bound of calls. A plan past that bound is counted and not built. A
+// function the row refuses is listed as refused only where a call of it
+// could be built: one whose arguments nothing in scope gives was never part
+// of the answer.
+fn call_step(search, acc, plan) with !Mutate = {
+  let options = plan.params |> take(plan.supplied) |> map(arg_options(search.index, plan.decl, ??))
+  let all_n = options |> fold(1, times_count)
+  if !plan.admits {
+    {
+      args: acc.args,
+      budget: acc.budget,
+      built: acc.built,
+      calls: acc.calls,
+      refused: if all_n > 0 {
+        push(acc.refused, row_refusal(plan.name, plan.row, search.allowed, plan.ring))
+      } else {
+        acc.refused
+      },
+    }
+  } else {
+    let kept_n = options |> fold(1, times_kept)
+    let room = calls_per_hole() - acc.built
+    let calls = if room > 0 {
+      options |> map(kept_choices(search.index, ??)) |> combinations |> take(room) |> map(call_candidate(search, plan, ??))
+    } else {
+      []
+    }
+    {
+      args: push_cut(acc.args, plan, all_n - kept_n),
+      budget: push_cut(acc.budget, plan, kept_n - len(calls)),
+      built: acc.built + len(calls),
+      calls: concat_candidates(acc.calls, calls),
+      refused: acc.refused,
+    }
+  }
+}
+
+fn times_count(n: Int, options) = capped_product(n, options.n)
+
+fn times_kept(n: Int, options) = capped_product(n, kept_count(options))
+
+// Counts of left-out calls stop at a billion, so a product over many
+// arguments never overflows the word that holds it.
+fn count_cap() with Pure = 1000000000
+
+fn capped_sum(a: Int, b: Int) = if a > count_cap() - b { count_cap() } else { a + b }
+
+fn capped_product(a: Int, b: Int) = if b > 0 && a > count_cap() / b { count_cap() } else { a * b }
+
+// A plan a bound cut, with its ring and how many of its calls the bound left
+// out.
+fn push_cut(cuts: [(String, VocabRing, Int)], plan, left: Int) =
+  if left > 0 { push(cuts, (plan.name, plan.ring, left)) } else { cuts }
+
+// One line for each bound that cut the search in a level the search reached:
+// which bound, the first function it cut, and how many calls it left out.
+fn cut_lines(cut, reached: [VocabRing]) =
+  cut_line(cut.args, reached, "the search takes the three nearest candidates for each argument") ++ cut_line(cut.budget, reached, "the search builds at most 48 calls for one hole")
+
+fn cut_line(cuts: [(String, VocabRing, Int)], reached: [VocabRing], bound: String) = {
+  let hit = cuts |> filter(cut_reached(reached, ??))
+  match hit {
+    [] => [],
+    [(name, _, _), ..._] => [
+      NoteQuestion("· {int_to_str(hit |> fold(0, add_left))} call(s) left out, the first of them a call of {name}: {bound}")
+    ],
+  }
+}
+
+fn cut_reached(reached: [VocabRing], cut: (String, VocabRing, Int)) = match cut {
+  (_, ring, _) => any(ring_is(ring), reached),
+}
+
+fn add_left(n: Int, cut: (String, VocabRing, Int)) with Pure = match cut {
+  (_, _, left) => capped_sum(n, left),
+}
+
+// One argument the search chose: a name in scope by reference, or a call of
+// a function or a constructor with its own arguments chosen. It is minted
+// only when its call is built, so each call holds nodes of its own.
+type ArgChoice = ChosenRef(String, Int) | ChosenCall(String, Int, [ArgChoice])
+
+// How one entry of the argument index stands at a parameter: a value of its
+// type, a function by reference (its parameters and return), the call of a
+// function that takes no arguments, or the call of one that takes some, its
+// own arguments chosen among leaves.
+type ArgKind = ArgValue | ArgRef([TParam], Ty) | ArgLeafCall | ArgInnerCall([TParam])
+
+// What the rings offer an argument, read once for each proposal and grouped
+// by the head of the type each entry gives (a value's type, a function's
+// return, a function by reference its own type), each entry carrying its
+// place in the nearest-ring-first order (`at`). A function the row refuses
+// gives nothing, and a return that is a bare type variable gives no call.
+fn arg_index(pool, allowed) with !Mutate =
+  pool |> enumerate |> flat_map(index_entries(allowed, ??)) |> fold([], grouped)
+
+fn index_entries(allowed, indexed) with !Mutate = match indexed {
+  (i, e) => match e.gives {
+    GiveValue(ty) => [{at: i, decl: e.decl, head: ty, kind: ArgValue, name: e.name}],
+    GiveFn(params, ret, row) => if row_subsumes(row, allowed) { fn_entries(i, e, params, ret, row) } else { [] },
+    GiveNothing => [],
+  },
+}
+
+fn fn_entries(i: Int, e, params, ret, row) with !Mutate = {
+  let by_ref = if e.ctor {
+    []
+  } else {
+    [{at: i, decl: e.decl, head: TFun(params, ret, row), kind: ArgRef(params, ret), name: e.name}]
+  }
+  let called = if !ret_has_head(ret) {
+    []
+  } else if len(params) == 0 {
+    [{at: i, decl: e.decl, head: ret, kind: ArgLeafCall, name: e.name}]
+  } else {
+    [{at: i, decl: e.decl, head: ret, kind: ArgInnerCall(params), name: e.name}]
+  }
+  by_ref ++ called
+}
+
+// An entry joins the first group whose head agrees with its own, or starts
+// one; a type variable's entries keep a group of their own.
+fn grouped(groups, e) = match groups |> fold(([], false), place_in(e, ??, ??)) {
+  (out, placed) => if placed { out } else { push(out, {entries: [e], head: e.head}) },
+}
+
+fn place_in(e, acc, g) = match acc {
+  (out, placed) => if !placed && same_group(g.head, e.head) {
+    (push(out, {entries: push(g.entries, e), head: g.head}), true)
+  } else {
+    (push(out, g), placed)
+  },
+}
+
+fn same_group(a, b) with Pure = type_undecided(a) == type_undecided(b) && heads_may_unify(a, b)
+
+// Whether an entry of a group whose head fits stands at a parameter of type
+// `want`: a parameter that is a bare type variable (`open`) takes values and
+// calls of functions that take no arguments; a function stands by reference
+// only where the parameter is a function; a call with arguments only at an
+// argument of the hole's own call (`inner`). A parameter reads its own
+// head's groups alone.
+fn kind_fits(want, open: Bool, inner: Bool, e) with !Mutate = match e.kind {
+  ArgValue => open || heads_may_unify(e.head, want),
+  ArgRef(params, ret) => !open && fn_heads_may_unify(params, ret, want),
+  ArgLeafCall => open || heads_may_unify(e.head, want),
+  ArgInnerCall(_) => inner && !open && heads_may_unify(e.head, want),
+}
+
+// The candidates for one argument of the hole's own call: the three nearest
+// kept as descriptions, and every one counted, a call with arguments as the
+// number of its own choices.
+// The scan folds over the parameter's groups and builds no list but the
+// three nearest, so a plan past the bound of calls costs a count alone. The
+// function the call is of (`callee`) is never one of its own arguments: a
+// call nested in itself, `minus(x, minus(x, x))`, is a guess the program's
+// names do not suggest.
+fn arg_options(index, callee, p) with !Mutate = {
+  let want = param_ty(p)
+  index |> fold({n: 0, nearest: []}, scan_group(index, callee, want, type_undecided(want), ??, ??))
+}
+
+// The choices an argument keeps, built as descriptions only for a plan the
+// bound of calls still has room for, and how many it keeps, counted.
+fn kept_choices(index, options) with !Mutate =
+  options.nearest |> flat_map(choices_of(index, ??)) |> take(choices_per_argument())
+
+fn kept_count(options) = min(choices_per_argument(), options.nearest |> fold(0, add_choices))
+
+fn add_choices(total: Int, ce) = match ce {
+  (_, n) => capped_sum(total, n),
+}
+
+fn scan_group(index, callee, want, open: Bool, acc, g) with !Mutate = if heads_may_unify(g.head, want) {
+  g.entries |> fold(acc, scan_entry(index, callee, want, open, ??, ??))
+} else {
+  acc
+}
+
+fn scan_entry(index, callee, want, open: Bool, acc, e) with !Mutate = if e.decl != callee && kind_fits(want, open, true, e) {
+  let n = choice_count(index, e)
+  if n > 0 { {n: capped_sum(acc.n, n), nearest: nearer(acc.nearest, (e, n))} } else { acc }
+} else {
+  acc
+}
+
+// The entry joins the three nearest only when it is nearer than the last.
+fn nearer(kept, ce) = if len(kept) < choices_per_argument() || ring_place_at(ce) < ring_place_at(last(kept)) {
+  keep_nearest(kept, ce)
+} else {
+  kept
+}
+
+// How many leaves fit a parameter, counted over its groups without a list.
+fn leaf_count(index, p) with !Mutate = {
+  let want = param_ty(p)
+  index |> fold(0, count_group(want, type_undecided(want), ??, ??))
+}
+
+fn count_group(want, open: Bool, n: Int, g) with !Mutate = if heads_may_unify(g.head, want) {
+  g.entries |> fold(n, count_entry(want, open, ??, ??))
+} else {
+  n
+}
+
+fn count_entry(want, open: Bool, n: Int, e) with !Mutate =
+  if kind_fits(want, open, false, e) { n + 1 } else { n }
+
+// How many choices an entry gives a parameter: one, or for a call with
+// arguments the product of its arguments' leaves, three at most each.
+fn choice_count(index, ce) with !Mutate = match ce.kind {
+  ArgInnerCall(params) => params |> fold(1, times_leaves(index, ??, ??)),
+  ArgValue => 1,
+  ArgRef(_, _) => 1,
+  ArgLeafCall => 1,
+}
+
+fn times_leaves(index, n: Int, p) with !Mutate =
+  capped_product(n, min(choices_per_argument(), leaf_count(index, p)))
+
+// The three nearest entries that give a choice, by their place in the ring
+// order.
+fn keep_nearest(kept, ce) = take(choices_per_argument(), insert_by_place(kept, ce))
+
+fn insert_by_place(sorted, ce) = match sorted {
+  [] => [ce],
+  [h, ...rest] => if ring_place_at(ce) < ring_place_at(h) { [ce] ++ sorted } else { [h] ++ insert_by_place(rest, ce) },
+}
+
+fn ring_place_at(ce) = match ce {
+  (e, _) => e.at,
+}
+
+// The choices one entry gives, as descriptions: itself by reference, the
+// call of a function with no arguments, or the calls of one with some, each
+// argument chosen among the three nearest leaves.
+fn choices_of(index, ce) with !Mutate = match ce {
+  (e, _) => match e.kind {
+    ArgValue | ArgRef(_, _) => [ChosenRef(e.name, e.decl)],
+    ArgLeafCall => [ChosenCall(e.name, e.decl, [])],
+    ArgInnerCall(params) => params |> map(leaf_choices(index, ??)) |> combinations |> map(chosen_call(e.name, e.decl, ??)),
+  },
+}
+
+fn leaf_choices(index, p) with !Mutate = {
+  let want = param_ty(p)
+  index |> fold([], leaf_group(want, type_undecided(want), ??, ??)) |> flat_map(choices_of(index, ??))
+}
+
+fn leaf_group(want, open: Bool, kept, g) with !Mutate = if heads_may_unify(g.head, want) {
+  g.entries |> fold(kept, leaf_entry(want, open, ??, ??))
+} else {
+  kept
+}
+
+fn leaf_entry(want, open: Bool, kept, e) with !Mutate =
+  if kind_fits(want, open, false, e) { nearer(kept, (e, 1)) } else { kept }
+
+fn chosen_call(name: String, decl, args: [ArgChoice]) = ChosenCall(name, decl, args)
+
+// Every way to pick one candidate for each argument, the first argument's
+// candidates varying slowest, so the nearest come first.
+fn combinations(options: [[ArgChoice]]) = options |> fold([[]], extended_by)
+
+fn extended_by(combos: [[ArgChoice]], choices: [ArgChoice]) =
+  combos |> flat_map(extended_with(choices, ??))
+
+fn extended_with(choices: [ArgChoice], prefix: [ArgChoice]) = choices |> map(appended(prefix, ??))
+
+fn appended(prefix: [ArgChoice], choice: ArgChoice) = prefix ++ [choice]
+
+// A call the search built, linked to the declaration it calls, its arguments
+// minted for it alone.
+fn call_candidate(search, plan, args: [ArgChoice]) with !Mutate = EnrichedCandidate({
+  node: synth_node(CallExpr(linked_ref(plan.name, plan.decl), map(chosen_node, args))),
+  origin: ProposerVocabulary(plan.ring),
+  reason: call_reason(plan.name, plan.supplied, plan.params, plan.row, search.admitted),
+  writes: [],
+})
+
+fn call_reason(name: String, supplied, params, row, admitted: String) with !Mutate = if supplied < len(params) {
+  Inferred("{name} given its first {int_to_str(supplied)} argument(s) from the scope, a stage of the hole's shape — row {show_effrow(row)} {admitted}")
+} else {
+  Inferred("an in-scope call of {name} with its arguments from the scope — row {show_effrow(row)} {admitted}")
+}
+
+// How a reason names the row the hole admits: the clause the declaration
+// states, or, where it states none, that it states none.
+fn admitted_text(face, allowed) with !Mutate = if states_no_row(allowed) {
+  match face {
+    Some(f) => "admitted, since {f.name} states no row",
+    None => "admitted by {show_effrow(allowed)}",
+  }
+} else {
+  "admitted by {show_effrow(allowed)}"
+}
+
+// Whether the admitted row is any row: all but nothing (`allowed_row_at`),
+// with what a `~>` absorbs.
+fn states_no_row(allowed) with !Mutate = match resolve_row(allowed) {
+  EfRow(_, absent, tail) => len(absent) == 0 && tail_is_all(tail),
+}
+
+fn tail_is_all(tail) with Pure = match tail {
+  EtAll => true,
+  EtClosed | EtOpen(_) => false,
+}
+
+fn chosen_node(choice) with !Mutate = match choice {
+  ChosenRef(name, decl) => linked_ref(name, decl),
+  ChosenCall(name, decl, args) => synth_node(CallExpr(linked_ref(name, decl), map(chosen_node, args))),
 }
 
 // Whether a declaration may be offered at all: only when its references do
@@ -423,7 +918,7 @@ fn vocabulary_step(target_ty, allowed_row, rings, reaching, acc, entry) with !Mu
 // for the nested function itself (`ref_holder`).
 fn offered(ring, reaching, decl) with !Mutate = match ring {
   Scope => !is_some(wmap_get(reaching, decl)),
-  OwnModule | AuthoredImport | Prelude => !reaches_hole(reaching, decl),
+  OwnModule | OwnImport | AuthoredImport | Prelude => !reaches_hole(reaching, decl),
 }
 
 // Whether a declaration binds a value: a parameter's or a let's binder is the
@@ -496,17 +991,32 @@ fn reaches_hole(reaching, decl) with !Mutate = match enclosing_decl(decl) {
 // only because the link flattens every module into one env — tied with it,
 // and the hole could never fill. The levels end at the prelude: what the
 // link carries past them is never searched.
-fn search_outward(vocab, row_rejected, hole_h, cand_start) =
-  [[Scope, OwnModule], [AuthoredImport], [Prelude]] |> fold(([], []), search_level(vocab, row_rejected, hole_h, cand_start))
+//
+// The first level is what the developer wrote: the scope, the hole's own
+// module and the modules of its own layer it imports. The answer also says
+// which rings the search reached, so a bound that cut a level it never
+// judged says nothing.
+fn search_outward(vocab, row_rejected, hole_h, cand_start, target_ty) =
+  search_levels(target_ty) |> fold(([], [], []), search_level(vocab, row_rejected, hole_h, cand_start))
 
-fn search_level(vocab, row_rejected, hole_h, cand_start, acc, level) = match acc {
-  (found, refused) => if len(found) > 0 {
+// The levels the search reads, nearest first. Where the hole's type is still
+// an unbound variable every function's return could stand there, so nothing
+// guides a farther search, and only what the developer wrote is read.
+fn search_levels(target_ty) = if type_undecided(target_ty) {
+  [[Scope, OwnModule, OwnImport]]
+} else {
+  [[Scope, OwnModule, OwnImport], [AuthoredImport], [Prelude]]
+}
+
+fn search_level(vocab, row_rejected, hole_h, cand_start, acc, level: [VocabRing]) = match acc {
+  (found, refused, reached) => if len(found) > 0 {
     acc
   } else {
     match verify_each_enriched(vocab |> filter(found_in(level)), hole_h, cand_start) {
       (verified, cell_refused) => (
         verified,
-        refused ++ (row_rejected |> filter(refused_in(level)) |> map(refusal_words)) ++ cell_refused
+        refused ++ (row_rejected |> filter(refused_in(level)) |> map(refusal_words)) ++ cell_refused,
+        reached ++ level
       ),
     }
   },
@@ -545,6 +1055,8 @@ fn ring_of_decl(rings, decl) = {
     Some(Scope)
   } else if dm == rings.home {
     Some(OwnModule)
+  } else if handles_contain(rings.own, dm) {
+    Some(OwnImport)
   } else if handles_contain(rings.imported, dm) {
     Some(AuthoredImport)
   } else if rings.prelude == Some(dm) {
@@ -561,13 +1073,25 @@ fn in_scope_ring(top, decl) with !Mutate = match top {
   Some(t) => t != decl && enclosing_decl(decl) == Some(t),
 }
 
-// The hole's module, the modules its import edges reach, the link's prelude
-// and the top-level declaration that holds the hole, read once per proposal
-// and compared by handle.
+// The hole's module, the modules its import edges reach, split by whether a
+// module's layer is the hole's module's (the developer's own code) or not,
+// the link's prelude and the top-level declaration that holds the hole, read
+// once per proposal and compared by handle.
 fn vocabulary_rings(hole_h) = {
   let home = graph_module_of(hole_h)
-  {home, imported: module_of(home).imports, prelude: link_prelude(), top: enclosing_decl(hole_h)}
+  let m = module_of(home)
+  {
+    home,
+    imported: m.imports |> filter(layer_differs(m.layer, ??)),
+    own: m.imports |> filter(layer_is(m.layer, ??)),
+    prelude: link_prelude(),
+    top: enclosing_decl(hole_h),
+  }
 }
+
+fn layer_is(layer: Layer, mh) with !Mutate = module_of(mh).layer == layer
+
+fn layer_differs(layer: Layer, mh) with !Mutate = !layer_is(layer, mh)
 
 // Answers whether two types COULD unify, from their head constructors alone —
 // the sound index that keeps the vocabulary from judging the whole prelude at
@@ -597,8 +1121,10 @@ fn heads_may_unify(a, b) with Pure = match a {
     TVar(_) => true,
     TAlias(_, inner) => heads_may_unify(a, inner),
     TRefined(inner, _) => heads_may_unify(a, inner),
+    // The heads agree when either side's arm says so: a closed record and a
+    // constructor around a record each answer for the open record they meet.
     TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => same_head(a, b),
+    | TRecord(_) | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => same_head(a, b) || same_head(b, a),
   },
 }
 
@@ -609,11 +1135,14 @@ fn same_head(a, b) with Pure = match a {
     | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
     | TAlias(_, _) | TValue(_) => false,
   },
+  // A constructor around a record unifies where an open record is asked: a
+  // field read's receiver takes a value of such a type (measured on pin 683,
+  // `get(Bound({ceiling: 3, label: "x"}))` with `fn get(r) = r.ceiling`).
   TName(an, _) => match b {
     TName(bn, _) => an == bn,
+    TRecordOpen(_, _) => true,
     TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => false,
+    | TRecord(_) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
   TFun(_, _, _) => match b {
     TFun(_, _, _) => true,
@@ -626,11 +1155,13 @@ fn same_head(a, b) with Pure = match a {
     | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
     | TAlias(_, _) | TValue(_) => false,
   },
+  // A closed record and an open one unify when their fields agree, so their
+  // heads agree.
   TRecord(_) => match b {
     TRecord(_) => true,
+    TRecordOpen(_, _) => true,
     TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => false,
+    | TName(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
   TInt | TFloat | TUnit | TByte | TAddr | TVar(_) | TRecordOpen(_, _) | TRefined(_, _)
   | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => same_ground(a, b),
@@ -648,17 +1179,17 @@ fn same_head(a, b) with Pure = match a {
 // every other expression in the language — by unifying the candidate's own
 // cell with the hole's, inside the segment, with rollback. The proof
 // becomes the dispatch.
-fn vocabulary_call_candidate(name, decl, row, allowed_row, ring) with !Mutate = EnrichedCandidate({
+fn vocabulary_call_candidate(name, decl, row, admitted: String, ring) with !Mutate = EnrichedCandidate({
   node: synth_node(CallExpr(linked_ref(name, decl), [])),
   origin: ProposerVocabulary(ring),
-  reason: Inferred("an in-scope call {name}() — row {show_effrow(row)} admitted by {show_effrow(allowed_row)}"),
+  reason: Inferred("an in-scope call {name}() — row {show_effrow(row)} {admitted}"),
   writes: [],
 })
 
-fn vocabulary_ref_candidate(name, decl, row, allowed_row, ring) with !Mutate = EnrichedCandidate({
+fn vocabulary_ref_candidate(name, decl, row, admitted: String, ring) with !Mutate = EnrichedCandidate({
   node: linked_ref(name, decl),
   origin: ProposerVocabulary(ring),
-  reason: Inferred("the in-scope function {name} — row {show_effrow(row)} admitted by {show_effrow(allowed_row)}"),
+  reason: Inferred("the in-scope function {name} — row {show_effrow(row)} {admitted}"),
   writes: [],
 })
 
@@ -757,11 +1288,68 @@ fn candidate_reference(c) with !Mutate = match c {
 // A candidate's place in the order: a name the arms beside the hole use
 // comes before every name they do not, however often that one is used
 // nearby, since the hole's own arm most likely means what its neighbours
-// compute; among names alike in that, the proximity score decides.
-fn rank_key(c, hole_h, reach, arms) with !Mutate =
-  {beside: used_beside(c, arms), score: rank_of(c, hole_h, reach)}
+// compute. Each key after it decides only where the keys before it tie. A
+// candidate made from the program's names comes before one the enumerator
+// made from the hole's type alone (a literal, a shape), since that one is a
+// value the author has not written. Among the program's: a value in scope
+// comes before a call or a construction; the candidate with fewer nodes
+// comes first, so `time()` precedes `note_hz(n)`; the nearer ring comes
+// first, so the hole's own module precedes a module it imports. The
+// proximity score decides last, and it alone orders the enumerator's.
+fn rank_key(c, hole_h, reach, arms) with !Mutate = if from_names(c) {
+  {
+    beside: used_beside(c, arms),
+    named: true,
+    nodes: len(nodes_under(candidate_node(c))),
+    ring: ring_place(c),
+    score: rank_of(c, hole_h, reach),
+    value: value_node(candidate_node(c)),
+  }
+} else {
+  {
+    beside: used_beside(c, arms),
+    named: false,
+    nodes: 0,
+    ring: 0,
+    score: rank_of(c, hole_h, reach),
+    value: false,
+  }
+}
 
-fn ranks_above(a, b) with Pure = a.beside && !b.beside || a.beside == b.beside && a.score > b.score
+// Whether a candidate was made from the program's names, and not by the
+// enumerator from the hole's type alone.
+fn from_names(c) with Pure = match c {
+  EnrichedCandidate(cr) => match cr.origin {
+    ProposerVocabulary(_) => true,
+    ProposerEnumerative => false,
+  },
+}
+
+fn ranks_above(a, b) with Pure =
+  a.beside && !b.beside || a.beside == b.beside && (a.named && !b.named || a.named == b.named && (a.value && !b.value || a.value == b.value && (a.nodes < b.nodes || a.nodes == b.nodes && (a.ring < b.ring || a.ring == b.ring && a.score > b.score))))
+
+// Whether a candidate is a value in scope by reference.
+fn value_node(h) with !Mutate = match expr_at(h) {
+  Some(VarRef(_)) => true,
+  Some(_) | None => false,
+}
+
+// A candidate's ring as its place in the nearest-first order; the shapes the
+// enumerator builds come after every ring.
+fn ring_place(c) with Pure = match c {
+  EnrichedCandidate(cr) => match cr.origin {
+    ProposerVocabulary(r) => ring_order(r),
+    ProposerEnumerative => 5,
+  },
+}
+
+fn ring_order(r: VocabRing) with Pure = match r {
+  Scope => 0,
+  OwnModule => 1,
+  OwnImport => 2,
+  AuthoredImport => 3,
+  Prelude => 4,
+}
 
 // Whether one of the candidate's uses stands in an arm beside the hole's,
 // read along the uses' own edges (`decl_ref_handles`).
@@ -874,8 +1462,8 @@ fn hole_demand(hole_h) = match graph_claims_of(hole_h) {
 
 // rank_sort — survivors ordered by rank, highest first: each candidate's
 // rank projected once at entry, the insertion build keyed on the pair
-// (the survivor set is small by construction — the in-scope zero-arg
-// vocabulary plus the shape enumerators). The ORDER is the only thing
+// (the survivor set is small by construction — the vocabulary of one level,
+// its calls bounded by `calls_per_hole`, plus the shape enumerators). The ORDER is the only thing
 // rank decides; a constraint-tie still teaches (the render's collapse
 // line is unchanged — rank is a prior, never a guess). The hole's module
 // reach and the arms around it are read once here, for every candidate the
@@ -1033,12 +1621,6 @@ fn enumerate_string_literals(context) = [lit_candidate(LVString(""))]
 
 fn one_unit_candidate(context) =
   [seed_candidate(synthesize_unit_literal_node(), Inferred("the unit type's one inhabitant"))]
-
-// A `??` where nothing binds the position yet: the shape narrows, and the
-// next proposal is made inside it.
-fn one_hole_candidate(context) = [
-  seed_candidate(synth_hole_node(), Inferred("a nested ?? — the shape narrows, the fill recurses"))
-]
 
 fn one_continuation_candidate(context) =
   [seed_candidate(synthesize_resume_node(), Inferred("the continuation's own resume(...)"))]
@@ -1214,6 +1796,15 @@ fn with_writes(candidate, writes) = match candidate {
 fn named_refusals(candidates, verdicts) =
   candidates |> enumerate |> fold([], keep_named_refusal(verdicts))
 
+fn survivor_head(c) = match candidate_head_name(candidate_node(c)) {
+  Some(name) => [name],
+  None => [],
+}
+
+fn unanswered_by(proven: [String], refusal) = match refusal {
+  (name, _) => !any(text_is(name, ??), proven),
+}
+
 fn keep_named_refusal(verdicts, acc, indexed) = match indexed {
   (i, cand) => match verdicts[i] {
     SegmentVerdict(v) => if v.proven {
@@ -1287,8 +1878,13 @@ fn candidate_proven(node, hole_h, reason) = {
 // extraction-optimal, never merely proven.
 fn verify_each_enriched(candidates, hole_h, cand_start) = {
   let verdicts = segment_verify(candidates, hole_h, cand_start)
-  let refusals = named_refusals(candidates, verdicts)
   let survivors = keep_survivors(candidates, verdicts)
+  // A refused call is listed once, and only when no call of the same function
+  // proved: the search chose its arguments, and one proven call answers for
+  // it.
+  let proven = survivors |> flat_map(survivor_head)
+  let refusals =
+    named_refusals(candidates, verdicts) |> filter(unanswered_by(proven, ??)) |> fold([], once_per_name)
   // The form half — only over the range this propose minted (it keeps a
   // cursor-position fan from re-saturating the whole session graph).
   saturate_range(cand_start, graph_next())
@@ -1365,30 +1961,197 @@ fn extract_optimal(candidate) = match candidate {
 //    in the candidate record — the node's own GNode reason is only its
 //    mint-span record — so dropping the pair dropped the Why from every
 //    rendered survivor.
-// REFERENCE BEFORE MINT (SYNTAX §«Function literals»): at a function-typed
-// hole the empty lambda skeleton is the medium saying "write one", and it is
-// offered only when no function already in scope is proven there. It used to
-// stand beside every reference, so `5 |> ??` with one fitting function in
-// scope could never fill — the skeleton always tied with it.
-fn reference_before_mint(survivors) = if any(is_reference_candidate, survivors) {
-  filter(is_not_lambda_candidate, survivors)
+// THE PROGRAM'S VALUES BEFORE HOLES: a candidate that still holds a hole (a
+// lambda skeleton, or a constructor, a record, a list or a tuple with `??` in
+// it) and the unit literal `()` are dropped when a candidate built from the
+// program's values proves (`from_program`). The skeleton is the medium saying
+// "write one" (SYNTAX §«Function literals»), a shape with `??` in it asks the
+// author to finish it, and `()` at a hole of unit type discards what a call
+// made for its effect did. A bare shape (`[]`, `None`) and a literal drop
+// nothing, so `[]` against `[??]` stays a question about shape. The skeleton
+// used to stand beside every reference, so `5 |> ??` with one fitting
+// function in scope could never fill.
+fn program_values_first(survivors) = if any(built_from_program, survivors) {
+  filter(stands_beside_program, survivors)
 } else {
   survivors
 }
 
-fn is_reference_candidate(c) = match c {
-  EnrichedCandidate(cr) => match expr_at(cr.node) {
-    Some(VarRef(_)) => true,
-    Some(_) | None => false,
+fn built_from_program(c) with !Mutate = from_program(candidate_node(c))
+
+// Whether an expression is built from the program's values: a value or a
+// function in scope by reference, or a call or a construction whose every
+// argument is one. A constructor with no fields is a bare shape.
+fn from_program(h) with !Mutate = match expr_at(h) {
+  Some(VarRef(_)) => !is_some(nullary_ctor_name(h)),
+  Some(CallExpr(_, args)) => all(from_program, args),
+  Some(_) | None => false,
+}
+
+// A candidate stands beside one built from the program's values unless it is
+// `()` or holds a hole: a node under it that is no expression is a `??`, or
+// a lambda skeleton's parameter around the `??` that is its body.
+fn stands_beside_program(c) with !Mutate = {
+  let h = candidate_node(c)
+  all(is_expression, nodes_under(h)) && !is_unit_literal(h)
+}
+
+fn is_expression(h) with !Mutate = is_some(expr_at(h))
+
+fn is_unit_literal(h) with !Mutate = match expr_at(h) {
+  Some(LitUnit) => true,
+  Some(_) | None => false,
+}
+
+// What a candidate performs, and what it adds to the declaration.
+//
+// A candidate performs what the declarations its references were minted
+// linked to say: a call its function's row and its arguments', a function
+// given its first arguments the `Alloc` of the closure it builds too, a
+// construction the `Alloc` the judgment charges for building one
+// (`alloc_only_row`), and a reference to a function its row, charged where
+// the stage applies it. A value, a literal, a hole and a lambda skeleton
+// perform nothing. Every candidate, built or enumerated, is judged by this
+// row against the row the hole admits.
+fn candidate_performs(h) with !Mutate = match expr_at(h) {
+  Some(CallExpr(callee, args)) => args |> fold(call_row(callee, len(args)), performs_too),
+  Some(VarRef(_)) => reference_row(h),
+  Some(MakeListExpr(_)) | Some(MakeTupleExpr(_)) | Some(MakeRecordExpr(_)) => alloc_only_row,
+  Some(_) | None => mk_ef_pure(),
+}
+
+fn performs_too(row: EffRow, h) with !Mutate = union_row(row, candidate_performs(h))
+
+fn call_row(callee, n: Int) with !Mutate = match published_ty(callee) {
+  Some(TFun(params, _, row)) => if n < len(params) { union_row(row, alloc_only_row) } else { row },
+  Some(_) | None => mk_ef_pure(),
+}
+
+fn reference_row(h) with !Mutate = match published_ty(h) {
+  Some(TFun(_, _, row)) => row,
+  Some(_) | None => mk_ef_pure(),
+}
+
+// The type a reference's declaration publishes, read along the edge the
+// reference was minted with.
+fn published_ty(r) with !Mutate = match graph_ref_decl(r) {
+  Some(d) => match graph_published(d) {
+    Some((scheme, _, _)) => Some(judgment_ty(scheme)),
+    None => None,
+  },
+  None => None,
+}
+
+// The candidates the row the hole admits allows, and a refusal for each named
+// one it does not, before any is judged.
+fn row_admitted(allowed, cands) with !Mutate = cands |> fold(([], []), row_step(allowed, ??, ??))
+
+fn row_step(allowed, acc, c) with !Mutate = match acc {
+  (kept, refused) => {
+    let row = candidate_performs(candidate_node(c))
+    if row_subsumes(row, allowed) {
+      (push(kept, c), refused)
+    } else {
+      match candidate_head_name(candidate_node(c)) {
+        Some(name) => (
+          kept,
+          push(
+            refused,
+            (name, Inferred("performs {show_effrow(row)} — refused by the target row {show_effrow(allowed)}"))
+          )
+        ),
+        None => (kept, refused),
+      }
+    }
   },
 }
 
-fn is_not_lambda_candidate(c) = match c {
-  EnrichedCandidate(cr) => match graph_node_body(cr.node) {
-    NExpr(LambdaExpr(_, _)) => false,
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => true,
+// The declaration that holds the hole, by its name, with the row inferred
+// for it, read off its face: nothing at a position no function holds.
+fn declaration_face(context) with !Mutate = match context {
+  Context(_, _, Some(d), _) => match stmt_at(d) {
+    Some(FnStmt(name, _, _, _, _)) => match graph_published(d) {
+      Some((scheme, _, _)) => Some({name, row: extract_row(judgment_ty(scheme))}),
+      None => None,
+    },
+    Some(_) | None => None,
   },
+  Context(_, _, None, _) => None,
+}
+
+// A survivor, with the effects it adds to the declaration's inferred row said
+// at the end of its line: the effects its row holds that neither that row
+// nor the row the hole admits names (an effect a `~>` around the hole absorbs
+// is named there, so it adds nothing).
+fn with_adds(face, allowed, c) with !Mutate = match face {
+  None => (c, []),
+  Some(f) => match added_names(candidate_performs(candidate_node(c)), f.row, allowed) {
+    [] => (c, []),
+    found => match map(bare_effect, found) {
+      adds => (said_adds(c, "— adds {show_effrow(mk_ef_closed(adds))} to {f.name}'s row"), adds),
+    },
+  },
+}
+
+fn added_names(row, inferred, allowed) = match row {
+  EfRow(p, _, _) => match inferred {
+    EfRow(pi, _, _) => match allowed {
+      EfRow(pa, _, _) => name_set_diff(name_set_diff(p, pi), pa),
+    },
+  },
+}
+
+fn said_adds(c, adds: String) = match c {
+  EnrichedCandidate(cr) => EnrichedCandidate({node: cr.node, origin: cr.origin, reason: reason_adds(cr.reason, adds), writes: cr.writes}),
+}
+
+fn reason_adds(r, adds: String) with !Mutate = match r {
+  Inferred(msg) => Inferred("{msg} {adds}"),
+  Declared(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
+  | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
+  | StateBinding(_, _) => Inferred("{show_reason(r)} {adds}"),
+}
+
+fn marked_candidate(m) with Pure = match m {
+  (c, _) => c,
+}
+
+// The line that ends an answer whose survivors add effects to the
+// declaration's row: the clause that would keep them out.
+fn keep_out_line(face, marked) with !Mutate = match face {
+  None => [],
+  Some(f) => match marked |> fold([], union_adds) {
+    [] => [],
+    adds => [
+      NoteQuestion("· to keep {f.name}'s row as it is, write `with {show_effrow(mk_ef_neg(adds))}` on {f.name}")
+    ],
+  },
+}
+
+// An effect named without an instance that is still a type variable: the
+// clause `with !Iterate` is accepted where `!Iterate(a, b)` names variables
+// no declaration binds (measured on pin 685 with `mentl check`).
+fn bare_effect(n) with !Mutate = if name_holds_var(n) { effect_head(n) } else { n }
+
+fn effect_head(n) = match n {
+  EParameterized(id, _) => ENamed(id),
+  ENamed(_) | EPure => n,
+}
+
+fn union_adds(acc, m) = match m {
+  (_, adds) => name_set_union(acc, adds),
+}
+
+// A refusal is listed once for each name: the first Why stands.
+fn once_per_name(acc, refusal) = match refusal {
+  (name, _) => if any(refusal_named(name, ??), acc) { acc } else { push(acc, refusal) },
+}
+
+fn refusal_named(name: String, refusal) with Pure = match refusal {
+  (n, _) => n == name,
 }
 
 fn map_to_proposals(enriched) = map({ EnrichedCandidate(c) => (c.node, c.reason) }, enriched)
@@ -1401,11 +2164,23 @@ fn map_to_proposals(enriched) = map({ EnrichedCandidate(c) => (c.node, c.reason)
 // was unsure and withheld it exactly when the developer was most likely to
 // take the fill on faith. `VFill` holds the Reason because the constructor
 // admits no other shape.
+//
+// A hole whose type is still an unbound variable is never filled: the one
+// candidate that proves there is named, and the answer says that the program
+// does not decide the position's type.
 fn verdict_of(survivors, target_ty, context) = match distinct_by_canon(survivors, []) {
   [] => VNone,
-  [only] => VFill(candidate_node(only), candidate_reason(only)),
+  [only] => if type_undecided(target_ty) {
+    VAsk(DivTypeOpen, map_to_proposals([only]))
+  } else {
+    VFill(candidate_node(only), candidate_reason(only))
+  },
   distinct => VAsk(divergence_of(distinct, target_ty, context), map_to_proposals(distinct)),
 }
+
+// Whether a type is still an unbound variable: only a variable's head could
+// unify with both an Int and the unit.
+fn type_undecided(ty) with Pure = heads_may_unify(ty, TInt) && heads_may_unify(ty, TUnit)
 
 // SAME DENOTATION BY CANONICAL ROOT (C5): two survivors the e-graph has
 // joined are one meaning in two forms, and a form tie is free (PLAN §5's

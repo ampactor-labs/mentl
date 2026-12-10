@@ -827,7 +827,10 @@ fn query_fact(h, kind, pspan, v) = {
 // (`served_at`).
 fn propose_fact(h, propose, target: String) = match propose {
   Proposal(pr) => {
-    let refusals = map(refusal_note, pr.rejected)
+    // The proposal's closing notes stand last among the refusals: where a
+    // bound cut the search, and the clause that keeps out what the survivors
+    // add. The proposer makes them as notes, so they join as they are.
+    let refusals = map(refusal_note, pr.rejected) ++ pr.closing
     let served = match served_at(h) {
       Some((en, s)) => [NoteHandler(show_served(en, s, target))],
       None => [],
@@ -841,16 +844,23 @@ fn propose_fact(h, propose, target: String) = match propose {
         APropose(SkFill(render_candidate_source(survivor), show_reason(reason))),
         refusals ++ served
       ),
-      VAsk(divergence, survivors) => {
-        let members = if len(survivors) <= 3 { map(member_note, survivors) } else { [] }
-        RingFact(
-          APropose(SkAsk(len(survivors))),
-          members ++ [NoteQuestion(show_divergence(divergence))] ++ refusals ++ served
-        )
-      },
+      VAsk(divergence, survivors) => RingFact(
+        APropose(SkAsk(len(survivors))),
+        map(member_note, first_five(survivors)) ++ more_note(len(survivors)) ++ [NoteQuestion(show_divergence(divergence))] ++ refusals ++ served
+      ),
     }
   },
 }
+
+// A tie names its first five members, in the order the proposer ranked them,
+// and says how many more proved, so a call the proposer built is shown beside
+// the values the question names.
+fn first_five(survivors) = match survivors {
+  [a, b, c, d, e, _, ..._] => [a, b, c, d, e],
+  few => few,
+}
+
+fn more_note(n: Int) = if n > 5 { [NoteMember("… and {int_to_str(n - 5)} more")] } else { [] }
 
 // A name the medium considered and would not offer, with its Why.
 fn refusal_note(rejected) = match rejected {
@@ -947,7 +957,13 @@ fn aspect_text(a) = match a {
 
 fn socket_text(sk) = match sk {
   SkFill(src, why) => "{src}  — {why}",
-  SkAsk(n) => "{int_to_str(n)} proven survivors — a tie:",
+  // A question with one candidate is asked only where the program does not
+  // decide the position's type: the proposer fills a decided one.
+  SkAsk(n) => if n == 1 {
+    "1 proven candidate, and the program does not decide this position's type"
+  } else {
+    "{int_to_str(n)} proven survivors — a tie:"
+  },
   SkNone => "no candidate proved at this hole",
   SkSilent => "",
 }

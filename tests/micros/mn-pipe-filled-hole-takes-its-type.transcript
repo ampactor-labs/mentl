@@ -1,7 +1,12 @@
 $ mentl tests/micros/mn-pipe-filled-hole-takes-its-type.mn:9:38
 ! infer: W_CommentRefUnresolved Warning: comment on `minus` references `x`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/micros/mn-pipe-filled-hole-takes-its-type:1:1-1:14
   Query: ?? : Int
-  Propose: 4 proven survivors — a tie:
+  Propose: 5 proven survivors — a tie:
+    x  — inferred from the value x, bound at line 9, in scope at the hole
+    minus(x, x)  — inferred from an in-scope call of minus with its arguments from the scope — row Pure admitted, since seven states no row
+    0  — inferred from the type's integer inhabitants
+    1  — inferred from the type's integer inhabitants
+    -1  — inferred from the type's integer inhabitants
     the survivors are values in scope here — x — or a literal, 0 or 1 or -1: which one does this position mean?
   Topology: stage 1 of 1 of the |> at tests/micros/mn-pipe-filled-hole-takes-its-type:9:27
   Effects: Pure

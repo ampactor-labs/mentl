@@ -1,4 +1,4 @@
-// propose 8:47: ask value 7 or 0 or 1 or -1
+// propose 8:47: ask shape
 type Pos = Int where 0 < self
 
 fn scaled(x) -> Pos = x * 3

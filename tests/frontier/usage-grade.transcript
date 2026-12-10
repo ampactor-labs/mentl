@@ -10,9 +10,9 @@ $ mentl query tests/frontier/mn-usage-grade.mn variants Option
     Some/1
 $ mentl query tests/frontier/mn-usage-grade.mn modules
   → 6 module(s) in the link
-    lists
-    memory
-    prelude
-    strings
-    tests/frontier/mn-usage-grade
-    threading
+    lists  library
+    memory  library
+    prelude  library
+    strings  library
+    tests/frontier/mn-usage-grade  user
+    threading  library

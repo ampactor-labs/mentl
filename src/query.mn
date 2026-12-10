@@ -563,8 +563,10 @@ fn query_answer(q) = match q {
   // A module SET, rendered in the order of its names: the cells arrive in
   // mint order, which a resident session's re-judged modules leave
   // behind the ones it kept, so the order had been the history of the
-  // session rather than a fact about the program.
-  QModules => QRModules(module_paths() |> sort),
+  // session rather than a fact about the program. Each module's layer stands
+  // beside its name: the root that found it, the user's own folder, the
+  // library or the compiler (`Layer`).
+  QModules => QRModules(link_modules() |> map(module_line) |> sort),
   QImports => QRImports(import_report(module_cells())),
   QUnreferenced => QRUnreferenced(unreferenced_report(module_cells())),
   QUnreachable => QRUnreachable(reach_report(module_cells())),
@@ -617,6 +619,19 @@ fn place_named(arg: String) = match split(".", arg) {
 }
 
 fn module_held(m: String) = any({ p => p == m }, module_paths())
+
+// A module of the link as the modules answer prints it: its path, then its
+// layer.
+fn module_line(mh) = {
+  let m = module_of(mh)
+  "{m.path}  {layer_word(m.layer)}"
+}
+
+fn layer_word(layer: Layer) with Pure = match layer {
+  User => "user",
+  Lib => "library",
+  Compiler => "compiler",
+}
 
 // A top-level declaration of a module, by the name a person typed: the scope
 // resolves it, and its node says the module it was born in and its extent.
