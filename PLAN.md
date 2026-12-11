@@ -2472,6 +2472,23 @@ parameter's name; it landed on 2026-12-11 (pin 687).
      with a message. With every word already interned the same parse
      answered, though that run took 2.31 seconds and 203 MB against 0.63
      seconds and 52 MB for a fork that only minted, which was not traced.
+     No verb a person runs reaches this today (measured 2026-12-11 on pin
+     687). `mentl rename FILE:1:4 zqxwvbrandnewname` renames a function
+     to a word no program used and answers "2 name(s) written in 1
+     file(s)", since the new name is interned where the person typed it;
+     the written-back question writes only `??`; and the proposal gate
+     compiles in a chain of its own (`gated_compile`, src/pipeline.mn).
+     So P10b changes nothing a person sees until P10c parses a fixture
+     inside a fork, and it is P10c's groundwork, with P10c's first
+     member whose text holds a word the library lacks as its failing
+     test. The design it needs: the view keeps the words it mints after
+     the table's count, as the env's view keeps its own entries;
+     `intern_table_view` answers the table together with those words, so
+     a fork inside a fork reads both; and a kept fork's words are
+     interned again below in the order minted (`branch_join`), so each
+     keeps its handle, since nothing below interns while the fork runs.
+     Not yet known: why the probe ran out of memory where `intern_view`
+     calls `fail`.
    - P10c. The battery route above, with the link walk keeping each held
      module node whose text is unchanged and minting only new paths, as
      `edit_judged` does, and each member's fork seeded from the root
