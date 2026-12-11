@@ -1302,7 +1302,14 @@ landing that closes it (§11.B).
   and `r` picks between a pure function and one that calls `ask` and then
   `r`, builds with no message. The test that keeps a use from binding a
   member's row, `row_kept_by_exit` (src/infer.mn), covers two open rows
-  and not a member's row meeting a closed one (§11.B, T2).
+  and not a member's row meeting a closed one (§11.B, T2). Written again
+  on 2026-12-11 and run on pin 687: with `fn r(n) = { let pick = if n >
+  0 { asking } else { pure_one }`, then `pick(n) }`, and `fn asking(n) =
+  ask() + r(n - 1)`, `mentl where` prints `quiet() -> Int with Diverge`
+  under `with !Ask`, and under a handler that answers 2 the run exits
+  10, five performs of `ask`. Calling `asking(n)` directly in the `if`
+  is refused, naming the path. `main`'s row is known whole here (`Alloc
+  + Diverge`), so this route leaves no unknown variable at `main`.
 - A refinement claim left pending is assumed by its callee and checked
   nowhere when the program runs, so a read it proves can read outside its
   list; Morgan decided on 2026-11-12 that a program holding such a claim
