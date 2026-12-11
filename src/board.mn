@@ -451,8 +451,15 @@ fn board_bounds() = [
   // `make_list` through the `map` in `field_union`. 2,102 ->
   // 2,099 the same day: the query's own deep chase of a type left, and its
   // three calls of `map`, each of which can stop at the size check of
-  // `make_list`, left with it.
-  Bound({ceiling: 2099, question: QCensus(CsSilentTrap)}),
+  // `make_list`, left with it. 2,099 -> 2,098 (2026-12-11): the empty
+  // version's two tables of 4,096 buckets left, one for the modules by path,
+  // which are a list, and one for the tail facts by function name, which an
+  // arm's grade reads at the callee's own declaration; their two calls of
+  // `smap_new`, each of which can stop at the size check of `make_list`,
+  // left with them. The walk that gathers the names an arm's binders write
+  // (`arm_binders`) brought one: its fold, whose step reads a node's
+  // children, which `expr_child_handles` builds with `flat_map`.
+  Bound({ceiling: 2098, question: QCensus(CsSilentTrap)}),
   // THE ARENAS WHOSE ROOTS THE JUDGMENT CANNOT PLACE (`ArenaRoots`, PLAN
   // §4⑨): an install whose body applies a function nothing names (a field
   // of a parameter, a value out of sight), writes memory nothing names, or
@@ -619,8 +626,12 @@ fn board_bounds() = [
   // their arms into pairs rather than three-way wildcard rosters. 1,316 ->
   // 1,314 (2026-12-07): the query's own deep chase of a type left with its
   // two such arms, one over the kinds of a graph node and one over the
-  // types it returned unchanged.
-  Bound({ceiling: 1314, question: QCensus(CsWildcardRoster)}),
+  // types it returned unchanged. 1,314 -> 1,312 (2026-12-11): the walk that
+  // noted every function's tail facts by name left with its two such arms,
+  // one over the kinds of a node and one over the kinds of a statement.
+  // The three readers that replace it read a node's statement through
+  // `stmt_at` and list no other kind.
+  Bound({ceiling: 1312, question: QCensus(CsWildcardRoster)}),
   // The ghosts — cells the parser minted and the judgment never bound
   // (`mentl query <entry> ghosts`): names, parameters, predicates and
   // annotations that are not yet cells inference writes, which is why `refs
@@ -726,8 +737,11 @@ fn board_bounds() = [
   // init-scope prose left when the judgment took the check. 35 -> 34
   // (2026-10-22): the parser's note on a retired install spelling left when
   // a name the grammar demands became a demand. 34 -> 33 (2026-10-24): the
-  // wide-sequence walk's dated history left with the walk.
-  Bound({ceiling: 33, question: QCensus(CsProseClass(PcLifecycle))}),
+  // wide-sequence walk's dated history left with the walk. 33 -> 32
+  // (2026-12-11): the note that dated when a handler's op edges were first
+  // drawn before any body is judged left when the drawing moved to the end
+  // of pre-registration.
+  Bound({ceiling: 32, question: QCensus(CsProseClass(PcLifecycle))}),
   // Archaeology — the seed era's vocabulary and its design notes. 68 -> 67
   // (2026-10-15): the note over the type annotation's node kind that said
   // why its tag stood last. 67 -> 66 (2026-10-15): a stale note over the

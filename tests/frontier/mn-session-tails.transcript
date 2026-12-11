@@ -1,0 +1,80 @@
+$ mentl session tests/frontier/mn-session-tails.mn
+! mentl session: graph resident on stdin — each line is a verb's argv, tab-joined; the answer is written before the next line is read
+< tests/frontier/mn-session-tails.mn:17:22
+  Query: resume(1) : a
+  Effects: Alloc, and whatever `resume(1)` performs
+  Why: resume yields the continuation answer, at tests/frontier/mn-session-tails:17
+       its type: the call to run
+       return
+! session: the answer cost 2240 bytes of image
+< query	tests/frontier/mn-session-tails.mn	written-back
+  → 4 expression(s) asked again as holes: 0 written back, 0 first, 0 among, 0 filled otherwise, 1 asked without, 3 nothing, 0 unread
+    at 13:3  f()  nothing proposed
+    at 12:14  f()  nothing proposed
+    at 17:12  run(() => resume(1))  nothing proposed
+    at 20:13  ask()  asked without the author's text
+! session: the answer cost 4040 bytes of image
+[changed tests/frontier/mn-session-tails.mn]
+> // transcript
+> // `run` calls its parameter twice, so the arm of `asking` holds its resume:
+> // the caret at the resume says Alloc, since the continuation is a record.
+> // The written-back question judges `run` with its let's value replaced by a
+> // hole, where the parameter is called only at the tail, in a fork it drops.
+> // An edit of the handler, and then of `run`, grades the arm as written.
+> effect Ask {
+>   ask() -> Int
+> }
+>
+> fn run(f) = {
+>   let once = f()
+>   f()
+> }
+>
+> handler asking {
+>   ask() => run(() => resume(2)),
+> }
+>
+> fn main() = ask() + 1 ~> asking
+< tests/frontier/mn-session-tails.mn:17:22
+! session: tree moved — re-judged 3 declaration(s) in 1 module(s); the graph is current
+  Query: resume(2) : a
+  Effects: Alloc, and whatever `resume(2)` performs
+  Why: resume yields the continuation answer, at tests/frontier/mn-session-tails:17
+       its type: the call to run
+       return
+! session: the answer cost 20776 bytes of image
+[changed tests/frontier/mn-session-tails.mn]
+> // transcript
+> // `run` calls its parameter twice, so the arm of `asking` holds its resume:
+> // the caret at the resume says Alloc, since the continuation is a record.
+> // The written-back question judges `run` with its let's value replaced by a
+> // hole, where the parameter is called only at the tail, in a fork it drops.
+> // An edit of the handler, and then of `run`, grades the arm as written.
+> effect Ask {
+>   ask() -> Int
+> }
+>
+> fn run(f) = {
+>   let once = 0
+>   f()
+> }
+>
+> handler asking {
+>   ask() => run(() => resume(2)),
+> }
+>
+> fn main() = ask() + 1 ~> asking
+< tests/frontier/mn-session-tails.mn:17:22
+! session: tree moved — re-judged 7 declaration(s) in 2 module(s); the graph is current
+  Query: resume(2) : a
+  Effects: Pure
+  Why: resume yields the continuation answer, at tests/frontier/mn-session-tails:17
+       its type: the call to run
+       return
+! session: the answer cost 33344 bytes of image
+$ mentl tests/frontier/mn-session-tails.mn:17:22
+  Query: resume(2) : a
+  Effects: Pure
+  Why: resume yields the continuation answer, at tests/frontier/mn-session-tails:17
+       its type: the call to run
+       return

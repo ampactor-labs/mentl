@@ -1105,7 +1105,21 @@ fn pre_register_decls(stmts) = {
   // semantics) — only a second decl within one statement list is the
   // violation.
   fold(smap_new(), pre_register_stmt, stmts)
-  ()
+  // Every handler's op edges are drawn last, once each function of these
+  // statements stands in the scope, because an arm's grade reads the
+  // functions it calls there (`callee_tails`). They are still drawn before
+  // any body is judged, so a perform judged ahead of its handler in source
+  // order reads the same op as one judged after it.
+  stmts |> each(handler_edges_drawn)
+}
+
+// A handler draws its arms onto their ops: each arm's discipline joined
+// onto its op's scheme, and the MultiShot cost onto the op's row.
+// `register_handler` draws them again once the arms are judged, and the
+// join gives the same op.
+fn handler_edges_drawn(node) = match stmt_at(node) {
+  Some(HandlerDeclStmt(_, _, _, _, arms, _)) => draw_op_edges(arms, node),
+  Some(_) | None => (),
 }
 
 // One `type` namespace: every type head (a transparent alias, a refinement,
@@ -1378,17 +1392,6 @@ fn pre_register_handler_sig(hname, config, state, arms, decl) = {
     HandlerKind(r_handle, w_handle, config_tparams, state, arms),
     decl
   )
-  // The op→handler edges — each arm's discipline JOINED onto its op's
-  // scheme, and the MultiShot cost onto the op's row — are drawn HERE,
-  // before any body is judged: an arm's grade is parse structure plus the
-  // program's tail facts, both in hand before pre-registration, so a
-  // perform judged ahead of its handler in source order reads the same op
-  // the one judged after it does. Until 2026-09-27 the edges were drawn
-  // only at the walk's registration, so an op's discipline and cost were
-  // facts of source ORDER. register_handler still draws them for a handler
-  // declared inside a body, which this walk never reaches; the join is
-  // idempotent.
-  draw_op_edges(arms, decl)
 }
 
 // The duplicate-fn refusal lives in pre_register_stmt's walk-local
@@ -1491,12 +1494,9 @@ fn pre_register_fn_sig(name, params, ret_ann, handle, span: ValidSpan) = {
 // pass deletes; its price was 67% of the judgment's heap and the 5% that
 // kept the wheel above the warm-start line.
 fn infer_program_once(stmts, parse_start, parse_end) = {
-  // The tail facts of these statements' functions join the program's BEFORE
-  // pre-registration, which draws each handler's op edges from its arms'
-  // grades (`arm_grade`), so every op's discipline — and the MultiShot cost
-  // on its row — is settled before any body is judged. A function this
-  // judgment does not judge keeps the facts the last one wrote.
-  graph_tails_note(program_tails(stmts))
+  // Pre-registration draws each handler's op edges from its arms' grades
+  // (`arm_grade`), so every op's discipline, and the MultiShot cost on its
+  // row, is settled before any body is judged.
   pre_register_decls(stmts)
   // The completion prune's boundary: everything below this frontier is a
   // prereg cell (a decl's live accumulator — kept as a shared link);
@@ -21023,23 +21023,17 @@ fn subtree_updates(h) = {
 // Hβ.infer.tail-recursion-resume-cardinality (the old walk was no better: it
 // only detected a never-emitted NLoopExpr ancestor).
 //
-// An arm's grade sees the resumes of the functions it calls: a call to a
-// function with a resume summary contributes it (`resume_grade`'s
-// substitution), so an arm that hands `fold` a nested fn that resumes is a
-// resuming arm, and backtrack's try_each, calling itself through a resuming
-// lambda, saturates to RMany by its second round. A `resume` stands only
-// inside an arm, so the only functions with a summary are the ones declared
-// inside an arm, and each is in scope only there: an arm's summaries are a
-// fixpoint over the functions its own body declares, which nothing outside
-// it reads (`arm_grade`). Every other callee contributes the parameters it
-// calls at its own tail, a parse fact of the program's top-level
-// declarations (`program_tails`), whose names the link holds once each
-// (real, 2026-10-16). The summaries were one table for the whole program
-// keyed by name until then, so a local `let step` anywhere read a resuming
-// nested fn's summary: the function holding it was graded as resuming, the
-// lowering bound it to the handler by its spelling, and a correct program
-// whose two handlers' arms called it was refused as an ambiguous resume
-// (tests/micros/mn-resume-summary-is-the-arms.mn).
+// An arm's grade counts the resumes of the functions it calls. A call of a
+// function that has a resume summary adds that summary (`resume_grade`), so
+// an arm that hands `fold` a nested function that resumes is a resuming
+// arm, and a function that calls itself through a resuming lambda reaches
+// RMany in its second round. A `resume` stands only inside an arm, so the
+// only functions with a summary are the ones an arm's body declares, and an
+// arm's summaries are a fixpoint over those (`arm_graded`), which nothing
+// outside the arm reads. Every other callee adds only the parameters it
+// calls at its own tail, read from the declaration its name resolves to
+// (`callee_tails`). tests/micros/mn-resume-summary-is-the-arms.mn holds a
+// program that one table of summaries for the whole program refused.
 effect ResumeSummaries {
   summary_of(String) -> ResumeUse
   tail_params_of(String) -> [Int]
@@ -21047,18 +21041,62 @@ effect ResumeSummaries {
 
 // One arm's summaries: the grade of a function its body declares, two of
 // one name there joining theirs (either is the one a reference may reach),
-// and the parameters a callee calls at its own tail — read off the arm's own
-// declaration of the name first, the program's second.
-handler arm_summaries(grades, decls, tidx) {
+// and the parameters a callee calls at its own tail, read off the arm's own
+// declaration of the name first, and then off the declaration the name
+// resolves to (`callee_tails`). `bound` holds the names the binders the arm
+// can see write (`arm_binders`).
+handler arm_summaries(grades, decls, bound) {
   summary_of(name) => resume(fold(RNone, join_named(name, ??, ??), grades)),
   tail_params_of(name) => resume(match find(declares(name, ??), decls) {
     Some((_, _, t)) => t,
-    None => match smap_get(tidx, name) {
-      Some(t) => t,
-      None => [],
-    },
+    None => callee_tails(bound, name),
   }),
 }
+
+// The parameters a callee calls only at its own tail, read from the
+// declaration its name resolves to. A name that a binder the arm can see
+// writes reaches that binder, and the body of the value it holds is out of
+// sight, so it has none. Any other name is resolved in the scope the arm is
+// graded in, which holds every function of the statements being judged
+// (`pre_register_decls`).
+fn callee_tails(bound: [String], name: String) = if bound |> any({ b => b == name }) {
+  []
+} else {
+  match env_resolve(name) {
+    Some(decl) => fn_tails(decl),
+    None => [],
+  }
+}
+
+// A function statement's tail facts, read at its node; nothing else has any.
+fn fn_tails(decl) = match stmt_at(decl) {
+  Some(FnStmt(_, params, _, _, body)) => tail_transparent_params(params, body),
+  Some(_) | None => [],
+}
+
+// The names the binders an arm can see write: a parameter of its handler,
+// one of the handler's state fields, an argument of the arm, and every
+// binder under the arm's body. Read once for each arm, where it is graded.
+// A name bound in one place of the body and free in another counts as
+// bound, which grades a tail call as a held one and never the reverse.
+fn arm_binders(arm) = binder_roots(arm) |> fold([], binders_at)
+
+// Where the walk for an arm's binders starts: its handler's parameters, the
+// binder node each of its handler's state fields is declared at, and the
+// arm's own nodes. The handler's statement is the parent of each arm's body.
+fn binder_roots(arm) = match graph_parent_of(handler_arm_body(arm)) {
+  Some(hd) => match stmt_at(hd) {
+    Some(HandlerDeclStmt(_, _, config, states, _, _)) => states |> fold(config ++ arm_children(arm), state_root),
+    Some(_) | None => arm_children(arm),
+  },
+  None => arm_children(arm),
+}
+
+fn state_root(roots, field) = roots ++ [state_field_node(field)]
+
+// The names written at a node and at every node under it, added to `acc`:
+// one walk down the child edges.
+fn binders_at(acc, h) = node_children(h) |> fold(acc ++ binder_name_at(h), binders_at)
 
 fn join_named(name: String, acc, entry) = match entry {
   (n, g) => if n == name { resume_join(acc, g) } else { acc },
@@ -21068,16 +21106,33 @@ fn declares(name: String, decl) = match decl {
   (n, _, _) => n == name,
 }
 
-// An arm's resume grade: its body's, against the functions it declares and
-// the program's tail facts. The one reader of an arm's discipline — the op
-// edge it draws, the never-returning op it may not resume, the session's
-// comparison of what a handler served.
-fn arm_grade(arm) = {
+// An arm's resume grade, read at the arm's body node. The arm is graded
+// once, by the first reader to ask, which is its handler drawing its op
+// edges before any body is judged. Every reader after that (the
+// continuation's discipline, the never-returning op's check, the install's
+// row, the session's comparison of what a handler served) reads the cell,
+// so all of them agree. Grading walks every node of the arm and builds
+// lists it then drops, so it runs in an arena, and only the grade, one
+// word, outlives it.
+fn arm_grade(arm) = match graph_arm_grade_of(handler_arm_body(arm)) {
+  Some(grade) => grade,
+  None => (arm |> arm_graded ~> arena) |> grade_noted(handler_arm_body(arm), ??),
+}
+
+// A grade written at its arm's body node and handed on.
+fn grade_noted(body, grade) = {
+  graph_arm_grade_note(body, grade)
+  grade
+}
+
+// The grade of an arm's body, against the functions the arm declares and
+// the tail facts of the functions it calls.
+fn arm_graded(arm) = {
   let body = handler_arm_body(arm)
   let decls = collect_fn_decls(body, [])
-  let tidx = graph_tails()
-  let grades = arm_rounds(decls, tidx, map(ungraded, decls))
-  resume_grade(body) ~> arm_summaries(grades, decls, tidx)
+  let bound = arm_binders(arm)
+  let grades = arm_rounds(decls, bound, map(ungraded, decls))
+  resume_grade(body) ~> arm_summaries(grades, decls, bound)
 }
 
 fn ungraded(decl) = match decl {
@@ -21087,30 +21142,15 @@ fn ungraded(decl) = match decl {
 // The arm's declarations graded to their fixpoint: each round grades every
 // one under the last round's grades, and the rounds climb a finite lattice,
 // so they settle.
-fn arm_rounds(decls, tidx, grades) = {
+fn arm_rounds(decls, bound, grades) = {
   let next = {
     decls |> map(classify_grade)
-  } ~> arm_summaries(grades, decls, tidx)
-  if next == grades { next } else { arm_rounds(decls, tidx, next) }
+  } ~> arm_summaries(grades, decls, bound)
+  if next == grades { next } else { arm_rounds(decls, bound, next) }
 }
 
 fn classify_grade(decl) = match decl {
   (n, b, _) => (n, resume_grade(b)),
-}
-
-// The parameters each top-level function of these statements calls only at
-// its own tail (`tail_transparent_params`) — the one program-wide fact an
-// arm's grade reads beside its own declarations.
-fn program_tails(stmts) = flat_map(top_tails, stmts)
-
-fn top_tails(s) = match graph_node_body(s) {
-  NStmt(stmt) => match stmt {
-    FnStmt(name, params, _, _, b) => [(name, tail_transparent_params(params, b))],
-    LetStmt(_, _, _) | ExprStmt(_) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _)
-    | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ImportStmt(_) | RefineStmt(_, _, _)
-    | AliasStmt(_, _) | RowAliasStmt(_, _) => [],
-  },
-  NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NRow(_) | NTypeAnn(_) | NName(_) | NParam(_) => [],
 }
 
 // ─── Tail-transparent parameters — a proof, never an accident ─────────

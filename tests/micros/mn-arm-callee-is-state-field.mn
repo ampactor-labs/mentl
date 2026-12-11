@@ -1,0 +1,17 @@
+// expect: 4
+// The arm calls its handler's state field, which holds `twice`, so it
+// resumes twice. The module function `run` shares the field's name and is
+// never called.
+effect Ask {
+  ask() -> Int
+}
+
+fn run(f) = f()
+
+fn twice(f) = f() + f()
+
+handler asking with run = twice {
+  ask() => run(() => resume(1)),
+}
+
+fn main() = ask() + 1 ~> asking

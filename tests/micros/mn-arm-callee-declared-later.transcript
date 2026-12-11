@@ -1,0 +1,8 @@
+$ mentl tests/micros/mn-arm-callee-declared-later.mn:11:24
+  Query: resume(1) : a
+  Effects: Pure
+  Why: resume yields the continuation answer, at tests/micros/mn-arm-callee-declared-later:11
+       its type: the call to later
+       return
+$ mentl why tests/micros/mn-arm-callee-declared-later.mn main Alloc
+  main uses Alloc: main installs `asking` at tests/micros/mn-arm-callee-declared-later:16:13 → at tests/micros/mn-arm-callee-declared-later:11:18, creating a function value

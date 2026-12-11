@@ -1,0 +1,19 @@
+// expect: 4
+// The arm calls a name its own `let` binds to `twice`, so it resumes twice.
+// The module function `run` shares the binder's name and is never called.
+effect Ask {
+  ask() -> Int
+}
+
+fn run(f) = f()
+
+fn twice(f) = f() + f()
+
+handler asking {
+  ask() => {
+    let run = twice
+    run(() => resume(1))
+  },
+}
+
+fn main() = ask() + 1 ~> asking

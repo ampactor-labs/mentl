@@ -1,0 +1,20 @@
+// transcript
+// `run` calls its parameter twice, so the arm of `asking` holds its resume:
+// the caret at the resume says Alloc, since the continuation is a record.
+// The written-back question judges `run` with its let's value replaced by a
+// hole, where the parameter is called only at the tail, in a fork it drops.
+// An edit of the handler, and then of `run`, grades the arm as written.
+effect Ask {
+  ask() -> Int
+}
+
+fn run(f) = {
+  let once = f()
+  f()
+}
+
+handler asking {
+  ask() => run(() => resume(1)),
+}
+
+fn main() = ask() + 1 ~> asking

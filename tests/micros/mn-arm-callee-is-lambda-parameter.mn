@@ -1,0 +1,20 @@
+// expect: 4
+// The arm hands `apply` a function literal whose parameter holds `twice`,
+// and the literal calls that parameter with a resuming function, so the arm
+// resumes twice. The module function `run` shares the parameter's name and
+// is never called.
+effect Ask {
+  ask() -> Int
+}
+
+fn run(f) = f()
+
+fn twice(f) = f() + f()
+
+fn apply(g, x) = g(x)
+
+handler asking {
+  ask() => apply((run) => run(() => resume(1)), twice),
+}
+
+fn main() = ask() + 1 ~> asking

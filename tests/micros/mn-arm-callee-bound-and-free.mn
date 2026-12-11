@@ -1,0 +1,21 @@
+// expect: 11
+// The arm calls the module function `run`, and a function literal in the
+// same arm has a parameter of that name. A name bound anywhere in the arm
+// counts as bound, so the resume is held; the value is the same either way:
+// `twice` answers 5 + 5, and the resume answers that plus one.
+effect Ask {
+  ask() -> Int
+}
+
+fn run(f) = f()
+
+fn twice(f) = f() + f()
+
+handler asking {
+  ask() => {
+    let bonus = ((run) => run(() => 5))(twice)
+    run(() => resume(bonus))
+  },
+}
+
+fn main() = ask() + 1 ~> asking

@@ -1,0 +1,18 @@
+// expect: 4
+// The arm calls its own argument, which holds `twice`, so it resumes twice
+// and the program's value is (1 + 1) + (1 + 1). A module function has the
+// argument's name and calls its parameter once, at its tail. The arm's grade
+// reads what the name reaches, which is the argument, and holds the resume.
+effect Ask {
+  ask(f: (() -> Int) -> Int) -> Int
+}
+
+fn run(f) = f()
+
+fn twice(f) = f() + f()
+
+handler asking {
+  ask(run) => run(() => resume(1)),
+}
+
+fn main() = ask(twice) + 1 ~> asking

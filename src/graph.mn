@@ -72,6 +72,7 @@ fn root_version() = Version{
   emitfns_idx_covers: 0,
   epoch: 0,
   gates: sp_empty(),
+  grades: sp_empty(),
   guard_diags: [],
   holes_col: [],
   holes_pend: [],
@@ -82,7 +83,7 @@ fn root_version() = Version{
   link_now: None,
   links: pt_empty(),
   module: pt_empty(),
-  modules_now: smap_new(),
+  modules_now: [],
   next: 0,
   nodes: pt_empty(),
   parent: pt_empty(),
@@ -96,7 +97,6 @@ fn root_version() = Version{
   spans: pt_empty(),
   store_claims: sp_empty(),
   superseded: sp_empty(),
-  tails_idx: smap_new(),
   verdicts: sp_empty(),
 }
 
@@ -223,6 +223,8 @@ fn version_products(v) = v.products
 fn version_spans(v) = v.spans
 
 fn version_gates(v) = v.gates
+
+fn version_grades(v) = v.grades
 
 fn version_instances(v) = v.instances
 
@@ -1082,9 +1084,22 @@ fn occurs_in_live(handle, ref ty) with !Mutate = occurs_in(graph_nodes(), graph_
 // One of an edit's replaced statements, marked superseded.
 fn supersede_one(gone, s) = sp_set(gone, s, 1)
 
-// A module's generation turns over in an instance seeded with the empty
-// version, and traps in one seeded from a live graph.
-fn turnover_is_outermost(seed: Version) = if seed.next > 0 { trap() }
+// The module node a path holds now. Each path has one entry in the list an
+// instance continues from its seed, so a fork's entry stands in a longer
+// list of its own and the version below keeps the list it had.
+fn module_at_path(modules: [(String, Int)], file: String) = match modules |> find(path_is(file, ??)) {
+  Some((_, h)) => Some(h),
+  None => None,
+}
+
+fn path_is(file: String, entry: (String, Int)) = match entry {
+  (path, _) => path == file,
+}
+
+// The list with `handle` as the node of `file`, in place of the node the
+// path held.
+fn module_put_at_path(modules: [(String, Int)], file: String, handle: Int) =
+  modules |> filter({ entry => !path_is(file, entry) }) |> push(??, (file, handle))
 
 // graph_handler — the substrate handler
 //
@@ -1100,20 +1115,16 @@ fn turnover_is_outermost(seed: Version) = if seed.next > 0 { trap() }
 // bind; query observers key (handle, epoch)), the module in force, the
 // decls column, the emitted-fn enumeration and its index, the signature
 // column, the holes, the write guard's stored refusals, the accepted
-// proposals, the link — as values of its own. A kept fork's final version
-// is merged cell by cell into the instance below (`graph_keep`); a dropped
-// fork's dies with its extent. Two facts are written in place and shared
-// down the chain — the modules by file and the tail facts — because each is
-// written at the outermost boundary alone (a path's first module node or
-// the node that replaces it, the module judgment's tails note), never
-// inside a fork.
+// proposals, the modules by file, the link — as values of its own. A kept
+// fork's final version is merged cell by cell into the instance below
+// (`graph_keep`); a dropped fork's dies with its extent.
 //
 // Threaded through the pipeline via ~>. Installed once at compile entry.
 // Every downstream pass (infer, lower, query, teach, emit, mentl) sees the
 // same live graph through the same effect discipline. State is internal to
 // the handler; callers never see the columns as a value except as a
 // Version they hand back; access is only through perform.
-handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty(), comments = sp_empty(), canon = sp_empty(), boundaries = sp_empty(), arena_roots = sp_empty(), perform_installs = sp_empty(), links = pt_empty(), module = pt_empty(), parent = pt_empty(), products = pt_empty(), spans = pt_empty(), gates = sp_empty(), instances = sp_empty(), demands = sp_empty(), rows = pt_empty(), binders = pt_empty(), binder_bounds = sp_empty(), births = sp_empty(), late = sp_empty(), claims = sp_empty(), verdicts = sp_empty(), in_edges = pt_empty(), published = pt_empty(), store_claims = sp_empty(), alloc_contents = sp_empty(), next = seed.next, span_index = seed.span_index, epoch = seed.epoch, cur_module = seed.cur_module, decls_col = seed.decls_col, emitfns_col = seed.emitfns_col, emitfns_idx = seed.emitfns_idx, emitfns_idx_covers = seed.emitfns_idx_covers, sigs_col = seed.sigs_col, holes_pend = seed.holes_pend, holes_col = seed.holes_col, guard_diags = seed.guard_diags, accepted = seed.accepted, modules_now = seed.modules_now, superseded = sp_empty(), link_now = seed.link_now, tails_idx = seed.tails_idx, let_order = seed.let_order {
+handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty(), comments = sp_empty(), canon = sp_empty(), boundaries = sp_empty(), arena_roots = sp_empty(), perform_installs = sp_empty(), links = pt_empty(), module = pt_empty(), parent = pt_empty(), products = pt_empty(), spans = pt_empty(), gates = sp_empty(), grades = sp_empty(), instances = sp_empty(), demands = sp_empty(), rows = pt_empty(), binders = pt_empty(), binder_bounds = sp_empty(), births = sp_empty(), late = sp_empty(), claims = sp_empty(), verdicts = sp_empty(), in_edges = pt_empty(), published = pt_empty(), store_claims = sp_empty(), alloc_contents = sp_empty(), next = seed.next, span_index = seed.span_index, epoch = seed.epoch, cur_module = seed.cur_module, decls_col = seed.decls_col, emitfns_col = seed.emitfns_col, emitfns_idx = seed.emitfns_idx, emitfns_idx_covers = seed.emitfns_idx_covers, sigs_col = seed.sigs_col, holes_pend = seed.holes_pend, holes_col = seed.holes_col, guard_diags = seed.guard_diags, accepted = seed.accepted, modules_now = seed.modules_now, superseded = sp_empty(), link_now = seed.link_now, let_order = seed.let_order {
   graph_chase(handle) => resume(chase_node(nodes, seed, handle, 0)),
   graph_chase_handle(handle) => resume(chase_handle(nodes, seed, handle, 0)),
   graph_epoch() => resume(epoch),
@@ -1136,6 +1147,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     DenseLeaves("products", pt_leaves(products)),
     DenseLeaves("spans", pt_leaves(spans)),
     SparseEntries("gates", sp_entries(gates)),
+    SparseEntries("grades", sp_entries(grades)),
     SparseEntries("instances", sp_entries(instances)),
     SparseEntries("demands", sp_entries(demands)),
     DenseLeaves("rows", pt_leaves(rows)),
@@ -1191,6 +1203,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     emitfns_idx_covers,
     epoch,
     gates,
+    grades,
     guard_diags,
     holes_col,
     holes_pend,
@@ -1215,7 +1228,6 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     spans,
     store_claims,
     superseded,
-    tails_idx,
     verdicts,
   }),
   graph_keep(fv) => // The keep: FV is the final version of an instance seeded with this
@@ -1224,7 +1236,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // (lib/imap.mn's pt_merge), and every other fact is the kept instance's
   // as it left it. O(what the kept instance wrote); FV's columns die with
   // the extent that built them.
-  resume() with nodes = pt_merge(nodes, fv.nodes), program = pt_merge(program, fv.program), comments = sp_merge(comments, fv.comments), canon = sp_merge(canon, fv.canon), boundaries = sp_merge(boundaries, fv.boundaries), arena_roots = sp_merge(arena_roots, fv.arena_roots), perform_installs = sp_merge(perform_installs, fv.perform_installs), links = pt_merge(links, fv.links), module = pt_merge(module, fv.module), parent = pt_merge(parent, fv.parent), products = pt_merge(products, fv.products), spans = pt_merge(spans, fv.spans), gates = sp_merge(gates, fv.gates), instances = sp_merge(instances, fv.instances), demands = sp_merge(demands, fv.demands), rows = pt_merge(rows, fv.rows), binders = pt_merge(binders, fv.binders), binder_bounds = sp_merge(binder_bounds, fv.binder_bounds), births = sp_merge(births, fv.births), late = sp_merge(late, fv.late), claims = sp_merge(claims, fv.claims), verdicts = sp_merge(verdicts, fv.verdicts), in_edges = pt_merge(in_edges, fv.in_edges), published = pt_merge(published, fv.published), store_claims = sp_merge(store_claims, fv.store_claims), alloc_contents = sp_merge(alloc_contents, fv.alloc_contents), next = fv.next, span_index = fv.span_index, epoch = fv.epoch, cur_module = fv.cur_module, decls_col = fv.decls_col, emitfns_col = fv.emitfns_col, emitfns_idx = fv.emitfns_idx, emitfns_idx_covers = fv.emitfns_idx_covers, sigs_col = fv.sigs_col, holes_pend = fv.holes_pend, holes_col = fv.holes_col, guard_diags = fv.guard_diags, accepted = fv.accepted, modules_now = fv.modules_now, superseded = sp_merge(superseded, fv.superseded), link_now = fv.link_now, tails_idx = fv.tails_idx, let_order = fv.let_order,
+  resume() with nodes = pt_merge(nodes, fv.nodes), program = pt_merge(program, fv.program), comments = sp_merge(comments, fv.comments), canon = sp_merge(canon, fv.canon), boundaries = sp_merge(boundaries, fv.boundaries), arena_roots = sp_merge(arena_roots, fv.arena_roots), perform_installs = sp_merge(perform_installs, fv.perform_installs), links = pt_merge(links, fv.links), module = pt_merge(module, fv.module), parent = pt_merge(parent, fv.parent), products = pt_merge(products, fv.products), spans = pt_merge(spans, fv.spans), gates = sp_merge(gates, fv.gates), grades = sp_merge(grades, fv.grades), instances = sp_merge(instances, fv.instances), demands = sp_merge(demands, fv.demands), rows = pt_merge(rows, fv.rows), binders = pt_merge(binders, fv.binders), binder_bounds = sp_merge(binder_bounds, fv.binder_bounds), births = sp_merge(births, fv.births), late = sp_merge(late, fv.late), claims = sp_merge(claims, fv.claims), verdicts = sp_merge(verdicts, fv.verdicts), in_edges = pt_merge(in_edges, fv.in_edges), published = pt_merge(published, fv.published), store_claims = sp_merge(store_claims, fv.store_claims), alloc_contents = sp_merge(alloc_contents, fv.alloc_contents), next = fv.next, span_index = fv.span_index, epoch = fv.epoch, cur_module = fv.cur_module, decls_col = fv.decls_col, emitfns_col = fv.emitfns_col, emitfns_idx = fv.emitfns_idx, emitfns_idx_covers = fv.emitfns_idx_covers, sigs_col = fv.sigs_col, holes_pend = fv.holes_pend, holes_col = fv.holes_col, guard_diags = fv.guard_diags, accepted = fv.accepted, modules_now = fv.modules_now, superseded = sp_merge(superseded, fv.superseded), link_now = fv.link_now, let_order = fv.let_order,
   graph_fresh_ty(reason) => // ─── Write ops ───────────────────────────────────────────────────
   // Each write rebinds the column it wrote: pt_set answers the root as it
   // stands when the path was this version's own, else the copied root.
@@ -1256,25 +1268,23 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     let parent2 = put_parents(parent, handle, body)
     match body {
       // A module node registered again, with the statements an edit leaves
-      // it, writes its own two columns and nothing else, so a fork may do
-      // it. A path's first module node, and a node that replaces the one the
-      // path had, write the by-file table and purge the in-edges in place,
-      // which no restore could take back. That turnover belongs to the
-      // outermost boundary alone, so a speculation that makes one — an open
-      // version, or an instance seeded from a live graph — is a defect in
-      // the caller and traps.
-      NModule(m) => match smap_get(modules_now, m.file) {
+      // it, writes its own two columns and nothing else. A path's first
+      // module node enters the by-file list. A node that replaces the one
+      // the path had takes its entry, marks the old node superseded, and
+      // drops what the old node's generation noted from the decls column
+      // and from the in-edges this instance wrote. Each of those is a value
+      // or a column of this instance, so a fork may make any of the three
+      // and leaves nothing behind when it is dropped; an in-edge a version
+      // below holds stays there, and every read of it asks whether its node
+      // is current (`current_at`).
+      NModule(m) => match module_at_path(modules_now, m.file) {
         Some(old) => if old == handle {
           resume() with program = program2, parent = parent2
         } else {
-          turnover_is_outermost(seed)
           let keep = born_outside(module, seed, old, ??)
-          resume() with program = program2, parent = parent2, modules_now = smap_add(modules_now, m.file, handle), superseded = sp_set(superseded, old, 1), decls_col = filter(keep, decls_col), in_edges = pt_retain(in_edges, in_edge_kept(keep, ??))
+          resume() with program = program2, parent = parent2, modules_now = module_put_at_path(modules_now, m.file, handle), superseded = sp_set(superseded, old, 1), decls_col = filter(keep, decls_col), in_edges = pt_retain(in_edges, in_edge_kept(keep, ??))
         },
-        None => {
-          turnover_is_outermost(seed)
-          resume() with program = program2, parent = parent2, modules_now = smap_add(modules_now, m.file, handle)
-        },
+        None => resume() with program = program2, parent = parent2, modules_now = push(modules_now, (m.file, handle)),
       },
       NLink(_) => resume() with program = program2, parent = parent2, link_now = Some(handle),
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => resume() with program = program2, parent = parent2,
@@ -1533,11 +1543,13 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     let gone = fold(superseded, supersede_one, stmts)
     resume() with superseded = gone, decls_col = filter(current_at(module, parent, seed, gone, ??), decls_col)
   },
-  graph_tails_note(tails) => resume() with tails_idx = smap_build_from(tails, len(tails) - 1, tails_idx),
-  graph_tails() => resume(tails_idx),
+  graph_arm_grade_note(h, grade) => // An arm's grade at its body node, a column of the version, so a fork
+  // that graded an arm takes the grade with it.
+  resume() with grades = sp_set(grades, h, Some(grade)),
+  graph_arm_grade_of(h) => resume(sp_col_get(h, grades, seed, version_grades)),
   graph_let_order_note(order) => resume() with let_order = order,
   graph_let_order() => resume(let_order),
-  graph_module_now(file) => resume(smap_get(modules_now, file)),
+  graph_module_now(file) => resume(module_at_path(modules_now, file)),
   graph_link() => resume(link_now),
   graph_hole_note(h) => // The value-holes column's pending half: lower's authored-hole arm is
   // the one writer (value-position is a lowering decision); the reach

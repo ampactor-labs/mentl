@@ -1,0 +1,19 @@
+// expect: 4
+// The arm takes its argument apart and calls the part its pattern binds,
+// which holds `twice`, so it resumes twice. The module function `run` shares
+// the binder's name and is never called.
+effect Ask {
+  ask(p: ((() -> Int) -> Int, Int)) -> Int
+}
+
+fn run(f) = f()
+
+fn twice(f) = f() + f()
+
+handler asking {
+  ask(p) => match p {
+    (run, _) => run(() => resume(1)),
+  },
+}
+
+fn main() = ask((twice, 0)) + 1 ~> asking

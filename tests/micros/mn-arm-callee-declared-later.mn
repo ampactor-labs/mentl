@@ -1,0 +1,16 @@
+// transcript
+// The arm calls `later`, which is declared after the handler and calls its
+// parameter once, at its tail. The arm's resume is then at the arm's own
+// tail, a stack return that allocates nothing, whatever order the two
+// declarations are written in.
+effect Ask {
+  ask() -> Int
+}
+
+handler asking {
+  ask() => later(() => resume(1)),
+}
+
+fn later(f) = f()
+
+fn main() = ask() + 1 ~> asking
