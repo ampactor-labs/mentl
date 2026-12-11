@@ -2490,9 +2490,19 @@ F9h, before any of them is built.
    different functions to one install; a handler chain. It leaves alone
    a row stated on the operation's parameter (refused correctly today),
    the operators' verdicts, configuration and the lowering. Fixtures: a
-   leak and a sound twin per carrier in tests/crown. First
-   measurements: why the install gains nothing today, from the arm's row
-   cell and the handler's scheme as the install reads them; how many
+   leak and a sound twin per carrier in tests/crown. Measured on
+   pin 689 with the direction's program (`effect Run { run_it(() -> Int)
+   -> Int }`, `handler runner { run_it(thunk) => resume(thunk()) }`, `fn
+   main() = run_it(() => op()) ~> runner`): `mentl where FILE runner`
+   answers "handler runner absorbs Run, answers a" and says nothing of
+   what its arm performs; the caret at the arm's `thunk()` says `thunk :
+   () -> Int with e`, "whatever `thunk` performs when called", where `e`
+   is the operation's own row variable; the caret at the install says
+   "Effects: Alloc", and `mentl why FILE main E` answers "main never uses
+   E". So `e` reaches the install with nothing bound to it and the gain
+   drops it: the edge to build binds `e`, at each install, to the
+   argument of the instance each perform it answers carries (`Run(E)`).
+   First measurements left: how many
    operations in the wheel and the batteries take a function, and how
    many performs hand one a function whose row is not empty. Not yet
    known: whether this and F9d's `DemandFeeds` are one mechanism, a
