@@ -681,6 +681,26 @@ Each rule here was paid for by a stop or a wrong answer.
   earlier form of the source. Before hunting a difference, run both
   compilers on the one source, as the march does (`wt_wheel_root` in
   tools/wt-env.sh).
+- Before a chain of boxes for one law, write the law in one sentence and
+  one short program for each way the fact can travel, and run them all.
+  On 2026-12-11 twelve such programs ran in seconds and found a carrier,
+  a function handed to an operation, that the four F9 boxes did not name
+  (PLAN §11.B, F9h).
+- Measure with the CLI before estimating, and read its whole output.
+  Whether F9d to F9g were one missing fact was answered in 15 seconds by
+  the caret and `mentl where`, where an hour had been guessed (Morgan,
+  2026-12-11).
+- Permutation is a standard attack: run a program with its declarations,
+  its branches and its handlers in each order. T2's verdict flips with
+  the order of two declarations and two branches (2026-12-11).
+- An operator and the operation it lowers to give one verdict. Under
+  `with !E`, `([1, 2] >< noisy)` is refused and `fanout_threaded(noisy,
+  [1, 2])` builds and leaks (2026-12-11); a charge only the operator
+  keeps is a compensation.
+- A false proof is kept as a fixture from the day it is found, its first
+  line stating the right verdict (PLAN §11.B, P13). Until P13 lands, its
+  program goes into PLAN §7 whole: programs kept only in a build
+  container or a sandbox were lost three times.
 
 ## Conventions
 
