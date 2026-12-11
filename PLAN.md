@@ -1365,7 +1365,17 @@ landing that closes it (§11.B).
   declarations and the two branches, three build and run, and only
   `asking` declared first and named in the first branch is refused,
   naming the function value `pick`. `main`'s row is known whole in all
-  four (`Alloc + Diverge`).
+  four (`Alloc + Diverge`). The compiler's own source holds the same
+  disagreement (2026-12-11, pin 687): `mentl why src/main.mn free_in_ty
+  Mutate` follows `free_in_ty` through `free_in_row` to the store
+  `cell_seen` makes, while `mentl why src/main.mn free_in_params Mutate`
+  and `… row_carried_by Mutate` answer that each never uses Mutate,
+  though `free_in_params` calls `free_in_ty` from the function it hands
+  `map` and `row_carried_by` calls `free_in_row`. Members of one group
+  publish different rows, so one of the two answers is wrong. The query
+  layer's `with !Mutate` over `value_where` rests on those rows through
+  `judgment_ty`, and the root census P12 adds rests on them through
+  `free_in_params` and `free_in_eff_names`.
 - A refinement claim left pending is assumed by its callee and checked
   nowhere when the program runs, so a read it proves can read outside its
   list; Morgan decided on 2026-11-12 that a program holding such a claim
