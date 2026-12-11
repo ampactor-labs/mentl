@@ -1761,8 +1761,16 @@ landing that closes it (§11.B).
   the judgment's registration of a handler (`register_handler`,
   src/infer.mn) keeps three fallbacks for one that was never
   pre-registered, each minting what pre-registration would have read.
-  Whether a body may declare a handler is an open decision of Morgan's
-  ("Where the work stands").
+  The forms beside it, on pin 687: a function declared in a body runs
+  (`fn adder(k) = { fn add(x) = x + k`, then `add }`, and `adder(3)(4)`
+  answers 7); a handler held as a value is refused (`let h =
+  asking(twice)`, then `ask(twice) + 1 ~> h`: "nothing handles Ask(e,
+  e)"); an anonymous handler at an install stops the parser as above;
+  and one handler's arm sets an operation's discipline for every install
+  of it, since a second handler that resumes twice turns `mentl where
+  FILE ask` from `->1` into `->*` and makes `ask` the place a function
+  installing the first handler uses `Alloc`. Whether a body may declare
+  a handler is an open decision of Morgan's ("Where the work stands").
 - A refusal names what is wrong and stops there. A program that calls
   `print_string` without `import io` is told `E_MissingVariable error:
   print_string`, with no module that declares the name and no nearest name
@@ -2290,6 +2298,30 @@ return is a type variable, joins it. P10a, the first of P10's three
 boxes, was measured on 2026-12-10 and found a program that `mentl
 check` accepted and the run broke, an arm graded by a function of its
 parameter's name; it landed on 2026-12-11 (pin 687).
+
+F9d, F9e, F9f and F9g were put to the compiler together on 2026-12-11 on
+pin 687: each box's programs, with the caret at the reader's call of
+the stored function and `mentl where` on the reader and on `main`, in
+15 seconds for all ten. They are one law with three missing edges. The
+law: a field's row is the join of every function stored in it, and
+every reader reads that row. First, a store through a function
+polymorphic in its row leaves the reader a free row variable: the caret
+says `f : () -> Int with e`, "whatever `f` performs when called", and
+`main` keeps it, `main() -> Int with Alloc + e`, in F9d's three
+programs, in F9e's store through `wrap`, and in their correct twin that
+stores `() => 5` and runs to 5. Second, a store that is not a direct
+construction binds the field's cell at the first store, so a correct
+program is refused with "the declaration says `with Pure`" or "`with
+E`": F9e's record literal and F9g's constructor used as a value and
+with `??`. Third, a read through an alias reads the alias's own row:
+the caret at F9f's reader says `f : Thunk`, "Effects: Pure", where the
+field written `() -> Int` gives `f : () -> Int with E`. No real
+program's `main` ends in a free row variable: the twelve lessons, both
+scores, the grid controller and the compiler each print a closed row
+(`mentl where FILE main`), so a free variable at `main` marks the first
+edge exactly. A build that refused one would turn F9d's three programs
+and F9e's second from wrong runs into refusals, and would refuse the
+correct twin until F9d lands.
 
 1. F9d. A function polymorphic in its row that stores a closure over
    its parameter adds the row each caller hands it to the field's row.
