@@ -1935,7 +1935,53 @@ fn battery_wat_path(module: String) = ".build/battery/{replace(module, "/", "_")
 // never the rendered lines, so no substring scan over prose decides a verdict.
 fn battery_compile(module: String, wat: String) = {
   let judged = gated_compile(module, wat, Census)
+  root_noted(judged.root)
   (judged.left, judged.errors, report_classes(judged.reports))
+}
+
+// What a battery counts of the roots it judges: each fixture it compiles or
+// checks notes what its `main` left undecided (`root_read`), and the battery
+// holds each count to its ceiling in src/board.mn (`battery_roots_allowed`).
+effect RootTally {
+  root_noted(Option(RootRead))
+  roots_counted() -> RootCounts
+}
+
+handler root_tally with counts = no_roots() {
+  root_noted(read) => resume() with counts = root_counted(counts, read),
+  roots_counted() => resume(counts),
+}
+
+fn root_counted(c: RootCounts, read) = match read {
+  Some(r) => RootCounts({
+    instance: c.instance + one_if(r.instance),
+    open: c.open + one_if(r.open),
+    param: c.param + one_if(r.param),
+    result: c.result + one_if(r.result),
+  }),
+  None => c,
+}
+
+fn one_if(b) = if b { 1 } else { 0 }
+
+// The members judged in order, then the roots they hold, each count held to
+// the battery's ceiling: one line of counts, which the host does not read,
+// and a failure for each count above its ceiling.
+fn battery_judged(root: String, members) = {
+  let fails = battery_loop(members, 0, 0)
+  fails + roots_held(root, roots_counted(), battery_roots_allowed(root))
+}
+
+fn roots_held(root: String, c: RootCounts, allowed: RootCounts) = {
+  print("ROOTS {root}: of the fixtures the judgment accepts, {int_to_str(c.open)} have a main whose row ends in a variable it never decided, {int_to_str(c.instance)} whose effects' arguments hold one, {int_to_str(c.param)} whose parameters hold one and {int_to_str(c.result)} whose result is one\n")
+  root_over(root, "whose row ends in", c.open, allowed.open) + root_over(root, "whose effects' arguments hold", c.instance, allowed.instance) + root_over(root, "whose parameters hold", c.param, allowed.param) + root_over(root, "whose result is", c.result, allowed.result)
+}
+
+fn root_over(root: String, place: String, n, ceiling) = if n > ceiling {
+  print("FAIL(roots) {root}: {int_to_str(n)} fixtures the judgment accepts have a main {place} a variable it never decided, and src/board.mn allows {int_to_str(ceiling)}\n")
+  1
+} else {
+  0
 }
 
 // What a battery judges: a program, by the contract on its first line, or a
@@ -1953,7 +1999,7 @@ fn battery_run(dir) = {
   // directory already there answers the same (EEXIST is absorbed).
   fs_mkdir(".build")
   fs_mkdir(".build/battery")
-  battery_loop(members, 0, 0)
+  battery_judged(root, members) ~> root_tally
 }
 
 // Each member's step is an ARENA (lib/arena.mn): what the step allocated is
@@ -2130,6 +2176,7 @@ fn claim_start(span: Span) = match span {
 // named module's own claims left open.
 fn battery_check(module: String) = {
   let entry = driver_link_scoped(module, Census)
+  root_noted(root_read())
   (diag_errors(), banked_classes(), battery_pending(entry))
 } ~> compile_context
 
@@ -2740,6 +2787,12 @@ fn verify_run(target_opt) = {
   }
 } ~> mentl_default ~> infer_context
 
+// The board's lines for the counts only a run measures, one after another:
+// the march's bounds on the self-compile and each battery's ceilings.
+fn bound_listed(acc: String, b) = acc ++ self_compile_listing(b)
+
+fn battery_listed(acc: String, entry) = acc ++ battery_roots_listing(entry)
+
 // THE PROJECT LINE beside the bounds: every narration the judgment made over
 // every module of the link, counted once whether or not a register rendered
 // it. The wheel carries zero — a warning anywhere in the link refuses, so the
@@ -2752,8 +2805,8 @@ fn verify_board(entry_module: String) = {
   print("verify: the medium's verdict on {entry_module}\n")
   each(print_board_line, board)
   held |> held_line |> print
-  let listed = ((self_compile_bounds()) >< (self_compile_listing)) |> join("", ??)
-  print(listed)
+  print(self_compile_bounds() |> fold("", bound_listed))
+  print(battery_root_bounds() |> fold("", battery_listed))
   let narration_breach = if narrated > 0 {
     print("  ✗ {int_to_str(narrated)} narration(s) over every module of the link — ROSE past 0 (they print above, each at its module)\n")
     1

@@ -5490,6 +5490,25 @@ fn hole_text(h) with !Mutate = match graph_span_of(h) {
 // imports no driver.
 effect Owed {
   owed_programs(dir: String) -> [(String, Span)]
+  // The roots of the programs under a directory and every directory below
+  // it, each judged once in a verb's run, for the programs that build.
+  roots_under(dir: String) -> [RootRead]
+}
+
+// What a program's `main` holds that its judgment never decided, as the
+// query layer reads it (src/query.mn): where it stands, its head as `mentl where`
+// prints it, and the four places a variable can stand there, the row's open
+// tail, an effect instance's arguments, a parameter's type and the result.
+// `main` owes nothing the judgment has not decided (PLAN §4㉛), and the
+// board holds each count until it is refused.
+type RootRead = {
+  at: Span,
+  head: String,
+  instance: Bool,
+  module: String,
+  open: Bool,
+  param: Bool,
+  result: Bool,
 }
 
 // What the proposer answered where one of a program's own expressions was
@@ -6290,6 +6309,24 @@ fn chase_ret(t) = match t {
   TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
   | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
   | TAlias(_, _) | TValue(_) => t,
+}
+
+// A function type's parameters, result and row, or nothing for a type of
+// another kind: the one place a reader that wants a function's head takes
+// the type apart.
+fn fun_parts(ty) = match ty {
+  TFun(params, ret, row) => Some((params, ret, row)),
+  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
+  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
+}
+
+// The variable a type is, read through the variables bound to it, or nothing
+// when the type is of another kind.
+fn var_of(ty) = match chase_ret(ty) {
+  TVar(h) => Some(graph_chase_handle(h)),
+  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
+  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  | TAlias(_, _) | TValue(_) => None,
 }
 
 fn show_head(name: String, params, ret, row) with !Mutate =

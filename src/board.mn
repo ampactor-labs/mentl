@@ -78,6 +78,53 @@ fn self_compile_refusal(b: SelfCompileBound) -> String =
 fn self_compile_listing(b: SelfCompileBound) -> String =
   "  · the march holds the self-compile to {int_to_str(b.ceiling)} {b.label}\n"
 
+// How many fixtures that build hold, in their `main`, a variable the
+// judgment never decided, counted by the place it stands (`root_read`,
+// src/query.mn): the row's open tail, an effect instance's arguments, a
+// parameter's type and the result. `main` owes nothing undecided (PLAN
+// §4㉛), and each count falls until the place is refused.
+type RootCounts = {instance: Int, open: Int, param: Int, result: Int}
+
+fn no_roots() = RootCounts({instance: 0, open: 0, param: 0, result: 0})
+
+// THE ROOTS EACH BATTERY HOLDS. A battery counts the fixtures it compiles or
+// checks (the battery's run in src/main.mn) and fails above its ceilings here;
+// a battery this list does not name holds 0 in each place. Born 2026-12-11
+// (P12) at the counts measured on its candidate. The four in the row's tail
+// are the correct twins that store a continuation or a function through a
+// function generic in its row (tests/micros/mn-resume-world-*.mn,
+// tests/crown/sound-field-row-poly-wrap.mn and sound-resume-escaped.mn),
+// which F9d closes before its root rule refuses the rest. The effects'
+// arguments hold `WasiThreads(a, e)` where work is spawned and `Cast(() ->
+// a with e)` where it is persisted, which F9h reads (PLAN §4㉚). The
+// parameters are mains like `main(q: a)` whose parameter nothing fixes,
+// since nothing says the host hands `main` its arguments as strings, and a
+// result nothing decides is a hole's, a spawned task's or a parameter's;
+// R3 brings both to zero.
+fn battery_root_bounds() -> [(String, RootCounts)] = [
+  ("tests/micros", RootCounts({instance: 9, open: 2, param: 76, result: 5})),
+  ("tests/frontier", RootCounts({instance: 28, open: 0, param: 9, result: 3})),
+  ("tests/crown", RootCounts({instance: 0, open: 2, param: 7, result: 0})),
+  ("tests/syntax", RootCounts({instance: 0, open: 0, param: 4, result: 0})),
+  ("tests/frontier/arena", RootCounts({instance: 1, open: 0, param: 1, result: 0}))
+]
+
+fn battery_roots_allowed(root: String) = match find(roots_of_battery(root, ??), battery_root_bounds()) {
+  Some((_, allowed)) => allowed,
+  None => no_roots(),
+}
+
+fn roots_of_battery(root: String, entry) = match entry {
+  (b, _) => b == root,
+}
+
+// The board's line for one battery's ceilings, as mentl verify prints it:
+// only a battery's run counts its fixtures, so mentl verify names the
+// ceilings and counts nothing for them.
+fn battery_roots_listing(entry) = match entry {
+  (b, c) => "  · the battery {b} holds the fixtures that build with an undecided root to {int_to_str(c.open)} in the row's tail, {int_to_str(c.instance)} in an effect's arguments, {int_to_str(c.param)} in a parameter and {int_to_str(c.result)} as the result\n",
+}
+
 // A count that grows with the code it reads is held to what the pinned boot
 // counts on the same source, never to a stored number. New code moves both
 // compilers' counts alike, so only a compiler that places less than the pin
@@ -458,8 +505,12 @@ fn board_bounds() = [
   // `smap_new`, each of which can stop at the size check of `make_list`,
   // left with them. The walk that gathers the names an arm's binders write
   // (`arm_binders`) brought one: its fold, whose step reads a node's
-  // children, which `expr_child_handles` builds with `flat_map`.
-  Bound({ceiling: 2098, question: QCensus(CsSilentTrap)}),
+  // children, which `expr_child_handles` builds with `flat_map`. 2,098 ->
+  // 2,097 the same day: the listing `mentl verify` prints of the march's
+  // bounds is a fold, where it was a `><` and a `join` that could stop at
+  // the size check of `make_list`, and the batteries' ceilings, listed
+  // beside it the same way, added no place.
+  Bound({ceiling: 2097, question: QCensus(CsSilentTrap)}),
   // THE ARENAS WHOSE ROOTS THE JUDGMENT CANNOT PLACE (`ArenaRoots`, PLAN
   // §4⑨): an install whose body applies a function nothing names (a field
   // of a parameter, a value out of sight), writes memory nothing names, or
@@ -518,6 +569,23 @@ fn board_bounds() = [
   Bound({ceiling: 2, question: QOwed("examples/pulse/course")}),
   Bound({ceiling: 1, question: QOwed("examples/wasatch")}),
   Bound({ceiling: 1, question: QOwed("examples/pulse/render")}),
+  // THE ROOTS THE JUDGMENT LEFT UNDECIDED (PLAN §4㉛): a `main` that builds
+  // while it holds a variable nothing decided, in the row's open tail, an
+  // effect instance's arguments, a parameter's type or the result
+  // (`root_read`). Nothing calls `main`, so nothing else decides them. Born
+  // 2026-12-11 (P12) at the measured counts. The compiler's own root holds
+  // `Cast(() -> a with e)`, and under examples/ course lesson 10 holds
+  // `WasiThreads(a, e)` and lesson 12 takes `argv: [a]`. The tail's counts
+  // fall to a refusal at the end of F9d, and the instance's when F9h makes
+  // a negation read an instance's arguments (PLAN §4㉚).
+  Bound({ceiling: 0, question: QCensus(CsRootOpen)}),
+  Bound({ceiling: 1, question: QCensus(CsRootInstance)}),
+  Bound({ceiling: 0, question: QCensus(CsRootParam)}),
+  Bound({ceiling: 0, question: QCensus(CsRootResult)}),
+  Bound({ceiling: 0, question: QRootsUnder("examples", CsRootOpen)}),
+  Bound({ceiling: 1, question: QRootsUnder("examples", CsRootInstance)}),
+  Bound({ceiling: 1, question: QRootsUnder("examples", CsRootParam)}),
+  Bound({ceiling: 0, question: QRootsUnder("examples", CsRootResult)}),
   // The iteration costumes — a function that threads an incremented index
   // through its own self-call, the imperative loop in recursion's costume
   // (CLAUDE.md Anchor 6). 390 when the detector was born on 2026-07-30, 490

@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `51159f5b6b68` (pin 687, P10a), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `3d7c0bcc9222` (pin 688, P12), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -120,7 +120,13 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   built whole, ending with that root as a refusal; then F9f, T2, and F9e
   with F9g. F3d, R2 and P13 are built beside the chain. Each of the
   direction's measurements was repeated on pin 687 under wasmtime and
-  holds.
+  holds. P12 landed the same day (pin 688): the board counts the
+  programs the judgment accepts while their `main` holds a variable it
+  never decided, by the place it stands, and each battery holds its own
+  fixtures to a ceiling. Four correct fixtures end in an open tail, the
+  finish line F9d reads; measuring them found a fourth place, a
+  parameter of `main` nothing decides (R3), and the compiler's own
+  collectors of free variables publishing rows that disagree (§7, T2).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1709,6 +1715,17 @@ landing that closes it (§11.B).
 
 **The row.**
 
+- A program builds while its `main` holds a variable the judgment never
+  decided (§4㉛). Since P12 the board counts such roots by the place the
+  variable stands, asked as `mentl query FILE "census root-open"` and
+  likewise `root-instance`, `root-param` and `root-result`: the
+  compiler's own root ends `Cast(() -> a with e)`, course lesson 10
+  holds `WasiThreads(a, e)` and lesson 12 takes `argv: [a]`, and each
+  battery holds its fixtures to the ceilings in src/board.mn. None of
+  the four is refused yet: the row's tail becomes a refusal at the end
+  of F9d, and an instance's arguments gain their meaning with F9h
+  (§11.B). A parameter of `main` is the host's arguments, and nothing
+  yet says that `argv` is `[String]`.
 - Absence is proven per effect and per instance, never per install. Two
   installs of one instance are one fact to a negation, and no row reads
   the link from a perform to the install that answers it (§11.1).
@@ -2423,8 +2440,9 @@ the order below is that direction's; each of its measurements was
 repeated on pin 687 under wasmtime the same day. It found a carrier the
 F9 boxes did not name: a function handed to an operation and applied by
 the answering arm loses its effects, with a fully known root (F9h). So a
-root that ends in an unknown variable is held on the board first (P12)
-and refused only at the end of F9d, when no sound program has one. F9f
+root that ends in an unknown variable is held on the board first, which
+P12 built the same day, and refused only at the end of F9d, when no
+sound program has one. F9f
 goes before F9e and F9g, since it lets a wrong program run where they
 refuse right ones. T2 moves up, since its verdict depends on the order
 two declarations and two branches are written in. F3d, a silent wrong
@@ -2433,74 +2451,7 @@ false proof as a red fixture from the day it is found, are built beside
 the chain, as P10b and P10c are. K1b to K1f are measured again after
 F9h, before any of them is built.
 
-1. P12. The board counts the roots the judgment has not decided. On
-   2026-12-11 the direction's sweep (`mentl where FILE main` over the
-   1,536 `.mn` files under tests/ and examples/, pin 687's bytes under
-   Node's WASI host) found 7 roots that end in an unknown variable, 41
-   that hold a variable inside an effect's arguments (36 `WasiThreads(a,
-   e)` and 5 `Cast(() -> a with e)`, course lesson 10 among them) and 22
-   whose result type is a variable, four of those with an `expect:`
-   value. The compiler's own root is 0, 1 and 0. All seven open roots
-   store a function in a field: tests/crown/sound-field-row-poly-wrap.mn
-   (`check: accepted`, `Alloc + (e - F)`),
-   tests/crown/sound-resume-escaped.mn (`check: accepted`, `Alloc + (e -
-   Get)`), tests/micros/mn-resume-world-negation.mn and
-   mn-resume-world-escaped.mn (`expect: 21`, each ending `(e - Get)`),
-   and the three refused leaks tests/crown/leak-field-row-poly-wrap.mn,
-   leak-resume-escaped-negation.mn and leak-root-resume-escaped.mn. A
-   refusal at the root would turn four green contracts red, so the rule
-   is held here and refused at the end of F9d (§4㉛). No question counts
-   any of the three today. Judging every program is too slow for `mentl
-   verify`: on pin 687, `mentl query tests/crown traps` judged 216
-   programs in 34.6 seconds, so the 1,536 would add about four minutes,
-   while the batteries already judge each fixture once. The box:
-   - What `main` leaves undecided is read off its published scheme,
-     which lists the variables its judgment left free (`graph_published`
-     at main's declaration, then `judgment_pair`, src/infer.mn). Each
-     variable stands in one of three places: the row's open tail, the
-     result, or elsewhere in the type, which for `main` is an effect
-     instance's arguments. One reader, `root_read` (src/query.mn), sorts
-     them into the three marks and gives main's site and head, so no type
-     is walked again. The query layer resolves the root once,
-     `program_root`, which the traps facet's `trap_roots` reads too. A
-     program whose judgment banked an error has no marks, since it does
-     not build, and neither does a program with no `main`.
-   - Three census shapes, `root-open`, `root-instance` and `root-result`
-     (`CsRootOpen`, `CsRootInstance`, `CsRootResult`), answered from
-     `root_read` in `census_noted`. `mentl query FILE "census root-open"`
-     names main's line with its head, and `mentl query DIR …` asks it of
-     each program in a directory.
-   - The board: three bounds over the compiler's own root (`QCensus`) and
-     three over every program under examples/ (`QRootsUnder("examples",
-     shape)`, a new question). A handler beside `owed_by_judging` answers
-     it, judging each program once per verb run and keeping its marks,
-     so the three bounds cost one judging of the 21 programs, about 5
-     seconds on pin 687.
-   - The batteries: `battery_check` and `battery_compile` (src/main.mn)
-     note each judged fixture's marks (`root_noted`), a handler that
-     `battery_run` installs counts them, and the battery prints one line,
-     `ROOTS DIR: …`, which the host does not count, and a `FAIL(roots)`
-     line for each count above the battery's ceiling in src/board.mn
-     (`battery_root_bounds`; a battery it does not list holds 0). `mentl
-     verify` lists those ceilings as it lists the march's. A fixture a
-     battery judges by another route (a proposal, a teaching, a
-     transcript) is not counted.
-   What a person sees: `mentl query tests/crown "census root-open"` names
-   the roots that build with a tail nothing decided, `mentl verify`
-   prints the wheel's and the examples' counts and each battery's
-   ceiling, and a landing that adds an undecided root to a program that
-   builds is refused. It refuses nothing a person writes and leaves every
-   verdict alone. F9d reads the first count as its finish line and then
-   makes the shape a refusal, which retires its lines (src/board.mn's
-   opening comment); F9h gives the second its meaning (§4㉚). It leaves
-   alone `mentl where`, the judgment and every contract. Cost: the trap
-   places the new code adds, paid on the candidate. First measurements,
-   on the candidate: the three counts in each battery and under
-   examples/. Not yet known: whether every variable the sort puts
-   elsewhere stands in an instance's arguments, which the census notes
-   show; and whether each of the 22 roots whose result is a variable
-   follows an earlier refusal, which the error rule answers.
-2. F9h. A function handed to an operation carries its row to where the
+1. F9h. A function handed to an operation carries its row to where the
    arm applies it. Measured on 2026-12-11 on pin 687 under wasmtime,
    repeating the direction's programs: with `effect Run { run_it(() ->
    Int) -> Int }` and `handler runner { run_it(thunk) =>
@@ -2550,7 +2501,7 @@ F9h, before any of them is built.
    fanout is a compensation this edge should let leave. After it lands,
    K1b to K1f are measured again: the label check's sink that an arm
    applies travels through this carrier.
-3. F9d. A function polymorphic in its row that stores a closure over
+2. F9d. A function polymorphic in its row that stores a closure over
    its parameter adds the row each caller hands it to the field's row.
    Two of the four programs in §7 that store a function through such a
    function, each judged the same way on pins 682 and 683: with `fn
@@ -2617,13 +2568,14 @@ F9h, before any of them is built.
    for E (pin 687, wasmtime). The landing ends with the root rule as a
    refusal (§4㉛): a program whose root ends in an unknown variable does
    not build, and the finish line is that the refusal fires on no sound
-   program, with P12's first count falling from 7 to the three refused
-   fixtures or lower. First measurement: a census shape counting the
+   program, with P12's count of roots whose row ends in a variable, 4
+   fixtures the judgment accepts, 2 in tests/crown and 2 in tests/micros
+   (`mentl query tests/crown census root-open`), falling to 0. First measurement: a census shape counting the
    field cells whose close keeps an edge no copy joins, over the
    batteries, the real programs and the wheel; `mentl where FILE Holds`
    prints the declared variable whatever is stored, so no verb shows the
    close today.
-4. F9f. A reader of a field typed through an alias of a function type
+3. F9f. A reader of a field typed through an alias of a function type
    takes the field's row. Measured on 2026-12-07 on pin 682 and on F9b's
    candidate, with `type Thunk = () -> Int`, `type Holds =
    Holds(Thunk)` and `fn call(h) = match h { Holds(f) => f() }`: `mentl
@@ -2644,7 +2596,7 @@ F9h, before any of them is built.
    where the match's pattern gives `f` its type.
    Moved ahead of F9e and F9g on 2026-12-11: it lets a wrong program run,
    where those two refuse right ones.
-5. T2. A negation holds through a recursive group. Where a use first
+4. T2. A negation holds through a recursive group. Where a use first
    meets a group member's pre-registered row with a closed one, the bind
    becomes a cap the member's exit judges (§11.1(a)); the site is
    `unify_row`'s test `row_kept_by_exit`. Not yet known: the form of the
@@ -2662,7 +2614,7 @@ F9h, before any of them is built.
    reading, though it may land apart; it is measured under permutation
    first. Not yet known: what the cap of 2026-10-30 refused in the flow
    walk, written as a program.
-6. F9e. A nominal record's function field adds each stored function's
+5. F9e. A nominal record's function field adds each stored function's
    row to the field's row, as a constructor's field does since F9b.
    Measured on 2026-12-07 on pin 682 and again on F9b's candidate, with
    `type Ops = Ops({f: (Int) -> Int})`: building `Ops{f: (n) => n + 1}`
@@ -2691,7 +2643,7 @@ F9h, before any of them is built.
    from resume carries the continuation input" (pin 687), a correct
    program whose value is 7. Fix it where its mechanism is, here or in
    F9h.
-7. F9g. A constructor used as a value adds the row of each function it
+6. F9g. A constructor used as a value adds the row of each function it
    stores to the field's row, as a direct construction does since F9b.
    Measured on 2026-12-07 on pin 682 and on F9b's candidate, each program
    with a `main` under a handler of `E`. With `type Holds = Holds(() ->
@@ -2714,7 +2666,7 @@ F9h, before any of them is built.
    Not yet known: where a constructor named as a value is instantiated;
    whether a partial's hole reaches `flows_learned`; what a constructor
    stored in a list or in a field carries further.
-8. F3d. A list's record is trusted only where every store into it was
+7. F3d. A list's record is trusted only where every store into it was
    recorded. In `apply_put_to_dests` (src/infer.mn) a store whose target
    is neither a named fresh list nor a parameter may have gone into any
    list whose handle has left the judgment's sight, and those lists'
@@ -2741,7 +2693,7 @@ F9h, before any of them is built.
    written `list_set(fresh, 0, old)`, it runs to 7 (pin 687, wasmtime).
    First measurement: which of F3c's 13 fixtures fail under it, and the
    unplaced count before and after.
-9. R2. A handler declared inside a function body, or written
+8. R2. A handler declared inside a function body, or written
    anonymously at an install, is refused with one message that teaches
    the module-level form (§4㉙). Measured on pin 687: `fn under(run) = {
    handler asking { ask() => run(() => resume(1)) }`, then `ask() + 1 ~>
@@ -2762,7 +2714,7 @@ F9h, before any of them is built.
    handler chains and configuration. Proved by a teach fixture and a
    proposal fixture, then `mentl test tests/teach tests/proposals`.
    Built beside the chain: it shares no reads with it.
-10. P13. A false proof is a red fixture the day it is found. A fixture
+9. P13. A false proof is a red fixture the day it is found. A fixture
    whose first line states the right verdict and which the pin fails is
    kept in the tree from the day it is found, the battery reports its
    verdict without stopping a landing, the board counts the red ones,
@@ -2771,7 +2723,7 @@ F9h, before any of them is built.
    its own sandbox; this keeps them where every landing judges them.
    Built beside the chain. Not yet known: how a battery's contract names
    a red fixture, by a first-line form or by its directory.
-11. P10. A battery judges its library once. Every landing runs the
+10. P10. A battery judges its library once. Every landing runs the
    batteries, which is why this box stands here: R1a's landing pass of
    2026-12-05, on Morgan's machine, spent 396 seconds on tests/micros,
    231 on tests/frontier, 148 on tests/crown, 55 on tests/frontier/arena,
@@ -2896,7 +2848,7 @@ F9h, before any of them is built.
    teach and transcript steps run inside a fork; and the battery's
    diagnostics scope, which every fork would set in the one instance
    outside it.
-12. K1b. The label check places an arm's parameter at what each perform
+11. K1b. The label check places an arm's parameter at what each perform
    hands it. Four programs that `mentl check` accepts with no message
    about the label, each with §7's five shared lines, and each run hands
    `exec` the untrusted string (exit 8, on pins 682 and 683, 2026-12-07).
@@ -2937,7 +2889,7 @@ F9h, before any of them is built.
    Measured again after F9h lands, before it is built, as are K1d, K1e
    and K1f: some of the label leaks travel through the carrier F9h
    closes.
-13. K1d. The label check reads a handler state's initializer. Two
+12. K1d. The label check reads a handler state's initializer. Two
    programs build with no message and run to 8 (pins 682 and 683,
    2026-12-07): `handler held(src: String) with kept = src { ask() =>
    resume(kept) }` with `exec(ask()) ~> held(read_cmd())`, and `handler
@@ -2950,7 +2902,7 @@ F9h, before any of them is built.
    node of its own, apart from its initializer; whether reading `src`
    then reaches `read_cmd()` at the install through `config_flow`, which
    is expected and not measured.
-14. K1e. The label check follows a nested pattern to the value it takes
+13. K1e. The label check follows a nested pattern to the value it takes
    apart. Two programs build with no message and run to 8 (pins 682 and
    683, 2026-12-07): `match (("ls", read_cmd()), "x") { ((_, c), _) =>
    exec(c) }`, and `let ((a, b), d) = (("ls", read_cmd()), "x")` with
@@ -2961,7 +2913,7 @@ F9h, before any of them is built.
    follow that edge (`PartFact`) to the inner tuple. Not yet known:
    whether `part_flow_at` can read the whole through the edge the memory
    walk follows; what else reads `part_flow_at`.
-15. K1f. The label check reads what decides whether a store runs. One
+14. K1f. The label check reads what decides whether a store runs. One
    program builds with no message (pins 682 and 683, 2026-12-07): `if
    read_cmd() == "rm -rf /" { list_set(cmds, 0, "rm") } else { cmds }`
    and then `exec(cmds[0])`, whose run answers 2, the length of the
@@ -2979,7 +2931,7 @@ F9h, before any of them is built.
    direct`, is reported as a pending claim since pin 682 and still
    builds. It waits for T1c, after which a program that holds a pending
    claim does not build.
-16. F9c. A function value that meets another at a branch join keeps the
+15. F9c. A function value that meets another at a branch join keeps the
    row each branch brings. Measured on 2026-12-07 on pin 681: `fn pick(f,
    b) = if b { f } else { () => 1 }` closes the row of `pick`'s parameter
    to the pure function's empty row, so `pick(() => op(), true)` under a
@@ -2994,7 +2946,7 @@ F9h, before any of them is built.
    closed at its own exit or by the join; which unify the join runs;
    whether a join can take the union of its branches' rows, as
    `learn_flow_rows` takes the union of a call's positions.
-17. K2c. A type's face holds each function field's row, and a session
+16. K2c. A type's face holds each function field's row, and a session
    judges again what reads that row when it moves. Measured on
    2026-12-07 on pin 682, before F9b: a session re-judges only the
    declarations an edit reads again, so a construction the edit moved
@@ -3019,11 +2971,11 @@ F9h, before any of them is built.
    whether a refusal made in the first round is withdrawn when the second
    round judges its statement again; what the second round costs over
    `VerbSpec`'s 29 constructions.
-18. P8a, the protocol part of the P8 box below: the versions the gate
+17. P8a, the protocol part of the P8 box below: the versions the gate
    serves, `server/discover`, and the fields the 2026-07-28 revision
    requires of every result. P8b, the two projections, follows once the
    compact form of each tool's answer is written into the box.
-19. P7. The board holds the five operators. Two census shapes join
+18. P7. The board holds the five operators. Two census shapes join
    `CsIterationCostume` in src/query.mn, which counts only a walk that
    threads an index: a let-chain, and a function that recurses on a list
    pattern's rest where a stage says the same. Each gets a ceiling in
@@ -3041,7 +2993,7 @@ F9h, before any of them is built.
    that reads a second source tree or a line swapped inside
    tools/state.sh, and it joins this landing only in a form that adds
    nothing under `tools/`.
-20. R1c. The walks written by hand to keep the board's counts down become
+19. R1c. The walks written by hand to keep the board's counts down become
    stages again, now that R1a states the library walk's position (pin
    683): `pt_keys_below`, `pt_leaves`, `smap_retain`, `link_held`,
    `put_parents`, `distinct_handles`, `product_filled`, `handed_at`,
@@ -3051,7 +3003,7 @@ F9h, before any of them is built.
    `count`, `find`, `each`), since `map`, `filter` and `flat_map` still
    trap at `make_list`'s guard. One box per module group, each receipt
    carrying the module's census on the pin beside the candidate's.
-21. K4a. A perform is charged with what the answering arm writes. The
+20. K4a. A perform is charged with what the answering arm writes. The
     judgment already reads the answering arm's resume values
     (`answered_targets`), by the install where one stands in the function
     and by every provider of the operation where none does. This reads the
@@ -3062,9 +3014,9 @@ F9h, before any of them is built.
     too. Not yet known: whether such a
     charge is the compensation the 2026-11-20 note says K4 would delete.
     If it is, this landing is K4 and moves behind K1c.
-22. K2a, the face's contract part, then 23. T1b, both as described below.
+21. K2a, the face's contract part, then 22. T1b, both as described below.
     The range program of §7 is T1b's failing test.
-24. K1c. One reader says where a value's memory can be. One walk finds
+23. K1c. One reader says where a value's memory can be. One walk finds
     where a value's memory can come from (`stops_of`, src/graph.mn, 14
     kinds of stop). Two readers interpret it: `root_of_stop` in
     src/verify.mn, which the label check and the unplaced count ask, and
@@ -3082,18 +3034,18 @@ F9h, before any of them is built.
     call keeps its own answer apart from other calls of the same
     function. Its box is the design, written after F3d, K1b, T2 and K4a,
     and Morgan sees it before it is built.
-25. K2b. One flow summary per declaration replaces the store claim's 12
+24. K2b. One flow summary per declaration replaces the store claim's 12
     fields and the label walk's summary: where each parameter, capture
     and state field can go. A stage's summary is read with its function
     argument's at each call, so `fold`, `flat_map` and `find` stop
     answering `older`, which §11.8 names as what stands between a fork
     and a second thread. Written with K1c's box.
-26. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
+25. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
     its target may belong to. Its check is MENTL_MEMORY's: the
     self-compile's journal count falls and the line peak does not rise.
     The compiler's module journals 231 of its 2,870 list stores (pin
     `40d32798f19e`). Written with K1c's box.
-27. T1c, with R1b and the library's guards as claims. R1b: each library
+26. T1c, with R1b and the library's guards as claims. R1b: each library
     walk that carries its list's length as a separate number reads the
     length itself and states its position, as R1a's five do, measured by
     the library's 74 open reads. Five guards in lib/lists.mn call `trap`:
@@ -3109,9 +3061,28 @@ F9h, before any of them is built.
     left pending today, since T1c makes an undecided stated claim refuse
     the build. Not yet known: how many callers do not prove the claim
     today.
-28. The wheel in its own idiom: after T1c the stages that keep a buffer
+27. The wheel in its own idiom: after T1c the stages that keep a buffer
     come back, and §4⑩ and §4⑪ are built (R1's other parts, below).
-29. P8b, then L1c and L1d, from their box below.
+28. P8b, then L1c and L1d, from their box below.
+29. R3. `main` is decided whole. Since P12 the board counts, among the
+    fixtures the judgment accepts, 97 whose `main` takes a parameter of a
+    type nothing decides and 8 whose result is a variable nothing decides
+    (src/board.mn, `battery_root_bounds`); course lesson 12's `main(ref
+    argv: [a])` is one of the first. The host hands `main` its arguments
+    as a list of strings, and nothing in the judgment says so. A result
+    nothing decides is a hole's (tests/micros/mn-refuse-hole.mn), a
+    spawned task's (tests/frontier/mn-spawn-module-buffer.mn) or a
+    parameter's (tests/micros/mn-payload4.mn, `main(q: a) -> b`). The box,
+    to be made exact: `main`'s parameter is decided as the host's
+    `[String]` where the root is settled (`root_settle`, src/infer.mn), so
+    a fixture that reads it as anything else is refused, naming the read;
+    and a root whose result is still a variable is refused or decided, by
+    the rule Morgan chooses among the direction's proposal (one root rule
+    for a variable, a pending claim and a hole) and its alternatives. Both
+    counts fall to 0 and their lines retire. First measurement: how many
+    of the 97 read their parameter as something other than strings, on a
+    candidate that decides it. Not yet known: whether a `main` that never
+    returns keeps a free result, which is the same question of meaning.
 
 Then the keystone (K3) and the rest of stages 6 and 7 as written above.
 

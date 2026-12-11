@@ -1886,10 +1886,9 @@ fn root_settle(stmts) = {
   match env_resolve("main") {
     Some(dh) => match graph_node_body(dh) {
       NStmt(FnStmt(_, _, _, effs, body)) => {
-        match chase_ty(TVar(dh)) {
-          TFun(_, _, row) => root_row_check(row, dh, body, graph_span_of(dh)),
-          TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-          | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (),
+        match fun_parts(chase_ty(TVar(dh))) {
+          Some((_, _, row)) => root_row_check(row, dh, body, graph_span_of(dh)),
+          None => (),
         }
         root_inits_judged(effs, stmts)
       },

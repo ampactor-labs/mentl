@@ -1,0 +1,19 @@
+What the root census answers (PLAN §4㉛): a program the judgment accepts
+while its main holds a variable the judgment never decided is named at
+main's line, with main's head beside it, once for each place the variable
+stands. A program the judgment refuses never builds, so its root is not
+counted.
+$ mentl query tests/crown/sound-field-row-poly-wrap.mn census root-open
+  → 1 root(s) the judgment accepts with a row ending in a variable it never decided
+    at tests/crown/sound-field-row-poly-wrap:26:1-26:48  main() -> Int with Alloc + (e - F)
+$ mentl query tests/crown/leak-field-row-poly-wrap.mn census root-open
+! effects: E_EffectMismatch error: use_it is declared `with !E`, and a function use_it calls comes from here and uses E, which that clause does not allow at tests/crown/leak-field-row-poly-wrap:23:20-23:36
+  → 0 root(s) the judgment accepts with a row ending in a variable it never decided
+$ mentl query examples/pulse/course/10-voices.mn census root-instance
+  → 1 root(s) the judgment accepts with a variable it never decided in an effect's arguments
+    at examples/pulse/course/10-voices:83:1-91:2  main() -> Int with Alloc + MemoryWrite + Address + Memory + Trap + Diverge + WasiThreads(a, e) + WASI
+$ mentl query examples/pulse/course/12-resume.mn census root-param
+  → 1 root(s) the judgment accepts with a parameter whose type it never decided
+    at examples/pulse/course/12-resume:124:1-127:91  main(ref argv: [a]) -> Int with Alloc + Memory + Mutate + Address + MemoryWrite + Diverge + ImageSwap + Cast(Addr) + Arena + Trap + WASI
+$ mentl query examples/pulse/course/12-resume.mn census root-result
+  → 0 root(s) the judgment accepts with a result it never decided

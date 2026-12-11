@@ -295,6 +295,10 @@ fn gated_write(lowered, path) = match gated_plan(lowered) {
 // answers all of them.
 fn gated_compile(module: String, wat_path, audience) = {
   driver_link_scoped(module, audience)
+  // What the root holds is read where the judgment ends, before the
+  // lowering reports anything, so a battery counts what `mentl query`
+  // counts for the same program.
+  let root = root_read()
   let left =
     link_program() |> saturate_pass |> lower_program |> reachable_from_main |> gated_write(??, wat_path)
   let scope = diag_scope_of()
@@ -303,6 +307,7 @@ fn gated_compile(module: String, wat_path, audience) = {
     left,
     pending: debt_heard(owed_claims(), scope) |> map(debt_text),
     reports: diag_banked(),
+    root,
     scope,
     traps: trap_lines(),
   }
@@ -665,10 +670,31 @@ handler quiet_context = judgment_ledgers ~> lookup_ty_graph ~> env_handler(env_r
 // error's, else its first open claim's, else its own first line when it
 // never joined the weave. The board asks this of the course and the score
 // (`QOwed`), so a lesson the medium cannot yet judge clean is a count that
-// only falls, never a sentence in a document.
-handler owed_by_judging {
+// only falls, never a sentence in a document. A directory's roots are
+// judged at its first question and read at the next, so the board's four
+// root bounds over examples/ cost one judging of each program.
+handler owed_by_judging with judged = [] {
   owed_programs(dir) => resume(list_to_flat(mn_files(dir, Level)) |> flat_map(owed_site)),
+  roots_under(dir) => match find(roots_of_dir(dir, ??), judged) {
+    Some((_, roots)) => resume(roots),
+    None => {
+      let roots = list_to_flat(mn_files(dir, Tree)) |> flat_map(program_root_read)
+      resume(roots) with judged = push(judged, (dir, roots))
+    },
+  },
 }
+
+fn roots_of_dir(dir: String, entry) = match entry {
+  (d, _) => d == dir,
+}
+
+// A program's root as its judgment left it: nothing when the program never
+// joins the weave, has no `main` or is refused.
+fn program_root_read(path: String) = program_judged(path, no_root, root_judged)
+
+fn no_root(m: String) = []
+
+fn root_judged() = option_list(root_read())
 
 // THE WRITTEN-BACK QUESTION'S ANSWER: the proposer asked at each of the
 // entry module's own expressions (`asked_back`). The query layer imports no
@@ -692,27 +718,37 @@ handler query_context = query_default ~> owed_by_judging ~> written_back_by_aski
 // (`debt_in_scope`), never the library's beneath it. A hole is not owed: a
 // program with a hole is judged clean and the fan knows what is missing, so
 // the gate's hole law is the one read left aside here.
-fn owed_site(path: String) = {
+fn owed_site(path: String) = program_judged(path, owed_unjoined, owed_judged)
+
+fn owed_unjoined(m: String) = [(m, span_zero())]
+
+fn owed_judged() = {
+  let lowered = reachable_from_main(lower_program(saturate_pass(link_program())))
+  match filter(report_is_error, diag_banked()) {
+    [] => {
+      let _ = emit_plan(lowered)
+      ()
+    },
+    [_, ..._] => (),
+  }
+  match filter(report_is_error, diag_banked()) {
+    [first, ..._] => [report_site(first)],
+    [] => match filter(claim_heard(diag_scope_of(), ??), owed_claims()) {
+      [ob, ..._] => [debt_site(ob)],
+      [] => [],
+    },
+  }
+}
+
+// One program of a directory judged on a chain of its own inside an arena:
+// `unjoined` answers a module that never joins the weave, and `read` is asked
+// once its judgment ends. The owed question and the roots question read
+// every program through this one judging.
+fn program_judged(path: String, unjoined, read) = {
   let m = str_slice(path, 0, byte_len(path) - 3)
   match driver_link(m) {
-    None => [(m, span_zero())],
-    Some(_) => {
-      let lowered = reachable_from_main(lower_program(saturate_pass(link_program())))
-      match filter(report_is_error, diag_banked()) {
-        [] => {
-          let _ = emit_plan(lowered)
-          ()
-        },
-        [_, ..._] => (),
-      }
-      match filter(report_is_error, diag_banked()) {
-        [first, ..._] => [report_site(first)],
-        [] => match filter(claim_heard(diag_scope_of(), ??), owed_claims()) {
-          [ob, ..._] => [debt_site(ob)],
-          [] => [],
-        },
-      }
-    },
+    None => unjoined(m),
+    Some(_) => read(),
   }
 } ~> emit_context ~> quiet_context ~> arena
 

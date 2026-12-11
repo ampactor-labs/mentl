@@ -156,6 +156,15 @@ type CensusShape
   // board counts these apart from the other open obligations, since they
   // were made visible together and fall as the reads and cuts are proven.
   | CsCallClaim
+  // The four places a program's `main` can hold a variable its judgment
+  // never decided (`root_read`): the row's open tail, an effect instance's
+  // arguments, a parameter's type and the result. Nothing calls `main`, so
+  // nothing else will decide them (PLAN §4㉛). The board holds each count,
+  // and each falls until it becomes a refusal.
+  | CsRootOpen
+  | CsRootInstance
+  | CsRootParam
+  | CsRootResult
   // A string literal whose text contains the needle — the `text` facet's
   // shape, the one reach into what the wheel WRITES rather than what it
   // calls: the emit's WAT is string literals, and no identifier edge reaches
@@ -303,6 +312,10 @@ type Question
   // claim's; a program that never joins the weave is owed at its first line.
   // The course and the score are measured by it (src/board.mn).
   | QOwed(String)
+  // A root shape asked of every program under a directory and the
+  // directories below it, each program judged once in a verb's run
+  // (`roots_under`). The board asks it of examples/.
+  | QRootsUnder(String, CensusShape)
   // "traps" — every place where the program can stop with a trap, each with
   // the state of the claim that guards it (`trap_sites`)
   | QTraps
@@ -576,6 +589,7 @@ fn query_answer(q) = match q {
   QCost => QRCost(len(module_cells()), weave_line_extent(), graph_next()),
   QGhosts => QRGhosts(ghost_sites()),
   QOwed(dir) => QROwed(owed_programs(dir)),
+  QRootsUnder(dir, shape) => QRCensus(census_label(shape), roots_under(dir) |> flat_map(root_site_in(shape, ??))),
   QTraps => QRTraps(trap_sites() |> map(with_trap_claim)),
   QHeads => QRWhere(head_round_trip(), []),
   QWrittenBack => QRWhere(back_lines(written_back()), []),
@@ -1396,6 +1410,10 @@ fn census_label(shape) = match shape {
   CsWildcardRoster => "match arm(s) listing three or more constructors with only `_` arguments",
   CsSilentTrap => "place(s) in the program that can trap with no claim checked there",
   CsCallClaim => "claim(s) left open at an explicit call of a partial primitive",
+  CsRootOpen => "root(s) the judgment accepts with a row ending in a variable it never decided",
+  CsRootInstance => "root(s) the judgment accepts with a variable it never decided in an effect's arguments",
+  CsRootParam => "root(s) the judgment accepts with a parameter whose type it never decided",
+  CsRootResult => "root(s) the judgment accepts with a result it never decided",
   CsText(needle) => "string literal(s) containing `{needle}`",
   CsProse(needle) => "comment(s) containing `{needle}`",
   CsProseClass(c) => "comment(s) carrying {prose_class_label(c)}",
@@ -1446,6 +1464,10 @@ fn census_name(shape) = match shape {
   CsWildcardRoster => "wildcard-roster",
   CsSilentTrap => "silent-trap",
   CsCallClaim => "call-claims",
+  CsRootOpen => "root-open",
+  CsRootInstance => "root-instance",
+  CsRootParam => "root-param",
+  CsRootResult => "root-result",
   CsText(needle) => "text {needle}",
   CsProse(needle) => "prose {needle}",
   CsProseClass(c) => "prose-{prose_class_name(c)}",
@@ -1492,7 +1514,11 @@ fn census_roster() = [CsAnonymous, CsEta, CsEffectfulLambda, CsIterationCostume]
   CsReadOpWrites,
   CsWildcardRoster,
   CsSilentTrap,
-  CsCallClaim
+  CsCallClaim,
+  CsRootOpen,
+  CsRootInstance,
+  CsRootParam,
+  CsRootResult
 ] ++ map(CsVerb, [PForward, PFanout(FanShare), PFanout(FanDistribute), PTee, PFeedback]) ++ map(CsProseClass, prose_classes())
 
 fn roster_row(shape) = (census_name(shape), census_label(shape), census_sites(shape))
@@ -1580,6 +1606,8 @@ fn census_noted(shape) with !Mutate = if shape == CsWildcardOverSum {
   silent_traps()
 } else if shape == CsCallClaim {
   owed_claims() |> filter(raised_at_a_call) |> map(debt_site) |> map(unnoted)
+} else if is_root_shape(shape) {
+  root_sites(shape)
 } else {
   match graph_snapshot() {
     Graph(next, _) => census_walk(census_memo(shape, next), shape, 0, next, make_list(0)) ~> references_linked,
@@ -1591,6 +1619,68 @@ fn census_noted(shape) with !Mutate = if shape == CsWildcardOverSum {
 // allocates here, one slot a node (`roots_read`); every other shape remembers
 // nothing, which the empty list is.
 fn census_memo(shape, next) = if shape == CsUnplaced { make_list(next) } else { [] }
+
+// The program's root, `main`, resolved once where the query layer reads it:
+// the traps facet and the root's marks both start there.
+fn program_root() with !Mutate = name_decl("main")
+
+// The root's marks, read off main's published type by the judgment's own
+// collectors of free variables, so no type is walked a second way. A
+// program the judgment refused never builds, so it has no marks, and
+// neither has a program with no `main`.
+fn root_read() with !Mutate = match program_root() {
+  None => None,
+  Some(d) => if any(report_is_error, diag_banked()) { None } else { published_root(d) },
+}
+
+fn published_root(d) with !Mutate = match graph_published(d) {
+  Some((scheme, _, _)) => match fun_parts(chase_deep(judgment_ty(scheme))) {
+    Some((params, ret, row)) => Some(root_marks(d, params, ret, row)),
+    None => None,
+  },
+  None => None,
+}
+
+// A deep chase leaves an edge in a row's open tail only where a variable
+// still stands, and a result is undecided when it is a variable.
+fn root_marks(d, params, ret, row) with !Mutate = match row {
+  EfRow(present, _, tail) => RootRead({
+    at: graph_span_of(d),
+    head: show_head("main", params, ret, row),
+    instance: len(free_in_eff_names(present)) > 0,
+    module: module_name_of_handle(graph_module_of(d)),
+    open: tail_is_open(tail),
+    param: len(free_in_params(params)) > 0,
+    result: is_some(var_of(ret)),
+  }),
+}
+
+fn tail_is_open(tail) = match tail {
+  EtOpen(vs) => len(vs) > 0,
+  EtClosed | EtAll => false,
+}
+
+fn is_root_shape(shape) =
+  shape == CsRootOpen || shape == CsRootInstance || shape == CsRootParam || shape == CsRootResult
+
+// The root's site where the shape's mark holds, with main's head beside it.
+fn root_sites(shape) with !Mutate = match root_read() {
+  Some(r) => root_site_in(shape, r),
+  None => [],
+}
+
+fn root_site_in(shape, r: RootRead) =
+  if root_marked(shape, r) { [(r.module, r.at, Some(r.head))] } else { [] }
+
+fn root_marked(shape, r: RootRead) = if shape == CsRootOpen {
+  r.open
+} else if shape == CsRootInstance {
+  r.instance
+} else if shape == CsRootParam {
+  r.param
+} else {
+  shape == CsRootResult && r.result
+}
 
 // The catch-alls the judgment refused, read off the bank: each refusal
 // carries the arm's pattern node and the roster it stands for, which the
@@ -1648,7 +1738,7 @@ fn census_note(memo, shape, h) = match shape {
   | CsFlagAsInt | CsParallelArrays | CsVtableRecord | CsEnvFrame | CsDefaultParam | CsDeclaredRowHof
   | CsAuthoredPositiveRow | CsRecordPattern | CsMatch | CsMatchDestructure | CsMatchOption
   | CsArenaRooted | CsArenaState | CsReadOpWrites | CsWildcardRoster | CsSilentTrap | CsCallClaim
-  | CsText(_) | CsFieldRead(_) => None,
+  | CsRootOpen | CsRootInstance | CsRootParam | CsRootResult | CsText(_) | CsFieldRead(_) => None,
 }
 
 // The node that stopped the verifier's walk, in a sentence whose first words
@@ -1926,7 +2016,8 @@ fn census_site_at(shape, h) with !Mutate = match shape {
   | CsFlagAsInt | CsParallelArrays | CsVtableRecord | CsEnvFrame | CsDefaultParam | CsDeclaredRowHof
   | CsAuthoredPositiveRow | CsRecordPattern | CsMatch | CsMatchDestructure | CsMatchOption
   | CsArenaUnknown | CsArenaRooted | CsArenaState | CsUnplaced | CsReadOpWrites | CsWildcardRoster
-  | CsSilentTrap | CsCallClaim | CsText(_) | CsFieldRead(_) => span_of_node_raw(h),
+  | CsSilentTrap | CsCallClaim | CsRootOpen | CsRootInstance | CsRootParam | CsRootResult | CsText(_)
+  | CsFieldRead(_) => span_of_node_raw(h),
 }
 
 // The line the note shows, located: a comment's lines are its source lines
@@ -2069,6 +2160,12 @@ fn census_matches(memo, shape: CensusShape, h, body: NodeBody) = match shape {
   // convicted here either.
   CsSilentTrap => false,
   CsCallClaim => false,
+  // A root's marks are read off main's published scheme (`root_sites`), so
+  // no node is convicted here either.
+  CsRootOpen => false,
+  CsRootInstance => false,
+  CsRootParam => false,
+  CsRootResult => false,
   // Drift mode 15's shape (the fifth absorption): a let whose
   // binder KEEPS a leading underscore — an unused value renamed
   // instead of deleted. A bare `_` is PWild at parse, so any PVar
@@ -3100,10 +3197,9 @@ fn value_where(name: String, scope: String) with !Mutate = match env_lookup(name
       | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
       | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => {
         let ty = judgment_ty(scheme)
-        match chase_deep(ty) {
-          TFun(params, ret, row) => decl_badges(name, params, ret, row),
-          TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-          | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => QRWhere([value_badge(name, ty) ~> var_names], []),
+        match fun_parts(chase_deep(ty)) {
+          Some((params, ret, row)) => decl_badges(name, params, ret, row),
+          None => QRWhere([value_badge(name, ty) ~> var_names], []),
         }
       },
     },
@@ -3988,7 +4084,7 @@ fn trap_sites() = {
   if len(sites) > 0 { sites } else { roots |> filter(decl_traps) |> map(unexplained_site) }
 }
 
-fn trap_roots() = match name_decl("main") {
+fn trap_roots() = match program_root() {
   Some(m) => [m],
   None => graph_decls_at() |> filter(program_function),
 }
