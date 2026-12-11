@@ -2440,18 +2440,56 @@ F9h, before any of them is built.
    leak-resume-escaped-negation.mn and leak-root-resume-escaped.mn. A
    refusal at the root would turn four green contracts red, so the rule
    is held here and refused at the end of F9d (§4㉛). No question counts
-   any of the three today. The box: three census shapes over a root,
-   its row's tail, its instance arguments and its result type, asked of
-   a directory as well as of a file, and three bounds in src/board.mn at
-   their counts over the batteries and the real programs, which only
-   fall. What a person sees: `mentl verify` prints the three counts and
-   refuses a tree where one rose. It refuses nothing a person writes and
-   leaves every verdict alone. F9d reads the first count as its finish
-   line, and F9h gives the second its meaning (§4㉚). First
-   measurements: the three counts under wasmtime; what judging 1,536
-   programs costs `mentl verify`, which decides whether the batteries
-   record each fixture's root as they judge it. Not yet known: whether
-   each of the 22 follows an earlier refusal.
+   any of the three today. Judging every program is too slow for `mentl
+   verify`: on pin 687, `mentl query tests/crown traps` judged 216
+   programs in 34.6 seconds, so the 1,536 would add about four minutes,
+   while the batteries already judge each fixture once. The box:
+   - What `main` leaves undecided is read off its published scheme,
+     which lists the variables its judgment left free (`graph_published`
+     at main's declaration, then `judgment_pair`, src/infer.mn). Each
+     variable stands in one of three places: the row's open tail, the
+     result, or elsewhere in the type, which for `main` is an effect
+     instance's arguments. One reader, `root_read` (src/query.mn), sorts
+     them into the three marks and gives main's site and head, so no type
+     is walked again. The query layer resolves the root once,
+     `program_root`, which the traps facet's `trap_roots` reads too. A
+     program whose judgment banked an error has no marks, since it does
+     not build, and neither does a program with no `main`.
+   - Three census shapes, `root-open`, `root-instance` and `root-result`
+     (`CsRootOpen`, `CsRootInstance`, `CsRootResult`), answered from
+     `root_read` in `census_noted`. `mentl query FILE "census root-open"`
+     names main's line with its head, and `mentl query DIR …` asks it of
+     each program in a directory.
+   - The board: three bounds over the compiler's own root (`QCensus`) and
+     three over every program under examples/ (`QRootsUnder("examples",
+     shape)`, a new question). A handler beside `owed_by_judging` answers
+     it, judging each program once per verb run and keeping its marks,
+     so the three bounds cost one judging of the 21 programs, about 5
+     seconds on pin 687.
+   - The batteries: `battery_check` and `battery_compile` (src/main.mn)
+     note each judged fixture's marks (`root_noted`), a handler that
+     `battery_run` installs counts them, and the battery prints one line,
+     `ROOTS DIR: …`, which the host does not count, and a `FAIL(roots)`
+     line for each count above the battery's ceiling in src/board.mn
+     (`battery_root_bounds`; a battery it does not list holds 0). `mentl
+     verify` lists those ceilings as it lists the march's. A fixture a
+     battery judges by another route (a proposal, a teaching, a
+     transcript) is not counted.
+   What a person sees: `mentl query tests/crown "census root-open"` names
+   the roots that build with a tail nothing decided, `mentl verify`
+   prints the wheel's and the examples' counts and each battery's
+   ceiling, and a landing that adds an undecided root to a program that
+   builds is refused. It refuses nothing a person writes and leaves every
+   verdict alone. F9d reads the first count as its finish line and then
+   makes the shape a refusal, which retires its lines (src/board.mn's
+   opening comment); F9h gives the second its meaning (§4㉚). It leaves
+   alone `mentl where`, the judgment and every contract. Cost: the trap
+   places the new code adds, paid on the candidate. First measurements,
+   on the candidate: the three counts in each battery and under
+   examples/. Not yet known: whether every variable the sort puts
+   elsewhere stands in an instance's arguments, which the census notes
+   show; and whether each of the 22 roots whose result is a variable
+   follows an earlier refusal, which the error rule answers.
 2. F9h. A function handed to an operation carries its row to where the
    arm applies it. Measured on 2026-12-11 on pin 687 under wasmtime,
    repeating the direction's programs: with `effect Run { run_it(() ->
