@@ -122,7 +122,7 @@ fn roots_of_battery(root: String, entry) = match entry {
 // only a battery's run counts its fixtures, so mentl verify names the
 // ceilings and counts nothing for them.
 fn battery_roots_listing(entry) = match entry {
-  (b, c) => "  · the battery {b} holds the fixtures that build with an undecided root to {int_to_str(c.open)} in the row's tail, {int_to_str(c.instance)} in an effect's arguments, {int_to_str(c.param)} in a parameter and {int_to_str(c.result)} as the result\n",
+  (b, c) => "  · the battery {b} holds the fixtures the judgment accepts with an undecided root to {int_to_str(c.open)} in the row's tail, {int_to_str(c.instance)} in an effect's arguments, {int_to_str(c.param)} in a parameter and {int_to_str(c.result)} as the result\n",
 }
 
 // A count that grows with the code it reads is held to what the pinned boot
