@@ -985,7 +985,9 @@ hold the image and the heap apart (MENTL_MEMORY.md, "Two memories"). WASI
 imported with a negation may be emitted as a component of its own, so the
 engine enforces what the judgment proved and anyone can read it off the
 import list. Garbage collection by the engine and continuations the engine
-owns stay out (⑨, ⑫).
+owns stay out (⑨, ⑫). A host that lacks a feature the medium emits gets no
+second, lesser form of the module (Morgan, 2026-12-12): Safari, which has
+not shipped multiple memories, is not served a one-memory page.
 
 **⑲ MENTL_MEMORY.md's landings lead, and a foundation is ordered by the
 memory landing that reads it** (Morgan, 2026-11-19: the work is
@@ -3509,8 +3511,8 @@ minute, and no expectation kept by hand.
   the 1 it had written, and the run exited 43. Chromium 158 and node 22
   validate and run a module with two memories. Safari has not shipped
   multiple memories in a stable release (caniuse lists them unsupported
-  through Safari 26.5), so the page needs a one-memory form for Safari
-  until it does. Today a spawning module imports one shared memory.
+  through Safari 26.5), and the page gets no one-memory form for it
+  (§4⑯). Today a spawning module imports one shared memory.
   Each instance takes its heap from it in chunks of 64 KB, through a
   frontier cell at address 64 that every instance updates
   (`$seg_refill` and `$seg_extend`, written by `src/backends/wasm.mn`
@@ -3545,6 +3547,22 @@ minute, and no expectation kept by hand.
   no thread, and lesson 10 is the only lesson that installs
   `parallel_compose` (`mentl query examples/pulse/course "refs of
   parallel_compose"`).
+
+  MENTL_MEMORY.md's text for M5 puts the root's heap in a memory of its
+  own as well. Then a spawned branch could not read two things SYNTAX
+  lets it read, because both live in the root's heap: the input a `<|`
+  lends it, and a module buffer the root updated in place. MENTL_MEMORY.md
+  also says where each value lives: `><` shares nothing, `<|` copies
+  nothing, and an allocation stays in the nearest extent that owns it.
+  Read together, they decide the box once its reads are carried. A value
+  lives in the shared memory exactly when a spawned branch borrows it,
+  and every other value lives in the memory of the instance that
+  allocated it. What `><` hands a branch moves into the branch's memory
+  when the branch starts, and the branch's result moves out at the join,
+  each by its type, as an arena's exit moves its survivors. A load reads
+  the memory that its address's extent names. Deciding which values a
+  branch borrows is the placement M8 builds, and an address that names
+  its extent is the handle M7 makes.
 - R1. A pipeline over a list passes `!Alloc` and `!Trap`; a default arm
   answers the empty value; the five operators share one level; a pair
   fills a two-parameter stage (§4⑩, §4⑪, §11.13).
