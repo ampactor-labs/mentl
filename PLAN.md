@@ -1867,6 +1867,32 @@ landing that closes it (§11.B).
   1), [] => -1 }` leaves `tail` unplaced, "part of the value taken apart",
   and `search(str_slice(rest, 1, byte_len(rest)), i + 1)` leaves nothing
   (a scratch program, 2026-11-13).
+- Why the memory walk cannot place 30,336 values in the compiler's source
+  (pin 690, 2026-12-12). The judgment does not record where a value's
+  memory lives. After the judgment, a separate walk (`roots_of` in
+  src/verify.mn, over `stops_of` in src/graph.mn) traces each value back
+  to the allocations it may be, and reads a call through the callee's
+  store claim. Its answers name allocations it can see, so memory older
+  than the function has no name in them, and the walk gives up at three
+  kinds of value. The first is a part of a parameter: a scratch function
+  `match sh { Leaf(s) => s, Pair(_, _) => "pair" }`, whose only call hands
+  it `Leaf("z")`, has the claim "returns: older". The second is an effect
+  operation's answer, unless the handler is installed in the same
+  function. The third is what a function argument returns. The library's
+  stages carry every value through a handler's state and a call of `f`
+  (`fn fold(init, f, xs) = { iterate(xs); result() } ~> fold_handler(f,
+  init)`), so `fold`'s claim says "returns: older" and every value a stage
+  builds is unplaced where it is used. Generic code adds values whose type
+  is a type variable, which the census counts as memory (`resume(h + 1)`
+  in a generic handler has type `a`). By the node that stopped the walk
+  (`mentl query src/main.mn unplaced-causes`): 12,719 parts of a value
+  taken apart, 11,016 answers of named functions (`fold` 351, `flat_map`
+  343), 2,453 answers of effect operations (`graph_node_body` 637), 1,571
+  field reads, 1,274 nodes out of sight, and fewer than 800 of each other
+  kind. The judgment already relates each such value to where it came
+  from: at the unplaced `s`, the caret says its type flows from the field
+  of the `Leaf` that `shape_at` answered. It keeps no slot for the extent
+  that memory belongs to.
 - An arena opened inside a spawned branch sometimes keeps its region, in 10
   of 200 runs on 2026-11-11, when the other branch takes a chunk of the
   shared line between two of its own (§11.B, "Three checks that failed at
