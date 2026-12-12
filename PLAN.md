@@ -1882,6 +1882,11 @@ landing that closes it (§11.B).
   2026-12-11 that a body declares no handler (§4㉙). What falls short is
   the refusal: six diagnostics, the last advising the author to install
   the handler they wrote (§11.B, R2).
+- A parse error's recovery is reported as a hole the author wrote. With
+  `type Holds(e) = Holds(() -> Int with e)`, a form SYNTAX does not have,
+  `mentl check` prints five parser errors, and `mentl run` adds "this
+  program has a hole (??) at 5:15" and offers `mentl accept`, once for
+  each of four places, though the file holds no `??` (pin 689; §11.5).
 - A refusal names what is wrong and stops there. A program that calls
   `print_string` without `import io` is told `E_MissingVariable error:
   print_string`, with no module that declares the name and no nearest name
@@ -2584,7 +2589,17 @@ F9h, before any of them is built.
    field cells whose close keeps an edge no copy joins, over the
    batteries, the real programs and the wheel; `mentl where FILE Holds`
    prints the declared variable whatever is stored, so no verb shows the
-   close today.
+   close today. Measured on pin 689 with the first program's shape:
+   written with a type parameter, `type Holds = Holds(a)`, it is refused
+   today, with `use_it(ref h: Holds(() -> a with e)) -> a with e` and "use_it
+   is declared `with !E`, and a function use_it calls comes from here and
+   uses E"; written `Holds(() -> Int with e)`, it builds and runs to 7,
+   since a row variable written in a field is read as the declaration's
+   one row, though SYNTAX says a type's parameters are the lowercase names
+   in its field positions. Whether the row a function field leaves unfixed
+   should be a parameter of its type, which would make this box, F9e, F9f
+   and F9g one rule and retire F9b's close, is a question of meaning for
+   Morgan; it went to the direction's second session on 2026-12-12.
 3. F9f. A reader of a field typed through an alias of a function type
    takes the field's row. Measured on 2026-12-07 on pin 682 and on F9b's
    candidate, with `type Thunk = () -> Int`, `type Holds =
