@@ -2707,6 +2707,24 @@ K7a. The judgment writes where a value's memory lives, for every flow
      the parameters', the captures', their contents, the declaration's
      own fresh owner and static data. That replaces the store claim's
      `returns` and `holds`.
+   - How it is stored and read (settled 2026-12-12). A class is a
+     union-find class over node handles. The values the judgment types
+     are its members, and a contents class is a node minted the way a
+     type variable is. A class's root holds its owners and a link to its
+     contents, minted when first asked. Joining two classes links their
+     roots, joins their owners and joins their contents, all the way down.
+     The three columns are sparse (`SparseCol`), like `alloc_contents`,
+     and each fork's `Version` carries them.
+     - Inside a recursive group, a call joins the member's own classes
+       directly. So unification handles recursion, and no fixed point is
+       needed where `ages_claim_fixpoint` needs one today.
+     - A call outside the group instantiates the callee's summary, as a
+       type scheme is instantiated. The summary is the part of the graph
+       reachable from the parameters, the captures and the answer.
+       Instantiating copies it: a parameter becomes that argument's class,
+       the callee's fresh owner becomes the caller's current `Alloc` owner
+       (the nearest arena install around the call, or the caller's own
+       fresh owner), and static data and any memory stay what they are.
    - Readers moved in the same landing:
      - in src/query.mn, the census (`unplaced_cause_add`);
      - in src/verify.mn, the label check's store meet (`stores_flow`,
@@ -2734,17 +2752,16 @@ K7a. The judgment writes where a value's memory lives, for every flow
      - §4㉕'s two wrong placements, as fixtures that must be refused;
      - every battery, the crown and the wheel's board, each with the same
        verdicts or better, and every difference read.
-   - Not yet known, settled before it is built:
-     - how a class is stored (a union-find column on value nodes, on
-       `SparseCol`), and what it costs the self-compile's line peak;
-     - whether the relation fits in the store claim's record or needs
-       its own;
-     - how a recursive group's relation reaches its fixed point, which
-       `ages_claim_fixpoint` reaches today;
+   - Not yet known, measured on the first candidate:
+     - what the three columns cost the self-compile's line peak;
      - whether a join on every path loses a barrier or an arena proof
-       the walk's sets of allocations hold today, read on the board;
+       that the walk's sets of allocations hold today, read on the board;
      - the census count after, with the sites that moved read (§4㉕);
-     - how many lines leave and how many arrive.
+     - how many lines leave and how many arrive. What leaves today spans
+       about 700 lines of src/verify.mn from `roots_of`, about 200 of
+       src/graph.mn from `stops_of`, and about 300 of src/infer.mn from
+       `target_of_stop`, before `alloc_contents` and the store claim's
+       memory fields.
 K7b. An operation's answer, and what a handler's state holds, are placed
    at the install that answers them. Reads §11.1(a)'s install index (K4,
    so K4a in entry 23 goes before this) and §4㉜'s instantiation of a
