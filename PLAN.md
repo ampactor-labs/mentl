@@ -143,8 +143,9 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   allowance at a time. The open work
   grows faster than landings close it: §11.B held 26 items on 2026-12-05
   and 41 on 2026-12-12, after about ten landings, and §7 held 45 entries
-  on 2026-11-10 and 81 now. Of the 39 pins since 2026-11-06, about 22
-  close a wrong proof and none is one of MENTL_MEMORY.md's landings: M1,
+  on 2026-11-10 and 81 now. Of the 39 pins since 2026-11-06, 13 close a
+  wrong proof, 10 more make what the compiler proves more precise, and
+  none is one of MENTL_MEMORY.md's landings: M1,
   M3, M4 and part of M2 landed between 2026-10-29 and 2026-11-05, and M5
   to M11 have not started. The verbs' defects §11.5 recorded on
   2026-11-09 are still open, and no box owns them (§7 has the profile and
