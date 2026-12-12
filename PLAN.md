@@ -142,7 +142,7 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   270,312 KB at the end of October to 292,162 KB, one small dated
   allowance at a time. The open work
   grows faster than landings close it: §11.B held 26 items on 2026-12-05
-  and 41 on 2026-12-12, after about ten landings, and §7 held 45 entries
+  and 41 on 2026-12-12, while 11 pins landed, and §7 held 45 entries
   on 2026-11-10 and 81 now. Of the 39 pins since 2026-11-06, 13 close a
   wrong proof, 10 more make what the compiler proves more precise, and
   none is one of MENTL_MEMORY.md's landings: M1,
