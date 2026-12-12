@@ -2394,8 +2394,9 @@ leave, and the landing deletes them.
    keyed by. P3k landed the same day: three of the gate's checks of the
    compiler itself are carried by the medium.
    P3's later batches are cut into boxes as their groundwork comes. Then P4, P7
-   and P5, the newest engine, which T4 needs for exception handling and M5
-   for multiple memories.
+   and P5, the newest engine, which T4 needs for exception handling. M5 does
+   not need it: the pinned engine already runs two memories (the M5 entry
+   below).
 3. Leaves that read only carried facts. F1 landed on 2026-11-27 (pin 675 ·
    7ce245201fd2): a claim names the node where it is stated (`ClaimAt.said_at`),
    so `col_put_verdict` and `trap_claim` compare handles instead of spans and
@@ -3498,6 +3499,52 @@ minute, and no expectation kept by hand.
 - M5, M6, M8. MENTL_MEMORY.md's landings: two memories, exits per extent
   with closures carrying their type, and a value allocated where it will
   live.
+
+  M5 was measured on 2026-12-12 on pin 690, and its box is not ready.
+  The hosts are ready. The pinned engine, wasmtime 36.0.17, runs a
+  module that imports a shared memory and defines a second one under
+  wasi-threads, and each spawned instance gets a second memory of its
+  own. In a probe the spawned instance wrote 40 into its own memory and
+  published 42 through the shared one, while the parent's memory kept
+  the 1 it had written, and the run exited 43. Chromium 158 and node 22
+  validate and run a module with two memories. Safari has not shipped
+  multiple memories in a stable release (caniuse lists them unsupported
+  through Safari 26.5), so the page needs a one-memory form for Safari
+  until it does. Today a spawning module imports one shared memory.
+  Each instance takes its heap from it in chunks of 64 KB, through a
+  frontier cell at address 64 that every instance updates
+  (`$seg_refill` and `$seg_extend`, written by `src/backends/wasm.mn`
+  lines 5415 to 5422). A spawned instance reads its task record, its
+  closure, its input and the install chain where the parent allocated
+  them: `mentl compile` of tests/frontier/mn-real-spawn.mn, with `import
+  threading` added as the thread gate adds it, shows each.
+
+  The facts it would read are not carried. SYNTAX's `><` section lets a
+  spawned branch read memory older than itself: its input, what its
+  closure captured, the records of the handlers installed at the
+  fanout's frame, and the module values the root built. Under
+  wasi-threads one instance cannot read another's own memory. So in a
+  module with two memories, each such read must either name the shared
+  memory at the load or move the value into the branch's memory when the
+  branch starts. Naming the memory at each load needs the memory walk to
+  place what the load reads. `mentl verify` counts 30,336 values in the
+  compiler's source that the walk cannot place, and `mentl query
+  examples/pulse/course/10-voices.mn "census unplaced"` counts 253 in
+  lesson 10's link, among them the results of its own fanout at line 65.
+  Moving a value into a branch needs its type, and a closure's captures
+  have no type the move can follow: `mentl doc lib/arena.mn` says an
+  arena's exit keeps the whole region of a function or a continuation,
+  since it never moves a value whose type it does not know. Giving a
+  closure its type is M6. Copying cannot serve the compiler's own forks
+  (§11.8): each reads the graph built before it, which holds 172,238,872
+  bytes when the judgment ends (the heap line `mentl verify` prints). So
+  M5 waits for M6, and for the memory walk to place the values a spawned
+  branch reads, which F3 and M8 build toward. Stage 6 of the order of
+  2026-11-13 already puts M5 after both. No measurement shows what M5
+  buys today: `bash tools/thread-gate.sh` reads that the compiler starts
+  no thread, and lesson 10 is the only lesson that installs
+  `parallel_compose` (`mentl query examples/pulse/course "refs of
+  parallel_compose"`).
 - R1. A pipeline over a list passes `!Alloc` and `!Trap`; a default arm
   answers the empty value; the five operators share one level; a pair
   fills a two-parameter stage (§4⑩, §4⑪, §11.13).
