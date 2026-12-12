@@ -2578,9 +2578,19 @@ F9h, before any of them is built.
    argument does (`WasiThreads(a, e)`), so each reference freshens them
    with the instance; `handler_e_r`, `install_mutation` and the A5 checks
    read them off the reference's freshened type, and
-   `residual_with_config_args` leaves. Not yet known: whether
-   instantiation copies a row cell bound to the arms' row or shares it,
-   which a probe compiler shows on the direction's program. The operators' own charge at a
+   `residual_with_config_args` leaves. Measured on a probe compiler that
+   carries the residual this way (2026-12-12): a residual held as an edge
+   to its cell is shared by every copy, so it is carried resolved to the
+   variables it still holds; the frame's prune dropped the arm's charge
+   for applying its argument until the arms' arguments joined the cells it
+   keeps; and with both, the published scheme of `handler runner {
+   run_it(thunk) => resume(thunk()) }` is `Handler(Run(a), b, () -> ()
+   with e)`, so inside the handler's own judgment the instance's argument
+   and the arm's row are two variables, though at a perform they agree
+   (`quiet` carries `Run(E)`). The operation's scheme relates its
+   parameter's row to its instance's argument by something other than
+   unification, to be read in `register_one_op` and `relations_copy`
+   before the box is final. The operators' own charge at a
    fanout is a compensation this edge should let leave. After it lands,
    K1b to K1f are measured again: the label check's sink that an arm
    applies travels through this carrier.
