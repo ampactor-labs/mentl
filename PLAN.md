@@ -2802,12 +2802,16 @@ K7a. The judgment writes where a value's memory lives, for every flow but
      rule:
      - a `let`, a parameter or a pattern's part (`StopLet`, `StopParam`,
        `StopPart`): the value joins its binder, and a part joins its
-       whole's contents;
+       whole's contents. A function's parameters are variables, a
+       lambda's or nested function's are its signature's, and an arm's
+       are any memory until K7b;
      - an element or field read and an address read out of memory
        (`StopPartOf`): the value joins its whole's contents;
      - a product (`StopProduct`) and an allocation (`StopAlloc`): the
        current owner, with contents that join each part; a lambda's or a
-       nested function's record holds every binder it captures and
+       nested function's record holds every binder it captures (the names
+       its body uses and does not bind, `collect_free_uses`, the list the
+       lowering builds the record from, each read to its binder) and
        carries a signature;
      - static data (`StopStatic`): static;
      - a word (`StopWord`): no memory;
@@ -2858,7 +2862,19 @@ K7a. The judgment writes where a value's memory lives, for every flow but
      walk places (`RootsAt`) for which an allocation it names is not an
      owner of the value's class, and the values that hold memory whose
      class has no owner and is reached by no contents link. An operation
-     that never answers is the one exception to the second.
+     that never answers is the one exception to the second. The first
+     compares inside one function. The walk names an allocation in the
+     value's own function: a call that answers fresh memory is named by
+     the call node (`claimed_roots`, src/verify.mn), and only a
+     parameter's roots reach into its callers (`param_roots`). So an
+     allocation the walk names in the value's function is covered when
+     its class's owners are among the value's, after each fresh owner is
+     expanded; one in another function, reached through a parameter, is
+     covered by the parameter's variable; and any memory covers every
+     allocation. The walk reads a partial application as the full call
+     (`call_roots` reads the callee's claim and not the product), so this
+     gate cannot see a fault the walk shares, as in S4: the seven
+     programs test those.
    - Reads, each with what carries it and the command that shows it on
      the pin:
      - each value's stops: `stops_of`, the reach's one step (`mentl where
@@ -2872,25 +2888,27 @@ K7a. The judgment writes where a value's memory lives, for every flow but
        arena-unknown`);
      - a recursive group's members: the judgment's groups
        (`ages_in_group`, src/infer.mn);
+     - a lambda's captures: `collect_free_uses` (src/parser.mn; `mentl
+       where src/main.mn collect_free_uses`), each use read to its binder
+       by `binder_read_by`;
      - the walk's answer, for the first gate: `roots_read`
        (src/verify.mn).
    - Readers: none move. The census, the label check and the store-age
      walk read the walk as before.
-   - Tests: the seven programs and the join above as a transcript of
-     `place of` and the caret, each with the place that is true; the
-     carrier program; §4㉕'s two wrong placements; F3d's program and its
-     twin; every battery and the crown with the same verdicts.
+   - Tests: the seven programs and the join above as fixtures in
+     tests/micros with a transcript of `place of` and the caret, each
+     with the place that is true; the carrier program, the same way;
+     §4㉕'s two wrong placements; F3d's program and its twin; every
+     battery and the crown with the same verdicts.
    - What it pays: the place pass reads `stops_of` instead of repeating
      its node kinds, which took the first candidate's roster arms past
      the limit; its separators carry no decoration run. Every count is
      measured on the candidate before the landing, and one above its
      limit is paid by code that leaves or by a claim, never by a raised
      limit.
-   - Not yet known, measured before the build:
-     - how the walk names an allocation made in a callee, which decides
-       the first gate's comparison;
-     - which fact lists the binders a lambda captures;
-     - the first gate's count on the first candidate;
+   - Not yet known, measured on the build's candidate before it lands:
+     - both gates' counts on the compiler's source, the batteries and the
+       crown;
      - how many classes on the compiler's source are their own contents.
        After that measurement, a question for Morgan: whether the raw
        library says which words are addresses (`store_addr` and
