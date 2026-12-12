@@ -325,6 +325,13 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   R2); a negation reads an effect instance's arguments, so `with !E`
   does not hold over a row that carries `Run(E)` (§4㉚, F9h); and `main`
   owes nothing the judgment has not decided (§4㉛, P12 and F9d).
+- Decided by the builder on 2026-12-12, after Morgan said to design the
+  next stretch here rather than in a second session: a function's row is
+  instantiated wherever the function is used (§4㉜). A declared type's
+  function field takes its row as a parameter of the type, which changes
+  a sentence of SYNTAX and folds F9e, F9f and F9g into F9d, and a
+  handler's scheme is instantiated at each install from the performs it
+  answers (F9h). Morgan reverses it by saying so.
 - Open decisions of Morgan's: the one-line license statement; the
   direction's proposal that one rule at the root refuse an unknown row
   variable, a pending claim and a hole alike, which would make §4㉛ and
@@ -1110,6 +1117,36 @@ becomes a refusal at the end of F9d, whose finish line is that the
 refusal fires on no sound program. It does not stand in for the edges:
 a function stored through a generic wrapper also leaks with a fully
 known root.
+
+**㉜ A function's row is instantiated wherever the function is used**
+(the builder's decision, 2026-12-12, after Morgan took the design back
+from a second session: "do it yourself"). The open F9 boxes are one law:
+a row variable a declaration leaves free is instantiated at each use, and
+no cell keeps a function's row for every use to share. Two places keep
+one today, and every measured leak goes through one of them:
+- A declared type that holds a function keeps one row for the whole
+  declaration (SYNTAX's "Type declaration", F9b's close), so a store
+  through a function generic in its row leaves a variable no use joins
+  (F9d), a nominal record and a constructor used as a value bind that
+  cell early (F9e, F9g), and an alias keeps a row of its own (F9f).
+  Written with a type parameter, `type Holds = Holds(a)`, F9d's first
+  program is refused on pin 689 by ordinary instantiation. So the row a
+  function field leaves unfixed, written as nothing or as a row variable,
+  is a parameter of its type, instantiated where the type is used, and an
+  alias's the same; F9b's close and cell leave, `DemandFeeds` is not
+  built, and a head shows the row (`Holds(() -> Int with E)`).
+- A handler's scheme keeps the row its arms perform through an
+  operation's function parameter, and the world its arms resume into, as
+  the declaration's own variables, so no install binds them (F9h, and the
+  continuation a handler stores in F9d's third program). So a handler's
+  scheme is generic in the arguments of each effect instance it absorbs
+  and in its world, and each install instantiates it from the instances
+  the performs it answers carry, read through the edge from perform to
+  install (§11.1(a)), and from the body's row.
+A recursive group publishes one row for all its members in any order of
+declaration (T2). The first point changes a sentence SYNTAX states; it is
+decided because the kernel's instantiation decides it, and Morgan
+reverses it by saying so.
 
 Four decisions of 2026-11-05 to 2026-11-10 are about method and are
 written in CLAUDE.md: the work runs as boxes (2026-11-10), a change that
@@ -2507,12 +2544,18 @@ F9h, before any of them is built.
    E". So `e` reaches the install with nothing bound to it and the gain
    drops it: the edge to build binds `e`, at each install, to the
    argument of the instance each perform it answers carries (`Run(E)`).
-   First measurements left: how many
-   operations in the wheel and the batteries take a function, and how
-   many performs hand one a function whose row is not empty. Not yet
-   known: whether this and F9d's `DemandFeeds` are one mechanism, a
-   variable bound at an instantiation that must feed a cell another site
-   reads; if they are one, one is built. The operators' own charge at a
+   The design (§4㉜): a handler's scheme is generic in the arguments of
+   each effect instance it absorbs and in the world its arms resume
+   into, and each install instantiates the scheme, unifying those
+   arguments with the ones the instances of the performs it answers
+   carry, joined where several performs hand different functions, so the
+   install's gain reads the arm's row with `e` bound. The same
+   instantiation gives a continuation a handler stores its world (F9d's
+   third program). First measurements left: how many operations in the
+   wheel and the batteries take a function, and how many performs hand
+   one a function whose row is not empty; where the install reads the
+   handler's scheme and computes its gain today, read before the box is
+   final. The operators' own charge at a
    fanout is a compensation this edge should let leave. After it lands,
    K1b to K1f are measured again: the label check's sink that an arm
    applies travels through this carrier.
@@ -2543,24 +2586,21 @@ F9h, before any of them is built.
    that variable into `Paused`'s field, and `main`'s copy of it joins
    nothing. Written as `fn under_pause() = body() ~> pause`, the same
    program is refused with E_EffectUnhandled, and resumed under
-   `const_get(5)` it runs to 6. The box:
-   - Each free part of a contribution's row takes a new demand,
-     `DemandFeeds(c)` in `TypeDemand` (src/types.mn), which says that what
-     the part comes to hold flows into the field's cell `c`.
-     Instantiation copies the demand (`demands_copy`), notes the copy
-     under `c`, so it is a contribution the close reads, and installs
-     `c`'s gates on it. A bind of a cell that carries the demand hands it
-     to each free part of the row the cell is bound to, so a caller that
-     is itself polymorphic passes it on to its own callers. Placing the
-     demand on a cell reaches the cell's noted instances, as `spill_mark`
-     reaches them for a spill.
-   - The close reads each noted copy as a contribution and leaves out a
-     free part that carries the demand, since each bind of it is a noted
-     contribution.
-   The box reads the demand column, which carries a spill across
-   instantiation today (`DemandSpill`, `spill_mark`, `relations_copy`),
-   and the contributions and close F9b built (`field_contribution`,
-   `field_rows_close`). What a person sees: the three programs are
+   `const_get(5)` it runs to 6. The box (§4㉜, replacing a demand that
+   fed the close, `DemandFeeds`, which is not built): the row a declared
+   type's function field leaves unfixed, written as nothing or as a row
+   variable, is a parameter of the type, instantiated where the type is
+   used, as a type parameter is today; an alias's unfixed row the same.
+   F9b's contributions and close (`field_contribution`,
+   `field_rows_close`) and the declaration's row cell leave. It closes
+   F9e's and F9g's routes, since no shared cell is bound first, and F9f's,
+   since the alias's row is instantiated, so their programs are this
+   box's fixtures and their boxes leave with it. The third program needs
+   F9h's instantiation at an install as well. A head shows the row:
+   `use_it(ref h: Holds(() -> Int with e)) -> Int with e`. First
+   measurement: the declared types with a function field in src/, lib/
+   and examples/, which no question lists (a census shape built in this
+   landing), and the heads and fixture contracts that change. What a person sees: the three programs are
    refused, the first naming `use_it`'s clause, the second saying that
    nothing handles `E` and the third that nothing handles `Get`. New
    fixtures: the three as leaks in tests/crown with sound twins. Not yet
@@ -2600,7 +2640,8 @@ F9h, before any of them is built.
    should be a parameter of its type, which would make this box, F9e, F9f
    and F9g one rule and retire F9b's close, is a question of meaning for
    Morgan; it went to the direction's second session on 2026-12-12.
-3. F9f. A reader of a field typed through an alias of a function type
+3. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
+   the box leaves with F9d.) F9f. A reader of a field typed through an alias of a function type
    takes the field's row. Measured on 2026-12-07 on pin 682 and on F9b's
    candidate, with `type Thunk = () -> Int`, `type Holds =
    Holds(Thunk)` and `fn call(h) = match h { Holds(f) => f() }`: `mentl
@@ -2639,7 +2680,8 @@ F9h, before any of them is built.
    reading, though it may land apart; it is measured under permutation
    first. Not yet known: what the cap of 2026-10-30 refused in the flow
    walk, written as a program.
-5. F9e. A nominal record's function field adds each stored function's
+5. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
+   the box leaves with F9d.) F9e. A nominal record's function field adds each stored function's
    row to the field's row, as a constructor's field does since F9b.
    Measured on 2026-12-07 on pin 682 and again on F9b's candidate, with
    `type Ops = Ops({f: (Int) -> Int})`: building `Ops{f: (n) => n + 1}`
@@ -2668,7 +2710,8 @@ F9h, before any of them is built.
    from resume carries the continuation input" (pin 687), a correct
    program whose value is 7. Fix it where its mechanism is, here or in
    F9h.
-6. F9g. A constructor used as a value adds the row of each function it
+6. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
+   the box leaves with F9d.) F9g. A constructor used as a value adds the row of each function it
    stores to the field's row, as a direct construction does since F9b.
    Measured on 2026-12-07 on pin 682 and on F9b's candidate, each program
    with a `main` under a handler of `E`. With `type Holds = Holds(() ->
