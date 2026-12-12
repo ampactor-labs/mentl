@@ -2567,9 +2567,20 @@ F9h, before any of them is built.
    freshens all of them together and the gain reads the freshened
    residual; `residual_with_config_args` leaves. First measurements left:
    how many operations in the wheel and the batteries take a function,
-   and how many performs hand one a function whose row is not empty; the
-   shape that carries the residual inside the scheme, chosen from how
-   `HandlerKind` is published and instantiated. The operators' own charge at a
+   and how many performs hand one a function whose row is not empty. The
+   shape, read in `register_handler` (src/infer.mn): the scheme is
+   `Frozen(inst_vars ++ [s_h], Handler(inst_ty, s_h))`, or a function of
+   the configuration returning it, generalized again after the arms; the
+   residual (`r_handle`) and the world (`w_handle`) are kept beside it in
+   `HandlerKind`, so `generalize` never quantifies their variables and no
+   reference freshens them. They become the third and fourth arguments of
+   `Handler`, row cells standing in type position as an instance's row
+   argument does (`WasiThreads(a, e)`), so each reference freshens them
+   with the instance; `handler_e_r`, `install_mutation` and the A5 checks
+   read them off the reference's freshened type, and
+   `residual_with_config_args` leaves. Not yet known: whether
+   instantiation copies a row cell bound to the arms' row or shares it,
+   which a probe compiler shows on the direction's program. The operators' own charge at a
    fanout is a compensation this edge should let leave. After it lands,
    K1b to K1f are measured again: the label check's sink that an arm
    applies travels through this carrier.
