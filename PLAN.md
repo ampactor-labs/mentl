@@ -2752,7 +2752,31 @@ K7a. The judgment writes where a value's memory lives, for every flow
      - §4㉕'s two wrong placements, as fixtures that must be refused;
      - every battery, the crown and the wheel's board, each with the same
        verdicts or better, and every difference read.
-   - Not yet known, measured on the first candidate:
+   - The first candidate, measured on 2026-12-12. It holds the place
+     columns, a pass at the end of `trial_judge_group` that places each
+     group's values from the edges the judgment drew, and the census
+     reading the places. The walk still serves every other reader.
+     - In the carrier program's own module it counts 15 unplaced values
+       where the pin counts 18. It places the part of a parameter, the
+       lambda's capture and the module value. What it leaves is the
+       handler arm, the function value's answer, the operations' answers
+       and the answers of `map` and `fold`. `map`'s answer the pin placed.
+     - On the compiler's own source it counts 44,498 where the pin counts
+       30,336 (`mentl query src/main.mn unplaced-causes`, 38.6 seconds,
+       308,188 KB). Of them:
+       - 20,530 are operations' answers, 13,880 of those `result`, the
+         answer of the stages' own handler installed in the same
+         function;
+       - 8,100 are answers of named functions, 5,259 of them through
+         `show_pred_operand`, which is read before the next build;
+       - 6,724 are declarations held as values, 5,302 are calls through
+         a function value and 2,552 are out of sight.
+     - So K7a does not land alone. Its first landing also holds K7b's
+       half that is in sight: a handler's arms are placed, and a perform
+       whose install stands in the same function is placed through them,
+       which the walk did by naming the install. The rest of K7b, a
+       caller's install, waits for K4 as written.
+   - Not yet known, measured on the next candidate:
      - what the three columns cost the self-compile's line peak;
      - whether a join on every path loses a barrier or an arena proof
        that the walk's sets of allocations hold today, read on the board;
