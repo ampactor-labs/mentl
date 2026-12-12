@@ -135,6 +135,20 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   with a row cell on its first side, 8,335 of them over the wheel and the
   batteries, and five routes of the same leak it does not close, each a
   box of its own (F9i to F9l, §7).
+- An audit on 2026-12-12 measured the work's course on pin 690. The
+  compiler compiling itself peaks at 277,684 KB in 10.6 seconds, where
+  August's pins peaked at a median of 2,292,764 KB, though the module it
+  emits grew from 415,923 lines to 838,971. Its arena line peak rose from
+  270,312 KB at the end of October to 292,162 KB, one small dated
+  allowance at a time. The open work
+  grows faster than landings close it: §11.B held 26 items on 2026-12-05
+  and 41 on 2026-12-12, after about ten landings, and §7 held 45 entries
+  on 2026-11-10 and 81 now. Of the 39 pins since 2026-11-06, about 22
+  close a wrong proof and none is one of MENTL_MEMORY.md's landings: M1,
+  M3, M4 and part of M2 landed between 2026-10-29 and 2026-11-05, and M5
+  to M11 have not started. The verbs' defects §11.5 recorded on
+  2026-11-09 are still open, and no box owns them (§7 has the profile and
+  the cost of a question).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1931,6 +1945,21 @@ landing that closes it (§11.B).
   declares `fn len` is refused cold with E_DuplicateFnName at its own
   first line, and warm with the same 44 errors but this one placed at
   `prelude:1:1-1:15` (§11.6).
+- Where the compiler's time goes, measured with the guest profiler on pin
+  690 (2026-12-12; `bash tools/profile-self.sh boot/mentl.wasm`, 1,330
+  samples at 10 ms over a 13.3-second self-compile): the judgment holds 55%
+  of the samples and the lowering and emission 42%. Judging each group of
+  declarations inside a fork (`infer.forked`) holds 33%, of which the
+  judgment itself (`infer_fn`) is 31%. A quarter of the self time reads
+  lists: `list_index_unchecked` 12.9%, `seq_shape` 6.7%, `list_index`
+  4.2% and `len` 2.9%, most of it through the graph's column reads
+  (`graph.col_get` 7.6% inclusive). The lowering's reach from `main`
+  (9.9%) and the emitter's reach (5.8%) are two walks, neither inside the
+  other. Writing the WAT file takes 5.3%, most of it `byte_len` of each
+  fragment the file stream writes. In `mentl check src/main.mn` (1,592
+  samples), the line that counts the places that can trap takes 20%, and
+  every sample of `infer.carries` and `graph.row_of_child` falls inside it;
+  planning the program as though it were compiled takes 22% (§5.O).
 
 **What a person meets.**
 
@@ -2008,6 +2037,15 @@ landing that closes it (§11.B).
   and runs, and its head does not print back as one declaration. `mentl
   query FILE heads` counts it, and the landing pass refuses a pin over it
   (§11.5).
+- A question about the compiler's own source costs the whole judgment each
+  time it is asked as a command: `mentl where src/main.mn unify` takes 6.6
+  seconds and 214 MB, `mentl check src/main.mn` 12.9 seconds and 758 MB,
+  `mentl query src/main.mn census` 12.6 seconds and 1.29 GB, `mentl
+  verify` 22 seconds and 1.32 GB, and `mentl teach src/main.mn` 90 seconds
+  and 1.35 GB (pin 690, 2026-12-12). A session judges once and answers each
+  later question in about 80 ms: five questions took 6.9 seconds and one
+  took 6.6. On a lesson every verb answers in 0.07 to 0.9 seconds at about
+  57 MB (§11.6).
 - `sin(3.0)` is 9e-9 from its value (§11.7).
 - The page plays a lesson's WAV file after the run ends (`bash
   tools/ide-gate.sh`, its sound leg). It plays no sound while the program
@@ -4439,6 +4477,30 @@ the address form's `accept_at` decide one accept twice (2026-11-16). The gate's 
 no `server/discover` (§11.B, P8). A session answers `where` and `query` and misses on
 `why`. The prelude imports `threading` and uses nothing from it, which
 `query imports` marks DEAD.
+Run again on pin 690 (2026-12-12), each verb on lesson 1, lesson 12, the
+grid controller and the compiler's own source with its whole answer read:
+`--with`, `resume`, `repl`, the unknown question's exit 0 and the extra
+`fmt: wrote PATH` line are as above. `mentl where FILE NAME` for a name
+nothing declares also prints "error: not found" with exit 0. `mentl teach
+src/main.mn` now finishes, in 90 seconds at 1.35 GB. `mentl check` on a
+directory says "module source not found" at `<link>:0:0-0:0`. `mentl
+test` and a bare `mentl` print the library's 71 open obligations again
+for every program they judge, so tests/syntax's 21 fixtures print 1,586
+lines, where `mentl check` prints one summary line. At the caret on
+lesson 12's `main` body, which five installs govern, the session's
+Topology repeats "inside the body the ~> governs at 12-resume:124:17"
+five times and names no handler. `mentl space` lists three warnings from
+the library on every program that imports audio/wav or dsp/feedback:
+their comments name `Sample` in backticks, which resolves nowhere from
+them. Several answers are worded in the voice CLAUDE.md asks to rewrite:
+`mentl accept` at a tie ("a tie is a question, never a guess"), `mentl
+rename` ("the program draws every edge it drew"), `mentl tighten` ("the
+medium authored these"), `mentl edit` ("eight tentacles ready") and
+`mentl teach` ("nothing to unlock in seconds, frame, main"), and `mentl
+doc lib/prelude.mn` prints the prelude's comments, written the same way.
+Fifteen verbs have a transcript that holds their answer; `run`,
+`compile`, `asm`, `resume`, `new`, `map`, `verify`, `repl`, `serve`,
+`space`, `--with` and the bare verb have none.
 A dropped value
 is reported (`Hβ.infer.statement-value-is-dropped-silently`). A block's
 non-final statement whose value is a function is refused
