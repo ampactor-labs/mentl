@@ -2761,16 +2761,19 @@ K7a. The judgment writes where a value's memory lives, for every flow
        lambda's capture and the module value. What it leaves is the
        handler arm, the function value's answer, the operations' answers
        and the answers of `map` and `fold`. `map`'s answer the pin placed.
-     - On the compiler's own source it counts 44,498 where the pin counts
-       30,336 (`mentl query src/main.mn unplaced-causes`, 38.6 seconds,
-       308,188 KB). Of them:
-       - 20,530 are operations' answers, 13,880 of those `result`, the
-         answer of the stages' own handler installed in the same
-         function;
-       - 8,100 are answers of named functions, 5,259 of them through
-         `show_pred_operand`, which is read before the next build;
-       - 6,724 are declarations held as values, 5,302 are calls through
-         a function value and 2,552 are out of sight.
+     - On the compiler's own source the first form counted 44,498 where
+       the pin counts 30,336 (`mentl query src/main.mn unplaced-causes`,
+       38.6 seconds, 308,188 KB), 20,530 of them operations' answers and
+       13,880 of those `result`, the answer of the stages' own handler
+       installed in the same function. Two fixes followed. A parameter of
+       another member of the callee's group is no longer copied as memory
+       out of sight, which took 5,259 values off `show_pred_operand`. And
+       the parts of memory out of sight are out of sight too, which the
+       first form missed: a soundness fault, since it placed the parts of
+       an operation's answer. With both, the count is 48,952: 33,737
+       operations' answers, 5,787 calls through a function value, 3,861
+       configuration values, 2,283 declarations held as values and 1,695
+       out of sight. In the carrier module it is 21.
      - So K7a does not land alone. Its first landing also holds K7b's
        half that is in sight: a handler's arms are placed, and a perform
        whose install stands in the same function is placed through them,
