@@ -2551,11 +2551,25 @@ F9h, before any of them is built.
    carry, joined where several performs hand different functions, so the
    install's gain reads the arm's row with `e` bound. The same
    instantiation gives a continuation a handler stores its world (F9d's
-   third program). First measurements left: how many operations in the
-   wheel and the batteries take a function, and how many performs hand
-   one a function whose row is not empty; where the install reads the
-   handler's scheme and computes its gain today, read before the box is
-   final. The operators' own charge at a
+   third program). Read on 2026-12-12: the install's judgment
+   (`infer_pipe_tee_one`, src/infer.mn) reads the handler reference's
+   type, `Handler(P, A)`, freshened at each install, and unifies `P`'s
+   arguments with every instance of the effect the body performs
+   (`unify_install_payload`), so the arm's copy of `e` becomes `E` there;
+   but the gain is read off the declaration's residual row cell
+   (`HandlerKind`'s first field, through `handler_e_r` and
+   `install_mutation`), which lies outside the scheme, as its own comment
+   says ("handler-residual-outside-the-scheme"), so no install's
+   instantiation reaches it. `residual_with_config_args` compensates for
+   one case of the same gap, joining the rows of configuration functions
+   the arms call. So the box: the handler's published scheme carries its
+   residual row and its world with `P`, so the reference at each install
+   freshens all of them together and the gain reads the freshened
+   residual; `residual_with_config_args` leaves. First measurements left:
+   how many operations in the wheel and the batteries take a function,
+   and how many performs hand one a function whose row is not empty; the
+   shape that carries the residual inside the scheme, chosen from how
+   `HandlerKind` is published and instantiated. The operators' own charge at a
    fanout is a compensation this edge should let leave. After it lands,
    K1b to K1f are measured again: the label check's sink that an arm
    applies travels through this carrier.
