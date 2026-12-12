@@ -150,6 +150,15 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   to M11 have not started. The verbs' defects §11.5 recorded on
   2026-11-09 are still open, and no box owns them (§7 has the profile and
   the cost of a question).
+- The same day the session measured why the compiler cannot place 30,336
+  of its own values (§7). The judgment never records where a value's
+  memory lives, and a walk after it rebuilds that from the syntax, giving
+  up at a part of a parameter, an operation's answer and what a function
+  argument returns. That covers the five operators' own library. Morgan
+  decided that where a value's memory lives is a fact the judgment
+  writes (§4㉝) and asked for it to be planned and built. Its chain, K7,
+  stands first in §11.B, ahead of F9j, and replaces K1c, K2b, the first
+  half of M2, F3d and the memory half of K1b.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1147,6 +1156,34 @@ refusal fires on no sound program. It does not stand in for the edges:
 a function stored through a generic wrapper also leaks with a fully
 known root.
 
+**㉝ Where a value's memory lives is a fact the judgment writes** (Morgan,
+2026-12-12, after §7's measurement of why 30,336 values cannot be placed:
+"plan it all out … and then get to work"; not built). When the judgment
+judges a value, it writes the value's place: the extent that owns its
+memory, named by the install whose `Alloc` made it (§11.1(a)'s index,
+`Alloc@h`); static data; or a variable that whoever hands the value in
+fills. A place has contents, the place its parts point into, so a part
+read off a value, by a pattern or by a cut, lives in its whole's
+contents. Places are classes the judgment joins where two values meet, as
+it joins types. A declaration's face publishes how the places of its
+answer, its state, its captures and what it stores relate to its
+parameters' places and to its own `Alloc`. This replaces the store
+claim's `returns` and `holds`, with a variable where they say "older",
+and every use instantiates the relation (㉜). A store's row fact names the
+place it writes (`Mutate@h`; MENTL_MEMORY.md's first reading says "the
+store-age walk is the modal row"). Every reader of where memory can be
+reads these facts: the label check, the census, `!Mutate`, the store
+barrier, arena roots, the race rule, and after them M5 to M8. The walk
+over `stops_of` leaves, with its two readers `root_of_stop` and
+`target_of_stop`, with `alloc_contents`, and with the store claim's memory
+fields. A class holds every value that can flow into it, so a place
+covers every list a value can be (㉕). The cost is that a join holds on
+every path: a value that reaches older memory on one path is placed there
+on all of them, and the board's counts of journal entries, barriers and
+arena roots show what that costs. An address made from a word
+(`word_addr`) or read out of memory (`load_addr`) is any memory, as it is
+today. The chain is K7 (§11.B).
+
 **㉜ A function's row is instantiated wherever the function is used**
 (the builder's decision, 2026-12-12, after Morgan took the design back
 from a second session: "do it yourself"). The open F9 boxes are one law:
@@ -1892,7 +1929,7 @@ landing that closes it (§11.B).
   kind. The judgment already relates each such value to where it came
   from: at the unplaced `s`, the caret says its type flows from the field
   of the `Leaf` that `shape_at` answered. It keeps no slot for the extent
-  that memory belongs to.
+  that memory belongs to. §4㉝ is the design that closes this (K7, §11.B).
 - An arena opened inside a spawned branch sometimes keeps its region, in 10
   of 200 runs on 2026-11-11, when the other branch takes a chunk of the
   shared line between two of its own (§11.B, "Three checks that failed at
@@ -2602,6 +2639,128 @@ false proof as a red fixture from the day it is found, are built beside
 the chain, as P10b and P10c are. K1b to K1f are measured again, now
 that F9h has landed, before any of them is built.
 
+**K7 first** (Morgan, 2026-12-12). After §7's measurement of why the
+compiler cannot place 30,336 of its own values, Morgan asked for the
+design to be planned and built. K7 builds §4㉝ and goes ahead of the F9
+entries below. Its first part reads only facts the judgment already
+carries, and the memory landings MENTL_MEMORY.md puts first read it
+(§4⑲). It replaces three directions written below: K1c (one reader of
+where memory can be), K2b (one summary per declaration) and the first
+half of M2 (a store's row names extents). It also replaces two repairs of
+the walk, F3d and the memory half of K1b. Their programs become K7's
+tests, since a repair that extends a form the design deletes is not made
+(CLAUDE.md, "What the work has taught").
+
+The law, in one sentence: every value's memory has a place, which is
+either the extent that owns it or a variable that whoever hands the value
+in fills, and the place travels with the value through every flow the
+judgment draws. It was measured on pin 690 with one function for each way
+a value can travel, using `mentl query FILE "claim of NAME"` and `"census
+unplaced in MODULE"` on a scratch program (2026-12-12).
+- Twelve ways are placed: a fresh value, a string literal, a `let`, a
+  parameter, a field or an element read off a parameter, a part of a value
+  built in sight, a call of a declared function, a list store read back,
+  an arena's value, and a generic identity.
+- Seven are not:
+  - a part of a parameter taken apart by a pattern: `match sh { Leaf(s)
+    => s, … }` claims "returns: older", where `r.name` claims "part of
+    parameters 0";
+  - a call of a function value;
+  - an operation's answer, with the handler installed outside the
+    function and with it installed inside;
+  - `fold`'s answer;
+  - a value a closure captured;
+  - a module value.
+
+K7a. The judgment writes where a value's memory lives, for every flow
+   inside a declaration and through the declarations it calls. Every
+   reader moves to that fact in the same landing, and the walk leaves.
+   - What a person sees: `mentl query FILE "census unplaced"` names
+     fewer values, and the caret says where a value's memory lives:
+     fresh in the extent the call runs in, static data, handed in by a
+     parameter, a part of a parameter, or the arena at a given line.
+   - The failing measurement on pin 690: the carrier program's
+     `c_part_param` and `c_capture` claim "returns: older", and their
+     answers are unplaced in `main`. The compiler's census counts 30,336
+     unplaced values, 12,719 of them parts taken apart.
+   - The form. A place is a class of values with an owner and contents.
+     The owner is the install whose `Alloc` made the value, static data,
+     a parameter, a capture, a state field, or any memory. The contents
+     are the class its parts point into. The judgment joins classes as
+     it judges each node:
+     - a `let` joins its binder and its value;
+     - a part taken by a pattern, a cut, a field read or an element read
+       is in its whole's contents;
+     - a list, record, tuple or constructor built here gets a fresh class
+       whose contents join every part it is built from;
+     - a string literal is static data;
+     - `list_set(xs, i, v)` joins `v` into `xs`'s contents;
+     - a call of a declared function instantiates the callee's relation
+       over the arguments' classes;
+     - a call of a function value in sight (a `let` bound to a lambda, or
+       a reference to a declaration) instantiates that function's
+       relation;
+     - a branch joins its arms;
+     - an arena install gives the fresh values of its body the arena's own
+       owner, and its answer the enclosing owner, since the exit moves it.
+     The face publishes the answer's class and its contents, joined from
+     the parameters', the captures', their contents, the declaration's
+     own fresh owner and static data. That replaces the store claim's
+     `returns` and `holds`.
+   - Readers moved in the same landing:
+     - in src/query.mn, the census (`unplaced_cause_add`);
+     - in src/verify.mn, the label check's store meet (`stores_flow`,
+       `store_meets`);
+     - in src/infer.mn, the store-age walk's answer
+       (`targets_of`, `ages_claim_fixpoint`), which `!Mutate`, the store
+       barrier, arena roots and the race rule read.
+     These leave: in src/verify.mn, `roots_of`, `root_of_stop`,
+     `part_roots` and the rest of the verifier's memory walk; in
+     src/infer.mn, `target_of_stop`; in src/graph.mn, `stops_of`; and the
+     column of what each store puts (`alloc_contents`).
+   - Reads, each with what carries it and the command that shows it on
+     the pin:
+     - each node's kind and children: the graph (`mentl FILE:LINE:COL`);
+     - a part's whole and step: `PartFact` (`refs of PartFact`);
+     - a call's callee declaration: `graph_ref_decl` (`mentl where`);
+     - a callee's published relation: the face's store claim, which this
+       landing reshapes (`claim of NAME`);
+     - an arena install: the projection roster (`census arena-unknown`);
+     - a recursive group's members: the judgment's groups
+       (`ages_in_group`, src/infer.mn).
+   - Tests:
+     - the carrier program as a transcript in tests/micros;
+     - F3d's program below and its twin;
+     - §4㉕'s two wrong placements, as fixtures that must be refused;
+     - every battery, the crown and the wheel's board, each with the same
+       verdicts or better, and every difference read.
+   - Not yet known, settled before it is built:
+     - how a class is stored (a union-find column on value nodes, on
+       `SparseCol`), and what it costs the self-compile's line peak;
+     - whether the relation fits in the store claim's record or needs
+       its own;
+     - how a recursive group's relation reaches its fixed point, which
+       `ages_claim_fixpoint` reaches today;
+     - whether a join on every path loses a barrier or an arena proof
+       the walk's sets of allocations hold today, read on the board;
+     - the census count after, with the sites that moved read (§4㉕);
+     - how many lines leave and how many arrive.
+K7b. An operation's answer, and what a handler's state holds, are placed
+   at the install that answers them. Reads §11.1(a)'s install index (K4,
+   so K4a in entry 23 goes before this) and §4㉜'s instantiation of a
+   handler's scheme at each install. Tests: the carrier program's
+   operation, stage, `fold` and module value; K1b's four programs and
+   their sound twins. The arms' "returns: older" (`ages_close_arms`)
+   leaves.
+K7c. A function value carries its relation wherever it goes. Reads
+   §4㉜ for function values, so it comes after F9d. Tests: the carrier
+   program's call of a function value, `fold` through its function
+   argument, and a capture out of sight.
+K7d. The second half of MENTL_MEMORY.md's M2: a store's row fact names
+   the place it writes (`Mutate@h`), and the barrier reads it. Check, as
+   MENTL_MEMORY.md states it: the self-compile's journal count falls and
+   the line peak does not rise.
+
 1. F9j. Two performs that hand one install different functions keep
    both functions' rows. Measured on pin 690 with `effect Run {
    run_it(() -> Int) -> Int }` and `handler runner { run_it(thunk) =>
@@ -2888,6 +3047,8 @@ that F9h has landed, before any of them is built.
    written `list_set(fresh, 0, old)`, it runs to 7 (pin 687, wasmtime).
    First measurement: which of F3c's 13 fixtures fail under it, and the
    unplaced count before and after.
+   Since §4㉝ (2026-12-12) this repair is not built: it extends the
+   record K7a deletes. Its program and its twin are K7a's tests.
 11. R2. A handler declared inside a function body, or written
    anonymously at an install, is refused with one message that teaches
    the module-level form (§4㉙). Measured on pin 687: `fn under(run) = {
@@ -3084,6 +3245,9 @@ that F9h has landed, before any of them is built.
    Measured again before it is built, now that F9h has landed (pin 690),
    as are K1d, K1e and K1f: some of the label leaks travel through the
    carrier F9h closed.
+   Since §4㉝ (2026-12-12) this box is K7b's: where an arm's parameter and
+   a perform's answer live is a place the install's relation gives. Its
+   four programs and their twins are K7b's tests.
 15. K1d. The label check reads a handler state's initializer. Two
    programs build with no message and run to 8 (pins 682 and 683,
    2026-12-07): `handler held(src: String) with kept = src { ask() =>
@@ -3229,17 +3393,22 @@ that F9h has landed, before any of them is built.
     call keeps its own answer apart from other calls of the same
     function. Its box is the design, written after F3d, K1b, T2 and K4a,
     and Morgan sees it before it is built.
+    Since §4㉝ (2026-12-12) this direction is K7a: the judgment writes the
+    place, so the two readers leave instead of becoming one.
 27. K2b. One flow summary per declaration replaces the store claim's 12
     fields and the label walk's summary: where each parameter, capture
     and state field can go. A stage's summary is read with its function
     argument's at each call, so `fold`, `flat_map` and `find` stop
     answering `older`, which §11.8 names as what stands between a fork
     and a second thread. Written with K1c's box.
+    Since §4㉝ (2026-12-12) this is K7a's relation in the face, and K7c
+    for a stage's function argument.
 28. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
     its target may belong to. Its check is MENTL_MEMORY's: the
     self-compile's journal count falls and the line peak does not rise.
     The compiler's module journals 231 of its 2,870 list stores (pin
     `40d32798f19e`). Written with K1c's box.
+    Since §4㉝ (2026-12-12) its first half is K7a and its second is K7d.
 29. T1c, with R1b and the library's guards as claims. R1b: each library
     walk that carries its list's length as a separate number reads the
     length itself and states its position, as R1a's five do, measured by
@@ -4206,8 +4375,9 @@ schedule's demand, the edit cone, `refs of`, `unreachable` and the
 Severance Map's bands, each keyed by edge and none by spelling. Each query
 first gives the same answers as its own separate walk on the wheel and the
 batteries, and then the separate walks are deleted. Memory's question,
-which allocation a value may be, is one walk since 2026-11-05; the
-eight queries follow, one landing each. A merge stage's slots are the
+which allocation a value may be, was one walk from 2026-11-05. By §4㉝ it
+becomes a place the judgment writes at each value (K7), and that walk
+leaves. The eight queries follow, one landing each. A merge stage's slots are the
 fanout's boundary result cells, not the parts' own values, so a claim
 over them prints as `<expr>` and nothing proves it: `fn m(xs) with !Trap
 = if len(xs) > 5 { ((xs) >< (5)) |> list_index } else { 0 }` is refused
@@ -4883,7 +5053,9 @@ allocation holds: the judgment decides every store into an allocation
 and keeps nothing of what the store put there, so a list's element out
 of sight reads as older memory (§7); a column of the values each store
 puts into an allocation, written where the store is judged, places the
-element and lets `list_index` answer a part of its list. The next fall
+element and lets `list_index` answer a part of its list. Since §4㉝ the
+judgment writes each value's place and its contents for this (K7), and
+that column (`alloc_contents`, F3c) leaves with the walk. The next fall
 is the placement that allocates a published value where it will live
 (MENTL_MEMORY's M8), after which the journal holds the unknown-edge
 residue alone. A handle becomes an
