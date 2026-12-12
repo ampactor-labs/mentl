@@ -1,0 +1,12 @@
+// check: accepted
+// The twin of leak-op-arg-fanout-persisted: `seven` stands outside
+// persist_to_disk, so the branches' E is answered.
+import io
+
+import persist
+
+effect E { op() -> Int }
+handler seven { op() => resume(7) }
+fn noisy(x) = x + op()
+fn quiet() = fanout_persisted(noisy, [1, 2]) |> len
+fn main() = quiet() ~> persist_to_disk ~> seven ~> wasi_filesystem ~> fail_exit

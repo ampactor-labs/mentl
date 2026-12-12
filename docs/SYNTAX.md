@@ -2351,13 +2351,24 @@ other correct form declares the ops the handler answers as their own effect.
 Koka and Effekt require the same. A split-effect pair, two handlers that
 cover disjoint sets of one effect's ops, is written as two effects.
 
-### An arm's value is the install's value — `Handler(instance, answer)`
+### An arm's value is the install's value — `Handler(instance, answer, residual)`
 
-A handler is typed by what it handles and by what it answers: `Handler(E,
-A)`, the effect's instance and the answer. The answer is the cell that every
-arm's body is judged into. It is quantified together with the instance when
-the arms leave it free, and every install meets it with the body's own
-answer. An arm that resumes answers the install with what the remainder
+A handler is typed by what it handles, by what it answers and by what its
+arms perform: `Handler(E, A, () -> () with R)`, the effect's instance, the
+answer, and the handler's residual row R, written as the row of a function
+type. The answer is the cell that every arm's body is judged into. It is
+quantified together with the instance when the arms leave it free, and
+every install meets it with the body's own answer. Each install reads its
+own copy of the whole type, so a row the arms perform through a function
+an operation hands them is, at that install, the row of the functions its
+performs hand. With `effect Run { run_it(() -> Int) -> Int }` and
+`handler runner { run_it(thunk) => resume(thunk()) }`, `mentl query
+tests/crown/sound-op-arg-arm-applies.mn "type of runner"` answers
+`Handler(Run(e), a, () -> () with e)`: the arm performs `e`, the row of the
+thunk the instance names. `run_it(() => op()) ~> runner` therefore performs
+`E` at the install, and with no handler of `E` around it the program is
+refused with `E_EffectUnhandled`, naming the install of `runner`
+(`tests/crown/leak-op-arg-arm-applies.mn`). An arm that resumes answers the install with what the remainder
 answered, so its value is the body's value. An arm that does not resume
 answers the install itself, so its value must have the type of the body's
 answer: `handler h { bail() => "not a number" }` installed over
@@ -2384,7 +2395,7 @@ install.
 **The right side of `~>` must be a handler, and its type is checked.** The
 install resolves its handler once, by following the edge its reference
 draws, before the body it governs is judged. Whatever the right side is, its
-type must meet `Handler(P, A)` there; a configured handler named without its
+type must meet `Handler(P, A, R)` there; a configured handler named without its
 arguments meets it with its scheme's result. So `ask() + 1 ~> r.zero` over a
 record whose `zero` is an Int is rejected with `E_TypeMismatch` at the
 install (`tests/micros/mn-install-of-a-non-handler.mn`). A handler held by a

@@ -1,0 +1,8 @@
+// check: accepted
+// The twin of leak-op-arg-fanout-threaded: `seven` stands outside
+// sequential_compose, so the branches' E is answered.
+effect E { op() -> Int }
+handler seven { op() => resume(7) }
+fn noisy(x) = x + op()
+fn quiet() = fanout_threaded(noisy, [1, 2]) |> len
+fn main() = quiet() ~> sequential_compose ~> seven

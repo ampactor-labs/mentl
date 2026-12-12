@@ -31,9 +31,9 @@ authored_ref_max: 505
 # the board runs on every push and the runner reads higher than this machine.
 selfcompile_peak_kb_max: 421100
 
-# The KB the candidate's image line peak may exceed the pinned boot's on the same wheel (the guest's `arena: … line peak N KB`): two compilers on one input,
-# a reading no machine moves. A landing whose deletions do not cover the facts it keeps pays their measured price on one dated line, closed by the next commit:
-selfcompile_line_peak_kb_max: 0
+# The KB the candidate's image line peak may exceed the pinned boot's on the same wheel (the guest's `arena: … line peak N KB`): two compilers on one input, a reading no machine moves. A landing whose deletions do not cover the facts it keeps pays their measured price on one dated line, closed by the next commit:
+# paid 2026-12-12 (selfcompile_line_peak_kb_max): F9h carries each handler's residual row in its type, which every install copies: 292,162 KB against pin 689's 291,761 KB on the same wheel
+selfcompile_line_peak_kb_max: 401
 
 # The candidate's wall time on the wheel, as a percentage of the pinned
 # boot's on the same wheel in the same march (the m3 leg against the m1 leg,

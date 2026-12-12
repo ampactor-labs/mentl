@@ -1,0 +1,8 @@
+// check: accepted
+// An arm that never applies the function its operation was handed performs
+// nothing through it: `ignorer` answers 5 and the thunk's E never happens,
+// so no handler of E is needed (PLAN §4㉜, F9h).
+effect E { op() -> Int }
+effect Run { run_it(() -> Int) -> Int }
+handler ignorer { run_it(thunk) => resume(5) }
+fn main() = run_it(() => op()) ~> ignorer

@@ -221,8 +221,11 @@ fn board_bounds() = [
   // (2026-12-07): the query's own deep chase of a type left, and with it the
   // lambda that rebuilt each parameter around its chased type, because every
   // reader of a declaration's type now takes `chase_deep`, which also folds
-  // its rows.
-  Bound({ceiling: 120, question: QCensus(CsEffectfulLambda)}),
+  // its rows. 120 -> 117 (2026-12-12): the join of the rows of the
+  // configuration functions an install passes into its handler's residual
+  // left with its three lambdas, since each install reads the residual off
+  // its own copy of the handler's type.
+  Bound({ceiling: 117, question: QCensus(CsEffectfulLambda)}),
   // Drift mode 10 — a wildcard answering zero. A catch-all over a sum
   // refuses (E_CatchAllOverSum), so a zero answers by meaning: a roster for
   // an honest total, a demand where a name is required, an invariant's
@@ -399,8 +402,11 @@ fn board_bounds() = [
   // window left. These are code removed, and no claim was proven. 636 -> 635
   // (2026-12-09): a hole's admitted row reads the clause its declaration
   // states, so the read of the declaration's inferred row, by index along
-  // the path, left the cursor.
-  Bound({ceiling: 635, question: QCensus(CsCallClaim)}),
+  // the path, left the cursor. 635 -> 634 (2026-12-12): the read of an
+  // install's configuration argument by index left with the join it served,
+  // since each install reads its handler's residual off its own copy of the
+  // handler's type. Code removed; no claim was proven.
+  Bound({ceiling: 634, question: QCensus(CsCallClaim)}),
   // THE PLACES THAT CAN TRAP WITH NO CLAIM CHECKED THERE (`mentl query
   // src/main.mn "census silent-trap"`): a place in the program's own modules
   // whose `Trap` reaches main's row while no claim stands at it, most of them
@@ -509,8 +515,13 @@ fn board_bounds() = [
   // 2,097 the same day: the listing `mentl verify` prints of the march's
   // bounds is a fold, where it was a `><` and a `join` that could stop at
   // the size check of `make_list`, and the batteries' ceilings, listed
-  // beside it the same way, added no place.
-  Bound({ceiling: 2097, question: QCensus(CsSilentTrap)}),
+  // beside it the same way, added no place. 2,097 -> 2,095 (2026-12-12):
+  // the join of the rows of the configuration functions an install passes
+  // into its handler's residual left with its call of `enumerate` and its
+  // helper's call of `filter`, each of which can stop at the size check of
+  // `make_list`. The install's join of each position of its handler's
+  // instance walks its lists by pattern and adds no place.
+  Bound({ceiling: 2095, question: QCensus(CsSilentTrap)}),
   // THE ARENAS WHOSE ROOTS THE JUDGMENT CANNOT PLACE (`ArenaRoots`, PLAN
   // §4⑨): an install whose body applies a function nothing names (a field
   // of a parameter, a value out of sight), writes memory nothing names, or
@@ -657,8 +668,11 @@ fn board_bounds() = [
   // the library's `join` packs its parts into one string, so the prelude's
   // walk that joined them with `++` left, and the formatter joins its
   // statements with `unlines` and splices its literals' spellings with a
-  // fold, so its two index walks left.
-  Bound({ceiling: 365, question: QCensus(CsIterationCostume)}),
+  // fold, so its two index walks left. 365 -> 362 (2026-12-12): the
+  // install's two index walks over its handler's instance and the body's
+  // fragments, and the walk that minted one variable per position by
+  // index, became walks over the lists themselves.
+  Bound({ceiling: 362, question: QCensus(CsIterationCostume)}),
   // The match arms that list three or more constructors with only `_` for
   // their arguments (`mentl query src/main.mn "census wildcard-roster"`).
   // Each such arm names the cases of a sum it does not take apart, so a
@@ -698,8 +712,16 @@ fn board_bounds() = [
   // noted every function's tail facts by name left with its two such arms,
   // one over the kinds of a node and one over the kinds of a statement.
   // The three readers that replace it read a node's statement through
-  // `stmt_at` and list no other kind.
-  Bound({ceiling: 1312, question: QCensus(CsWildcardRoster)}),
+  // `stmt_at` and list no other kind. 1,312 -> 1,304 (2026-12-12): a
+  // handler's type is read through one reader of its arguments
+  // (`handler_args`), where its instance and its answer each had a reader
+  // listing every other type; the lowering reads a handler's instance
+  // through the judgment's readers, so its own reader of a configured
+  // handler's result and its reader of the instance left with their two;
+  // the join of configuration rows into an install's residual left with
+  // four; and `unify` names a root's sort once (`cell_sort`), where two arms
+  // listed the three kinds of row cell.
+  Bound({ceiling: 1304, question: QCensus(CsWildcardRoster)}),
   // The ghosts — cells the parser minted and the judgment never bound
   // (`mentl query <entry> ghosts`): names, parameters, predicates and
   // annotations that are not yet cells inference writes, which is why `refs

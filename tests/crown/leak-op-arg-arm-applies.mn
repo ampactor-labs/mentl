@@ -1,0 +1,10 @@
+// check: refuse E_EffectUnhandled
+// An arm that applies the function its operation was handed performs what
+// that function performs, at each install: `runner` runs the thunk, the
+// thunk `main` hands it performs E, and nothing answers E. Pin 689 built
+// this program and its run stopped with "a perform found no handler"
+// (PLAN §4㉜, F9h).
+effect E { op() -> Int }
+effect Run { run_it(() -> Int) -> Int }
+handler runner { run_it(thunk) => resume(thunk()) }
+fn main() = run_it(() => op()) ~> runner

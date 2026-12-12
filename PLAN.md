@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `79f21af3f3d4` (pin 689, the wording of P12's battery line), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `0362f6d6eaaf` (pin 690, F9h: a function handed to an operation carries its row to each install), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -127,6 +127,14 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   finish line F9d reads; measuring them found a fourth place, a
   parameter of `main` nothing decides (R3), and the compiler's own
   collectors of free variables publishing rows that disagree (§7, T2).
+  F9h landed on 2026-12-12 (pin 690): a handler's type carries what its
+  arms perform, `Handler(Run(e), a, () -> () with e)`, and each install
+  reads its own copy, so `fn main() = run_it(() => op()) ~> runner` is
+  refused, naming the install, where pin 689 built it and the run
+  stopped for E. Building it found that `unify` passed over every join
+  with a row cell on its first side, 8,335 of them over the wheel and the
+  batteries, and five routes of the same leak it does not close, each a
+  box of its own (F9i to F9l, §7).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -323,7 +331,7 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   for: a handler is declared at module level, and one written in a
   function body is refused with the module-level form proposed (§4㉙,
   R2); a negation reads an effect instance's arguments, so `with !E`
-  does not hold over a row that carries `Run(E)` (§4㉚, F9h); and `main`
+  does not hold over a row that carries `Run(E)` (§4㉚, F9i); and `main`
   owes nothing the judgment has not decided (§4㉛, P12 and F9d).
 - Decided by the builder on 2026-12-12, after Morgan said to design the
   next stretch here rather than in a second session: a function's row is
@@ -331,7 +339,8 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   function field takes its row as a parameter of the type, which changes
   a sentence of SYNTAX and folds F9e, F9f and F9g into F9d, and a
   handler's scheme is instantiated at each install from the performs it
-  answers (F9h). Morgan reverses it by saying so.
+  answers (its residual's half built as F9h, pin 690). Morgan reverses it
+  by saying so.
 - Open decisions of Morgan's: the one-line license statement; the
   direction's proposal that one rule at the root refuse an unknown row
   variable, a pending claim and a hole alike, which would make §4㉛ and
@@ -1094,11 +1103,12 @@ make an operation's discipline depend on source order again, as it did
 until 2026-09-27. SYNTAX's thesis says no body says how an effect is
 handled, and two spellings of one handler would be options where the
 kernel decides one form. A handler passed as a value, which is how a
-caller chooses one, waits for F9h and F9d: it is one more carrier of a
+caller chooses one, waits for F9d and F9l: it is one more carrier of a
 function's row.
 
 **㉚ A negation reads an effect instance's arguments** (Morgan,
-2026-12-11, accepting the direction's recommendation; built with F9h).
+2026-12-11, accepting the direction's recommendation; to be built as
+F9i).
 `with !E` does not hold over a row that carries `Run(E)`, an instance
 whose argument is a function that performs `E`, since the function can
 be applied while the claiming function runs: on pin 687, `fn quiet()
@@ -1110,8 +1120,10 @@ claiming function.
 **㉛ `main` owes nothing the judgment has not decided** (Morgan,
 2026-12-11, accepting the direction). `main` has no caller, so a row
 variable left in its row is a fact the judgment never decided, and
-§0.1 runs nothing unproven. The rule reads the row's tail until F9h
-says what an instance's argument means. It is held on the board first
+§0.1 runs nothing unproven. Since F9h (pin 690) a row argument of an
+instance is the row of the functions handed to the operations each
+install answers, so a variable left in one at `main` is an argument no
+install bound. It is held on the board first
 (P12), since a refusal today would turn four sound fixtures red, and it
 becomes a refusal at the end of F9d, whose finish line is that the
 refusal fires on no sound program. It does not stand in for the edges:
@@ -1142,7 +1154,12 @@ one today, and every measured leak goes through one of them:
   scheme is generic in the arguments of each effect instance it absorbs
   and in its world, and each install instantiates it from the instances
   the performs it answers carry, read through the edge from perform to
-  install (§11.1(a)), and from the body's row.
+  install (§11.1(a)), and from the body's row. F9h built the residual's
+  half on 2026-12-12 (pin 690): a handler's type is `Handler(P, A, () ->
+  () with R)`, each install reads R off its own copy, and a row argument
+  of the instance is joined, at each install, with the union of the rows
+  the body's performs hand it. The world's half waits for F9d's third
+  program.
 A recursive group publishes one row for all its members in any order of
 declaration (T2). The first point changes a sentence SYNTAX states; it is
 decided because the kernel's instantiation decides it, and Morgan
@@ -1570,17 +1587,37 @@ landing that closes it (§11.B).
   naming `E`. Written `Holds(() -> Int)`, the program is refused with
   E_EffectUnhandled, which names the reader's call of `f`. No program in
   src/, lib/ or examples/ declares such an alias (§11.B, F9f).
-- A function handed to an operation and applied by the answering arm
-  loses its effects, with a fully known root (2026-12-11, pin 687,
-  wasmtime). With `effect Run { run_it(() -> Int) -> Int }` and `handler
-  runner { run_it(thunk) => resume(thunk()) }`, `fn main() = run_it(()
-  => op()) ~> runner` builds with `main() -> Int with Alloc` and stops
-  with "a perform found no handler", naming E. Under `with !E` the
-  claiming function carries `Run(E)` and builds. The arm answering the
-  function back to the body, the arm writing it to its state for a later
-  perform, the library's `fanout_persisted` and `fanout_threaded`, and a
-  raw `spawn_task` leak the same way; the same fanout written with `><`
-  is refused, naming the fanout (§11.B, F9h).
+- A function handed to an operation can still lose its effects on five
+  routes, each judged on pin 690 (§11.B). Since F9h (pin 690) an arm
+  that applies the function, a function the arm calls to apply it, and
+  the library's `fanout_persisted` and `fanout_threaded` carry its row to
+  each install, and the programs pin 689 built are refused
+  (tests/crown/leak-op-arg-*.mn). With `effect Run { run_it(() -> Int)
+  -> Int }` and `handler runner { run_it(thunk) => resume(thunk()) }`:
+  `fn main() = (run_it(() => 2) + run_it(() => op())) ~> runner` builds
+  and its run stops with "a perform found no handler", naming E, while
+  the same two performs in the other order are refused (F9j); `fn quiet()
+  with !E = run_it(() => op())` builds and, with the handler of E outside
+  `runner`, runs to 7 (F9i). With `effect Echo { echo(() -> Int) -> () ->
+  Int }` and `handler echoer { echo(f) => resume(f) }`, `fn main() =
+  echo(() => op())() ~> echoer` builds and stops for E (F9k). With
+  `handler runner with kept = () => 1 { run_it(thunk) => resume(kept())
+  with kept = thunk }`, `fn main() = (run_it(() => op()) + run_it(() =>
+  2)) ~> runner` builds and stops for E (F9l). And `fn main() =
+  join_task(spawn_task(() => op()))`, whose operation no handler
+  answers, builds with `main() -> a with Alloc + WasiThreads(Int, E)`,
+  and its thread stops for E (F9i).
+- Where an effect reaches `main` through a function handed to an
+  operation, `mentl why FILE main E` stops at the install ("main uses E:
+  at …, the install of `runner`", tests/crown/op-arg.transcript), and
+  names neither the arm that applies the function nor the perform that
+  hands it.
+- One violation is refused twice when a function handed to an operation
+  breaks the operation's own clause: once at the argument and again at
+  the install that answers the perform, since the handler's instance
+  carries the operation's gate and the install joins the function's row
+  into it (tests/frontier/mn-persist-branch-external.mn, whose second
+  line in tests/frontier/refusal-words.transcript is the install's).
 - A correct program is refused when a line opens with `[` after a `let`
   whose value is a function literal (2026-12-06, pin 681). In `fn main()
   = { let f = (c) => c + 1`, then `[f(2)] |> head }` on the next line,
@@ -1760,8 +1797,9 @@ landing that closes it (§11.B).
   holds `WasiThreads(a, e)` and lesson 12 takes `argv: [a]`, and each
   battery holds its fixtures to the ceilings in src/board.mn. None of
   the four is refused yet: the row's tail becomes a refusal at the end
-  of F9d, and an instance's arguments gain their meaning with F9h
-  (§11.B). A parameter of `main` is the host's arguments, and nothing
+  of F9d (§11.B), and since F9h (pin 690) a variable in an instance's
+  arguments at `main` is an argument no install bound. A parameter of
+  `main` is the host's arguments, and nothing
   yet says that `argv` is `[String]`.
 - Absence is proven per effect and per instance, never per install. Two
   installs of one instance are one fact to a negation, and no row reads
@@ -2481,7 +2519,10 @@ On 2026-12-11 Morgan delegated the direction of the next stretch, and
 the order below is that direction's; each of its measurements was
 repeated on pin 687 under wasmtime the same day. It found a carrier the
 F9 boxes did not name: a function handed to an operation and applied by
-the answering arm loses its effects, with a fully known root (F9h). So a
+the answering arm lost its effects, with a fully known root. F9h closed
+it on 2026-12-12 (pin 690) for an arm that applies the function, a
+function the arm calls, and the library's `fanout_persisted` and
+`fanout_threaded`; F9i to F9l are the routes it left. So a
 root that ends in an unknown variable is held on the board first, which
 P12 built the same day, and refused only at the end of F9d, when no
 sound program has one. F9f
@@ -2490,111 +2531,92 @@ refuse right ones. T2 moves up, since its verdict depends on the order
 two declarations and two branches are written in. F3d, a silent wrong
 value since F3c, R2, the refusal §4㉙ decided, and P13, which keeps a
 false proof as a red fixture from the day it is found, are built beside
-the chain, as P10b and P10c are. K1b to K1f are measured again after
-F9h, before any of them is built.
+the chain, as P10b and P10c are. K1b to K1f are measured again, now
+that F9h has landed, before any of them is built.
 
-1. F9h. A function handed to an operation carries its row to where the
-   arm applies it. Measured on 2026-12-11 on pin 687 under wasmtime,
-   repeating the direction's programs: with `effect Run { run_it(() ->
-   Int) -> Int }` and `handler runner { run_it(thunk) =>
-   resume(thunk()) }`, `fn main() = run_it(() => op()) ~> runner` builds
-   with `main() -> Int with Alloc` and stops with "a perform found no
-   handler", naming E. Under `fn quiet() with !E = run_it(() => op())`,
-   `quiet` carries `Run(E)`; with the handler of E inside `runner` the
-   run stops for E, and outside it the run answers 7 under `with !E`. So
-   does an arm that answers the function back (`echo(f) => resume(f)`,
-   7 under `with !E`), an arm that writes it to its state for a later
-   perform (stops for E), the library's `fanout_persisted` and
-   `fanout_threaded` under `with !E` (both stop for E), and a raw
-   `spawn_task` under `with !E`, whose root is `main() -> a with Alloc +
-   WasiThreads(Int, E)` and whose spawned thread stops for E. The same
-   fanout written with `><` is refused, naming the fanout. The perform
-   holds the function's row (`run_it : (() -> Int with E) -> Int with
-   Run(E)`), the caret in the arm says `thunk()` performs "whatever thunk
-   performs", and the perform is linked to its answering install
-   (§11.1(a)); nothing joins the three. The law: a function's row is
-   performed where the function is applied, and every carrier delivers
-   it there. F9b built it for a construction; F9d to F9g are the field's
-   missing edges; this is the operation's. The design: what an arm
-   performs through an operation's function parameter is a variable
-   whose value, at an install, is the instance's argument at the
-   performs that install answers; the install's gain reads the arm's row
-   with that variable bound, through the edge from perform to install,
-   and a negation reads an instance's arguments (§4㉚). What a person
-   sees: these programs refused, `mentl why FILE main E` naming the path
-   from `main` to the install, the arm and the function handed at the
-   perform, while the sound twin (`quiet` without the clause) builds and
-   runs to 7. Edge cases, each a fixture: the arm applies it; a function
-   the arm calls applies it; a later perform's arm applies what an arm
-   stored; the arm answers it and the body applies it; the arm hands it
-   to another operation, as `parallel_compose` does with `spawn_task`;
-   an arm that never applies it adds nothing; two performs hand
-   different functions to one install; a handler chain. It leaves alone
-   a row stated on the operation's parameter (refused correctly today),
-   the operators' verdicts, configuration and the lowering. Fixtures: a
-   leak and a sound twin per carrier in tests/crown. Measured on
-   pin 689 with the direction's program (`effect Run { run_it(() -> Int)
-   -> Int }`, `handler runner { run_it(thunk) => resume(thunk()) }`, `fn
-   main() = run_it(() => op()) ~> runner`): `mentl where FILE runner`
-   answers "handler runner absorbs Run, answers a" and says nothing of
-   what its arm performs; the caret at the arm's `thunk()` says `thunk :
-   () -> Int with e`, "whatever `thunk` performs when called", where `e`
-   is the operation's own row variable; the caret at the install says
-   "Effects: Alloc", and `mentl why FILE main E` answers "main never uses
-   E". So `e` reaches the install with nothing bound to it and the gain
-   drops it: the edge to build binds `e`, at each install, to the
-   argument of the instance each perform it answers carries (`Run(E)`).
-   The design (§4㉜): a handler's scheme is generic in the arguments of
-   each effect instance it absorbs and in the world its arms resume
-   into, and each install instantiates the scheme, unifying those
-   arguments with the ones the instances of the performs it answers
-   carry, joined where several performs hand different functions, so the
-   install's gain reads the arm's row with `e` bound. The same
-   instantiation gives a continuation a handler stores its world (F9d's
-   third program). Read on 2026-12-12: the install's judgment
-   (`infer_pipe_tee_one`, src/infer.mn) reads the handler reference's
-   type, `Handler(P, A)`, freshened at each install, and unifies `P`'s
-   arguments with every instance of the effect the body performs
-   (`unify_install_payload`), so the arm's copy of `e` becomes `E` there;
-   but the gain is read off the declaration's residual row cell
-   (`HandlerKind`'s first field, through `handler_e_r` and
-   `install_mutation`), which lies outside the scheme, as its own comment
-   says ("handler-residual-outside-the-scheme"), so no install's
-   instantiation reaches it. `residual_with_config_args` compensates for
-   one case of the same gap, joining the rows of configuration functions
-   the arms call. So the box: the handler's published scheme carries its
-   residual row and its world with `P`, so the reference at each install
-   freshens all of them together and the gain reads the freshened
-   residual; `residual_with_config_args` leaves. First measurements left:
-   how many operations in the wheel and the batteries take a function,
-   and how many performs hand one a function whose row is not empty. The
-   shape, read in `register_handler` (src/infer.mn): the scheme is
-   `Frozen(inst_vars ++ [s_h], Handler(inst_ty, s_h))`, or a function of
-   the configuration returning it, generalized again after the arms; the
-   residual (`r_handle`) and the world (`w_handle`) are kept beside it in
-   `HandlerKind`, so `generalize` never quantifies their variables and no
-   reference freshens them. They become the third and fourth arguments of
-   `Handler`, row cells standing in type position as an instance's row
-   argument does (`WasiThreads(a, e)`), so each reference freshens them
-   with the instance; `handler_e_r`, `install_mutation` and the A5 checks
-   read them off the reference's freshened type, and
-   `residual_with_config_args` leaves. Measured on a probe compiler that
-   carries the residual this way (2026-12-12): a residual held as an edge
-   to its cell is shared by every copy, so it is carried resolved to the
-   variables it still holds; the frame's prune dropped the arm's charge
-   for applying its argument until the arms' arguments joined the cells it
-   keeps; and with both, the published scheme of `handler runner {
-   run_it(thunk) => resume(thunk()) }` is `Handler(Run(a), b, () -> ()
-   with e)`, so inside the handler's own judgment the instance's argument
-   and the arm's row are two variables, though at a perform they agree
-   (`quiet` carries `Run(E)`). The operation's scheme relates its
-   parameter's row to its instance's argument by something other than
-   unification, to be read in `register_one_op` and `relations_copy`
-   before the box is final. The operators' own charge at a
-   fanout is a compensation this edge should let leave. After it lands,
-   K1b to K1f are measured again: the label check's sink that an arm
-   applies travels through this carrier.
-2. F9d. A function polymorphic in its row that stores a closure over
+1. F9j. Two performs that hand one install different functions keep
+   both functions' rows. Measured on pin 690 with `effect Run {
+   run_it(() -> Int) -> Int }` and `handler runner { run_it(thunk) =>
+   resume(thunk()) }`: `fn main() = (run_it(() => 2) + run_it(() =>
+   op())) ~> runner` builds with `main() -> Int with Alloc`, and the run
+   stops with "a perform found no handler", naming E. With the two
+   performs in the other order the program is refused with
+   E_EffectUnhandled. A row keeps one entry for each effect whose
+   instances it cannot prove distinct (`row_entry_collides`,
+   src/effects.mn) and keeps the first of two that collide, so the second
+   `Run` leaves the row, with its function's row, before any install
+   reads it. Since F9h a row position of an instance is the row of a
+   function an operation was handed, and each install joins every
+   fragment's row into its handler's (`join_instance_position`,
+   src/infer.mn); it can join only the fragments the row kept. The
+   design: where two instances of one effect collide in a frame, a row
+   position holds a row cell bound to the union of the two, written where
+   a frame adds a row (`inf_add_row_unified`), in every frame, since two
+   functions meet the same way in any frame; a type position collides as
+   it does now. The set algebra (`name_set_union`) stays free of graph
+   writes. First measurements: how many collisions over the wheel and the
+   batteries meet two different rows at one position, and whether a
+   recursive group's fixpoint settles over such a cell, since its rounds
+   instantiate the group's schemes again. Fixtures in tests/crown: the
+   program above and its reversed order, both refused, and the twin with
+   the handler of E outside `runner`, accepted
+   (tests/crown/sound-op-arg-two-functions.mn, which runs to 9).
+2. F9i. A negation reads an effect instance's arguments (§4㉚). Measured
+   on pin 690: `fn quiet() with !E = run_it(() => op())` builds, and with
+   the handler of E outside `runner` (`fn main() = quiet() ~> runner ~>
+   seven`) the run answers 7. `quiet`'s clause says E never happens while
+   `quiet` runs, and E happens in `runner`'s arm, which answers `quiet`'s
+   perform inside its extent. `quiet` carries `Run(E)`, and a gate judges
+   a row's present names and pushes onto its open tail (`gate_judge`,
+   `gate_push`, src/effects.mn) without reading an instance's arguments.
+   The design: a negation's gate also judges the row each row position of
+   an instance holds, and pushes onto those rows' free terminals as onto
+   the row's own. It leaves alone an instance whose function argument is
+   never applied, as a cast's is (the compiler's own root carries
+   `Cast(() -> a with e)`): §4㉚ says the install index may relax the rule
+   where it proves the argument is applied outside the claiming function,
+   so the first measurement is which effects in the wheel, the library and
+   the batteries take a function in a row position, and which of their
+   handlers apply it. The same reading decides an operation no handler
+   answers: `fn main() = join_task(spawn_task(() => op()))` builds with
+   `main() -> a with Alloc + WasiThreads(Int, E)` on pin 690, and its
+   thread stops for E, since the host runs what the instance carries. So
+   the root refuses an effect an unanswered instance's row position holds
+   as it refuses the row's own. Fixtures: the program above, refused,
+   naming `quiet`'s clause, and its twin without the clause, accepted and
+   running to 7; the raw spawn, refused with E_EffectUnhandled. The same
+   program written with `echo` becomes a fixture once F9k lands.
+3. F9k. An arm that answers a handed function back carries its row to
+   where the body applies it. Measured on pin 690: with `effect Echo {
+   echo(() -> Int) -> () -> Int }` and `handler echoer { echo(f) =>
+   resume(f) }`, `fn main() = echo(() => op())() ~> echoer` builds, and
+   the run stops for E. The operation's scheme gives its argument and its
+   answer two row variables, `echo : (() -> Int with e) -> (() -> Int)
+   with Echo(e, e1)`, and `mentl query FILE "type of echoer"` answers
+   `Handler(Echo(e, e1), a, () -> ())`, so the arm's `resume(f)` never
+   joined the two in the scheme each install copies. First measurement:
+   the caret at `resume(f)` and at `f`, and where a resume meets the
+   operation's declared answer (`ResumeExpr`, src/infer.mn, the
+   continuation's input). Fixtures: the program above, refused, and its
+   twin with a handler of E outside `echoer`, accepted.
+4. F9l. A function an arm writes to its handler's state carries its row
+   to the arm that applies it. Measured on pin 690 with `handler runner
+   with kept = () => 1 { run_it(thunk) => resume(kept()) with kept =
+   thunk }`: `fn main() = (run_it(() => op()) + run_it(() => 2)) ~>
+   runner` builds, and the second perform's arm calls the first one's
+   thunk, so the run stops for E. The caret at `kept()` says `kept : () ->
+   Int`, "Effects: Pure when called": the state's type takes its row from
+   its initial function, and each update unifies the written value with a
+   fresh copy of the state field's scheme (`instantiate`, in the state
+   updates of `ResumeExpr`), so the state's own row never learns what is
+   written. By §4㉜ a state field is one cell per install: inside the
+   handler's judgment its type is one type for every arm, and the
+   handler's scheme quantifies it with the instance, so each install's
+   copy holds what that install's performs store. First measurement: the
+   state fields in the wheel, the library and the batteries whose type
+   holds a function. Fixtures: the program above, refused, and its twin
+   storing a pure function, accepted.
+5. F9d. A function polymorphic in its row that stores a closure over
    its parameter adds the row each caller hands it to the field's row.
    Two of the four programs in §7 that store a function through such a
    function, each judged the same way on pins 682 and 683: with `fn
@@ -2630,8 +2652,10 @@ F9h, before any of them is built.
    `field_rows_close`) and the declaration's row cell leave. It closes
    F9e's and F9g's routes, since no shared cell is bound first, and F9f's,
    since the alias's row is instantiated, so their programs are this
-   box's fixtures and their boxes leave with it. The third program needs
-   F9h's instantiation at an install as well. A head shows the row:
+   box's fixtures and their boxes leave with it. The third program also
+   needs the handler's world carried in its scheme, as F9h carries its
+   residual (pin 690); the world still stands beside the scheme, in
+   `HandlerKind`. A head shows the row:
    `use_it(ref h: Holds(() -> Int with e)) -> Int with e`. First
    measurement: the declared types with a function field in src/, lib/
    and examples/, which no question lists (a census shape built in this
@@ -2675,7 +2699,7 @@ F9h, before any of them is built.
    should be a parameter of its type, which would make this box, F9e, F9f
    and F9g one rule and retire F9b's close, is a question of meaning for
    Morgan; it went to the direction's second session on 2026-12-12.
-3. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
+6. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
    the box leaves with F9d.) F9f. A reader of a field typed through an alias of a function type
    takes the field's row. Measured on 2026-12-07 on pin 682 and on F9b's
    candidate, with `type Thunk = () -> Int`, `type Holds =
@@ -2697,7 +2721,7 @@ F9h, before any of them is built.
    where the match's pattern gives `f` its type.
    Moved ahead of F9e and F9g on 2026-12-11: it lets a wrong program run,
    where those two refuse right ones.
-4. T2. A negation holds through a recursive group. Where a use first
+7. T2. A negation holds through a recursive group. Where a use first
    meets a group member's pre-registered row with a closed one, the bind
    becomes a cap the member's exit judges (§11.1(a)); the site is
    `unify_row`'s test `row_kept_by_exit`. Not yet known: the form of the
@@ -2715,7 +2739,7 @@ F9h, before any of them is built.
    reading, though it may land apart; it is measured under permutation
    first. Not yet known: what the cap of 2026-10-30 refused in the flow
    walk, written as a program.
-5. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
+8. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
    the box leaves with F9d.) F9e. A nominal record's function field adds each stored function's
    row to the field's row, as a constructor's field does since F9b.
    Measured on 2026-12-07 on pin 682 and again on F9b's candidate, with
@@ -2744,8 +2768,8 @@ F9h, before any of them is built.
    "the declaration says `with E`, and the code here uses Pure … inferred
    from resume carries the continuation input" (pin 687), a correct
    program whose value is 7. Fix it where its mechanism is, here or in
-   F9h.
-6. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
+   F9k.
+9. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
    the box leaves with F9d.) F9g. A constructor used as a value adds the row of each function it
    stores to the field's row, as a direct construction does since F9b.
    Measured on 2026-12-07 on pin 682 and on F9b's candidate, each program
@@ -2769,7 +2793,7 @@ F9h, before any of them is built.
    Not yet known: where a constructor named as a value is instantiated;
    whether a partial's hole reaches `flows_learned`; what a constructor
    stored in a list or in a field carries further.
-7. F3d. A list's record is trusted only where every store into it was
+10. F3d. A list's record is trusted only where every store into it was
    recorded. In `apply_put_to_dests` (src/infer.mn) a store whose target
    is neither a named fresh list nor a parameter may have gone into any
    list whose handle has left the judgment's sight, and those lists'
@@ -2796,7 +2820,7 @@ F9h, before any of them is built.
    written `list_set(fresh, 0, old)`, it runs to 7 (pin 687, wasmtime).
    First measurement: which of F3c's 13 fixtures fail under it, and the
    unplaced count before and after.
-8. R2. A handler declared inside a function body, or written
+11. R2. A handler declared inside a function body, or written
    anonymously at an install, is refused with one message that teaches
    the module-level form (§4㉙). Measured on pin 687: `fn under(run) = {
    handler asking { ask() => run(() => resume(1)) }`, then `ask() + 1 ~>
@@ -2817,7 +2841,7 @@ F9h, before any of them is built.
    handler chains and configuration. Proved by a teach fixture and a
    proposal fixture, then `mentl test tests/teach tests/proposals`.
    Built beside the chain: it shares no reads with it.
-9. P13. A false proof is a red fixture the day it is found. A fixture
+12. P13. A false proof is a red fixture the day it is found. A fixture
    whose first line states the right verdict and which the pin fails is
    kept in the tree from the day it is found, the battery reports its
    verdict without stopping a landing, the board counts the red ones,
@@ -2826,7 +2850,7 @@ F9h, before any of them is built.
    its own sandbox; this keeps them where every landing judges them.
    Built beside the chain. Not yet known: how a battery's contract names
    a red fixture, by a first-line form or by its directory.
-10. P10. A battery judges its library once. Every landing runs the
+13. P10. A battery judges its library once. Every landing runs the
    batteries, which is why this box stands here: R1a's landing pass of
    2026-12-05, on Morgan's machine, spent 396 seconds on tests/micros,
    231 on tests/frontier, 148 on tests/crown, 55 on tests/frontier/arena,
@@ -2951,7 +2975,7 @@ F9h, before any of them is built.
    teach and transcript steps run inside a fork; and the battery's
    diagnostics scope, which every fork would set in the one instance
    outside it.
-11. K1b. The label check places an arm's parameter at what each perform
+14. K1b. The label check places an arm's parameter at what each perform
    hands it. Four programs that `mentl check` accepts with no message
    about the label, each with §7's five shared lines, and each run hands
    `exec` the untrusted string (exit 8, on pins 682 and 683, 2026-12-07).
@@ -2989,10 +3013,10 @@ F9h, before any of them is built.
    (`walk_linked`); what the count of values the verifier cannot place
    and the unproven trap places do; how the box meets K4a's charge, which
    reads the same writes of an arm for `!Mutate`.
-   Measured again after F9h lands, before it is built, as are K1d, K1e
-   and K1f: some of the label leaks travel through the carrier F9h
-   closes.
-12. K1d. The label check reads a handler state's initializer. Two
+   Measured again before it is built, now that F9h has landed (pin 690),
+   as are K1d, K1e and K1f: some of the label leaks travel through the
+   carrier F9h closed.
+15. K1d. The label check reads a handler state's initializer. Two
    programs build with no message and run to 8 (pins 682 and 683,
    2026-12-07): `handler held(src: String) with kept = src { ask() =>
    resume(kept) }` with `exec(ask()) ~> held(read_cmd())`, and `handler
@@ -3005,7 +3029,7 @@ F9h, before any of them is built.
    node of its own, apart from its initializer; whether reading `src`
    then reaches `read_cmd()` at the install through `config_flow`, which
    is expected and not measured.
-13. K1e. The label check follows a nested pattern to the value it takes
+16. K1e. The label check follows a nested pattern to the value it takes
    apart. Two programs build with no message and run to 8 (pins 682 and
    683, 2026-12-07): `match (("ls", read_cmd()), "x") { ((_, c), _) =>
    exec(c) }`, and `let ((a, b), d) = (("ls", read_cmd()), "x")` with
@@ -3016,7 +3040,7 @@ F9h, before any of them is built.
    follow that edge (`PartFact`) to the inner tuple. Not yet known:
    whether `part_flow_at` can read the whole through the edge the memory
    walk follows; what else reads `part_flow_at`.
-14. K1f. The label check reads what decides whether a store runs. One
+17. K1f. The label check reads what decides whether a store runs. One
    program builds with no message (pins 682 and 683, 2026-12-07): `if
    read_cmd() == "rm -rf /" { list_set(cmds, 0, "rm") } else { cmds }`
    and then `exec(cmds[0])`, whose run answers 2, the length of the
@@ -3034,7 +3058,7 @@ F9h, before any of them is built.
    direct`, is reported as a pending claim since pin 682 and still
    builds. It waits for T1c, after which a program that holds a pending
    claim does not build.
-15. F9c. A function value that meets another at a branch join keeps the
+18. F9c. A function value that meets another at a branch join keeps the
    row each branch brings. Measured on 2026-12-07 on pin 681: `fn pick(f,
    b) = if b { f } else { () => 1 }` closes the row of `pick`'s parameter
    to the pure function's empty row, so `pick(() => op(), true)` under a
@@ -3049,7 +3073,7 @@ F9h, before any of them is built.
    closed at its own exit or by the join; which unify the join runs;
    whether a join can take the union of its branches' rows, as
    `learn_flow_rows` takes the union of a call's positions.
-16. K2c. A type's face holds each function field's row, and a session
+19. K2c. A type's face holds each function field's row, and a session
    judges again what reads that row when it moves. Measured on
    2026-12-07 on pin 682, before F9b: a session re-judges only the
    declarations an edit reads again, so a construction the edit moved
@@ -3074,11 +3098,11 @@ F9h, before any of them is built.
    whether a refusal made in the first round is withdrawn when the second
    round judges its statement again; what the second round costs over
    `VerbSpec`'s 29 constructions.
-17. P8a, the protocol part of the P8 box below: the versions the gate
+20. P8a, the protocol part of the P8 box below: the versions the gate
    serves, `server/discover`, and the fields the 2026-07-28 revision
    requires of every result. P8b, the two projections, follows once the
    compact form of each tool's answer is written into the box.
-18. P7. The board holds the five operators. Two census shapes join
+21. P7. The board holds the five operators. Two census shapes join
    `CsIterationCostume` in src/query.mn, which counts only a walk that
    threads an index: a let-chain, and a function that recurses on a list
    pattern's rest where a stage says the same. Each gets a ceiling in
@@ -3096,7 +3120,7 @@ F9h, before any of them is built.
    that reads a second source tree or a line swapped inside
    tools/state.sh, and it joins this landing only in a form that adds
    nothing under `tools/`.
-19. R1c. The walks written by hand to keep the board's counts down become
+22. R1c. The walks written by hand to keep the board's counts down become
    stages again, now that R1a states the library walk's position (pin
    683): `pt_keys_below`, `pt_leaves`, `smap_retain`, `link_held`,
    `put_parents`, `distinct_handles`, `product_filled`, `handed_at`,
@@ -3106,7 +3130,7 @@ F9h, before any of them is built.
    `count`, `find`, `each`), since `map`, `filter` and `flat_map` still
    trap at `make_list`'s guard. One box per module group, each receipt
    carrying the module's census on the pin beside the candidate's.
-20. K4a. A perform is charged with what the answering arm writes. The
+23. K4a. A perform is charged with what the answering arm writes. The
     judgment already reads the answering arm's resume values
     (`answered_targets`), by the install where one stands in the function
     and by every provider of the operation where none does. This reads the
@@ -3117,9 +3141,9 @@ F9h, before any of them is built.
     too. Not yet known: whether such a
     charge is the compensation the 2026-11-20 note says K4 would delete.
     If it is, this landing is K4 and moves behind K1c.
-21. K2a, the face's contract part, then 22. T1b, both as described below.
+24. K2a, the face's contract part, then 25. T1b, both as described below.
     The range program of §7 is T1b's failing test.
-23. K1c. One reader says where a value's memory can be. One walk finds
+26. K1c. One reader says where a value's memory can be. One walk finds
     where a value's memory can come from (`stops_of`, src/graph.mn, 14
     kinds of stop). Two readers interpret it: `root_of_stop` in
     src/verify.mn, which the label check and the unplaced count ask, and
@@ -3137,18 +3161,18 @@ F9h, before any of them is built.
     call keeps its own answer apart from other calls of the same
     function. Its box is the design, written after F3d, K1b, T2 and K4a,
     and Morgan sees it before it is built.
-24. K2b. One flow summary per declaration replaces the store claim's 12
+27. K2b. One flow summary per declaration replaces the store claim's 12
     fields and the label walk's summary: where each parameter, capture
     and state field can go. A stage's summary is read with its function
     argument's at each call, so `fold`, `flat_map` and `find` stop
     answering `older`, which §11.8 names as what stands between a fork
     and a second thread. Written with K1c's box.
-25. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
+28. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
     its target may belong to. Its check is MENTL_MEMORY's: the
     self-compile's journal count falls and the line peak does not rise.
     The compiler's module journals 231 of its 2,870 list stores (pin
     `40d32798f19e`). Written with K1c's box.
-26. T1c, with R1b and the library's guards as claims. R1b: each library
+29. T1c, with R1b and the library's guards as claims. R1b: each library
     walk that carries its list's length as a separate number reads the
     length itself and states its position, as R1a's five do, measured by
     the library's 74 open reads. Five guards in lib/lists.mn call `trap`:
@@ -3164,10 +3188,10 @@ F9h, before any of them is built.
     left pending today, since T1c makes an undecided stated claim refuse
     the build. Not yet known: how many callers do not prove the claim
     today.
-27. The wheel in its own idiom: after T1c the stages that keep a buffer
+30. The wheel in its own idiom: after T1c the stages that keep a buffer
     come back, and §4⑩ and §4⑪ are built (R1's other parts, below).
-28. P8b, then L1c and L1d, from their box below.
-29. R3. `main` is decided whole. Since P12 the board counts, among the
+31. P8b, then L1c and L1d, from their box below.
+32. R3. `main` is decided whole. Since P12 the board counts, among the
     fixtures the judgment accepts, 97 whose `main` takes a parameter of a
     type nothing decides and 8 whose result is a variable nothing decides
     (src/board.mn, `battery_root_bounds`); course lesson 12's `main(ref
@@ -4143,7 +4167,7 @@ join. A pair passed to a one-parameter literal and two arguments passed to
 a two-parameter function use one calling convention. A handler named as a
 value is its record: `let h = one` binds it, a parameter holds it, and an
 install of a value pushes the record it holds and absorbs the effect its
-`Handler(P, A)` type names. Today the value's emit names a global that
+`Handler(P, A, R)` type names. Today the value's emit names a global that
 nothing defines. Each charge follows the representation from the day the
 lowering builds it, so `!Alloc` accepts code that allocates nothing.
 A module value that holds a partial of a declared function, `let inc =

@@ -46,14 +46,14 @@ $ mentl doc lib/prelude.mn
       a flat list as it is. The walk is a tail call, so the stack stays bounded
       at any length.
   iterate(own xs: [a]) with Address + Memory + Alloc + MemoryWrite + Diverge + Iterate(a, b)
-  map_collector(f: (a) -> b with e) -> Handler(Iterate(a, [b]), c)
+  map_collector(f: (a) -> b with e) -> Handler(Iterate(a, [b]), c, () -> () with Trap + Alloc + MemoryWrite + Address + Memory + Diverge + e)
       One handler per `~>` install: the transform and the collection fused into
       one state record, its buffer grown in place and sliced at `result`, so a
       collection costs O(N) in all.
-  filter_collector(pred: (a) -> Bool with e) -> Handler(Iterate(a, [a]), b)
-  take_collector(n: Int) -> Handler(Iterate(a, [a]), b)
-  drop_collector(n: Int) -> Handler(Iterate(a, [a]), b)
-  collector : Handler(Iterate(a, [a]), b)
+  filter_collector(pred: (a) -> Bool with e) -> Handler(Iterate(a, [a]), b, () -> () with Trap + Alloc + MemoryWrite + Address + Memory + Diverge + e)
+  take_collector(n: Int) -> Handler(Iterate(a, [a]), b, () -> () with Trap + Alloc + MemoryWrite + Address + Memory + Diverge)
+  drop_collector(n: Int) -> Handler(Iterate(a, [a]), b, () -> () with Trap + Alloc + MemoryWrite + Address + Memory + Diverge)
+  collector : Handler(Iterate(a, [a]), b, () -> () with Trap + Alloc + MemoryWrite + Address + Memory + Diverge)
       General collector — for direct user use when materializing arbitrary
       yields without transform.  `{ source_emitting_yields() } ~> collector`.
   map(ref f: (a) -> b with e, own xs: [a]) -> [b] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
@@ -61,18 +61,18 @@ $ mentl doc lib/prelude.mn
   filter(ref p: (a) -> Bool with e, own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
   take(ref n: Int, own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
   drop(ref n: Int, own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
-  fold_handler(f: (a, b) -> a with e, init: a) -> Handler(Iterate(b, a), c)
-  each_handler(f: (a) -> () with e) -> Handler(Iterate(a, ()), b)
+  fold_handler(f: (a, b) -> a with e, init: a) -> Handler(Iterate(b, a), c, () -> () with e)
+  each_handler(f: (a) -> () with e) -> Handler(Iterate(a, ()), b, () -> () with e)
       Exhaustive over `Iterate` like its siblings: `each` collects nothing, so
       its `result` is unit (a half-handler answering `yield` alone is refused,
       E_HandlerInexhaustive — an install subtracts the WHOLE effect from the
       row). The arm resumes with the stage's answer, which `yield`'s declared
       result makes unit: the constraint `each` promises, read off the op.
-  any_handler(pred: (a) -> Bool with e) -> Handler(Iterate(a, Bool), b)
-  all_handler(pred: (a) -> Bool with e) -> Handler(Iterate(a, Bool), b)
-  find_handler(pred: (a) -> Bool with e) -> Handler(Iterate(a, Option(a)), b)
-  find_map_handler(f: (a) -> Option(b) with e) -> Handler(Iterate(a, Option(b)), c)
-  count_handler(pred: (a) -> Bool with e) -> Handler(Iterate(a, Int), b)
+  any_handler(pred: (a) -> Bool with e) -> Handler(Iterate(a, Bool), b, () -> () with e)
+  all_handler(pred: (a) -> Bool with e) -> Handler(Iterate(a, Bool), b, () -> () with e)
+  find_handler(pred: (a) -> Bool with e) -> Handler(Iterate(a, Option(a)), b, () -> () with Alloc + e)
+  find_map_handler(f: (a) -> Option(b) with e) -> Handler(Iterate(a, Option(b)), c, () -> () with e)
+  count_handler(pred: (a) -> Bool with e) -> Handler(Iterate(a, Int), b, () -> () with e)
   fold(ref init: a, ref f: (a, b) -> a with e, own xs: [b]) -> a with Alloc + Address + Memory + MemoryWrite + Diverge + e
   each(ref f: (a) -> () with e, own xs: [a]) with Alloc + Address + Memory + MemoryWrite + Diverge + e
       The stage of an iteration for effect answers `()`: the arm resumes with the

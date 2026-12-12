@@ -42,7 +42,7 @@ $ mentl session tests/frontier/mn-session-tails.mn
   Why: resume yields the continuation answer, at tests/frontier/mn-session-tails:17
        its type: the call to run
        return
-! session: the answer cost 20776 bytes of image
+! session: the answer cost 21512 bytes of image
 [changed tests/frontier/mn-session-tails.mn]
 > // transcript
 > // `run` calls its parameter twice, so the arm of `asking` holds its resume:
@@ -71,7 +71,7 @@ $ mentl session tests/frontier/mn-session-tails.mn
   Why: resume yields the continuation answer, at tests/frontier/mn-session-tails:17
        its type: the call to run
        return
-! session: the answer cost 33344 bytes of image
+! session: the answer cost 33760 bytes of image
 $ mentl tests/frontier/mn-session-tails.mn:17:22
   Query: resume(2) : a
   Effects: Pure

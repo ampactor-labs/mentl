@@ -1,0 +1,24 @@
+// check: accepted
+// `run_it` takes a thunk `with !Out`. That negation bounds the thunk, not
+// the body `runner` is installed over: here the body logs, and `to_out`,
+// installed inside `runner`, answers each log by performing Out, which
+// `drop_out` answers outside. The handler's residual carries the thunk's
+// row (PLAN §4㉜), and the check of each install's remainder reads the
+// handler's own clause, never the gates of the row its residual reaches.
+// Read through that row, the thunk's `!Out` refused this program, as it
+// refused course lesson 12 under persist_to_disk.
+effect Log { log(Int) }
+effect Out { out(Int) }
+effect Run { run_it(() -> Int with !Out) -> Int }
+handler runner { run_it(thunk) => resume(thunk()) }
+handler to_out {
+  log(x) => {
+    out(x)
+    resume()
+  },
+}
+handler drop_out { out(x) => resume() }
+fn main() = {
+  log(1)
+  run_it(() => 2)
+} ~> to_out ~> runner ~> drop_out

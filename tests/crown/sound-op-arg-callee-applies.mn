@@ -1,0 +1,9 @@
+// check: accepted
+// The twin of leak-op-arg-callee-applies: the handler of E stands outside
+// `runner`.
+effect E { op() -> Int }
+effect Run { run_it(() -> Int) -> Int }
+handler seven { op() => resume(7) }
+fn apply(f) = f()
+handler runner { run_it(thunk) => resume(apply(thunk)) }
+fn main() = run_it(() => op()) ~> runner ~> seven

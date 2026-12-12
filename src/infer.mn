@@ -604,9 +604,9 @@ fn inf_add_row_unified(row) = {
             EParameterized(n, args_b) => if name_set_contains(absorbed, ENamed(n)) {
               match find({ EParameterized(cn, _) => cn == n, ENamed(_) | EPure => false }, cp) {
                 // Row-side args are EffArg (EAType-wrapped) — unwrap to the Ty
-                // lists unify_instance_args joins; feeding the wrappers minted
+                // lists join_siblings joins; feeding the wrappers minted
                 // garbage nodes and joined those instead of the elements.
-                Some(EParameterized(_, args_a)) => unify_instance_args(eparam_arg_tys(args_a), eparam_arg_tys(args_b), 0, span_zero()),
+                Some(EParameterized(_, args_a)) => join_siblings(eparam_arg_tys(args_a), eparam_arg_tys(args_b)),
                 None | Some(_) => (),
               }
             } else {
@@ -1361,7 +1361,7 @@ fn pre_register_handler_sig(hname, config, state, arms, decl) = {
     },
     state
   )
-  let inst_vars = mint_instance_vars(ename, effect_instance_arity(ename), 0)
+  let inst_vars = mint_instance_vars(ename, effect_instance_args(ename))
   let inst_ty = TName(ename, map(TVar, inst_vars))
   let inst_h = mint(Inferred("effect '{ename}' instance"))
   graph_bind(inst_h, inst_ty, Inferred("effect '{ename}' instance"))
@@ -1370,13 +1370,9 @@ fn pre_register_handler_sig(hname, config, state, arms, decl) = {
   // of the handler's type, quantified like the instance, and every install
   // meets it with its own body's answer (`install_answer`).
   let answer_h = mint(Inferred("the answer of '{hname}'"))
-  let handler_ty = TName("Handler", [inst_ty, TVar(answer_h)])
-  let config_tparams = build_param_types(config)
-  let scheme_body =
-    if len(config) == 0 { handler_ty } else { TFun(config_tparams, handler_ty, mk_ef_closed([])) }
-  let scheme_body_h = mint(Inferred("handler scheme of '{hname}'"))
-  graph_bind(scheme_body_h, scheme_body, Inferred("handler scheme of '{hname}'"))
   let r_handle = graph_fresh_row(Inferred("residual of handler '{hname}'"))
+  let config_tparams = build_param_types(config)
+  let scheme_body = handler_scheme(inst_ty, answer_h, residual_carried(r_handle), config_tparams)
   // The remainder world is minted HERE, below the pass's mint ceiling, so
   // the completion prune keeps it as a live link at every nested exit: a
   // lambda in an arm that resumes carries it in its row to whatever callee
@@ -7756,7 +7752,7 @@ fn infer_pipe_tee_one(left, right, hd, handle, span: ValidSpan, born) = {
       // verdict does not wait on which of the two the program states first.
       note_world_remainder(er.world, body_row, handled_names, span)
       if absorbs_arms(projection) {
-        let residual = residual_with_config_args(er.residual, er.config, right)
+        let residual = installed_residual(right, er.residual)
         // The mirror of A5: an arm runs inside the extent of the perform it
         // answers, so the negations of the declarations below the body hold
         // of the arm (`arms_under_negations`).
@@ -8347,8 +8343,15 @@ fn note_world_remainder(world_h, body_row, handled_names, span: ValidSpan) = {
 // own negation seen through h's absorption — the gate its registration
 // stored on the residual cell, minus the effects this install handles —
 // and pushed onto the body row's free terminals, so a callback a later
-// caller resolves is judged the same way.
-fn remainder_gates_check(resid_h, body_row, handled_names, span: ValidSpan) = match gates_at(resid_h) {
+// caller resolves is judged the same way. The gates read are the cell's
+// own. A residual whose one open edge is the row of a function an
+// operation hands the arms chases to that row (PLAN §4㉜), and that row's
+// gates bound the function, not the remainder: the library's
+// persist_branch takes a thunk `with !WASI + !Filesystem`, and that
+// negation was held against every install's body, so a program that
+// printed under persist_to_disk was refused
+// (examples/pulse/course/12-resume.mn, measured 2026-12-12).
+fn remainder_gates_check(resid_h, body_row, handled_names, span: ValidSpan) = match graph_gates_of(resid_h) {
   [] => (),
   gs => {
     let v = resolve_row(body_row)
@@ -8402,87 +8405,6 @@ fn note_bare_handler_product(right) = match graph_node_body(right) {
   | NRow(_) | NParam(_) => (),
 }
 
-// The residual READ at the install — the instantiation the raw handle
-// bypasses, done live at the one seam it matters
-// (Hβ.infer.handler-residual-outside-the-scheme): an arm's call into a
-// config fn charged the DECL param's row cell (a one-way edge), while
-// the install's CallExpr unified the actual arg into the SCHEME's
-// freshened copy — so the decl cell stays free forever and the residual
-// folds nothing for it. The graph holds both ends: the residual's edge
-// set names WHICH config params the arms call (their row roots), and
-// the install's own arg nodes carry the actual rows. Join each CALLED
-// config arg's row into the residual — carry the handles, read live; an
-// uncalled config fn's arg contributes nothing (its root is not in the
-// edge set), so the charge stays exact. A labeled or arity-short
-// install falls back to the raw residual (positions are the pairing;
-// resolve_call_args' full label resolution is the refinement).
-fn residual_with_config_args(resid_h, config, right) = match graph_node_body(right) {
-  NExpr(CallExpr(_, args)) => {
-    // The residual rides the CELL AS AN EDGE — the shape a scheme's row
-    // rides (mk_ef_open on the handle), never read_bound_row: a residual
-    // that is exactly one config-var edge finalizes as an ALIAS of that
-    // free cell (the flat store's canonical form), and a bound-row read
-    // of a free root answers pure — the measured root-FREE loss.
-    // resolve_row folds bound content and keeps free tails, so both
-    // shapes read true.
-    let resid = resolve_row(mk_ef_open([], resid_h))
-    if len(args) != len(config) || any_arg_labeled(args) {
-      resid
-    } else {
-      fold(
-        resid,
-        (acc, pair) => match pair {
-          (i, p) => if any((r) => residual_has_root(acc, r), config_row_roots(p)) {
-            match arg_fn_row(args, i) {
-              Some(arow) => union_row(acc, arow),
-              None => acc,
-            }
-          } else {
-            acc
-          },
-        },
-        enumerate(config)
-      )
-    }
-  },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => resolve_row(mk_ef_open([], resid_h)),
-}
-
-fn any_arg_labeled(ref args) = any(
-  {
-    a => match graph_node_body(a) {
-      NExpr(LabeledArg(_, _)) => true,
-      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-      | NRow(_) | NParam(_) => false,
-    },
-  },
-  args
-)
-
-// The config param's row-sort roots, read through its live cell — after
-// arm inference the cell is bound to the config fn's type, and its row's
-// free roots are exactly what the arms' call edges chase to. The SAME
-// collection the keep-set uses (signature_free_roots — one walk, the
-// trio discipline), filtered to the row sort the membership compares.
-fn config_row_roots(p) = match param_ty(p) {
-  TVar(h) => filter(is_row_handle, signature_free_roots([h])),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => [],
-}
-
-fn residual_has_root(resid, root) = match resid {
-  EfRow(_, _, EtOpen(vs)) => any((e) => graph_chase_handle(edge_cell(e)) == root, vs),
-  EfRow(_, _, _) => false,
-}
-
-fn arg_fn_row(ref args, i) = match chase_deep(lookup_ty(list_index(args, i))) {
-  TFun(_, _, arow) => Some(arow),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
-}
-
 // Flow the effect INSTANCE performer→handler at the install: the body performs
 // `E(a1..an)` (in its row), the handler value is `Handler(E(P1..Pn))`; unify the
 // WHOLE instance POSITION-WISE (a1=P1 .. an=Pn) by carrying it as the nominal
@@ -8505,36 +8427,100 @@ fn unify_install_payload(body_row, handled, right, span: ValidSpan) = match hand
   // Carried-Truth read at the install: the row already knows Iterate's
   // instances; the install unifies them all to the handler, never a side-car
   // reconcile pass re-deriving the fact after the fact.
-  Some(pty) => unify_instances_to(pty, instances_in_row(body_row, handled), 0, span),
+  Some(pty) => join_positions(span, tname_args(pty), fragment_args(instances_in_row(body_row, handled))),
 }
 
-// Unify a target instance `pty` with each of `insts`, collapsing every fragment
-// of one effect to a single identity. The arg positions are unified by joining
-// their HANDLES directly (ty_arg_handle) — a `TVar`'s handle IS its graph node,
-// so union-find needs no wrapper. Minting a wrapper node per pair was the
-// allocation that wrapped the never-freeing bump image (the old reconcile's
-// wild-write); this join is allocation-free on the common var-arg case, so it is
-// safe even on the hot per-add seam. Top-level recursion (never `each`): unify
-// performs Graph and an effectful lambda under a functor hits the arm-internal-
-// perform gap.
-fn unify_instances_to(pty, insts, i, span: ValidSpan) = if i >= len(insts) {
-  ()
-} else {
-  unify_instance_args(tname_args(pty), tname_args(list_index(insts, i)), 0, span)
-  unify_instances_to(pty, insts, i + 1, span)
+// Each fragment's arguments, in the order its instance writes them.
+fn fragment_args(insts) = match insts {
+  [] => [],
+  [inst, ...rest] => [tname_args(inst)] ++ fragment_args(rest),
 }
 
-// Unify two instances' arg Tys position-wise by their handles (union-find join).
-fn unify_instance_args(args_a, args_b, i, span: ValidSpan) = if i >= len(args_a) || i >= len(args_b) {
-  ()
+// The handler's instance meets the fragments one position at a time: the
+// first argument of every fragment, then the rest of each.
+fn join_positions(span: ValidSpan, hargs, frags) = match hargs {
+  [] => (),
+  [arg, ...rest] => {
+    join_instance_position(span, arg, firsts(frags))
+    join_positions(span, rest, rests(frags))
+  },
+}
+
+fn firsts(frags) = match frags {
+  [] => [],
+  [f, ...more] => match f {
+    [] => firsts(more),
+    [x, ..._] => [x] ++ firsts(more),
+  },
+}
+
+fn rests(frags) = match frags {
+  [] => [],
+  [f, ...more] => match f {
+    [] => rests(more),
+    [_, ...xs] => [xs] ++ rests(more),
+  },
+}
+
+// One position of the handler's instance meets that position of every
+// fragment. A type position is one type, so each fragment unifies with it
+// and the fragments collapse to the handler's one instance. A row position
+// is the row of a function an operation hands the arms, and the fragments
+// hand different functions, so the handler's row there is their union: the
+// arms run each of them, and the residual each install carries is what any
+// of them performs (PLAN §4㉜). Unified one by one, two functions with
+// different rows refused a sound program: `persist_branch(() => len(buf))`
+// and `persist_branch(() => 21 + 18)` under one install
+// (tests/frontier/mn-own-across-replay.mn, measured 2026-12-12). The join
+// is by handles (ty_arg_handle): a `TVar`'s handle is its graph node, so
+// the common case allocates nothing.
+fn join_instance_position(span: ValidSpan, arg, parts) = if is_row_arg(arg) {
+  match parts {
+    [] => (),
+    [_, ..._] => unify_row(
+      mk_ef_open([], ty_arg_handle(arg)),
+      rows_of_args(parts),
+      row_kept_by_exit,
+      row_replaced_by_exit,
+      span,
+      Inferred("effect instance position")
+    ),
+  }
 } else {
-  unify(
-    ty_arg_handle(list_index(args_a, i)),
-    ty_arg_handle(list_index(args_b, i)),
-    span,
-    Inferred("effect instance position")
-  )
-  unify_instance_args(args_a, args_b, i + 1, span)
+  unify_each_position(span, arg, parts)
+}
+
+// The union of the rows the arguments hold.
+fn rows_of_args(parts) = match parts {
+  [] => mk_ef_closed([]),
+  [part, ...rest] => union_row(mk_ef_open([], ty_arg_handle(part)), rows_of_args(rest)),
+}
+
+fn unify_each_position(span: ValidSpan, arg, parts) = match parts {
+  [] => (),
+  [part, ...rest] => {
+    unify_position(span, arg, part)
+    unify_each_position(span, arg, rest)
+  },
+}
+
+fn unify_position(span: ValidSpan, a, b) =
+  unify(ty_arg_handle(a), ty_arg_handle(b), span, Inferred("effect instance position"))
+
+// Two fragments of one instance in one install's scope, position by
+// position. A type position is one type, so the two unify. A row position is
+// the row of the function each perform hands its operation, and two performs
+// hand two functions, so their rows stay apart until the install joins both
+// into the handler's (`join_instance_position`).
+fn join_siblings(xs, ys) = match xs {
+  [] => (),
+  [x, ...xr] => match ys {
+    [] => (),
+    [y, ...yr] => {
+      if is_row_arg(x) || is_row_arg(y) { () } else { unify_position(span_zero(), x, y) }
+      join_siblings(xr, yr)
+    },
+  },
 }
 
 // A Ty's graph handle: a TVar IS its handle (join directly, no allocation); a
@@ -8557,38 +8543,72 @@ fn tname_args(ty) = match ty {
   | TAlias(_, _) | TValue(_) => [],
 }
 
-// The handler's instance type from a `Handler(P, A)` value type. P is the
-// WHOLE effect instance (bound by unify_op_payload to `TName(E, [args])`), so
-// unify_types walks it per-position against the body's performed instance.
-fn handler_payload_ty(ty) = match ty {
-  TName(n, args) => if n == "Handler" {
-    match args {
-      [inner, _] => Some(inner),
-      _ => None,
-    }
-  } else {
-    None
-  },
+// A handler's type's arguments, `Handler(P, A, R)`: the effect instance it
+// handles, what it answers and the row its arms perform, or none for a type
+// of another kind.
+fn handler_args(ty) = match ty {
+  TName(n, args) => if n == "Handler" { args } else { [] },
   TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
   | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => None,
+  | TAlias(_, _) | TValue(_) => [],
 }
 
-// What a handler answers, from its value type `Handler(P, A)` — or from the
-// result of a configured handler's scheme, which a bare reference to it
-// instantiates whole.
-fn handler_answer_ty(ty) = match ty {
-  TName(n, args) => if n == "Handler" {
-    match args {
-      [_, answer] => Some(answer),
-      _ => None,
-    }
+// The handler's instance type. P is the WHOLE effect instance (bound by
+// unify_op_payload to `TName(E, [args])`), so unify_types walks it
+// per-position against the body's performed instance.
+fn handler_payload_ty(ty) = match handler_args(ty) {
+  [inner, ..._] => Some(inner),
+  [] => None,
+}
+
+// What a handler answers — read through the result of a configured handler's
+// scheme, which a bare reference to it instantiates whole.
+fn handler_answer_ty(ty) = match handler_args(installed_handler_ty(ty)) {
+  [_, answer, ..._] => Some(answer),
+  _ => None,
+}
+
+// The handler's residual row as its type carries it: the row of a function
+// type, the form generalization quantifies and instantiation copies, so the
+// reference at each install holds a copy of its own (PLAN §4㉜).
+fn residual_carried(r) = TFun([], TUnit, mk_ef_open([], r))
+
+// A handler's scheme: `Handler(P, A, R)`, the instance it serves, what it
+// answers and the row its arms perform, or a function of its configuration
+// returning it.
+fn handler_scheme(inst_ty, answer_h, carried, config_tparams) = {
+  let handler_ty = TName("Handler", [inst_ty, TVar(answer_h), carried])
+  if len(config_tparams) == 0 {
+    handler_ty
   } else {
-    None
+    TFun(config_tparams, handler_ty, mk_ef_closed([]))
+  }
+}
+
+// The handler's residual row, minted once at pre-registration and read here,
+// so an install judged before the declaration reads the same row.
+fn residual_cell(hname: String) = match env_lookup(hname) {
+  Some(entry) => match entry {
+    (_, _, kind) => match kind {
+      HandlerKind(r, _, _, _, _) => r,
+      FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_)
+      | EffectDeclKind(_, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_)
+      | ValueScheme | PrimitiveKind(_) => graph_fresh_row(Inferred("residual of handler '{hname}'")),
+    },
   },
-  TFun(_, res, _) => handler_answer_ty(res),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
+  None => graph_fresh_row(Inferred("residual of handler '{hname}'")),
+}
+
+// What an install's handler performs, read off the copy of its type the
+// reference at this install made: a variable its arms perform through an
+// operation's function parameter is there the instance argument the body's
+// performs handed it (`unify_install_payload`), and a configuration
+// function's row is the argument's the install passed. A handler held by a
+// value names no declaration's residual in its type, and the declaration's
+// row is read.
+fn installed_residual(right, resid_h) = match handler_args(installed_handler_ty(lookup_ty(right))) {
+  [_, _, TFun(_, _, row), ..._] => resolve_row(row),
+  _ => resolve_row(mk_ef_open([], resid_h)),
 }
 
 // AN ARM'S VALUE IS THE INSTALL'S VALUE. An arm that does not resume answers
@@ -8606,7 +8626,14 @@ fn handler_answer_ty(ty) = match ty {
 // it was silent until 2026-10-15 (`tests/micros/mn-install-of-a-non-handler.mn`).
 fn install_answer(right, body_answer_h, span: ValidSpan, reason) = unify_types(
   installed_handler_ty(lookup_ty(right)),
-  TName("Handler", [TVar(mint(Inferred("the instance an install handles"))), TVar(body_answer_h)]),
+  TName(
+    "Handler",
+    [
+      TVar(mint(Inferred("the instance an install handles"))),
+      TVar(body_answer_h),
+      TVar(mint(Inferred("the row an install's handler performs")))
+    ]
+  ),
   span,
   reason
 )
@@ -9133,33 +9160,92 @@ fn unify(h_a, h_b, span: ValidSpan, reason) = {
   if ra == rb {
     ()
   } else {
-    let na = graph_chase(ra)
-    let nb = graph_chase(rb)
-    match na {
-      GNode(ka, _) => match nb {
-        GNode(kb, _) => match ka {
-          NFree(_) => {
-            // The demands the vanishing root carries ride to the surviving
-            // root (demands_ride) before the alias is drawn.
-            demands_ride(ra, rb, span)
-            graph_bind(ra, TVar(rb), Located(span, reason))
-          },
-          NBound(ta) => match kb {
-            NFree(_) => {
-              demands_push(graph_demands_of(rb), ta, span)
-              graph_bind(rb, TVar(ra), Located(span, reason))
-            },
-            NBound(tb) => unify_types(ta, tb, span, reason),
-            NErrorHole(_) => (),
-            NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) => (),
-          },
-          NErrorHole(_) => (),
-          NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) => (),
-        },
+    match graph_chase(ra) {
+      GNode(ka, _) => match graph_chase(rb) {
+        GNode(kb, _) => unify_roots(ra, rb, cell_sort(ka), cell_sort(kb), span, reason),
       },
     }
   }
 }
+
+// What a root holds, in the sort a unification reads it: a variable no one
+// has bound, a type, a row, or the hole an earlier error left.
+type CellSort = CellFree | CellType(Ty) | CellRow | CellHole
+
+fn cell_sort(k) = match k {
+  NFree(_) => CellFree,
+  NBound(t) => CellType(t),
+  NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) => CellRow,
+  NErrorHole(_) => CellHole,
+}
+
+// Two roots join whatever their sorts, and no pair is passed over in
+// silence. A row meets a row as rows join everywhere else (`unify_row`); a
+// variable no one has bound becomes the other root, its demands riding with
+// it; a type meets a type structurally. So the row an arm performs through
+// an operation's function parameter is the handler's instance argument, and
+// each install binds it (PLAN §4㉜). A type meeting a row is the judgment's
+// own error, named where it happens; none occurs in the wheel or the
+// batteries.
+fn unify_roots(ra, rb, sa, sb, span: ValidSpan, reason) = match sa {
+  CellHole => (),
+  CellFree => match sb {
+    CellRow => free_meets_row(ra, rb, span, reason),
+    CellFree => alias_free(ra, rb, span, reason),
+    CellType(_) => alias_free(ra, rb, span, reason),
+    CellHole => alias_free(ra, rb, span, reason),
+  },
+  CellType(ta) => match sb {
+    CellFree => {
+      demands_push(graph_demands_of(rb), ta, span)
+      graph_bind(rb, TVar(ra), Located(span, reason))
+    },
+    CellType(tb) => unify_types(ta, tb, span, reason),
+    CellRow => type_meets_row(ta, span),
+    CellHole => (),
+  },
+  CellRow => match sb {
+    CellFree => free_meets_row(rb, ra, span, reason),
+    CellType(tb) => type_meets_row(tb, span),
+    CellRow => unify_row(
+      mk_ef_open([], ra),
+      mk_ef_open([], rb),
+      row_kept_by_exit,
+      row_replaced_by_exit,
+      span,
+      reason
+    ),
+    CellHole => (),
+  },
+}
+
+// The demands the vanishing root carries ride to the surviving root
+// (demands_ride) before the alias is drawn.
+fn alias_free(free, other, span: ValidSpan, reason) = {
+  demands_ride(free, other, span)
+  graph_bind(free, TVar(other), Located(span, reason))
+}
+
+// A variable no one has bound becomes the row it meets, unless something
+// already asked it to be a number or to have a shape, which no row can be.
+fn free_meets_row(free, row, span: ValidSpan, reason) = if any(demand_wants_type, graph_demands_of(free)) {
+  report(EInternalInvariant("a variable that must be a number or have a shape meets a row of effects", span))
+} else {
+  alias_free(free, row, span, reason)
+}
+
+fn demand_wants_type(d) = match d {
+  DemandNumber(_) => true,
+  DemandShape(_) => true,
+  DemandCopy(_, _, _) => false,
+  DemandLacks(_) => false,
+  DemandSpill(_) => false,
+}
+
+// A type and a row of effects are different sorts, so the judgment that
+// joined them broke its own rule, and says so where it happened.
+fn type_meets_row(ty, span: ValidSpan) =
+  report(EInternalInvariant("the type `{show_type(ty)}` meets a row of effects", span))
 
 // A cell meets a type the judgment states, as a unification with a cell
 // holding that type would, with no cell minted to hold it; a hole stays the
@@ -16203,11 +16289,12 @@ fn op_instance_in_names(names) = {
   if len(insts) == 0 { None } else { Some(last(insts)) }
 }
 
-// The effect's payload arity — the number of type positions in its instance
-// (register_effect_ops' eff_vars). Read LIVE from its first op's row; 0 for a
-// bare (unparameterized) effect. The handler exposes one fresh var per position
-// so generalize quantifies each and every install freshens the whole instance.
-fn effect_instance_arity(ename) = {
+// The effect's instance arguments as its first op's scheme writes them
+// (register_effect_ops' eff_vars), read LIVE; none for a bare
+// (unparameterized) effect. The handler mints one fresh variable per
+// argument so generalize quantifies each and every install freshens the
+// whole instance.
+fn effect_instance_args(ename) = {
   let ops = match env_lookup(ename) {
     Some(entry) => match entry {
       (_, _, EffectDeclKind(o, _)) => o,
@@ -16216,12 +16303,12 @@ fn effect_instance_arity(ename) = {
     None => [],
   }
   match ops {
-    [] => 0,
+    [] => [],
     [op0, ..._] => match env_lookup(op0) {
       Some(oe) => match oe {
-        (sch, _, _) => op_scheme_arity(sch),
+        (sch, _, _) => op_scheme_args(sch),
       },
-      None => 0,
+      None => [],
     },
   }
 }
@@ -16230,26 +16317,40 @@ fn effect_instance_arity(ename) = {
 // no instance positions. A scheme that is no function is another
 // declaration's entry under the op's name — the compiler's own invariant
 // broken, refused where it is read.
-fn op_scheme_arity(sch) = match judgment_ty(sch) {
+fn op_scheme_args(sch) = match judgment_ty(sch) {
   TFun(_, _, row) => match op_instance_ty(row) {
-    Some(TName(_, args)) => len(args),
-    None | Some(_) => 0,
+    Some(TName(_, args)) => args,
+    None | Some(_) => [],
   },
   other @ (
     TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
     | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
   ) => {
     report(EInternalInvariant("an op's scheme is `{show_type(other)}`, no function", span_zero()))
-    0
+    []
   },
 }
 
-// n fresh instance vars for a handler's `Handler(E(v1..vn))` — one per the
-// effect's payload position, exposed so generalize quantifies each.
-fn mint_instance_vars(ename: String, n, i) = if i >= n {
-  []
+// One fresh instance variable for each argument of the handler's
+// `Handler(E(v1..vn))`, of the sort the effect's argument has: a row where
+// the ops name a row (`run_it(() -> Int with e)` makes `Run(e)`), so the
+// handler's instance and an arm's copy of that row unify into one variable
+// and each install binds the row the arm performs (PLAN §4㉜). A type
+// variable there kept the two apart.
+fn mint_instance_vars(ename: String, args) = match args {
+  [] => [],
+  [arg, ...rest] => [instance_var_like(ename, arg)] ++ mint_instance_vars(ename, rest),
+}
+
+fn instance_var_like(ename: String, arg) = if is_row_arg(arg) {
+  mint_row(Inferred("effect '{ename}' instance"))
 } else {
-  [mint(Inferred("effect '{ename}' instance {i}"))] ++ mint_instance_vars(ename, n, i + 1)
+  mint(Inferred("effect '{ename}' instance"))
+}
+
+fn is_row_arg(arg) = match var_of(arg) {
+  Some(h) => is_row_handle(h),
+  None => false,
 }
 
 // Generalization — Damas-Milner let-gen.
@@ -20651,7 +20752,7 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   // and again at re-generalization after the arms.
   let ename = derive_handler_ename(arms, hname)
   handler_exhaustive_check(hname, arms, span)
-  let inst_vars = mint_instance_vars(ename, effect_instance_arity(ename), 0)
+  let inst_vars = mint_instance_vars(ename, effect_instance_args(ename))
   let inst_ty = TName(ename, map(TVar, inst_vars))
   let inst_h = mint(Inferred("effect '{ename}' instance"))
   graph_bind(inst_h, inst_ty, Inferred("effect '{ename}' instance"))
@@ -20666,10 +20767,9 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
     Some(a) => a,
     None => mint(Inferred("handler result of '{hname}'")),
   }
-  let handler_ty = TName("Handler", [inst_ty, TVar(s_h)])
+  let r_handle = residual_cell(hname)
   let config_tparams = build_param_types(config)
-  let scheme_body =
-    if len(config) == 0 { handler_ty } else { TFun(config_tparams, handler_ty, mk_ef_closed([])) }
+  let scheme_body = handler_scheme(inst_ty, s_h, residual_carried(r_handle), config_tparams)
   // Bind the scheme body to a handle so it can be RE-GENERALIZED after the arms
   // run: the arms unify the instance's result position with the state and the
   // config (fold_handler's `acc = init` and `resume(acc)` join r_h ~ acc ~
@@ -20680,22 +20780,7 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   // the unified positions to one — the caught-up caller threads.
   let scheme_body_h = mint(Inferred("handler scheme of '{hname}'"))
   graph_bind(scheme_body_h, scheme_body, Inferred("handler scheme of '{hname}'"))
-  // The handler's residual row R. READ the pre-registered r_handle from the env
-  // so forward references share the same residual row — the row algebra at ~>
-  // sites that resolved before this decl in source order uses THIS handle.
-  // Carried-Truth: the handle was minted once at pre_register; read it live.
-  let r_handle = match env_lookup(hname) {
-    Some(entry) => match entry {
-      (_, _, kind) => match kind {
-        HandlerKind(r, _, _, _, _) => r,
-        FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_)
-        | EffectDeclKind(_, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_)
-        | ValueScheme | PrimitiveKind(_) => graph_fresh_row(Inferred("residual of handler '{hname}'")),
-      },
-    },
-    None => graph_fresh_row(Inferred("residual of handler '{hname}'")),
-  }
-  // The remainder world, read the same way: a handler declared inside a body
+  // The remainder world, read the same way as the residual: a handler declared inside a body
   // was never pre-registered, so it mints its own here.
   let w_handle = match env_lookup(hname) {
     Some(entry) => match entry {
@@ -20752,7 +20837,10 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   // The remainder world is part of the handler's signature: a lambda in an
   // arm carries it out of its own frame, and the completion prune keeps what
   // the signature names.
-  inf_frame_params(config ++ [s_h, w_handle])
+  // So is the instance the handler serves: an arm that applies a function
+  // its operation was handed charges the argument's row, which is one of the
+  // instance's arguments, and each install binds it (PLAN §4㉜).
+  inf_frame_params(config ++ [s_h, w_handle] ++ inst_vars)
   // EVERYTHING THE INSTALL EVALUATES BELONGS INSIDE THIS SCOPE — the config
   // DEFAULTS and the state INITS both, because both run where the arms' own
   // effects run: at the install, in the installer's world. Judged outside it
@@ -20835,9 +20923,20 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   // threads. The Frozen(inst_vars, ...) bound before the arms is the pre-arms
   // scheme a recursive arm reference resolves against; this re-store carries the
   // arms' unifications the caller reads (Carried-Truth: read the grounded roots).
+  // The scheme the installs read carries the residual resolved to the
+  // variables it still holds, so a variable the arms perform through an
+  // operation's function parameter is the instance's own argument, and each
+  // install's copy binds it with the instance. Carried as an edge to the
+  // residual's cell, the row was shared by every copy and bound by none.
+  let after_arms = mint(Inferred("handler scheme of '{hname}' after its arms"))
+  graph_bind(
+    after_arms,
+    handler_scheme(inst_ty, s_h, TFun([], TUnit, resolve_row(mk_ef_open([], r_handle))), config_tparams),
+    Inferred("handler scheme of '{hname}' after its arms")
+  )
   env_extend(
     hname,
-    generalize(scheme_body_h),
+    generalize(after_arms),
     Declared(hname),
     HandlerKind(r_handle, w_handle, config_tparams, state, arms),
     decl

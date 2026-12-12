@@ -4605,12 +4605,7 @@ fn op_scheme_instance(op) = match published_at(op) {
 // The effect instance a handler declaration's scheme handles.
 fn handler_decl_instance(hd) = match graph_published(hd) {
   Some((scheme, _, _)) => match judgment_pair(scheme) {
-    (_, sty) => match handler_result_ty(sty) {
-      TName(_, [inst, _]) => Some(inst),
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-      | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_) => None,
-    },
+    (_, sty) => handler_payload_ty(installed_handler_ty(sty)),
   },
   None => None,
 }
@@ -7924,12 +7919,6 @@ fn arm_pairs_walk(sty, hexpr_ty, cfg_hs) = match sty {
   },
   TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
   | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => spec_pairs_walk(sty, hexpr_ty, []),
-}
-
-fn handler_result_ty(sty) = match sty {
-  TFun(_, res, _) => res,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => sty,
 }
 
 fn arm_pair_step(acc, pc) = match pc {

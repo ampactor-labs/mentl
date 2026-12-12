@@ -1,0 +1,10 @@
+// check: refuse E_EffectUnhandled
+// The library's fanout_threaded hands each branch to `spawn_task`, and
+// sequential_compose's arm runs it. `seven` stands inside that install, so
+// the E each branch performs reaches no handler. Pin 689 built this program
+// and its run stopped for E (PLAN §4㉜, F9h).
+effect E { op() -> Int }
+handler seven { op() => resume(7) }
+fn noisy(x) = x + op()
+fn quiet() = fanout_threaded(noisy, [1, 2]) |> len
+fn main() = quiet() ~> seven ~> sequential_compose

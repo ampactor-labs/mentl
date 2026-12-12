@@ -1,0 +1,9 @@
+// check: accepted
+// Two performs hand one install two functions with different rows, one
+// pure and one performing E. The install's row is their union, which the
+// handler of E outside `runner` answers (PLAN §4㉜, F9h).
+effect E { op() -> Int }
+effect Run { run_it(() -> Int) -> Int }
+handler seven { op() => resume(7) }
+handler runner { run_it(thunk) => resume(thunk()) }
+fn main() = (run_it(() => 2) + run_it(() => op())) ~> runner ~> seven
