@@ -697,6 +697,24 @@ Each rule here was paid for by a stop or a wrong answer.
   `with !E`, `([1, 2] >< noisy)` is refused and `fanout_threaded(noisy,
   [1, 2])` builds and leaks (2026-12-11); a charge only the operator
   keeps is a compensation.
+- When the right form is declined because the compiler's own source
+  makes it costly, that cost is the finding, and the source is what
+  changes. On 2026-12-12 a value's place was kept out of its type because
+  the compiler names `TList` in 394 places. A pass with a union-find, an
+  instantiation and a list of carriers of its own was built beside the
+  judgment instead, 1,574 lines with no walk deleted, and was set aside
+  (PLAN §4㉞).
+- A check that compares two answers is never loosened until it reads 0.
+  That candidate's first gate went from 2,722 to 0 partly by rules its
+  pass was missing and partly by allowances added to the gate itself
+  ("within four links" was one). A gate that has to be shaped before it
+  passes is measuring a design that is wrong.
+- A session that resumes after a compaction reads what "What to read"
+  names before it touches the landing in flight. On 2026-12-13 a session
+  resumed from its summary alone and spent a day on the wording,
+  transcripts and cost lines of that candidate, whose form
+  MENTL_MEMORY.md already calls drift: "a memory landing that adds a
+  mechanism is drift".
 - A false proof is kept as a fixture from the day it is found, its first
   line stating the right verdict (PLAN §11.B, P13). Until P13 lands, its
   program goes into PLAN §7 whole: programs kept only in a build
