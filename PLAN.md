@@ -372,13 +372,14 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   handler's scheme is instantiated at each install from the performs it
   answers (its residual's half built as F9h, pin 690). Morgan reverses it
   by saying so.
-- An open decision of Morgan's, raised on 2026-12-16 with ㉞: the order
-  of 2026-12-05 builds each program that gets past a check as a box of
-  its own, ahead of the mechanisms, and §11.B grew from 26 entries to 41
-  in the week after it. §11's own rule for a false proof that no real
-  program reaches makes it a failing test of the mechanism that owns it.
-  The builder recommends the rule: F9i to F9l and K1b to K1f become tests
-  of K4, K5 and K7, and no boxes.
+- Decided by Morgan on 2026-12-16 ("yes make them tests, now build K7
+  the right way"): a program that gets past a check is a failing test of
+  the mechanism that owns it, and no box of its own, as §11's rule for a
+  false proof no real program reaches already said (§4㉞). F9i to F9l and
+  K4a are tests of K4, the index of the install that answers each
+  operation. K1b, K1d and K1e are tests of K4 and K7. K1f is a test of
+  the label check's own form. §11.B keeps each entry's programs and
+  builds none of them as a box. K7 is built first, in ㉞'s form.
 - Open decisions of Morgan's: the one-line license statement; the
   direction's proposal that one rule at the root refuse an unknown row
   variable, a pending claim and a hole alike, which would make §4㉛ and
@@ -2925,8 +2926,17 @@ K7. A value's extent is a part of its type, and the walks that guess it
    that the self-compile's journal count falls and the line peak does
    not rise.
 
-1. F9j. Two performs that hand one install different functions keep
-   both functions' rows. Measured on pin 690 with `effect Run {
+**The order from 2026-12-16** (Morgan). K7 is built first, in the form
+§4㉞ gives it. Nine entries below name a program that gets past a check:
+F9j, F9i, F9k, F9l, K1b, K1d, K1e, K1f and K4a. Each is kept for its
+measured programs, as a failing test of the mechanism its first line now
+names, and none is built as a box. F9d stays a box, since it is §4㉜'s law
+for a type that holds a function, built whole, and so does T2, which the
+compiler's own collectors of free variables hit (§7).
+
+1. F9j, a test of K4 and no box. Two performs that hand one install
+   different functions keep both functions' rows. Measured on pin 690
+   with `effect Run {
    run_it(() -> Int) -> Int }` and `handler runner { run_it(thunk) =>
    resume(thunk()) }`: `fn main() = (run_it(() => 2) + run_it(() =>
    op())) ~> runner` builds with `main() -> Int with Alloc`, and the run
@@ -2952,7 +2962,7 @@ K7. A value's extent is a part of its type, and the walks that guess it
    program above and its reversed order, both refused, and the twin with
    the handler of E outside `runner`, accepted
    (tests/crown/sound-op-arg-two-functions.mn, which runs to 9).
-2. F9i. A negation reads an effect instance's arguments (§4㉚). Measured
+2. F9i, a test of K4 and no box. A negation reads an effect instance's arguments (§4㉚). Measured
    on pin 690: `fn quiet() with !E = run_it(() => op())` builds, and with
    the handler of E outside `runner` (`fn main() = quiet() ~> runner ~>
    seven`) the run answers 7. `quiet`'s clause says E never happens while
@@ -2977,7 +2987,7 @@ K7. A value's extent is a part of its type, and the walks that guess it
    naming `quiet`'s clause, and its twin without the clause, accepted and
    running to 7; the raw spawn, refused with E_EffectUnhandled. The same
    program written with `echo` becomes a fixture once F9k lands.
-3. F9k. An arm that answers a handed function back carries its row to
+3. F9k, a test of K4 and no box. An arm that answers a handed function back carries its row to
    where the body applies it. Measured on pin 690: with `effect Echo {
    echo(() -> Int) -> () -> Int }` and `handler echoer { echo(f) =>
    resume(f) }`, `fn main() = echo(() => op())() ~> echoer` builds, and
@@ -2990,7 +3000,7 @@ K7. A value's extent is a part of its type, and the walks that guess it
    operation's declared answer (`ResumeExpr`, src/infer.mn, the
    continuation's input). Fixtures: the program above, refused, and its
    twin with a handler of E outside `echoer`, accepted.
-4. F9l. A function an arm writes to its handler's state carries its row
+4. F9l, a test of K4 and no box. A function an arm writes to its handler's state carries its row
    to the arm that applies it. Measured on pin 690 with `handler runner
    with kept = () => 1 { run_it(thunk) => resume(kept()) with kept =
    thunk }`: `fn main() = (run_it(() => op()) + run_it(() => 2)) ~>
@@ -3368,7 +3378,7 @@ K7. A value's extent is a part of its type, and the walks that guess it
    teach and transcript steps run inside a fork; and the battery's
    diagnostics scope, which every fork would set in the one instance
    outside it.
-14. K1b. The label check places an arm's parameter at what each perform
+14. K1b, a test of K4 and K7 and no box. The label check places an arm's parameter at what each perform
    hands it. Four programs that `mentl check` accepts with no message
    about the label, each with §7's five shared lines, and each run hands
    `exec` the untrusted string (exit 8, on pins 682 and 683, 2026-12-07).
@@ -3412,7 +3422,7 @@ K7. A value's extent is a part of its type, and the walks that guess it
    Since §4㉝ (2026-12-12) this box is K7's: where an arm's parameter and
    a perform's answer live is a place the install's relation gives. Its
    four programs and their twins are K7's tests.
-15. K1d. The label check reads a handler state's initializer. Two
+15. K1d, a test of K7 and no box. The label check reads a handler state's initializer. Two
    programs build with no message and run to 8 (pins 682 and 683,
    2026-12-07): `handler held(src: String) with kept = src { ask() =>
    resume(kept) }` with `exec(ask()) ~> held(read_cmd())`, and `handler
@@ -3425,7 +3435,7 @@ K7. A value's extent is a part of its type, and the walks that guess it
    node of its own, apart from its initializer; whether reading `src`
    then reaches `read_cmd()` at the install through `config_flow`, which
    is expected and not measured.
-16. K1e. The label check follows a nested pattern to the value it takes
+16. K1e, a test of K7 and no box. The label check follows a nested pattern to the value it takes
    apart. Two programs build with no message and run to 8 (pins 682 and
    683, 2026-12-07): `match (("ls", read_cmd()), "x") { ((_, c), _) =>
    exec(c) }`, and `let ((a, b), d) = (("ls", read_cmd()), "x")` with
@@ -3436,7 +3446,7 @@ K7. A value's extent is a part of its type, and the walks that guess it
    follow that edge (`PartFact`) to the inner tuple. Not yet known:
    whether `part_flow_at` can read the whole through the edge the memory
    walk follows; what else reads `part_flow_at`.
-17. K1f. The label check reads what decides whether a store runs. One
+17. K1f, a test of the label check's form (§4⑥) and no box. The label check reads what decides whether a store runs. One
    program builds with no message (pins 682 and 683, 2026-12-07): `if
    read_cmd() == "rm -rf /" { list_set(cmds, 0, "rm") } else { cmds }`
    and then `exec(cmds[0])`, whose run answers 2, the length of the
@@ -3526,7 +3536,7 @@ K7. A value's extent is a part of its type, and the walks that guess it
    `count`, `find`, `each`), since `map`, `filter` and `flat_map` still
    trap at `make_list`'s guard. One box per module group, each receipt
    carrying the module's census on the pin beside the candidate's.
-23. K4a. A perform is charged with what the answering arm writes. The
+23. K4a, a test of K4 and no box. A perform is charged with what the answering arm writes. The
     judgment already reads the answering arm's resume values
     (`answered_targets`), by the install where one stands in the function
     and by every provider of the operation where none does. This reads the
