@@ -5323,7 +5323,24 @@ The native backend (`docs/NATIVE.md`, whose second
 keystone is the deterministic band) is one more projection of step 2's
 lowering column. Diverse double compilation
 (`Hβ.closure.diverse-double-compilation`) compiles the wheel through two
-independent projections and compares the results. Every scaffold under
+independent projections and compares the results. Two projections that
+the pin itself compiled check each other for defects, and neither can
+vouch for the pin: a boot that was tampered with compiles both
+(Thompson, "Reflections on Trusting Trust", 1984). What vouches for the
+pin is a path from the source to the same bytes that the pin did not
+build. The repository holds one: the chain of pins from the hand-written
+seed at tag `first-light`, replayed pin by pin on a second engine and
+compared with the hashes in boot/PROVENANCE.md. The keystone gives a
+second. The pin writes out the judged graph of the compiler's own source
+as a certificate. A checker of that certificate and an evaluator of its
+lowering column, each small enough to be written a second time by hand
+in another language, check it against the source and run it, and the
+compiler they produce must equal the pin byte for byte. This is
+Wheeler's diverse double-compiling (2005) with the second compiler
+replaced by a checker and an evaluator, and it is why the kernel must
+stay small enough to write twice. Neither path is built, no box holds
+either, and how small the checker and the evaluator can be is not
+measured (the builder's reading, 2026-12-16). Every scaffold under
 tools/ is absorbed into a verb: the march is `mentl march`, the board is
 `mentl verify` and the landing pass is `mentl land`, so the working loop
 names no script. The gates that `mentl land` runs in sequence on the host
