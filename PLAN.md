@@ -166,10 +166,14 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   it was set aside before it was pinned: it was a second copy of what the
   judgment's unification already does, 1,574 lines added with no walk
   deleted (§4㉞). K7 is cut again in the judgment's own form (§11.B).
+  On 2026-12-17 its measurements were taken and its box written: a place
+  is a part of each of the eight types whose value is a pointer, carried
+  by the judgment's own unification, in three landings. K7a, the slot for
+  the place, is the landing in flight.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
-- No landing is in flight. A Mentl-written image runs on Morgan's spare
+- A Mentl-written image runs on Morgan's spare
   Daisy Seed since 2026-11-12, loaded into its memory by the probe: the
   first step of N1 (§11.B). The chip's code comes from the native
   projection, after the keystone and the memory landings (§4⑱); a
@@ -2877,54 +2881,146 @@ passes `mentl check` on pin 690. Line 1 is the program's first line.
   memory a caller may own. In the carrier program `make_list(1)` is its
   own contents: the substrate rules join a list's elements with the list.
 
-K7. A value's extent is a part of its type, and the walks that guess it
-   leave. The box is made exact by measurement before it is written out;
-   this entry holds what is decided and what is not yet known.
-   - Decided (§4㉞). A value that holds memory carries its extent in its
-     type: the install whose `Alloc` made it (§11.1(a)), static data, or
-     a variable. Unification joins two extents wherever two values meet.
-     A list's and a record's parts are the type's own parts, so a part
-     read off a value has the part's extent with no rule of its own. A
-     function's scheme generalizes the extents of its parameters and of
-     what it allocates, and each use instantiates them, as it does the
-     row (§4㉜), so a function value, a partial application and a stage's
-     function argument carry theirs in the function's type. A handler's
-     are in its `Handler` type, instantiated at each install, as F9h
-     built for its row. A store performs `Mutate` at its target's
-     extent, so an arena's row says whether a store leaves it. A
-     primitive is read through its declared face and its raw body is
-     never placed (§11.3).
-   - What leaves, in the landing that carries the fact: the store-age
-     walk (`targets_of`, `target_of_stop`), the verifier's root walk
-     (`roots_of`, `root_of_stop`, `part_roots`, `param_roots`),
-     `alloc_contents`, the store claim's memory fields and
-     `ages_close_arms`. Where one commit cannot hold every reader, the
-     cut is by reader, and each cut deletes the half of the walk its
-     reader read. No landing adds the fact and keeps the walk.
-   - What a person sees: the caret prints a value's type with its
-     extent, `mentl where` prints a function's with its extent
-     variables, and `mentl check` refuses a store of an arena's value
-     into older memory that the row does not admit, naming the arena.
-   - Not yet known, each measured before the box is written. Whether the
-     extent is a part of each type that holds memory or a fact at its
-     cell: `unify` joins two bound types part by part and links no cells
-     (`unify_roots`, src/infer.mn), so a fact at a cell does not meet
-     when two bound values do. What the wheel's 394 references to
-     `TList` become, since a reader that takes a type apart by its
-     constructors is the form §11.13 replaces. What instantiating
-     extents costs the self-compile, measured on a probe. Whether K4,
-     the index of the install that answers each operation, must land
-     first, as the handler's arm and an operation a caller's install
-     answers suggest. What joining extents on every path costs
-     against the walk's sets of allocations, read on the board's counts
-     of barriers, journal entries and arena roots.
-   - Tests: the seven programs above, the carrier program, F3d's program
-     and its twin, K1b's four programs and their twins, and the facts §7
-     records from the second candidate.
-   The second half of MENTL_MEMORY.md's M2 follows it: the barrier reads
-   the row's `Mutate` at an extent, and the check is MENTL_MEMORY.md's,
-   that the self-compile's journal count falls and the line peak does
-   not rise.
+K7. A value's place is a part of its type, and the walks that guess it
+   leave. Three landings: K7a, K7b and K7c. The measurements the entry of
+   2026-12-16 asked for were taken on pin 690 on 2026-12-16 and 17, and
+   the design below is the builder's from them (Morgan reverses it by
+   saying so).
+   - Where the place is kept. `unify` joins two bound types part by part
+     and links no cells (`unify_roots` and `unify_types`, src/infer.mn),
+     and a scheme is its type with every bound cell written out
+     (`chase_deep`, called by `generalize_signature`). A fact kept at a
+     cell is lost at both, so the place is a part of the type itself.
+   - Which types carry one. `Ty` (src/types.mn) has eight constructors
+     whose value is a pointer: `TAddr`, `TList`, `TTuple`, `TFun`, `TName`,
+     `TRecord`, `TRecordOpen` and `TCont`. Each gains the place as its last
+     part. An address needs one because the library builds strings from
+     addresses: `mentl query src/main.mn "claim of str_of_buf"` answers
+     "returns: parameters 0", and "claim of join" answers fresh only by
+     following that address back to its `alloc`.
+   - What the compiler's own source pays. The eight are named in 3,079
+     places in 21 modules (`mentl query src/main.mn "refs of TList"` and
+     the seven like it): 2,386 are one line of a roster, spelled one way
+     for each constructor (`TList(_)`, `TFun(_, _, _)`), and 693 build a
+     type or take one apart by name. By module: infer 1,279, lower 422,
+     backends/wasm 391, types 247, verify 165, synth_proposer 115, mentl
+     114, query 89, graph 76, derive 32, format 26, cursor 25, effects 25,
+     canon 23, parser 20, space 16, main 8, own 2, env 2, cursor_transport
+     1 and rename 1.
+   - What a place is. A cell of the graph of a sort of its own, minted as
+     a type variable is. So the judgment's own machinery carries it and
+     nothing is built beside it: `unify_types` joins the places of two
+     types of one constructor by pointing one cell at the other; what is
+     known of a place moves to the cell that stays, as a type demand does
+     (`demands_ride`); `generalize` quantifies a place the declaration
+     minted that no module value reaches; `instantiate` mints a fresh one,
+     copies what is known (`demands_copy`) and notes the copy under the
+     original (`graph_instance_note`), so a reader goes from a function's
+     place to the places its uses filled it with. `place_none`, the handle
+     -1, stands where a type states a shape and no memory: a sum whose
+     constructors take no fields, and a type a rule only compares with.
+     A type that holds memory and states no place is read as any memory.
+   - What is known of a place. The nodes that made memory in it: a list,
+     tuple or record literal, a constructor applied to fields, a function
+     literal, a string built here, `++`, a fanout's product, `alloc`, and
+     a call of a primitive that builds a list. The binders that hand
+     memory in: a parameter, a handler's configuration and a state field.
+     Static data: a string literal, a constructor that takes no fields and
+     a declared function. And "any memory", said at a node: an operation's
+     answer with no install in the function, `word_addr` and `load_addr`.
+     A copy made by `instantiate` keeps static data, drops a parameter's
+     binder, since the argument's place brings its own, and names the
+     reference in place of each node inside the declaration.
+   - A declared type has one place. Every place inside the fields a type
+     declaration writes is the type's own, so a field read off a value by
+     a pattern lives in the value's class; a type parameter keeps the
+     places of what fills it. This is the part of a parameter taken apart
+     by a pattern, which the walk reads as "older" (§7).
+   - A primitive is read by its face (`seq_face`, src/canon.mn), which
+     takes the operand's place and a second one for a fresh answer. Only
+     a flat list is written in place: `list_set` (lib/lists.mn:175) stops
+     the program for a view, as five scratch programs that store through
+     `push`, `slice`, `++`, `drop_last` and a rest pattern showed, each
+     stopping at lists:185. A view reads its base's memory, so `slice`,
+     `push`, `drop_last`, `++`, `list_to_flat` and a rest pattern answer
+     their operand's place.
+   - K4 does not have to land first. K7 keeps today's reading of an
+     operation's answer (the install in the function, or any memory) and
+     of an arm's parameter (itself). An effect instance that carries its
+     operations' places, joined at each install as F9h joins its rows, is
+     K4's, and K1b's programs stay its tests.
+   - Who reads the walk today. Five calls of `roots_of` (src/verify.mn
+     lines 4237, 4598, 5568, 5685 and 5882), the list of the program's
+     stores (`callee_stores`), and the census (`roots_read`, src/query.mn
+     lines 1726, 1850 and 2344). Each asks one of four questions: can two
+     values be one memory, did this frame make it, is it any memory, and
+     is it a parameter's alone. The store-age walk is read by the verifier
+     in ten places (`graph_store_claim_of`) and reads nothing of the
+     verifier's walk, so the verifier's walk is the first to leave whole.
+   - What joining on every path costs is read on the candidate: the open
+     obligations and the unplaced count against the pin on the same
+     source in K7b, and the barriers, journal entries and arena roots in
+     K7c. A place cell costs what a type variable costs, and Morgan's
+     word of 2026-12-13 stands over the march's ceilings: a number that
+     moves does not stop the change, and each is paid on its dated line.
+
+   **K7a. Each type that holds memory has a slot for its place.** No
+   person sees a difference: this is the groundwork K7b stands on, landed
+   alone so that 3,079 edits are proven to change nothing before a rule
+   reads the slot.
+   - The change. `Ty`'s eight pointer constructors gain a last part, an
+     `Int`: `TAddr(Int)`, `TList(Ty, Int)`, `TTuple([Ty], Int)`,
+     `TFun([TParam], Ty, EffRow, Int)`, `TName(String, [Ty], Int)`,
+     `TRecord([(String, Ty)], Int)`, `TRecordOpen([(String, Ty)], Int,
+     Int)` and `TCont(Ty, Ty, ResumeDiscipline, EffRow, Int)`. src/types.mn
+     declares `let place_none = -1`.
+   - The rule at each of the 3,079 places. A pattern that only reads
+     ignores the slot. A function that takes a type apart and builds it
+     again (`shape_strip`, `subst_ty_build`, `chase_deep` and their like)
+     binds the slot and writes it back, so K7b loses no place there. A
+     rule that builds a type writes `place_none`. Printing a type and
+     comparing two types ignore the slot.
+   - It refuses nothing new and changes no judgment, no message and no
+     emitted module.
+   - What pays for it: it adds no code, so no count that grows with code
+     moves. A type's record grows by one word, and the self-compile's
+     line peak pays that on its dated line (tools/verify-baseline.txt).
+   - The proof: `mentl land`. The march's fixed point is the proof for
+     the compiler's own source, since m2 is the pin's compile of the new
+     source and m3 the new compiler's. Every battery answers as before,
+     and `mentl query src/main.mn census` counts the same `match` sites,
+     rosters and unplaced values as the pin on the same source.
+
+   **K7b. The judgment places every value, and the verifier's walk
+   leaves.** Made exact when K7a has landed, since K7a's edit shows every
+   place a type is built.
+   - What a person sees. The caret says where a value's memory lives
+     ("Memory: made at 12:5, or what a caller hands `p`"), `mentl query
+     FILE "census unplaced"` counts only values that are any memory, and
+     §7's part of a parameter, `fold`'s answer, a call of a function
+     value and a closure's capture are placed.
+   - What it builds, in the judgment's own rules: the sort and the mint;
+     `unify_types`' eight arms join places; `free_in_ty`, `subst_ty` and
+     `build_inst_mapping` quantify, copy and note them; each rule that
+     makes memory says so at its node; a declared type's fields take the
+     type's place; `seq_face` takes its two places; an annotation's type
+     is placed where the declaration is registered.
+   - What leaves: `roots_walk`, `root_of_stop`, `call_roots`,
+     `claimed_roots`, `decl_roots`, `param_roots`, `part_roots` and the
+     walks under them (src/verify.mn, about 630 lines), and the census's
+     memo. `roots_of` becomes the read of the place at a node's type.
+   - Tests: the seven programs above, the carrier program, the join that
+     costs a proof, and §7's facts from the second candidate, each a
+     fixture whose transcript is the caret's line.
+
+   **K7c. A store names the place it writes, and the store-age walk
+   leaves.** The second half of MENTL_MEMORY.md's M2. A function's row
+   says `Mutate` at each place it writes that it did not make, the
+   barrier and an arena's roots read that row, and `targets_of`,
+   `target_of_stop`, `alloc_contents`, the store claim's memory fields,
+   `ages_close_arms` and `stops_of` leave with their readers. The check is
+   MENTL_MEMORY.md's: the self-compile's journal count falls and the line
+   peak does not rise. Tests: F3d's program and its twin.
 
 **The order from 2026-12-16** (Morgan). K7 is built first, in the form
 §4㉞ gives it. Nine entries below name a program that gets past a check:
