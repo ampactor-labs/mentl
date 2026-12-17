@@ -189,6 +189,12 @@ type ArenaStat
 effect Alloc {
   // (size) -> the address of the fresh bytes
   alloc(Int) -> Addr
+  // Memory cannot hold what was asked of it: the run stops saying memory is
+  // exhausted at the perform's own node, the stop the allocator gives any
+  // size it cannot place. A list's count past what one list can hold
+  // performs it where the count is formed, before any byte size is computed
+  // from it, so no size wraps to a small one. It never returns.
+  exhausted() -> !
   // Where the heap line stands: the cost lines measure from it, and an arena
   // opens at it. There is no rewind beside it — reclaiming an extent is the
   // arena's (lib/arena.mn), which keeps what the extent published and zeroes

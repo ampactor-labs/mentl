@@ -38,9 +38,9 @@ $ mentl doc examples/hello/five.mn
       The feedback, <~, adds each number to the total before it.
       `!Alloc` is checked on every build: a version
       of this stage that allocates does not build.
-  bar(own n: Int) -> String with Alloc + Memory + MemoryWrite + Address + Diverge
-  say(own n: a, own b: b) with Alloc + Memory + MemoryWrite + Address + Console
-  row(ref x: Int) with Mutate + Alloc + Memory + MemoryWrite + Address + Console + Diverge
+  bar(own n: Int) -> String with Alloc + Memory + Address + MemoryWrite + Diverge
+  say(own n: a, own b: b) with Alloc + Memory + Address + MemoryWrite + Console
+  row(ref x: Int) with Mutate + Alloc + Memory + Address + MemoryWrite + Console + Diverge
       The share, <|, sends each total to two stages, and
       the pipe, |>, hands both answers to `say`.
   main() -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + Mutate + WASI

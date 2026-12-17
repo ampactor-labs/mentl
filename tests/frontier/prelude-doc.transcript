@@ -105,7 +105,7 @@ $ mentl doc lib/prelude.mn
   range_inclusive(own start: Int, own end: Int) -> [Int] with Trap + Alloc + MemoryWrite + Address + Memory + Diverge
   intersperse(own sep: a, own xs: [a]) -> [a] with Address + Memory + Alloc + MemoryWrite
   scanl(ref xs: [a], own init: b, ref f: (b, a) -> b with e) -> [b] with Address + Memory + Alloc + MemoryWrite + e
-  repeat(own n: Int, own x: a) -> [a] with Alloc + Memory + MemoryWrite + Address + Diverge
+  repeat(own n: Int, own x: a) -> [a] with Alloc + Memory + Address + MemoryWrite + Diverge
   chunk(ref n: Int, ref xs: [a]) -> [[a]] with Memory + Alloc + Address + MemoryWrite + Diverge + Trap
   sum_by(ref f: (a) -> Int with e, own xs: [a]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + e
   max_by(ref f: (a) -> b with e, ref xs: [a]) -> a with Alloc + Trap + Memory + Address + Diverge + MemoryWrite + e

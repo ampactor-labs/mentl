@@ -1,0 +1,8 @@
+// expect: 134 trap: memory is exhausted
+// A list doubled by `++` 30 times would hold 3 * 2^30 elements, a length no
+// 32-bit word holds. The run stops saying memory is exhausted at the
+// concatenation that passes what one list can hold, so no length is ever
+// read wrapped. On pin 691 the length read as negative and the run exited 1.
+fn doubled(xs, n) = if n == 0 { xs } else { doubled(xs ++ xs, n - 1) }
+
+fn main() with !Trap = if len(doubled([1, 2, 3], 30)) < 0 { 1 } else { 2 }

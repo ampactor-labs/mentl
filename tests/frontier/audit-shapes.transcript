@@ -67,13 +67,13 @@ $ mentl audit examples/grid/station.mn
     mentioned in comments: the comment at line 1
   mode_word performs no effect (Pure)
     never uses Alloc, so it is real-time safe (it never allocates memory)
-  tenths uses Alloc + Memory + MemoryWrite + Address
-  off_words uses Alloc + Memory + MemoryWrite + Address
-  reason_text uses Alloc + Memory + MemoryWrite + Address
+  tenths uses Alloc + Memory + Address + MemoryWrite
+  off_words uses Alloc + Memory + Address + MemoryWrite
+  reason_text uses Alloc + Memory + Address + MemoryWrite
     mentioned in comments: Reason, decide
   at uses Memory + Address + Diverge
     never uses Alloc, so it is allocation-free (it never allocates memory; that it always finishes is not proven)
-  find_key uses Alloc + Memory + MemoryWrite + Address + Diverge
+  find_key uses Alloc + Memory + Address + MemoryWrite + Diverge
   find_from uses Memory + Address + Diverge
     never uses Alloc, so it is allocation-free (it never allocates memory; that it always finishes is not proven)
     could be a fold, each or iterate stage: it calls itself with an index one higher, which is a loop written as recursion
@@ -105,9 +105,9 @@ $ mentl audit examples/grid/station.mn
     never uses Alloc, so it is allocation-free (it never allocates memory; that it always finishes is not proven)
   grow uses Diverge
     never uses Alloc, so it is allocation-free (it never allocates memory; that it always finishes is not proven)
-  field uses Alloc + Memory + MemoryWrite + Address + Diverge
-  field_or uses Alloc + Memory + MemoryWrite + Address + Diverge
-  stamp uses Alloc + Memory + MemoryWrite + Address + Diverge
+  field uses Alloc + Memory + Address + MemoryWrite + Diverge
+  field_or uses Alloc + Memory + Address + MemoryWrite + Diverge
+  stamp uses Alloc + Memory + Address + MemoryWrite + Diverge
   reading uses Alloc + MemoryWrite + Stdin + Memory + Address + Diverge + Mutate + Station
     mentioned in comments: the comment at line 1
   step uses Memory + Arena + Mutate + Alloc + MemoryWrite + Stdin + Address + Diverge + Station

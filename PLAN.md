@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `29d56999abb3` (pin 691, K7a: each type that holds memory has a slot for where that memory lives), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `c8a1b9c6cc79` (pin 693, F11b: a list's length is checked in one place where it is formed), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -173,10 +173,18 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   deletes the verifier's walk, was built the same day and lands after F11
   (§11.B): its code calls list stages that are charged for checks the
   library makes inside its own bodies, where no caller can prove them, and
-  the same library forms a list's length with no check at all (§7). F11a
+  the same library formed a list's length with no check at all. F11a
   landed the same day (pin 692): the compiler projects `Alloc`'s
-  `exhausted`, the stop that F11b's one function performs where a list's
-  length passes what memory holds.
+  `exhausted`, the stop a list's length past what memory holds performs.
+  F11b followed (pin 693): a list's length is checked in one place where
+  it is formed, so a list doubled by `++` 28 times stops the run saying
+  memory is exhausted, where pin 692 built it under `!Trap` and wrote past
+  an 8-byte allocation. Its landing made every call that may allocate a
+  place where the run checks whether to unwind, in every program that
+  opens an arena: the compiler's own module grew from 840,622 lines to
+  965,131. The arena answers `exhausted` by forwarding it, an arm that
+  never ends, and the compiler grades such an arm as one that abandons
+  its body. F12 corrects the grade next (§11.B).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1568,8 +1576,11 @@ calls its own parameter was graded by a module function of the same
 name. P10a closed it on 2026-12-11 (pin 687), and its programs are
 fixtures (tests/micros/mn-arm-callee-*.mn). Eight more were measured
 on 2026-12-11 on pin 687, each a function handed to an operation
-(below). One more was measured on 2026-12-17 on pin 691: a list longer
-than any memory holds (below).
+(below). One more, a list longer than any memory holds, was measured
+on 2026-12-17 on pin 691 and closed by F11b the same day (pin 693), and
+its programs are fixtures (tests/micros/mn-list-concat-past-memory-stops.mn,
+mn-list-length-never-wraps.mn). Two more were measured that day: a list
+and a string of different element widths joined (below).
 `mentl check` accepts each program below and `mentl run` shows the break. The
 programs of 2026-12-05 were not kept, so each entry describes its
 program well enough to write it again as the failing test of the
@@ -1799,23 +1810,23 @@ landing that closes it (§11.B).
   2. SYNTAX says a newline separates statements and is transparent only
   around binary operators, so the parser misses a rule (§11.6, where the
   parser learns the rules it misses).
-- A list can hold more elements than any memory does, and then its
-  length is wrong and its copy writes past its memory. `++` adds two
-  lengths and `push` adds one with no check, and `list_to_flat` sizes its
-  copy as `8 + count * 4` bytes, which wraps to a small number. Only
-  `make_list` checks a count (tests/micros/mn-list-count-past-word-traps.mn
-  records the same wrap there on boot 5addc081). Measured on 2026-12-17 on
-  pin 691 under wasmtime, with `fn doubled(xs, n) = if n == 0 { xs } else
-  { doubled(xs ++ xs, n - 1) }`: `fn main() with !Trap =
-  len(list_to_flat(doubled([1, 2, 3, 4], 28)))` is accepted, and the run
-  stops with "wasm trap: out of bounds memory access" in
-  `lists.fill_range`, which wrote past the 8 bytes it was given. `fn
-  main() with !Trap = if len(doubled([1, 2, 3], 30)) < 0 { 1 } else { 2
-  }` is accepted and exits 1: a list of 3,221,225,472 elements reports a
-  negative length. Morgan decided on 2026-12-17 that a list too long for
-  memory stops the run saying memory is exhausted, the stop the allocator
-  gives any allocation memory cannot hold, and not as a failed
-  precondition (§11.B, F11).
+- A list and a string of different element widths join silently wrong.
+  Measured on 2026-12-17 on pin 691: `fn main() = list_to_flat("ab" ++
+  [300])[2]` is accepted with one pending read claim and exits 44, the 300
+  stored as one byte, and `fn main() = if list_to_flat([7, 8] ++ "ab")[2]
+  == 97 { 1 } else { 2 }` exits 2, the string's bytes read as four-byte
+  words. A concatenation node takes its left operand's element width for
+  the whole list (`list_concat`, lib/lists.mn), and the judgment lets
+  `[Int]` meet `String` because it lets `Int` and `Byte` meet
+  (`same_ground`, src/infer.mn), so a value's type does not decide its
+  layout, which MENTL_MEMORY.md's law requires ("its type is its layout").
+  `s[0] + 200` over a String is a Byte that holds 322, which `push` stops
+  at its byte check (lists:96:65). The byte check charges every `push` and
+  `list_set` whatever the element, 146 of the 2,095 places that can trap
+  with no claim (with only that check removed, 1,949), so a `push` onto an
+  `[Int]` cannot be `!Trap`. What a Byte is, what arithmetic on one
+  answers and whether an `Int` may stand where one is wanted are Morgan's
+  to decide (asked on 2026-12-17; §11.B, F11d).
 - A wrong proof is caught only where a fixture asks for a witness build
   with `// witness: N` on its first line, as
   tests/micros/mn-witness-proven-read-stops.mn does. No battery builds its
@@ -2131,6 +2142,17 @@ landing that closes it (§11.B).
   spelling (§11.2, §11.3, §11.4).
 - A scheme is a value: a declaration's type is frozen at its exit and
   copied at each use (§11.3).
+- Two readers of an arm's value disagree about a tail that performs the
+  arm's own op again. The caret's reason skips such a tail
+  (`arm_own_value`, src/infer.mn), and the value walk reads it as one of
+  the install's values (`install_arm_tails`, src/graph.mn). The walk
+  cannot ask whether the op returns at all: the test of an op declared
+  `-> !` (`op_never_returns`) reads the op's scheme through src/infer.mn,
+  which src/graph.mn sits below. Since F11b (pin 693) the arena forwards
+  `Alloc`'s `exhausted`, so the walk reads an arena install's value as
+  its body's or that perform's; no claim measured on 2026-12-17 reads it.
+  That an op never returns belongs on its face, where every reader can
+  read it (§11.3).
 - A call that hands a function to a parameter reads the function's type
   through `chase_deep` (`fn_arg_of`, src/infer.mn), which folds each bound
   row into a new row value. The parameter's cell, or the cell of a field's
@@ -2924,6 +2946,68 @@ passes `mentl check` on pin 690. Line 1 is the program's first line.
   memory a caller may own. In the carrier program `make_list(1)` is its
   own contents: the substrate rules join a list's elements with the list.
 
+F12. An arm that cannot end unwinds nothing, so an operation that never
+   returns costs its callers nothing. Found on 2026-12-17 when F11b
+   landed, and it runs before the rest of F11.
+   - What a person sees. `mentl where examples/pulse/course/11-footprint.mn
+     exhausted` answers `resume a ->1 answer`, as `trap` does, where pin
+     693 answers `->0`. Lesson 11 compiles with the 17 checks of the
+     unwinding flag it had before F11b's library, where pin 693 writes 70,
+     and the compiler's own module loses what F11b added for the same
+     reason.
+   - Measured on 2026-12-17 on pin 693. Compiling lesson 11 against F11a's
+     library, pin 693 writes 7,388 lines with 17 checks of the flag ("a
+     live continuation past a boundary that mints no remainder"), and
+     against F11b's library 7,851 lines with 70. The compiler's module,
+     built from its own source, grew from 840,622 lines (pin 692) to
+     965,131 (pin 693). Compiling the same wheel, pin 693 executes 94.76 to
+     94.79 billion units of wasmtime's fuel counter and pin 692 93.53 to
+     93.56, 1.3% fewer (found by bisection on `-W fuel`, since the engine
+     reports fuel only by stopping).
+   - Why. An arm's discipline is read from how its body resumes
+     (`arm_disc_of(arm_grade(arm))`, src/infer.mn). An arm that never
+     resumes is read as one that abandons: its value becomes the install's,
+     so a perform unwinds to the install, and every call whose callee's row
+     carries an effect with such an op checks the flag after it returns
+     (`can_yield` over `effect_has_multishot_op`, src/lower.mn). The arena
+     answers `exhausted` with `exhausted() => exhausted()`. That arm
+     forwards the op to the root's stop and never ends, since `exhausted`
+     never returns, so nothing ever unwinds to the arena's install. Graded
+     `->0`, it makes `Alloc` an effect that unwinds.
+   - The change. `arm_disc_of` takes the arm and reads its grade itself.
+     An arm that never resumes abandons when one of its tails can end, and
+     a tail that performs an op declared `-> !` cannot. An arm none of
+     whose tails can end has the stack form, `OneShot`: its perform is a
+     call that never returns. The signatures: `arm_disc_of(arm: {args:
+     [Node], body: Node, op: Node}) -> ResumeDiscipline`, `arm_can_end(arm)
+     -> Bool` and `tail_can_end(t: Int) -> Bool`. The three readers of an
+     arm's discipline call it with the arm: the op's discipline
+     (`draw_op_edges`), the arm's continuation (the arm's judgment, through
+     `op_disc_with`) and what a judged handler serves (`arm_discipline`).
+   - The facts it reads. The arm's tails, from its body's nodes
+     (`arm_tails`, which the caret's reason reads already). Whether a tail
+     performs an op, and which (`performed_op`). Whether that op never
+     returns, from its published scheme, the face (`op_never_returns`):
+     `mentl where src/main.mn exhausted` prints its result as `a`, a
+     variable the scheme quantifies and nothing else names.
+   - Edge cases. An arm of an op declared `-> !` that gives the install a
+     value (`bail() => 7`) still abandons. An arm that forwards an op that
+     returns (`ask() => ask()`) still abandons, since the outer handler's
+     answer becomes the install's value. An arm with one tail that forwards
+     a never-returning op and one that ends abandons. An op answered by one
+     arm that cannot end and one that abandons keeps the continuation
+     record (`disc_join`), which serves both; no program has such a pair.
+   - It refuses nothing new, and it leaves alone the check that an arm may
+     not resume an op declared `-> !` (`never_resume_check`).
+   - Proven by tests/micros/mn-arm-never-ends.mn, whose transcript shows
+     `->1` for an op whose only arm forwards it and `->0` for one whose arm
+     gives the install a value, by lesson 11's compile, and by the march's
+     line count and cost line. The same landing closes the dated allowance
+     on the self-compile's wall time that F11b took.
+   - What pays for it: the three readers' own calls of `arm_grade` become
+     one. The count of places that can trap with no claim is measured on
+     the candidate before the landing pass.
+
 F11. A list's facts are stated once, where they are formed, so the
    judgment decides them and no caller is charged for a check it cannot
    fail. Found on 2026-12-17 while K7b was measured.
@@ -2933,8 +3017,8 @@ F11. A list's facts are stated once, where they are formed, so the
      `make_list`'s count and `list_set`'s index are still checked inside
      their bodies, and `store_strided` checks a byte's range on every
      store into any list, so no caller can prove them and every caller is
-     charged. `++` and `push` form counts with no check at all, which is
-     §7's false proof of a list longer than any memory holds.
+     charged. `++` and `push` formed counts with no check at all until
+     F11b (pin 693) checked every count in one place.
    - Measured on 2026-12-17 on pin 691 over the committed source, with
      the checks removed in a scratch copy, so each number bounds what
      deciding the checks can gain: 2,095 places can trap with no claim
@@ -2944,27 +3028,21 @@ F11. A list's facts are stated once, where they are formed, so the
      lib/prelude.mn map Trap` answers that `map` never uses `Trap`. With
      `++` and `push` checking their sums as a `Trap` instead, 4,941. The
      link holds 102 explicit calls of `make_list` and 123 of `list_set`.
-   - F11b, next. A list's count is formed in one place: every count a
-     list node stores, an allocation's, a concatenation's and a push's,
-     passes one function (`list_count`, lib/lists.mn), and a count past
-     what one list of its stride class holds performs `Alloc`'s
-     `exhausted`, so the run stops saying memory is exhausted at that
-     node (Morgan, 2026-12-17). A string's buffer is the list allocation
-     at stride class 1. `make_list`'s negative count stays its
-     precondition. The two programs in §7 are its failing tests. F11a
-     landed first (pin 692): the compiler projects `exhausted`, since the
-     root answers an effect only when the compiler projects every
-     operation the effect declares (`effect_ops_substrate_grounded`), and
-     pin 691 refused a library that declared it.
-   - F11c. `make_list`'s count and `list_set`'s index become claims raised
-     at an explicit call, as `slice`'s is.
+   - F11c, after F12. `make_list`'s count and `list_set`'s index become
+     claims raised at an explicit call, as `slice`'s is.
    - F11d. A byte's range is a fact of its type, checked where a word
      becomes a byte, so a store into a list checks nothing a type already
      says (`Hβ.infer.byte-narrowing-ground-discharge`).
    - F11e. A handler's state is read in its own arms with the invariant
-     every write to it keeps (`Hβ.verify.state-reads-its-invariant`), so a
-     collector's index into its own buffer, and the graph's mint `0 <=
-     next`, are proven.
+     every write to it keeps (`Hβ.verify.state-reads-its-invariant`).
+     Measured on 2026-12-17: a collector's index into its own buffer needs
+     four facts beside the invariant (its count is at most its buffer's
+     length, `list_extend_to` answers a list of the length asked,
+     `list_set` answers the list it was handed, and a list's length is
+     bounded), and the graph's mint `0 <= next` needs an upper bound as
+     well, since `next + 1` can wrap. A collector that held one list,
+     written in place where it is owned once (MENTL_MEMORY.md's M8),
+     would have no index and no relation to prove.
    - Measured before F11c to F11e are written exact: how many of the 225
      explicit calls each claim proves, and how an open one moves from the
      count of silent traps to the count of open call claims.

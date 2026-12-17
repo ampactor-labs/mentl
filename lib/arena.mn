@@ -28,6 +28,7 @@
 handler arena {
   alloc(n) => resume(alloc(n)),
   heap_mark() => resume(heap_mark()),
+  exhausted() => exhausted(),
 }
 
 // The fact that code opens an arena, charged to the frame the install stands

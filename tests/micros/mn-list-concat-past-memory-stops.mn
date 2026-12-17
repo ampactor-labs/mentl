@@ -1,0 +1,11 @@
+// expect: 134 trap: memory is exhausted
+// A list doubled by `++` 28 times would hold 2^30 elements, more than one
+// list of words can, so the run stops saying memory is exhausted at the
+// concatenation that passes it, as any allocation memory cannot hold does.
+// On pin 691 `++` added the two lengths unchecked, `list_to_flat` sized its
+// copy as `8 + count * 4` bytes, which wrapped to 8, and the copy wrote past
+// it: "wasm trap: out of bounds memory access" in `lists.fill_range`, in a
+// program the compiler had accepted under `!Trap`.
+fn doubled(xs, n) = if n == 0 { xs } else { doubled(xs ++ xs, n - 1) }
+
+fn main() with !Trap = len(list_to_flat(doubled([1, 2, 3, 4], 28)))

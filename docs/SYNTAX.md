@@ -3325,7 +3325,15 @@ whose argument does not prove the refinement pays it at the call: under
 `str_slice` trap where a bound leaves the sequence (when `0 <= start <= end <=
 len(xs)` fails). They never clamp the range to a view the caller did not ask
 for. `make_list` traps at a negative count before anything is allocated, so
-the count never reaches the allocator as exhausted memory. `list_set` traps
+the count never reaches the allocator as exhausted memory. A list's length
+is formed in one place (`list_count`, lib/lists.mn), for `make_list`, a
+`++`, a `push` and a string's bytes alike, and a length past what one list
+of its element width can hold stops the run there saying memory is
+exhausted. That is the
+allocator's own stop, an operation of `Alloc` and not of `Trap`, so a list
+doubled by `++` 28 times under `with !Trap` checks clean and its run stops
+with "trap: memory is exhausted at lists:580:74", where the length passed
+(tests/micros/mn-list-concat-past-memory-stops.mn). `list_set` traps
 at an index outside its list, where a store past the end would overwrite
 the next allocation. Each check is in the primitive's own body, so an
 explicit call of one carries its `Trap` wherever its claim stays open

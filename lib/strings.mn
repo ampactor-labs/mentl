@@ -470,11 +470,12 @@ fn str_of_buf(buf) with Pure = buf
 
 // bytes_buf(n) — allocate a fresh flat [byte] buffer for n bytes, headered as
 // the unified sequence record: [count=n @0][tag_word=pack_tag(0,1) @+4][bytes
-// @+8]. THE one home for byte-string construction; every builder fills its
-// bytes from addr_at(ptr, 8), so list_index reads them at stride 1 through
-// the carrier.
+// @+8]. THE one home for byte-string construction; its count is formed where
+// every list's is (`list_count`), so a length past what memory holds stops the
+// run before a byte size is formed. Every builder fills its bytes from
+// addr_at(ptr, 8), so list_index reads them at stride 1 through the carrier.
 fn bytes_buf(n) = {
-  let ptr = alloc(8 + n)
+  let ptr = alloc(8 + list_count(n, 1))
   store_i32(ptr, n)
   store_i32(addr_at(ptr, 4), pack_tag(0, 1))
   ptr

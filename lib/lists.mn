@@ -135,16 +135,16 @@ fn alloc_list_sc(count, sc) = {
   t
 }
 
-// A negative count is no length, nor is one whose four-byte slots no word
-// holds past the header: it traps here, at the list's own precondition,
-// before the allocator could read it as exhausted memory or the byte count
-// could wrap to a small allocation claiming every element it was asked for.
+// A negative count is no length: it traps here, at the list's own
+// precondition, before anything is allocated. A count past what one list
+// can hold is memory the program does not have, and the run stops saying
+// memory is exhausted where every list's count is formed (`list_count`).
 // A literal's count and a cut's are bounded where they are made, so the
 // constructors they call carry no such claim. The answer is the allocation
 // alone, so the list is memory its caller built.
 fn make_list(count) = {
-  if count < 0 || count > 536870909 { trap() }
-  alloc_list_sc(count, 0)
+  if count < 0 { trap() }
+  alloc_list_sc(list_count(count, 0), 0)
 }
 
 // The constructor a packed list literal calls at its stride class.
@@ -370,16 +370,13 @@ fn push(list, val) = {
   // The value slot at +12 is stride-sized: 12+4=16 for a word list
   // (byte-identical floor), 12+8 for a packed f64, 12+1 for a byte.
   let snoc = alloc(12 + st)
-  store_i32(snoc, old_len + 1)
+  store_i32(snoc, list_count(old_len + 1, sc))
   store_i32(addr_at(snoc, 4), pack_tag(1, sc))
   store_addr(addr_at(snoc, 8), list)
   store_strided(addr_at(snoc, 12), 0, st, val)
   snoc
 }
 
-// Concatenation — O(1) concat node
-//
-// list_concat — join two lists. Returns either input directly if the other
 // list_pop — remove the last element of `list`, returning (rest, last).
 // Allocates a fresh tag=0 list of capacity n-1 and copies the prefix
 // via list_copy_into. For an empty list, returns (empty, 0) — caller
@@ -411,6 +408,9 @@ fn range(start, end) = {
 fn range_fill(buf, cur, end, idx) =
   if cur >= end { buf } else { range_fill(list_set(buf, idx, cur), cur + 1, end, idx + 1) }
 
+// Concatenation — O(1) concat node
+//
+// list_concat — join two lists. Returns either input directly if the other
 // is empty (no allocation), otherwise allocates a 16-byte concat node (tag=3).
 fn list_concat(a, b) = {
   let len_a = load_i32(a)
@@ -420,7 +420,7 @@ fn list_concat(a, b) = {
   } else if len_b == 0 {
     a
   } else {
-    let total = len_a + len_b
+    let total = list_count(len_a + len_b, seq_sc(a))
     let node = alloc(16)
     store_i32(node, total)
     store_i32(addr_at(node, 4), pack_tag(3, seq_sc(a)))
@@ -565,3 +565,28 @@ fn copy_element(dst, src, stride) = if stride == 1 {
 
 // A position in a list, counted from 0.
 type WalkAt = Int where 0 <= self
+
+// A list's count, checked in one place where it is formed: a count asked of
+// `make_list`, a concatenation's sum, a push's and a string's byte count. The
+// raw allocation (`alloc_list_sc`) is handed only counts checked here or
+// bounded where they are made: a literal's, a cut's, a list's that exists. A
+// list holds at most what one allocation of its stride class can, the most
+// elements whose bytes, past the eight of the header, a word still sizes. A
+// count past that, or a sum that wrapped below zero, is a list longer than
+// memory holds, so the run stops saying memory is exhausted before any byte
+// size is formed from it.
+// Every class holds 134217727 elements, the widest class's most, so a count
+// no larger is read without asking its own class.
+fn list_count(n, sc) = if n < 0 || n > 134217727 && n > count_most(sc) { exhausted() } else { n }
+
+// The most elements a list of each stride class holds: 2147483639, the
+// largest byte count past the header, divided by the class's stride
+// (`decode_stride`).
+fn count_most(sc) with Pure = match sc {
+  0 => 536870909,
+  1 => 2147483639,
+  2 => 268435454,
+  3 => 134217727,
+  4 => 1073741819,
+  _ => 536870909,
+}
