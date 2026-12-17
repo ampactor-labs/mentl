@@ -8656,6 +8656,10 @@ fn emit_expr(expr) = match expr {
         // perform's own node. It never returns, so the stack after it is
         // polymorphic and any result the site expects validates.
         wat_emit("    {stopped(StopPrecondition, h)}\n")
+      } else if import_name == "exhausted" {
+        // Alloc's stop (memory.mn): memory cannot hold what was asked, said
+        // at the perform's own node. It never returns.
+        wat_emit("    {stopped(StopExhausted, h)}\n")
       } else if import_name == "load_i32" {
         wat_emit("    (i32.load)\n")
       } else if import_name == "store_i8" {

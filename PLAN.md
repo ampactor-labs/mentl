@@ -173,7 +173,10 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   deletes the verifier's walk, was built the same day and lands after F11
   (§11.B): its code calls list stages that are charged for checks the
   library makes inside its own bodies, where no caller can prove them, and
-  the same library forms a list's length with no check at all (§7).
+  the same library forms a list's length with no check at all (§7). F11a
+  landed the same day (pin 692): the compiler projects `Alloc`'s
+  `exhausted`, the stop that F11b's one function performs where a list's
+  length passes what memory holds.
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -2007,6 +2010,24 @@ landing that closes it (§11.B).
 
 **Memory.**
 
+- Every list carries a header word naming its run-time shape, and every
+  read of an element dispatches on it (`seq_shape`, lib/lists.mn): flat, a
+  node `push` makes, a node `++` makes, or a view that `slice` or a rest
+  pattern makes. MENTL_MEMORY.md's law says a value carries no header and
+  its type is its layout, and its residue table says no header exists but
+  the closure's, so the table misses this one. `++` and `push` never write
+  in place, since the library cannot see ownership, and a `++` node keeps
+  both operands alive as long as the result, which is why K7b joins their
+  places. The law's form: "this sequence, then that one" is a value the
+  author states; where the graph proves the first part owned once, the
+  rest is written after it in its own storage, otherwise the value is made
+  once, and a sequence that is only walked is never built; a view is its
+  base, a start and a length carried as a value. MENTL_MEMORY.md's M8
+  (reuse in place where owned) and M9 (layout as projection) delete the
+  header and the four shapes, after K7, whose places they read. Whether
+  the surface keeps `++` or builds a sequence with a literal with parts,
+  `[...a, ...b]`, the dual of the pattern `[h, ...rest]`, is Morgan's to
+  decide (asked on 2026-12-17).
 - Without a footprint claim on `main`, the arena journal (2 MB), the grow
   step (256 pages) and the ceiling (4 GB) are the compiler's own constants.
   A program that opens an arena starts in 34 pages for that reason; `mentl
@@ -2923,26 +2944,30 @@ F11. A list's facts are stated once, where they are formed, so the
      lib/prelude.mn map Trap` answers that `map` never uses `Trap`. With
      `++` and `push` checking their sums as a `Trap` instead, 4,941. The
      link holds 102 explicit calls of `make_list` and 123 of `list_set`.
-   - F11a. A list's count is formed in one place: every count a list
-     node stores, an allocation's, a concatenation's and a push's, passes
-     one function, and a count past what memory holds stops the run
-     saying memory is exhausted, the allocator's own stop (Morgan,
-     2026-12-17). `make_list`'s negative count stays its precondition,
-     and it and `list_set`'s index become claims raised at an explicit
-     call, as `slice`'s is. The two programs in §7 are its failing tests.
-   - F11b. A byte's range is a fact of its type, checked where a word
+   - F11b, next. A list's count is formed in one place: every count a
+     list node stores, an allocation's, a concatenation's and a push's,
+     passes one function (`list_count`, lib/lists.mn), and a count past
+     what one list of its stride class holds performs `Alloc`'s
+     `exhausted`, so the run stops saying memory is exhausted at that
+     node (Morgan, 2026-12-17). A string's buffer is the list allocation
+     at stride class 1. `make_list`'s negative count stays its
+     precondition. The two programs in §7 are its failing tests. F11a
+     landed first (pin 692): the compiler projects `exhausted`, since the
+     root answers an effect only when the compiler projects every
+     operation the effect declares (`effect_ops_substrate_grounded`), and
+     pin 691 refused a library that declared it.
+   - F11c. `make_list`'s count and `list_set`'s index become claims raised
+     at an explicit call, as `slice`'s is.
+   - F11d. A byte's range is a fact of its type, checked where a word
      becomes a byte, so a store into a list checks nothing a type already
      says (`Hβ.infer.byte-narrowing-ground-discharge`).
-   - F11c. A handler's state is read in its own arms with the invariant
+   - F11e. A handler's state is read in its own arms with the invariant
      every write to it keeps (`Hβ.verify.state-reads-its-invariant`), so a
      collector's index into its own buffer, and the graph's mint `0 <=
      next`, are proven.
-   - Measured before each part's box is written: how many of the 225
-     explicit calls each claim proves; how an open one moves from the
-     count of silent traps to the count of open call claims; and how
-     lib/lists.mn reaches the allocator's stop, since the runtime's
-     `$alloc` stops for any size it cannot place and the wrap happens
-     before it, where lists.mn computes the size.
+   - Measured before F11c to F11e are written exact: how many of the 225
+     explicit calls each claim proves, and how an open one moves from the
+     count of silent traps to the count of open call claims.
    - K7b's landing reads F11. K7b's code adds 24 places that can trap with
      no claim, each a call of a list stage that reaches these checks, so
      it lands after the part of F11 whose proofs pay for them.
