@@ -169,8 +169,11 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   On 2026-12-17 its measurements were taken and its box written: a place
   is a part of each of the eight types whose value is a pointer, carried
   by the judgment's own unification, in three landings. K7a, the slot for
-  the place, landed the same day (pin 691), and K7b, which fills it and
-  deletes the verifier's walk, is the landing in flight.
+  the place, landed the same day (pin 691). K7b, which fills it and
+  deletes the verifier's walk, was built the same day and lands after F11
+  (§11.B): its code calls list stages that are charged for checks the
+  library makes inside its own bodies, where no caller can prove them, and
+  the same library forms a list's length with no check at all (§7).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1562,7 +1565,8 @@ calls its own parameter was graded by a module function of the same
 name. P10a closed it on 2026-12-11 (pin 687), and its programs are
 fixtures (tests/micros/mn-arm-callee-*.mn). Eight more were measured
 on 2026-12-11 on pin 687, each a function handed to an operation
-(below).
+(below). One more was measured on 2026-12-17 on pin 691: a list longer
+than any memory holds (below).
 `mentl check` accepts each program below and `mentl run` shows the break. The
 programs of 2026-12-05 were not kept, so each entry describes its
 program well enough to write it again as the failing test of the
@@ -1792,6 +1796,23 @@ landing that closes it (§11.B).
   2. SYNTAX says a newline separates statements and is transparent only
   around binary operators, so the parser misses a rule (§11.6, where the
   parser learns the rules it misses).
+- A list can hold more elements than any memory does, and then its
+  length is wrong and its copy writes past its memory. `++` adds two
+  lengths and `push` adds one with no check, and `list_to_flat` sizes its
+  copy as `8 + count * 4` bytes, which wraps to a small number. Only
+  `make_list` checks a count (tests/micros/mn-list-count-past-word-traps.mn
+  records the same wrap there on boot 5addc081). Measured on 2026-12-17 on
+  pin 691 under wasmtime, with `fn doubled(xs, n) = if n == 0 { xs } else
+  { doubled(xs ++ xs, n - 1) }`: `fn main() with !Trap =
+  len(list_to_flat(doubled([1, 2, 3, 4], 28)))` is accepted, and the run
+  stops with "wasm trap: out of bounds memory access" in
+  `lists.fill_range`, which wrote past the 8 bytes it was given. `fn
+  main() with !Trap = if len(doubled([1, 2, 3], 30)) < 0 { 1 } else { 2
+  }` is accepted and exits 1: a list of 3,221,225,472 elements reports a
+  negative length. Morgan decided on 2026-12-17 that a list too long for
+  memory stops the run saying memory is exhausted, the stop the allocator
+  gives any allocation memory cannot hold, and not as a failed
+  precondition (§11.B, F11).
 - A wrong proof is caught only where a fixture asks for a witness build
   with `// witness: N` on its first line, as
   tests/micros/mn-witness-proven-read-stops.mn does. No battery builds its
@@ -2882,6 +2903,50 @@ passes `mentl check` on pin 690. Line 1 is the program's first line.
   memory a caller may own. In the carrier program `make_list(1)` is its
   own contents: the substrate rules join a list's elements with the list.
 
+F11. A list's facts are stated once, where they are formed, so the
+   judgment decides them and no caller is charged for a check it cannot
+   fail. Found on 2026-12-17 while K7b was measured.
+   - Why. SYNTAX («Partiality») says a primitive's precondition is a claim.
+     `list_index`, `byte_at`, `slice` and `str_slice` raise theirs at an
+     explicit call, and a proven call uses the form beneath the check.
+     `make_list`'s count and `list_set`'s index are still checked inside
+     their bodies, and `store_strided` checks a byte's range on every
+     store into any list, so no caller can prove them and every caller is
+     charged. `++` and `push` form counts with no check at all, which is
+     §7's false proof of a list longer than any memory holds.
+   - Measured on 2026-12-17 on pin 691 over the committed source, with
+     the checks removed in a scratch copy, so each number bounds what
+     deciding the checks can gain: 2,095 places can trap with no claim
+     checked there; 2,042 without `make_list`'s check; 1,875 without
+     those of `make_list`, `list_set`, `list_index` and `slice`; 509
+     without `store_strided`'s byte check as well, and then `mentl why
+     lib/prelude.mn map Trap` answers that `map` never uses `Trap`. With
+     `++` and `push` checking their sums as a `Trap` instead, 4,941. The
+     link holds 102 explicit calls of `make_list` and 123 of `list_set`.
+   - F11a. A list's count is formed in one place: every count a list
+     node stores, an allocation's, a concatenation's and a push's, passes
+     one function, and a count past what memory holds stops the run
+     saying memory is exhausted, the allocator's own stop (Morgan,
+     2026-12-17). `make_list`'s negative count stays its precondition,
+     and it and `list_set`'s index become claims raised at an explicit
+     call, as `slice`'s is. The two programs in §7 are its failing tests.
+   - F11b. A byte's range is a fact of its type, checked where a word
+     becomes a byte, so a store into a list checks nothing a type already
+     says (`Hβ.infer.byte-narrowing-ground-discharge`).
+   - F11c. A handler's state is read in its own arms with the invariant
+     every write to it keeps (`Hβ.verify.state-reads-its-invariant`), so a
+     collector's index into its own buffer, and the graph's mint `0 <=
+     next`, are proven.
+   - Measured before each part's box is written: how many of the 225
+     explicit calls each claim proves; how an open one moves from the
+     count of silent traps to the count of open call claims; and how
+     lib/lists.mn reaches the allocator's stop, since the runtime's
+     `$alloc` stops for any size it cannot place and the wrap happens
+     before it, where lists.mn computes the size.
+   - K7b's landing reads F11. K7b's code adds 24 places that can trap with
+     no claim, each a call of a list stage that reaches these checks, so
+     it lands after the part of F11 whose proofs pay for them.
+
 K7. A value's place is a part of its type, and the walks that guess it
    leave. Three landings: K7a landed on 2026-12-17 (pin 691), and K7b
    and K7c follow. The measurements the entry of
@@ -3110,6 +3175,22 @@ K7. A value's place is a part of its type, and the walks that guess it
      obligations, the places that can trap, the line peak and the wall.
    - Built in three phases in one worktree, each compiled before the
      next: the words (A), the judgment (B), the readers (C).
+   - Built on 2026-12-17 against pin 691 and not yet landed. The build
+     departed from the text above in three measured places. A copy's
+     origins are written when the copy is made, read at the use
+     (`origins_at_use`), and `CopiedAt` left: read lazily, the copies'
+     chains ran the self-compile out of memory, and a walk with a visited
+     set spent 72% of its time testing membership. A free type variable is
+     the place of the values it types (`ty_place` answers its root), since
+     generic values otherwise had no place. A signature's places are
+     joined with those of the nodes its parameters and result stand for
+     (`published_joined`), since a declared type written as a value got
+     unconnected places at each cell it was bound to. On the candidate,
+     `mentl verify` counted 30,297 values the walk could not place; the
+     march compares that with the pin on the same source. Its new place
+     mint was the graph's third copy of one arm, so the three became one
+     operation (`graph_fresh`), whose `resume(next)` owes `0 <= next` once
+     where the three arms owed it three times.
 
    **K7c. A store names the place it writes, and the store-age walk
    leaves.** The second half of MENTL_MEMORY.md's M2. A function's row
@@ -3121,7 +3202,8 @@ K7. A value's place is a part of its type, and the walks that guess it
    peak does not rise. Tests: F3d's program and its twin.
 
 **The order from 2026-12-16** (Morgan). K7 is built first, in the form
-§4㉞ gives it. Nine entries below name a program that gets past a check:
+§4㉞ gives it, and since 2026-12-17 F11 stands between K7a and K7b,
+whose landing reads it. Nine entries below name a program that gets past a check:
 F9j, F9i, F9k, F9l, K1b, K1d, K1e, K1f and K4a. Each is kept for its
 measured programs, as a failing test of the mechanism its first line now
 names, and none is built as a box. F9d stays a box, since it is §4㉜'s law
