@@ -406,6 +406,13 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   operation. K1b, K1d and K1e are tests of K4 and K7. K1f is a test of
   the label check's own form. §11.B keeps each entry's programs and
   builds none of them as a box. K7 is built first, in ㉞'s form.
+- Decided by the builder on 2026-12-17, at Morgan's word that the most
+  elegant and developer-friendly form, and what the ultimate language
+  would do, decide: a sequence is built by one literal with parts,
+  `[...a, x, ...b]`, and `++` leaves the language (§4㉟); a byte is an
+  `Int` that stays between 0 and 255, stored by that range, with no
+  conversion and no run-time check (§4㊱). Morgan reverses either by
+  saying so.
 - Open decisions of Morgan's: the one-line license statement; the
   direction's proposal that one rule at the root refuse an unknown row
   variable, a pending claim and a hole alike, which would make §4㉛ and
@@ -1350,6 +1357,49 @@ syntax, and in the domain of bytes it runs each claim at the edge values
 of its types, so a false proof is found by the medium and not by a
 program someone thought to write.
 
+**㉟ A sequence is built by one literal with parts, and `++` leaves the
+language** (the builder, 2026-12-17, at Morgan's word that the most
+elegant and developer-friendly form decides; he reverses it by saying
+so). `[...a, x, ...b]` is the list that holds `a`'s elements, then `x`,
+then `b`'s, and `"…{s}…"` already builds text from parts. The literal is
+the dual of the pattern that takes a list apart, `[head, ...rest]`, and
+a record is already copied the same way, `{...user, age: user.age + 1}`,
+so one spelling builds and takes apart lists, records and text. Each of
+today's forms is a narrower case of it: `a ++ b` is `[...a, ...b]`,
+`push(xs, x)` is `[...xs, x]`, and a literal with no spread is today's
+literal, so the rule of one form per meaning (SYNTAX, "No redundant
+form") keeps the literal alone. The literal states the whole value at
+once, so the medium lays the value out from parts it can see: one
+allocation of the summed length, the later parts written in place after
+a first part the graph proves owned once (MENTL_MEMORY.md's M8), and no
+list built at all where the value is only walked. `++`'s node, and the run-time shapes that it
+and `push` keep in every list's header (§7), leave with it. Developers
+know the spread from JavaScript, TypeScript and Dart, and Python writes
+it `[*a, *b]`. The landing that builds it reads each value's place, so it
+follows K7.
+
+**㊱ A byte is an `Int` that stays between 0 and 255, and how it is
+stored follows from that range** (the builder, 2026-12-17, at Morgan's
+word that what the ultimate language would do decides; he reverses it by
+saying so). `Byte` names a range, `type Byte = Int where 0 <= self &&
+self <= 255`, as SYNTAX's refinements write any range, and a `String` is
+a list of them. Arithmetic on bytes is integer arithmetic, so `s[0] +
+200` is an `Int` that can be 455 and never wraps. Where a `Byte` is
+wanted, as a string's element or a parameter typed `Byte`, the value
+carries the claim that it is in range, proven where the value is made
+or refused when the program is checked; nothing checks or truncates it
+while the program runs. A `Byte` stands wherever an `Int` does, so
+`[..."ab", 300]` is a list of `Int` whose first two elements are the
+bytes widened, where `"ab" ++ [300]` stores the 300 as 44 on pin 691
+(§7). How a value is stored is a projection of its proven range, which
+is MENTL_MEMORY.md's law that a value's type is its layout: a list whose
+elements stay between 0 and 255 is stored one byte each, and where such
+a list is read as a list of `Int`, the lowering widens it once or reads
+it at its own width, never the author. No conversion function, no
+wrapping arithmetic and no run-time byte check exists. The byte check
+that every `push` and `list_set` makes today leaves with it: 146 of the
+2,095 places that can trap with no claim (pin 691). F11d builds it.
+
 Four decisions of 2026-11-05 to 2026-11-10 are about method and are
 written in CLAUDE.md: the work runs as boxes (2026-11-10), a change that
 measures wrong is fixed forward, a cost ceiling bends only by a dated
@@ -1833,9 +1883,9 @@ landing that closes it (§11.B).
   at its byte check (lists:96:65). The byte check charges every `push` and
   `list_set` whatever the element, 146 of the 2,095 places that can trap
   with no claim (with only that check removed, 1,949), so a `push` onto an
-  `[Int]` cannot be `!Trap`. What a Byte is, what arithmetic on one
-  answers and whether an `Int` may stand where one is wanted are Morgan's
-  to decide (asked on 2026-12-17; §11.B, F11d).
+  `[Int]` cannot be `!Trap`. What a byte is was decided on 2026-12-17
+  (§4㊱): an `Int` between 0 and 255, stored by its range, so the first
+  join is a list of `Int` and the second a list of words; F11d builds it.
 - An arm that gives its install a value on one path and resumes on
   another hands that value back to the perform as the op's answer.
   Measured on 2026-12-17 on pin 693, the whole program:
@@ -2066,10 +2116,10 @@ landing that closes it (§11.B).
   once, and a sequence that is only walked is never built; a view is its
   base, a start and a length carried as a value. MENTL_MEMORY.md's M8
   (reuse in place where owned) and M9 (layout as projection) delete the
-  header and the four shapes, after K7, whose places they read. Whether
-  the surface keeps `++` or builds a sequence with a literal with parts,
-  `[...a, ...b]`, the dual of the pattern `[h, ...rest]`, is Morgan's to
-  decide (asked on 2026-12-17).
+  header and the four shapes, after K7, whose places they read. The
+  surface was decided on 2026-12-17 (§4㉟): a literal with parts,
+  `[...a, ...b]`, the dual of the pattern `[h, ...rest]`, and `++`
+  leaves the language.
 - Without a footprint claim on `main`, the arena journal (2 MB), the grow
   step (256 pages) and the ceiling (4 GB) are the compiler's own constants.
   A program that opens an arena starts in 34 pages for that reason; `mentl
@@ -3026,9 +3076,10 @@ F11. A list's facts are stated once, where they are formed, so the
      link holds 102 explicit calls of `make_list` and 123 of `list_set`.
    - F11c. `make_list`'s count and `list_set`'s index become claims raised
      at an explicit call, as `slice`'s is.
-   - F11d. A byte's range is a fact of its type, checked where a word
-     becomes a byte, so a store into a list checks nothing a type already
-     says (`Hβ.infer.byte-narrowing-ground-discharge`).
+   - F11d. A byte is an `Int` between 0 and 255 (§4㊱): its range is
+     proven where a value is stored as a byte, `Byte` meets `Int` as a
+     range meets its base, and a store into a list checks nothing a type
+     already says (`Hβ.infer.byte-narrowing-ground-discharge`).
    - F11e. A handler's state is read in its own arms with the invariant
      every write to it keeps (`Hβ.verify.state-reads-its-invariant`).
      Measured on 2026-12-17: a collector's index into its own buffer needs

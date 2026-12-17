@@ -35,8 +35,7 @@ selfcompile_peak_kb_max: 421100
 selfcompile_line_peak_kb_max: 0
 
 # The candidate's wall time on the wheel, as a percentage of the pinned boot's on the same wheel in the same march (the m3 leg against the m1 leg, the minimum of three each on a breach). The machine's load and the wheel's size move both readings, so the ratio measures the compiler alone.
-# paid 2026-12-17 (selfcompile_wall_pct_max): F12 grades an arm that only stops the run as one that unwinds nothing; the march read the timed compiler at 104.9% (13.10 s against 12.49 s) and then 103.3% (11.86 s against 11.48 s), while wasmtime's fuel counter has it execute 90.74 to 90.78 billion units on the same source against the boot's 94.84 to 94.88, 4.3% fewer, and the compiler the march pins 89.84 to 89.88
-selfcompile_wall_pct_max: 108
+selfcompile_wall_pct_max: 103
 
 # Module-level function heads that do not come back as themselves through parse∘render (`mentl query <entry> heads`).
 head_round_trip_max: 0
