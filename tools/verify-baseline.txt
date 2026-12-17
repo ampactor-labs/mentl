@@ -32,12 +32,10 @@ authored_ref_max: 503
 selfcompile_peak_kb_max: 421100
 
 # The KB the candidate's image line peak may exceed the pinned boot's on the same wheel (the guest's `arena: … line peak N KB`): two compilers on one input, a reading no machine moves. A landing whose deletions do not cover the facts it keeps pays their measured price on one dated line, closed by the next commit:
-# paid 2026-12-17 (selfcompile_line_peak_kb_max): K7a gives each of the eight pointer constructors of `Ty` a slot for its place, one word in every such type's record: 294,038 KB against pin 690's 293,106 KB on the same wheel
-selfcompile_line_peak_kb_max: 932
+selfcompile_line_peak_kb_max: 0
 
 # The candidate's wall time on the wheel, as a percentage of the pinned boot's on the same wheel in the same march (the m3 leg against the m1 leg, the minimum of three each on a breach). The machine's load and the wheel's size move both readings, so the ratio measures the compiler alone.
-# paid 2026-12-17 (selfcompile_wall_pct_max): K7a's one more word in every pointer type's record: 13.30 s against pin 690's 12.76 s on the same wheel (104.2%), and 13.62 s in the run before (106.7%)
-selfcompile_wall_pct_max: 108
+selfcompile_wall_pct_max: 103
 
 # Module-level function heads that do not come back as themselves through
 # parse∘render (`mentl query <entry> heads`).
