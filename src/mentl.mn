@@ -142,9 +142,10 @@ fn lifts_at(handle) = match gradient_decl(handle) {
 fn gradient_decl(handle) = match graph_node_body(handle) {
   NStmt(FnStmt(name, params, retty, effs, body)) => match graph_chase(handle) {
     GNode(NBound(ty), anchor) => match ty {
-      TFun(_, ret, _) => Some(Decl({anchor, body, effs, handle, name, params, ret, retty, ty})),
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-      | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
+      TFun(_, ret, _, _) => Some(Decl({anchor, body, effs, handle, name, params, ret, retty, ty})),
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+      | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+      | TAlias(_, _) | TValue(_) => None,
     },
     GNode(_, _) => None,
   },
@@ -462,7 +463,7 @@ fn own_leans(f, claim: ClaimAt) = predicate_leans(claim.pred) |> flat_map(own_le
 
 fn own_lean(f, lean) = match lean {
   (b, name) => match f.ty {
-    TFun(pps, _, _) => match graph_binder_of(b) {
+    TFun(pps, _, _, _) => match graph_binder_of(b) {
       Some(fact) => match fact {
         ParamFact(pf) => pps |> enumerate |> filter(guarded_by(pf.guard, ??)) |> map(lean_at_slot(b, name, ??)),
         PartFact(_) => [],
@@ -470,8 +471,9 @@ fn own_lean(f, lean) = match lean {
       },
       None => [],
     },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => [],
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => [],
   },
 }
 
@@ -604,8 +606,9 @@ fn is_word_base(t) = match t {
   TInt => true,
   TFloat => true,
   TByte => true,
-  TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => false,
 }
 
 fn binder_fits(b, alias) = match graph_chase(b) {
@@ -621,31 +624,32 @@ fn base_of(t) = match t {
   TAlias(_, inner) => base_of(inner),
   TRefined(b, _) => base_of(b),
   TReprPin(_, b) => base_of(b),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TCont(_, _, _, _) | TValue(_) => t,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => t,
 }
 
 fn same_base(a, b) = match a {
   TInt => match b {
     TInt => true,
-    TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => false,
+    TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
   TFloat => match b {
     TFloat => true,
-    TInt | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => false,
+    TInt | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
   TByte => match b {
     TByte => true,
-    TInt | TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => false,
+    TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
-  TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => false,
 }
 
 // THE PRECONDITION'S BRACKET. The candidate is stated on the parameter as an
@@ -919,9 +923,10 @@ fn rest_on_contract(contract, r) = match r {
 
 fn return_as(contract, ch) = match graph_chase(ch) {
   GNode(NBound(t), reason) => match t {
-    TFun(ps, _, row) => graph_bind(ch, TFun(ps, contract, row), reason),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (),
+    TFun(ps, _, row, pl) => graph_bind(ch, TFun(ps, contract, row, pl), reason),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (),
   },
   GNode(_, _) => (),
 }
@@ -983,31 +988,31 @@ fn written_boundary(t) = match t {
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => false,
   },
   // the name resolves in the type namespace, as the judgment links it
-  TName(n, args) => any(written_boundary, args) || match published_at(type_decl_named(n)) {
+  TName(n, args, _) => any(written_boundary, args) || match published_at(type_decl_named(n)) {
     Some((sch, _, _)) => declared_boundary(judgment_ty(sch)),
     None => false,
   },
-  TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) => true,
+  TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) => true,
   TAlias(_, inner) => written_boundary(inner),
-  TList(e) => written_boundary(e),
-  TTuple(es) => any(written_boundary, es),
-  TRecord(fs) => any({ (_, ft) => written_boundary(ft) }, fs),
-  TRecordOpen(fs, _) => any({ (_, ft) => written_boundary(ft) }, fs),
-  TFun(ps, r, row) => any({ p => written_boundary(param_ty(p)) }, ps) || written_boundary(r) || row_authored(row),
-  TInt | TFloat | TUnit | TByte | TAddr | TValue(_) => false,
+  TList(e, _) => written_boundary(e),
+  TTuple(es, _) => any(written_boundary, es),
+  TRecord(fs, _) => any({ (_, ft) => written_boundary(ft) }, fs),
+  TRecordOpen(fs, _, _) => any({ (_, ft) => written_boundary(ft) }, fs),
+  TFun(ps, r, row, _) => any({ p => written_boundary(param_ty(p)) }, ps) || written_boundary(r) || row_authored(row),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TValue(_) => false,
 }
 
 // What a name declares, as a boundary: a refinement or a width anywhere in it,
 // where a sum or a record type is a base the body may derive.
 fn declared_boundary(t) = match t {
-  TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) => true,
+  TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) => true,
   TAlias(_, inner) => declared_boundary(inner),
-  TList(e) => declared_boundary(e),
-  TTuple(es) => any(declared_boundary, es),
-  TRecord(fs) => any({ (_, ft) => declared_boundary(ft) }, fs),
-  TRecordOpen(fs, _) => any({ (_, ft) => declared_boundary(ft) }, fs),
-  TFun(ps, r, row) => any({ p => declared_boundary(param_ty(p)) }, ps) || declared_boundary(r) || row_authored(row),
-  TInt | TFloat | TUnit | TByte | TAddr | TVar(_) | TName(_, _) | TValue(_) => false,
+  TList(e, _) => declared_boundary(e),
+  TTuple(es, _) => any(declared_boundary, es),
+  TRecord(fs, _) => any({ (_, ft) => declared_boundary(ft) }, fs),
+  TRecordOpen(fs, _, _) => any({ (_, ft) => declared_boundary(ft) }, fs),
+  TFun(ps, r, row, _) => any({ p => declared_boundary(param_ty(p)) }, ps) || declared_boundary(r) || row_authored(row),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TName(_, _, _) | TValue(_) => false,
 }
 
 // A row written inside a type names an effect or negates one: a claim.
@@ -1216,12 +1221,13 @@ fn apply_annotation_tentatively(handle, ann, base_ty) = match ann {
 // what the declaration gate would prove: with Pure demands the empty row,
 // !E demands E provably absent.
 fn narrow_row_proven(handle, base_ty, narrow, source_span) = match base_ty {
-  TFun(_, _, base_row) => {
+  TFun(_, _, base_row, _) => {
     narrow_row(handle, base_ty, narrow, source_span)
     row_subsumes(resolve_row(base_row), narrow)
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => false,
 }
 
 fn unwrap_source_span(opt) = match opt {
@@ -1267,8 +1273,8 @@ fn capabilities_for_severance(name) = match name {
 }
 
 fn narrow_row(handle, base_ty, narrow, source_span) = match base_ty {
-  TFun(params, ret, _) => {
-    let narrowed = TFun(params, ret, narrow)
+  TFun(params, ret, _, pl) => {
+    let narrowed = TFun(params, ret, narrow, pl)
     // The trail reverts this bind on rollback. source_span is Some(s)
     // when the candidate originated at a user site (hovered hole,
     // quick-fix request); None for fully-internal speculation, in
@@ -1280,8 +1286,9 @@ fn narrow_row(handle, base_ty, narrow, source_span) = match base_ty {
       Located(unwrap_source_span(source_span), Inferred("mentl speculative narrow"))
     )
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => (),
 }
 
 // The STRUCTURAL belt after a tentative apply: the post-apply handle
@@ -1328,21 +1335,21 @@ fn why_from_handle(handle) = {
 // behavior by itself). Named explicitly so a future Ty whose row
 // semantics aren't pure surfaces as a compile error.
 fn extract_row(ty) with Pure = match ty {
-  TFun(_, _, row) => row,
+  TFun(_, _, row, _) => row,
   TInt => mk_ef_pure(),
   TFloat => mk_ef_pure(),
   TUnit => mk_ef_pure(),
   TByte => mk_ef_pure(),
-  TAddr => mk_ef_pure(),
-  TList(_) => mk_ef_pure(),
-  TTuple(_) => mk_ef_pure(),
+  TAddr(_) => mk_ef_pure(),
+  TList(_, _) => mk_ef_pure(),
+  TTuple(_, _) => mk_ef_pure(),
   TVar(_) => mk_ef_pure(),
-  TName(_, _) => mk_ef_pure(),
-  TRecord(_) => mk_ef_pure(),
-  TRecordOpen(_, _) => mk_ef_pure(),
+  TName(_, _, _) => mk_ef_pure(),
+  TRecord(_, _) => mk_ef_pure(),
+  TRecordOpen(_, _, _) => mk_ef_pure(),
   TRefined(_, _) => mk_ef_pure(),
   // resuming a continuation performs its frozen world (the TFun analog: extract_row(TFun) => row)
-  TCont(_, _, _, world) => world,
+  TCont(_, _, _, world, _) => world,
   TAlias(_, inner) => extract_row(inner),
   TReprPin(_, base) => extract_row(base),
   TValue(_) => mk_ef_pure(),

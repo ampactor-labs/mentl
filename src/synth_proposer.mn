@@ -189,17 +189,17 @@ handler synth_default {
 // candidates whose tentative apply doesn't unify under the
 // allowed_effects row.
 fn enumerate_typed(target_ty, allowed_effects, context) = match target_ty {
-  TName(name, args) => enumerate_constructors(name, args, context),
-  TFun(params, ret, row) => enumerate_lambdas(params, ret, row, context),
+  TName(name, args, _) => enumerate_constructors(name, args, context),
+  TFun(params, ret, row, _) => enumerate_lambdas(params, ret, row, context),
   TInt => enumerate_int_literals(context),
   TByte => enumerate_int_literals(context),
   TFloat => enumerate_float_literals(context),
   TUnit => one_unit_candidate(context),
   // an address has no literal: only the ops that answer one mint it
-  TAddr => [],
+  TAddr(_) => [],
   TVar(_) => [],
-  TRecord(fields) => enumerate_records(fields, context),
-  TRecordOpen(fields, rest) => enumerate_records(fields, context),
+  TRecord(fields, _) => enumerate_records(fields, context),
+  TRecordOpen(fields, rest, _) => enumerate_records(fields, context),
   // The refinement is the strongest thing known about the hole, and this arm
   // used to recurse on the BASE and drop it — the predicate sitting one field
   // away while three integer seeds were minted for a type that admits one.
@@ -210,16 +210,16 @@ fn enumerate_typed(target_ty, allowed_effects, context) = match target_ty {
   TRefined(_, _) => enumerate_domain(target_ty, allowed_effects, context),
   TAlias(_, inner) => enumerate_typed(inner, allowed_effects, context),
   TReprPin(_, base) => enumerate_typed(base, allowed_effects, context),
-  TCont(_, _, _, _) => one_continuation_candidate(context),
+  TCont(_, _, _, _, _) => one_continuation_candidate(context),
   // A byte-element list IS String (the canonical alias's inner) — a
   // String-typed hole proposes string literals, never list literals.
-  TList(elem) => match seq_elem_face(elem) {
+  TList(elem, _) => match seq_elem_face(elem) {
     TByte => enumerate_string_literals(context),
-    TInt | TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => enumerate_list_candidates(elem, context),
+    TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => enumerate_list_candidates(elem, context),
   },
-  TTuple(elems) => enumerate_tuple_candidates(elems, context),
+  TTuple(elems, _) => enumerate_tuple_candidates(elems, context),
   // an instance's value is no hole's type: nothing proposes into it
   TValue(_) => [],
 }
@@ -496,11 +496,12 @@ type Offer = OfferValue | OfferRef(EffRow) | OfferCall([TParam], Int, EffRow)
 type Gives = GiveValue(Ty) | GiveFn([TParam], Ty, EffRow) | GiveNothing
 
 fn gives_of(ty, decl) with !Mutate = match ty {
-  TFun(params, ret, row) => GiveFn(params, ret, row),
+  TFun(params, ret, row, _) => GiveFn(params, ret, row),
   // A type name shares the namespace and is never a value.
   ty @ (
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_)
   ) => if holds_a_value(decl) { GiveValue(ty) } else { GiveNothing },
 }
 
@@ -706,7 +707,15 @@ fn fn_entries(i: Int, e, params, ret, row) with !Mutate = {
   let by_ref = if e.ctor {
     []
   } else {
-    [{at: i, decl: e.decl, head: TFun(params, ret, row), kind: ArgRef(params, ret), name: e.name}]
+    [
+      {
+        at: i,
+        decl: e.decl,
+        head: TFun(params, ret, row, place_none),
+        kind: ArgRef(params, ret),
+        name: e.name,
+      }
+    ]
   }
   let called = if !ret_has_head(ret) {
     []
@@ -1116,55 +1125,58 @@ fn heads_may_unify(a, b) with Pure = match a {
   TVar(_) => true,
   TAlias(_, inner) => heads_may_unify(inner, b),
   TRefined(inner, _) => heads_may_unify(inner, b),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => match b {
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TValue(_) => match b {
     TVar(_) => true,
     TAlias(_, inner) => heads_may_unify(a, inner),
     TRefined(inner, _) => heads_may_unify(a, inner),
     // The heads agree when either side's arm says so: a closed record and a
     // constructor around a record each answer for the open record they meet.
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => same_head(a, b) || same_head(b, a),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TValue(_) => same_head(a, b) || same_head(b, a),
   },
 }
 
 fn same_head(a, b) with Pure = match a {
-  TList(_) => match b {
-    TList(_) => true,
-    TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => false,
+  TList(_, _) => match b {
+    TList(_, _) => true,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
   // A constructor around a record unifies where an open record is asked: a
   // field read's receiver takes a value of such a type (measured on pin 683,
   // `get(Bound({ceiling: 3, label: "x"}))` with `fn get(r) = r.ceiling`).
-  TName(an, _) => match b {
-    TName(bn, _) => an == bn,
-    TRecordOpen(_, _) => true,
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TRecord(_) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  TName(an, _, _) => match b {
+    TName(bn, _, _) => an == bn,
+    TRecordOpen(_, _, _) => true,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
-  TFun(_, _, _) => match b {
-    TFun(_, _, _) => true,
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
-  },
-  TTuple(_) => match b {
-    TTuple(_) => true,
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TFun(_, _, _, _) => match b {
+    TFun(_, _, _, _) => true,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
     | TAlias(_, _) | TValue(_) => false,
+  },
+  TTuple(_, _) => match b {
+    TTuple(_, _) => true,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
   // A closed record and an open one unify when their fields agree, so their
   // heads agree.
-  TRecord(_) => match b {
-    TRecord(_) => true,
-    TRecordOpen(_, _) => true,
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  TRecord(_, _) => match b {
+    TRecord(_, _) => true,
+    TRecordOpen(_, _, _) => true,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TVar(_) | TRecordOpen(_, _) | TRefined(_, _)
-  | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => same_ground(a, b),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TRecordOpen(_, _, _) | TRefined(_, _)
+  | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => same_ground(a, b),
 }
 
 // THE RETURN-TYPE EQUALITY MATCHER IS GONE, and what it was doing is the point.
@@ -1226,10 +1238,11 @@ fn linked_ref(name: String, decl) with !Mutate = {
 // refused, at every stage hole. `same_head` alone treats every two function
 // types alike, which is right for a head and too wide for a reference.
 fn fn_heads_may_unify(params, ret, target_ty) = match target_ty {
-  TFun(tparams, tret, _) => len(params) == len(tparams) && heads_may_unify(ret, tret) && all(params_heads_agree, zip(params, tparams)),
+  TFun(tparams, tret, _, _) => len(params) == len(tparams) && heads_may_unify(ret, tret) && all(params_heads_agree, zip(params, tparams)),
   TAlias(_, inner) => fn_heads_may_unify(params, ret, inner),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => false,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TValue(_) => false,
 }
 
 fn params_heads_agree(pair) with Pure = match pair {
@@ -2023,12 +2036,12 @@ fn candidate_performs(h) with !Mutate = match expr_at(h) {
 fn performs_too(row: EffRow, h) with !Mutate = union_row(row, candidate_performs(h))
 
 fn call_row(callee, n: Int) with !Mutate = match published_ty(callee) {
-  Some(TFun(params, _, row)) => if n < len(params) { union_row(row, alloc_only_row) } else { row },
+  Some(TFun(params, _, row, _)) => if n < len(params) { union_row(row, alloc_only_row) } else { row },
   Some(_) | None => mk_ef_pure(),
 }
 
 fn reference_row(h) with !Mutate = match published_ty(h) {
-  Some(TFun(_, _, row)) => row,
+  Some(TFun(_, _, row, _)) => row,
   Some(_) | None => mk_ef_pure(),
 }
 
@@ -2283,9 +2296,10 @@ fn divergence_of_terms(nodes, target_ty) = match first_row_split(nodes) {
     // At a function-typed hole the survivors are different COMPUTATIONS of
     // one type: no denotation read separates them, and "shape" was the
     // wrong word for two functions with the same shape.
-    TFun(_, _, _) => DivBehavior,
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => divergence_by_denotation(nodes, target_ty),
+    TFun(_, _, _, _) => DivBehavior,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => divergence_by_denotation(nodes, target_ty),
   },
 }
 
@@ -2494,9 +2508,10 @@ fn synthesize_record_node(fields) with !Mutate =
 // fielded ones carry TFun(_, TName, _)), so this is a read, never a new
 // fact: SYNTAX's own surface says `let nothing = None`.
 fn synthesize_ctor_call_node(name, scheme, decl) with !Mutate = match judgment_ty(scheme) {
-  TFun(params, _, _) => synth_node(CallExpr(linked_ref(name, decl), synth_holes_for(params))),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => linked_ref(name, decl),
+  TFun(params, _, _, _) => synth_node(CallExpr(linked_ref(name, decl), synth_holes_for(params))),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => linked_ref(name, decl),
 }
 
 // params arrive as the scheme's own [TParam]; each becomes a parameter node

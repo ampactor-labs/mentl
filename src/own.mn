@@ -620,7 +620,7 @@ fn usage_flds(ref binder, ref flds, mode) = if len(flds) == 0 {
 fn callee_borrow_params(f) with !Mutate = match graph_ref_decl(f) {
   Some(d) => match graph_published(d) {
     Some((scheme, _, _)) => match scheme {
-      Frozen(_, TFun(ps, _, _)) => Some(ps),
+      Frozen(_, TFun(ps, _, _, _)) => Some(ps),
       Frozen(_, TVar(h)) => chased_borrow_params(h),
       Live(h) => chased_borrow_params(h),
       Frozen(_, _) => None,
@@ -634,7 +634,7 @@ fn callee_borrow_params(f) with !Mutate = match graph_ref_decl(f) {
 // None when it is anything else. Shared by the live posture and the frozen
 // TVar, which are the same read taken at two moments.
 fn chased_borrow_params(h) = match graph_chase(h) {
-  GNode(NBound(TFun(ps, _, _)), _) => Some(ps),
+  GNode(NBound(TFun(ps, _, _, _)), _) => Some(ps),
   GNode(_, _) => None,
 }
 

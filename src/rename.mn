@@ -144,7 +144,7 @@ fn nominal_constructor(d) = match graph_parent_of(d) {
 }
 
 fn nominal_variant(tname: String, d, v) = match v {
-  (vname, [TRecord(_)], n) => n == d && vname == tname,
+  (vname, [TRecord(_, _)], n) => n == d && vname == tname,
   _ => false,
 }
 

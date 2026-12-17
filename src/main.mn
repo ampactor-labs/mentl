@@ -1155,10 +1155,11 @@ fn doc_render_decl(h) = {
 // variables named as a developer writes them.
 fn doc_value_line(name: String) = match env_lookup(name) {
   Some((sch, _, _)) => match chase_deep(judgment_ty(sch)) {
-    TFun(params, ret, row) => show_head(name, params, ret, row),
+    TFun(params, ret, row, _) => show_head(name, params, ret, row),
     ty @ (
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-      | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+      | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+      | TAlias(_, _) | TValue(_)
     ) => "{name} : {show_type(ty)}",
   },
   None => name,

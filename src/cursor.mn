@@ -451,9 +451,10 @@ fn row_of_kind(kind) with Pure = match kind {
 }
 
 fn extract_row_local(ty) with Pure = match ty {
-  TFun(_, _, row) => row,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => mk_ef_pure(),
+  TFun(_, _, row, _) => row,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => mk_ef_pure(),
 }
 
 // ownership_of_kind — derives Ownership from the graph's binding
@@ -468,9 +469,10 @@ fn ownership_of_kind(kind) = match kind {
 }
 
 fn ownership_of_ty(ty) = match ty {
-  TFun(params, _, _) => if len(params) == 0 { Unmarked } else { param_resolved(list_index(params, 0)) },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => Unmarked,
+  TFun(params, _, _, _) => if len(params) == 0 { Unmarked } else { param_resolved(list_index(params, 0)) },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => Unmarked,
 }
 
 // The verbs that hold a node: the path from its declaration down to it, read
@@ -953,12 +955,13 @@ fn position_in(h, hs) = match find({ (_, x) => x == h }, enumerate(hs)) {
 fn row_facet_at(h, kind) with !Mutate = match row_of_subtree(h) {
   None => HoleRow,
   Some(eval) => match ty_of_kind(h, kind) {
-    TFun(_, _, call) => {
+    TFun(_, _, call, _) => {
       let called = said_at(h, call)
       WhenCalled(said_at(h, eval) |> said_without(said_waits(called) |> map(wait_cell)), called)
     },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => Evaluates(said_at(h, eval)),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => Evaluates(said_at(h, eval)),
   },
 }
 
@@ -1091,7 +1094,7 @@ fn handed_or(c, args, applied) with !Mutate = {
 
 // Whether a value is a function whose call row is open on the cell.
 fn hands_cell(c, v) with !Mutate = match graph_chase(v) {
-  GNode(NBound(TFun(_, _, row)), _) => cell_in(open_cells(row), c),
+  GNode(NBound(TFun(_, _, row, _)), _) => cell_in(open_cells(row), c),
   GNode(_, _) => false,
 }
 

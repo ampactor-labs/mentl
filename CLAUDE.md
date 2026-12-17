@@ -479,7 +479,9 @@ The hooks and gates enforce these rules. They are not suggestions.
 - **Agents build, measure and test; the session designs and lands.**
   Morgan lifted the pause on agents on 2026-11-11 ("I explicitly give you
   permission to use agents however you deem best") and on 2026-12-06 asked
-  for agents to implement, at most ten at a time; MENTL_MEMORY.md's
+  for agents to implement. On 2026-12-17 he set the terms: the session
+  does the reasoning and agents do the work, on the model he named that
+  day, never more than eight at once. MENTL_MEMORY.md's
   standing rule is the older word and cannot be edited. An agent does one
   of three jobs: build one box exactly as written, measure what makes a
   box exact, or write programs meant to break a claim and run them on the
@@ -715,6 +717,17 @@ Each rule here was paid for by a stop or a wrong answer.
   transcripts and cost lines of that candidate, whose form
   MENTL_MEMORY.md already calls drift: "a memory landing that adds a
   mechanism is drift".
+- A change of one shape at thousands of places is cut into site lists
+  that the compiler's own `refs of` writes, one list for each module, and
+  agents work the lists in a worktree by one written rule. The session
+  then reads every place a value is built, from the patch. K7a changed
+  3,079 places that way on 2026-12-17: seven agents made the edits and the
+  pin's check found 14 they had missed, each as wide as the wildcard the
+  lists were sorted by.
+- A blanket replacement of a constructor's bare name also rewrites a
+  string that prints the name. K7a's turned `"TAddr"` into `"TAddr(_)"`
+  in one function, and only a read of the patch for changed strings
+  found it, since both forms compile.
 - A false proof is kept as a fixture from the day it is found, its first
   line stating the right verdict (PLAN §11.B, P13). Until P13 lands, its
   program goes into PLAN §7 whole: programs kept only in a build

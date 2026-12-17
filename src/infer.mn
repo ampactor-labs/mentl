@@ -585,8 +585,8 @@ fn ty_is_float(ty) = match ty {
   TAlias(_, inner) => ty_is_float(inner),
   TRefined(base, _) => ty_is_float(base),
   TReprPin(_, base) => ty_is_float(base),
-  TInt | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TCont(_, _, _, _) | TValue(_) => false,
+  TInt | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => false,
 }
 
 fn inf_add_row_unified_at(h, row) = {
@@ -1009,9 +1009,9 @@ fn ctor_has_field(name: String, ctor) = match ctor {
 }
 
 fn record_has_field(name: String, ty) = match ty {
-  TRecord(fs) => any(record_field_named(name, ??), fs),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TName(_, _) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TRecord(fs, _) => any(record_field_named(name, ??), fs),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
   | TAlias(_, _) | TValue(_) => false,
 }
 
@@ -1050,7 +1050,12 @@ fn register_primitives() = {
     "tangent_of",
     Frozen(
       [seed_shape],
-      TFun([mk_param("_", TFloat), mk_param("_", TVar(seed_shape))], TVar(seed_shape), mk_ef_pure())
+      TFun(
+        [mk_param("_", TFloat), mk_param("_", TVar(seed_shape))],
+        TVar(seed_shape),
+        mk_ef_pure(),
+        place_none
+      )
     ),
     Declared("tangent_of"),
     FnScheme,
@@ -1072,18 +1077,18 @@ fn register_primitive(pc) = match pc {
 
 // What a primitive takes and answers, written as its signature would be.
 fn primitive_face(p) = match p {
-  FloatOfInt => TFun([mk_param("n", TInt)], TFloat, mk_ef_pure()),
-  FloatToInt => TFun([refined_param("x", "Truncatable", trap_row())], TInt, mk_ef_pure()),
-  FloatFloor => TFun([mk_param("x", TFloat)], TFloat, mk_ef_pure()),
-  FloatSqrt => TFun([mk_param("x", TFloat)], TFloat, mk_ef_pure()),
-  I32Xor | I32Or | I32And => TFun([mk_param("a", TInt), mk_param("b", TInt)], TInt, mk_ef_pure()),
-  I32Shl | I32ShrU | I32ShrS => TFun([mk_param("a", TInt), mk_param("n", TInt)], TInt, mk_ef_pure()),
-  I32Clz => TFun([mk_param("a", TInt)], TInt, mk_ef_pure()),
+  FloatOfInt => TFun([mk_param("n", TInt)], TFloat, mk_ef_pure(), place_none),
+  FloatToInt => TFun([refined_param("x", "Truncatable", trap_row())], TInt, mk_ef_pure(), place_none),
+  FloatFloor => TFun([mk_param("x", TFloat)], TFloat, mk_ef_pure(), place_none),
+  FloatSqrt => TFun([mk_param("x", TFloat)], TFloat, mk_ef_pure(), place_none),
+  I32Xor | I32Or | I32And => TFun([mk_param("a", TInt), mk_param("b", TInt)], TInt, mk_ef_pure(), place_none),
+  I32Shl | I32ShrU | I32ShrS => TFun([mk_param("a", TInt), mk_param("n", TInt)], TInt, mk_ef_pure(), place_none),
+  I32Clz => TFun([mk_param("a", TInt)], TInt, mk_ef_pure(), place_none),
 }
 
 // A parameter whose type is a declared refinement, resolved where an
 // authored annotation is, guarding what its precondition protects.
-fn refined_param(name, refinement, guards) = match quantify_ctor_ty(TName(refinement, []), [], Declared(name)) {
+fn refined_param(name, refinement, guards) = match quantify_ctor_ty(TName(refinement, [], place_none), [], Declared(name)) {
   (ty, _) => TParam(name, ty, Unmarked, Unmarked, None, guards),
 }
 
@@ -1150,7 +1155,7 @@ fn type_decl_claimed(h) = match graph_node_body(h) {
   // The scheme's Ty is nominal only so the entry has a shape; the
   // row alias never participates in type unification.
   NStmt(RowAliasStmt(name, effs)) => {
-    env_extend(name, Frozen([], TName(name, [])), Declared(name), RowAliasKind(effs), h)
+    env_extend(name, Frozen([], TName(name, [], place_none)), Declared(name), RowAliasKind(effs), h)
     type_decl_claim(name, TypeSettled, h)
   },
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -1203,7 +1208,7 @@ fn alias_registered(ref node) = alias_named_registered(stmt_decl_name(node), nod
 fn alias_named_registered(name: String, at) = match type_decl_at(name) {
   Some(AliasWaiting(node, ty)) => alias_at_registered(name, node, ty, TAlias(name, ??)),
   Some(RefineWaiting(node, base_ty, pred)) => alias_at_registered(name, node, base_ty, refined_alias(name, node_to_predicate(pred), ??)),
-  Some(AliasResolving) => report(EOccursCheck(at, TName(name, []), graph_span_of(at))),
+  Some(AliasResolving) => report(EOccursCheck(at, TName(name, [], place_none), graph_span_of(at))),
   Some(TypeSettled) | None => (),
 }
 
@@ -1223,7 +1228,7 @@ fn alias_at_registered(name: String, node, ty, alias_of) = {
 
 // One written name, and the names its own arguments write in turn.
 fn named_first(c) = match graph_node_body(c) {
-  NTypeAnn(TName(name, args)) => {
+  NTypeAnn(TName(name, args, _)) => {
     alias_named_registered(name, c)
     args |> flat_map(written_cells) |> each(named_first)
   },
@@ -1362,7 +1367,7 @@ fn pre_register_handler_sig(hname, config, state, arms, decl) = {
     state
   )
   let inst_vars = mint_instance_vars(ename, effect_instance_args(ename))
-  let inst_ty = TName(ename, map(TVar, inst_vars))
+  let inst_ty = TName(ename, map(TVar, inst_vars), place_none)
   let inst_h = mint(Inferred("effect '{ename}' instance"))
   graph_bind(inst_h, inst_ty, Inferred("effect '{ename}' instance"))
   // A handler is typed by what it answers as well as by what it handles: an
@@ -1441,8 +1446,12 @@ fn pre_register_fn_sig(name, params, ret_ann, handle, span: ValidSpan) = {
   // keeps prereg cells as the cycle channel, and the callee's own
   // judgment fills it with PROVEN content the caller reads live. The
   // declaration lives in the GATE alone (ruling (1)).
-  let fn_ty =
-    TFun(with_guards(param_tys, guard_cells(params, name)), ret_component, mk_ef_open([], row_handle))
+  let fn_ty = TFun(
+    with_guards(param_tys, guard_cells(params, name)),
+    ret_component,
+    mk_ef_open([], row_handle),
+    place_none
+  )
   graph_bind(handle, fn_ty, Located(span, Declared(name)))
   // Quantify the fresh param/return/row vars so a FORWARD reference — a fn used
   // before its own body is inferred (e.g. src/ inferred before lib/prelude, so
@@ -2673,7 +2682,7 @@ fn group_completion_fold(ref stmts, ref members, j) = if j >= len(members) {
   let handle = stmts[members[j]]
   match graph_node_body(handle) {
     NStmt(FnStmt(_, _, _, _, _)) => match graph_chase(handle) {
-      GNode(NBound(TFun(_, _, frow)), _) => match frow {
+      GNode(NBound(TFun(_, _, frow, _)), _) => match frow {
         EfRow(_, _, EtOpen(vs)) => fold_member_cells(vs, graph_span_of(handle)),
         EfRow(_, _, _) => (),
       },
@@ -3177,7 +3186,7 @@ fn judge_predicate(name: String, base_ty, pred) = {
   ages_open(AgeClosure([]))
   infer_expr(pred)
   ages_pop()
-  unify_types(TVar(pred), TName("Bool", []), span, Inferred("a refinement's predicate"))
+  unify_types(TVar(pred), TName("Bool", [], place_none), span, Inferred("a refinement's predicate"))
   env_scope_exit()
 }
 
@@ -3246,7 +3255,8 @@ fn mycroft_prebind(name: String, params, span: ValidSpan, decl) = {
   let fn_ty = TFun(
     fresh_params,
     TVar(mint(FnReturn(name, Inferred("mycroft assumed return")))),
-    mk_ef_open([], graph_fresh_row(Inferred("mycroft assumed row of '{name}'")))
+    mk_ef_open([], graph_fresh_row(Inferred("mycroft assumed row of '{name}'"))),
+    place_none
   )
   env_extend(name, Frozen(free_in_ty(fn_ty), fn_ty), Located(span, Declared(name)), FnScheme, decl)
 }
@@ -3277,69 +3287,69 @@ fn alpha_pairs_ok(m, x, y) = match m {
 fn ty_alpha_eq(t1, t2, m) = match t1 {
   TVar(x) => match t2 {
     TVar(y) => alpha_pairs_ok(m, x, y),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => (false, m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (false, m),
   },
   TInt => (
     match t2 {
       TInt => true,
-      TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_) => false,
+      TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
     },
     m
   ),
   TFloat => (
     match t2 {
       TFloat => true,
-      TInt | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_) => false,
+      TInt | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
     },
     m
   ),
   TUnit => (
     match t2 {
       TUnit => true,
-      TInt | TFloat | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_) => false,
+      TInt | TFloat | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
     },
     m
   ),
   TByte => (
     match t2 {
       TByte => true,
-      TInt | TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_) => false,
+      TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
     },
     m
   ),
-  TAddr => (
+  TAddr(_) => (
     match t2 {
-      TAddr => true,
-      TInt | TFloat | TUnit | TByte | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_) => false,
+      TAddr(_) => true,
+      TInt | TFloat | TUnit | TByte | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
     },
     m
   ),
-  TList(e1) => match t2 {
-    TList(e2) => ty_alpha_eq(e1, e2, m),
-    TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => (false, m),
+  TList(e1, _) => match t2 {
+    TList(e2, _) => ty_alpha_eq(e1, e2, m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (false, m),
   },
-  TTuple(es1) => match t2 {
-    TTuple(es2) => ty_list_alpha_eq(es1, es2, m, 0),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => (false, m),
+  TTuple(es1, _) => match t2 {
+    TTuple(es2, _) => ty_list_alpha_eq(es1, es2, m, 0),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (false, m),
   },
-  TFun(ps1, r1, row1) => match t2 {
-    TFun(ps2, r2, row2) => if len(ps1) != len(ps2) {
+  TFun(ps1, r1, row1, _) => match t2 {
+    TFun(ps2, r2, row2, _) => if len(ps1) != len(ps2) {
       (false, m)
     } else {
       match param_list_alpha_eq(ps1, ps2, m, 0) {
@@ -3352,53 +3362,54 @@ fn ty_alpha_eq(t1, t2, m) = match t1 {
         },
       }
     },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (false, m),
-  },
-  TName(n1, args1) => match t2 {
-    TName(n2, args2) => if n1 == n2 { ty_list_alpha_eq(args1, args2, m, 0) } else { (false, m) },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
     | TAlias(_, _) | TValue(_) => (false, m),
   },
-  TRecord(fs1) => match t2 {
-    TRecord(fs2) => field_list_alpha_eq(fs1, fs2, m, 0),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TName(n1, args1, _) => match t2 {
+    TName(n2, args2, _) => if n1 == n2 { ty_list_alpha_eq(args1, args2, m, 0) } else { (false, m) },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
     | TAlias(_, _) | TValue(_) => (false, m),
   },
-  TRecordOpen(fs1, v1) => match t2 {
+  TRecord(fs1, _) => match t2 {
+    TRecord(fs2, _) => field_list_alpha_eq(fs1, fs2, m, 0),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TRecordOpen(fs1, v1, _) => match t2 {
     // Two rows compare as the records their chains spell, never link by link:
     // the same row can be reached through differently-shaped chains.
-    TRecordOpen(fs2, v2) => match record_row_full(fs1, v1) {
+    TRecordOpen(fs2, v2, _) => match record_row_full(fs1, v1) {
       (all1, e1) => match record_row_full(fs2, v2) {
         (all2, e2) => row_ends_alpha_eq(field_canonicalize(all1), e1, field_canonicalize(all2), e2, m),
       },
     },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _)
-    | TValue(_) => (false, m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
   },
   TRefined(b1, _) => match t2 {
     TRefined(b2, _) => ty_alpha_eq(b1, b2, m),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _)
-    | TValue(_) => (false, m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
   },
   TAlias(n1, i1) => match t2 {
     TAlias(n2, i2) => if n1 == n2 { ty_alpha_eq(i1, i2, m) } else { (false, m) },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TValue(_) => (false, m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TValue(_) => (false, m),
   },
   TReprPin(r1, b1) => match t2 {
     TReprPin(r2, b2) => if r1 == r2 { ty_alpha_eq(b1, b2, m) } else { (false, m) },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TCont(_, _, _, _) | TAlias(_, _)
-    | TValue(_) => (false, m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
   },
-  TCont(i1, a1, d1, w1) => match t2 {
-    TCont(i2, a2, d2, w2) => if d1 == d2 {
+  TCont(i1, a1, d1, w1, _) => match t2 {
+    TCont(i2, a2, d2, w2, _) => if d1 == d2 {
       match ty_alpha_eq(i1, i2, m) {
         (ok1, m1) => if ok1 {
           match ty_alpha_eq(a1, a2, m1) {
@@ -3411,15 +3422,15 @@ fn ty_alpha_eq(t1, t2, m) = match t1 {
     } else {
       (false, m)
     },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TAlias(_, _)
-    | TValue(_) => (false, m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
   },
   TValue(a1) => match t2 {
     TValue(a2) => (frag_arg_same(a1, a2), m),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) => (false, m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) => (false, m),
   },
 }
 
@@ -3512,10 +3523,11 @@ fn rebind_recheck(name: String, q, ty0, span: ValidSpan, decl) = {
   let mapping = map(mycroft_recheck_pair, q)
   let ty1 = subst_ty(ty0, mapping)
   let ty2 = match ty1 {
-    TFun(ps, r, _) => TFun(ps, r, mk_ef_open([], graph_fresh_row(Inferred("mycroft recheck row of '{name}'")))),
+    TFun(ps, r, _, pl) => TFun(ps, r, mk_ef_open([], graph_fresh_row(Inferred("mycroft recheck row of '{name}'"))), pl),
     other @ (
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-      | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+      | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+      | TAlias(_, _) | TValue(_)
     ) => other,
   }
   env_extend(
@@ -3564,75 +3576,76 @@ fn mycroft_gates_onto(gs, cell, span: ValidSpan) = match gs {
 }
 
 fn mycroft_row_pairs(t1, t2, acc) = match t1 {
-  TFun(ps1, r1, row1) => match t2 {
-    TFun(ps2, r2, row2) => mycroft_row_pairs(r1, r2, mycroft_param_pairs(ps1, ps2, 0, mycroft_tail_pair(row1, row2, acc))),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => acc,
-  },
-  TList(e1) => match t2 {
-    TList(e2) => mycroft_row_pairs(e1, e2, acc),
-    TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TFun(ps1, r1, row1, _) => match t2 {
+    TFun(ps2, r2, row2, _) => mycroft_row_pairs(r1, r2, mycroft_param_pairs(ps1, ps2, 0, mycroft_tail_pair(row1, row2, acc))),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
     | TAlias(_, _) | TValue(_) => acc,
   },
-  TTuple(es1) => match t2 {
-    TTuple(es2) => mycroft_list_pairs(es1, es2, 0, acc),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TList(e1, _) => match t2 {
+    TList(e2, _) => mycroft_row_pairs(e1, e2, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+  },
+  TTuple(es1, _) => match t2 {
+    TTuple(es2, _) => mycroft_list_pairs(es1, es2, 0, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+  },
+  TName(_, as1, _) => match t2 {
+    TName(_, as2, _) => mycroft_list_pairs(as1, as2, 0, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
     | TAlias(_, _) | TValue(_) => acc,
   },
-  TName(_, as1) => match t2 {
-    TName(_, as2) => mycroft_list_pairs(as1, as2, 0, acc),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TRecord(fs1, _) => match t2 {
+    TRecord(fs2, _) => mycroft_field_pairs(fs1, fs2, 0, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
     | TAlias(_, _) | TValue(_) => acc,
   },
-  TRecord(fs1) => match t2 {
-    TRecord(fs2) => mycroft_field_pairs(fs1, fs2, 0, acc),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => acc,
-  },
-  TRecordOpen(fs1, v1) => match t2 {
-    TRecordOpen(fs2, v2) => match record_row_full(fs1, v1) {
+  TRecordOpen(fs1, v1, _) => match t2 {
+    TRecordOpen(fs2, v2, _) => match record_row_full(fs1, v1) {
       (all1, _) => match record_row_full(fs2, v2) {
         (all2, _) => mycroft_field_pairs(field_canonicalize(all1), field_canonicalize(all2), 0, acc),
       },
     },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _)
-    | TValue(_) => acc,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => acc,
   },
   TRefined(b1, _) => match t2 {
     TRefined(b2, _) => mycroft_row_pairs(b1, b2, acc),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _)
-    | TValue(_) => acc,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => acc,
   },
   TAlias(_, i1) => match t2 {
     TAlias(_, i2) => mycroft_row_pairs(i1, i2, acc),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TValue(_) => acc,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TValue(_) => acc,
   },
   TReprPin(_, b1) => match t2 {
     TReprPin(_, b2) => mycroft_row_pairs(b1, b2, acc),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TCont(_, _, _, _) | TAlias(_, _)
-    | TValue(_) => acc,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => acc,
   },
-  TCont(i1, a1, _, w1) => match t2 {
-    TCont(i2, a2, _, w2) => mycroft_row_pairs(a1, a2, mycroft_row_pairs(i1, i2, mycroft_tail_pair(w1, w2, acc))),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TAlias(_, _)
-    | TValue(_) => acc,
+  TCont(i1, a1, _, w1, _) => match t2 {
+    TCont(i2, a2, _, w2, _) => mycroft_row_pairs(a1, a2, mycroft_row_pairs(i1, i2, mycroft_tail_pair(w1, w2, acc))),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TAlias(_, _) | TValue(_) => acc,
   },
   TVar(_) => acc,
   TInt => acc,
   TFloat => acc,
   TUnit => acc,
   TByte => acc,
-  TAddr => acc,
+  TAddr(_) => acc,
   TValue(_) => acc,
 }
 
@@ -3809,12 +3822,13 @@ fn row_replaced_by_exit(c) = inf_frame_row(c)
 // judgment cell, minted now, is the one the exit replaces. A cell an earlier
 // round of this declaration already linked is left to that unify.
 fn prereg_row_link(prereg_ty, judged, span: ValidSpan) = match prereg_ty {
-  TFun(_, _, row) => match row {
+  TFun(_, _, row, _) => match row {
     EfRow(_, _, EtOpen(edges)) => each(prereg_edge_link(judged, span, ??), edges),
     EfRow(_, _, EtClosed) | EfRow(_, _, EtAll) => (),
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => (),
 }
 
 fn prereg_edge_link(judged, span: ValidSpan, e) = {
@@ -3896,7 +3910,7 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
     // The return stays the fn's own minted cell — the inferred form.
     None => TVar(ret_handle),
   }
-  let fn_ty = TFun(resolved_params, pinned_ret, mk_ef_open([], row_handle))
+  let fn_ty = TFun(resolved_params, pinned_ret, mk_ef_open([], row_handle), place_none)
   // Bind the name BEFORE body so recursive calls resolve.
   let existing = graph_chase(handle)
   match existing {
@@ -4008,9 +4022,9 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
   // claim above.
   match pinned_ret {
     TVar(_) => hand_on_value(body_node),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => (),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (),
   }
   let inferred_params = infer_ownership(resolved_params, map(param_pat, params), body_node)
   graph_bind(
@@ -4022,7 +4036,8 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
     TFun(
       published_params(inferred_params, params, name, span),
       published_ret(pinned_ret, handle, body_node, ret_handle),
-      mk_ef_open([], row_handle)
+      mk_ef_open([], row_handle),
+      place_none
     ),
     Located(span, Inferred("ownership-resolved params of '{name}'"))
   )
@@ -4139,9 +4154,9 @@ fn resolve_one_eff_arg(arg) = match arg {
           ConstructorScheme(_, _) => match judgment_ty(sch) {
             // nullary ctor: the scheme's result IS the TName (fielded
             // ctors carry TFun — scheme_result_is' own reading)
-            TName(_, _) => EACon(intern_str(nm)),
-            TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-            | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+            TName(_, _, _) => EACon(intern_str(nm)),
+            TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+            | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
             | TAlias(_, _) | TValue(_) => arg,
           },
           FnScheme | EffectOpScheme(_, _, _) | RecordSchemeKind(_) | HandlerKind(_, _, _, _, _)
@@ -4401,11 +4416,12 @@ fn not_admitted(dp, da, dt, present) = any(eff_forbids(??, present), da) || matc
 // live for the caret's Why and the why verb, never stored.
 fn effect_entries_of(h) = match graph_node_body(h) {
   NStmt(FnStmt(_, _, _, _, body)) => match chase_ty(TVar(h)) {
-    TFun(_, _, row) => match resolve_row(row) {
+    TFun(_, _, row, _) => match resolve_row(row) {
       EfRow(present, _, _) => present |> filter({ EPure => false, ENamed(_) | EParameterized(_, _) => true }) |> map(decl_effect_entry(h, body, ??)),
     },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => [],
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => [],
   },
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => [],
@@ -4638,9 +4654,10 @@ fn value_carries(eff, vh) = match graph_node_body(vh) {
   NExpr(LambdaExpr(_, body)) => carries(eff, body),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => match chase_ty(TVar(vh)) {
-    TFun(_, _, row) => row_carries(resolve_row(row), eff),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+    TFun(_, _, row, _) => row_carries(resolve_row(row), eff),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => false,
   },
 }
 
@@ -4936,7 +4953,7 @@ fn check_instance_args(effs, span: ValidSpan) = each(
       EParameterized(h, args) => match env_lookup(intern_name_of(h)) {
         Some(entry) => match entry {
           (sch, _, EffectDeclKind(_, _)) => match judgment_ty(sch) {
-            TTuple(ptys) => if len(args) != len(ptys) {
+            TTuple(ptys, _) => if len(args) != len(ptys) {
               report(EConstructorArity(intern_name_of(h), len(ptys), len(args), span))
             } else {
               each(
@@ -4944,9 +4961,9 @@ fn check_instance_args(effs, span: ValidSpan) = each(
                 range(0, len(args))
               )
             },
-            TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-            | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-            | TAlias(_, _) | TValue(_) => (),
+            TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+            | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+            | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (),
           },
           _ => (),
         },
@@ -4999,7 +5016,7 @@ fn infer_expr(ref handle) = {
     NExpr(LitInt(_)) => graph_bind(handle, TInt, Located(span, Inferred("int literal"))),
     NExpr(LitFloat(_)) => graph_bind(handle, TFloat, Located(span, Inferred("float literal"))),
     NExpr(LitString(_)) => graph_bind(handle, ty_string, Located(span, Inferred("string literal"))),
-    NExpr(LitBool(_)) => graph_bind(handle, TName("Bool", []), Located(span, Inferred("bool literal"))),
+    NExpr(LitBool(_)) => graph_bind(handle, TName("Bool", [], place_none), Located(span, Inferred("bool literal"))),
     NExpr(LitUnit) => graph_bind(handle, TUnit, Located(span, Inferred("unit"))),
     NExpr(VarRef(name)) => infer_var_ref(name, handle, span, RefValued),
     NExpr(BinOpExpr(op, left, right)) => {
@@ -5029,7 +5046,7 @@ fn infer_expr(ref handle) = {
       branch_divider(span)
       infer_expr(else_e)
       branch_exit(span)
-      unify_types(TVar(cond), TName("Bool", []), span, IfBranch(Inferred("condition")))
+      unify_types(TVar(cond), TName("Bool", [], place_none), span, IfBranch(Inferred("condition")))
       // E_IfMissingElse per SYNTAX.md: detect synthesized-LitUnit else
       // (parser produces LitUnit when no else clause — src/parser.mn:1275).
       // If the then-branch produces a non-unit value, the missing else
@@ -5050,14 +5067,15 @@ fn infer_expr(ref handle) = {
           // sites) was judged non-unit. The probe that settled it printed
           // then_ty=() for all 25.
           TUnit => (),
-          TName("Unit", _) => (),
+          TName("Unit", _, _) => (),
           // An UNRESOLVED then is not evidence either — an effect-op
           // call's result resolves through the unify just below (6 wheel
           // sites). The unify against the synthesized unit decides: a
           // genuinely non-unit then mismatches loudly there.
           TVar(_) => (),
-          TInt | TFloat | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _) | TRecord(_)
-          | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => report(EIfMissingElse(span)),
+          TInt | TFloat | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TName(_, _, _)
+          | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+          | TAlias(_, _) | TValue(_) => report(EIfMissingElse(span)),
         }
       }
       unify(then_e, else_e, span, IfBranch(Inferred("branches must match")))
@@ -5097,11 +5115,11 @@ fn infer_expr(ref handle) = {
       inf_add_row_at(handle, construction_row())
       if len(elems) == 0 {
         let elem_h = mint(Inferred("empty list element"))
-        graph_bind(handle, TList(TVar(elem_h)), Located(span, Inferred("empty list")))
+        graph_bind(handle, TList(TVar(elem_h), place_none), Located(span, Inferred("empty list")))
       } else {
         let fh = last(elems)
         unify_list_elems(drop_last(elems), fh, span)
-        graph_bind(handle, TList(TVar(fh)), Located(span, Inferred("list literal")))
+        graph_bind(handle, TList(TVar(fh), place_none), Located(span, Inferred("list literal")))
       }
       // H4.1: list elements may carry inner-region pointers; join.
       tag_alloc_join(handle, elems)
@@ -5114,7 +5132,11 @@ fn infer_expr(ref handle) = {
       // spelling costs (`product_fate`, graph.mn; the lowering reads the same
       // facts, `destructure_subs` and the pipe's product, to bind them).
       charge_product(handle)
-      graph_bind(handle, TTuple(collect_tvar_types(elems)), Located(span, Inferred("tuple literal")))
+      graph_bind(
+        handle,
+        TTuple(collect_tvar_types(elems), place_none),
+        Located(span, Inferred("tuple literal"))
+      )
       tag_alloc_join(handle, elems)
     },
     NExpr(IndexExpr(receiver, index)) => {
@@ -5155,7 +5177,7 @@ fn infer_expr(ref handle) = {
       // Hβ.infer.index-expr-dispatch; a literal-indexed tuple in
       // a generic body destructures until it lands.
       match index_receiver_shallow(receiver) {
-        TTuple(elems) => match graph_node_body(index) {
+        TTuple(elems, _) => match graph_node_body(index) {
           NExpr(LitInt(k)) => if k >= 0 && k < len(elems) {
             graph_bind(handle, list_index(elems, k), Located(span, Inferred("tuple element")))
           } else {
@@ -5173,9 +5195,9 @@ fn infer_expr(ref handle) = {
           NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
           | NRow(_) | NParam(_) => infer_index_force(receiver, index, handle, span),
         },
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-        | TAlias(_, _) | TValue(_) => infer_index_force(receiver, index, handle, span),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => infer_index_force(receiver, index, handle, span),
       }
     },
     NExpr(MakeStringExpr(fragments)) => {
@@ -5223,7 +5245,7 @@ fn infer_expr(ref handle) = {
       infer_record_field_values(fields)
       inf_add_row_at(handle, construction_row())
       let field_types = build_record_field_types(fields)
-      graph_bind(handle, TRecord(field_types), Located(span, Inferred("record literal")))
+      graph_bind(handle, TRecord(field_types, place_none), Located(span, Inferred("record literal")))
       // H4.1: record fields may carry inner-region pointers; join.
       tag_alloc_join(handle, record_field_handles(fields))
     },
@@ -5241,7 +5263,11 @@ fn infer_expr(ref handle) = {
       let names = map(field_name, written)
       let base_row = graph_fresh_row(Inferred("the row an update copies"))
       let expected_h = mint(Inferred("record update base"))
-      graph_bind(expected_h, mk_record_open([], base_row), Located(span, Inferred("expected record")))
+      graph_bind(
+        expected_h,
+        mk_record_open([], base_row, place_none),
+        Located(span, Inferred("expected record"))
+      )
       unify(base, expected_h, span, Inferred("record spread base"))
       let copy = graph_fresh_row(Inferred("the copy past an update's fields"))
       // The copy reads each field of the base by name, and lays out the
@@ -5249,7 +5275,11 @@ fn infer_expr(ref handle) = {
       shape_demand(base, OuterShape)
       infer_record_field_values(overrides)
       inf_add_row_at(handle, construction_row())
-      graph_bind(handle, mk_record_open(written, copy), Located(span, Inferred("record update")))
+      graph_bind(
+        handle,
+        mk_record_open(written, copy, place_none),
+        Located(span, Inferred("record update"))
+      )
       shape_demand(handle, OuterShape)
       rows_relate(base_row, copy, names, span, Inferred("record update"))
       tag_alloc_join(handle, record_field_handles(overrides))
@@ -5270,10 +5300,14 @@ fn infer_expr(ref handle) = {
                 check_nominal_record_fields(declared, fields, type_name, span)
                 graph_bind(
                   head,
-                  TName(type_name, []),
+                  TName(type_name, [], place_none),
                   Located(head_span, Inferred("the record type '{type_name}'"))
                 )
-                graph_bind(handle, TName(type_name, []), Located(span, Inferred("nominal record literal")))
+                graph_bind(
+                  handle,
+                  TName(type_name, [], place_none),
+                  Located(span, Inferred("nominal record literal"))
+                )
               },
               FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
               | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
@@ -5295,7 +5329,7 @@ fn infer_expr(ref handle) = {
       infer_expr(val)
       match inf_arm_tys() {
         Some((continuation_h, declared)) => match graph_chase(continuation_h) {
-          GNode(NBound(TCont(resume_input, answer, disc, world)), _) => {
+          GNode(NBound(TCont(resume_input, answer, disc, world, _)), _) => {
             let r_h = mint(Inferred("op result at resume"))
             graph_bind(r_h, resume_input, Located(span, Inferred("resume carries the continuation input")))
             unify(val, r_h, span, Inferred("resume carries the continuation input"))
@@ -5363,9 +5397,9 @@ fn infer_expr(ref handle) = {
                 // on the state field it names.
                 match fty {
                   TVar(sb) => ages_store_binder(uh, sb, [uh]),
-                  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-                  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-                  | TAlias(_, _) | TValue(_) => demand_move(uh),
+                  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+                  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+                  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => demand_move(uh),
                 }
               },
               None => (),
@@ -5530,7 +5564,12 @@ fn infer_field_access_record(rec, field, handle, span: ValidSpan) = {
   infer_borrowed_read(rec)
   let field_h = mint(Inferred("field type"))
   let row_h = graph_fresh_row(Inferred("record row"))
-  meet_ty(rec, mk_record_open([(field, TVar(field_h))], row_h), span, Inferred("field access"))
+  meet_ty(
+    rec,
+    mk_record_open([(field, TVar(field_h))], row_h, place_none),
+    span,
+    Inferred("field access")
+  )
   // The load's offset reads which fields the receiver's row holds.
   shape_demand(rec, OuterShape)
   graph_bind(handle, TVar(field_h), Located(span, Inferred("field type")))
@@ -5564,7 +5603,7 @@ fn infer_callee(func) = match graph_node_body(func) {
 // one costs; a stage applies it where it stands and builds none. A nullary
 // constructor's reference is the value itself, not an arrow, and writes none.
 fn bare_reference_product(handle, ty, span: ValidSpan, use) = match ty {
-  TFun(ps, _, _) => {
+  TFun(ps, _, _, _) => {
     let cells = map(open_slot_cell(span, ??), ps)
     graph_product_note(handle, cells, cells, CallSuspended)
     match use {
@@ -5572,8 +5611,9 @@ fn bare_reference_product(handle, ty, span: ValidSpan, use) = match ty {
       RefStaged | RefCalled => (),
     }
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => (),
 }
 
 fn infer_var_ref(name, handle, span: ValidSpan, use) = match ref_resolve(name, handle) {
@@ -5677,18 +5717,20 @@ fn seq_face_ty(name: String, scheme, use) = {
   match seq_op_sig(name, elem) {
     Some(sig) => match sig {
       (ptys, ret) => match instantiate(scheme) {
-        TFun(_, _, crow) => TFun(
+        TFun(_, _, crow, pl) => TFun(
           build_ctor_params(ptys, 0),
           ret,
           match use {
             RefCalled => crow,
             RefStaged | RefValued => union_row(crow, fold_face_value_row(name, ptys)),
-          }
+          },
+          pl
         ),
         // a seq-op whose scheme is not fn-shaped keeps its own read
         other @ (
-          TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-          | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
+          TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+          | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+          | TAlias(_, _) | TValue(_)
         ) => other,
       },
     },
@@ -5754,9 +5796,10 @@ fn callee_name(func_node) = match graph_node_body(func_node) {
 // function type: no labels to resolve, the arguments pass through
 // positionally.
 fn callee_params_at(fh) = match lookup_ty(fh) {
-  TFun(params, _, _) => params,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => [],
+  TFun(params, _, _, _) => params,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => [],
 }
 
 // seq_force — bind the i-th argument's type to `ty` (a no-op past the end).
@@ -5796,7 +5839,7 @@ fn seq_force(ah, i, ty, span: ValidSpan) = if len(ah) > i {
 // position typed by a fresh var (seq_unconstrained) is deliberately
 // unconstrained: the presence test (slot_present) reads any slot's word.
 fn seq_op_sig(cname: String, elem) = match cname {
-  "slot_present" => Some(([seq_unconstrained()], TName("Bool", []))),
+  "slot_present" => Some(([seq_unconstrained()], TName("Bool", [], place_none))),
   "to_string" => Some(([seq_read_whole()], ty_string)),
   "hash" => Some(([seq_read_whole()], TInt)),
   _ => seq_face(cname, elem),
@@ -5865,7 +5908,7 @@ fn infer_seq_op(cname, fh, args, handle, answer, span: ValidSpan) = {
     // (is_seq_op and seq_op_sig enumerate the same names); the floor keeps
     // productive-under-error alive if they ever diverge.
     None => {
-      graph_bind(answer, TList(elem), Located(span, Inferred("sequence")))
+      graph_bind(answer, TList(elem, place_none), Located(span, Inferred("sequence")))
       false
     },
   }
@@ -5946,7 +5989,7 @@ fn face_claim(cname: String, args) = match cname {
 // Memory floor survives only for an unresolved callee (productive-under-error,
 // the seq_op_sig None floor's twin).
 fn substrate_row(fh) = match graph_chase(fh) {
-  GNode(NBound(TFun(_, _, crow)), _) => crow,
+  GNode(NBound(TFun(_, _, crow, _)), _) => crow,
   GNode(_, _) => mk_ef_closed([ENamed(intern_str("Memory"))]),
 }
 
@@ -6128,7 +6171,7 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
       // (the two enumerate the same names); the floor keeps
       // productive-under-error alive if they ever diverge.
       None => {
-        graph_bind(answer, TList(elem), Located(span, Inferred("sequence")))
+        graph_bind(answer, TList(elem, place_none), Located(span, Inferred("sequence")))
         CallSaturated
       },
     }
@@ -6155,7 +6198,7 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
       // mints the closure its caller is charged for. At an operand the `??`
       // is a value hole and the call applies (`CallSite`).
       None => match graph_chase(func) {
-        GNode(NBound(TFun(ps, pret, prow)), _) => if len(slots) < len(ps) || slots_open(slots, site) {
+        GNode(NBound(TFun(ps, pret, prow, _)), _) => if len(slots) < len(ps) || slots_open(slots, site) {
           partial_form(infer_call_partial(slots_for(ps, slots, cname), ps, pret, prow, handle, span, site, cname))
         } else {
           infer_call_saturated(args, func, handle, answer, span, cname)
@@ -6188,8 +6231,10 @@ fn record_ctor_arrow_view(func, cname: String, span: ValidSpan) = match callee_b
   Some((scheme, reason, kind)) => match kind {
     RecordSchemeKind(declared_fields) => match judgment_pair(scheme) {
       (q, body) => {
-        let view =
-          instantiate(Frozen(q, TFun(build_ctor_params([TRecord(declared_fields)], 0), body, mk_ef_pure())))
+        let view = instantiate(Frozen(
+          q,
+          TFun(build_ctor_params([TRecord(declared_fields, place_none)], 0), body, mk_ef_pure(), place_none)
+        ))
         let vh = mint(Inferred("record-ctor arrow view of '{cname}'"))
         graph_bind(vh, view, Located(span, VarLookup(cname, reason)))
         Some(vh)
@@ -6254,7 +6299,7 @@ fn infer_call_partial(slots, params, pret, prow, handle, span: ValidSpan, site, 
   let open = placed |> filter(placed_open(site, ??))
   graph_bind(
     handle,
-    TFun(map(placed_param, open), pret, prow),
+    TFun(map(placed_param, open), pret, prow, place_none),
     Located(
       span,
       InferredCallReturn(cname, Inferred("partial application — the product with a hole"))
@@ -6399,7 +6444,7 @@ fn directional_step(span: ValidSpan, acc, entry) = match acc {
       // row must UNIFY into the var so the caller carries it; masking it
       // severed the flow and the wheel's census convicted 297 sites in
       // one march), never a cap to subsume under.
-      TFun(pps, pret, prow) => if row_cap_form(prow) {
+      TFun(pps, pret, prow, _) => if row_cap_form(prow) {
         match fn_arg_of(ah, len(pps)) {
           Some((aps, aret, arow)) => {
             fn_arg_component_meet(aps, pps, aret, pret, span)
@@ -6432,8 +6477,9 @@ fn directional_step(span: ValidSpan, acc, entry) = match acc {
           EfRow(_, _, _) => acc,
         }
       },
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-      | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+      | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+      | TAlias(_, _) | TValue(_) => acc,
     },
   },
 }
@@ -6461,9 +6507,10 @@ fn fn_arg_of(ah, arity) = match graph_chase(ah) {
 
 // A function type's parameters, return and row, as the type holds them.
 fn fn_ty_parts(ty) = match ty {
-  TFun(ps, ret, row) => Some((ps, ret, row)),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
+  TFun(ps, ret, row, _) => Some((ps, ret, row)),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => None,
 }
 
 fn flow_pair(arow, w) = (edge_cell(w), arow)
@@ -6556,11 +6603,12 @@ fn replay_barrier_gate(dps, args, span: ValidSpan, i) = if i >= len(dps) || i >=
   ()
 } else {
   match fold_strip(chase_deep(param_ty(list_index(dps, i)))) {
-    TFun(_, _, prow) => if row_severs_replay(prow) {
+    TFun(_, _, prow, _) => if row_severs_replay(prow) {
       report_owns_across(consume_declared(), collect_free_vars(list_index(args, i), []), span)
     },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (),
   }
   replay_barrier_gate(dps, args, span, i + 1)
 }
@@ -6635,7 +6683,7 @@ fn infer_call_saturated(args, fh, handle, answer, span: ValidSpan, cname) = {
   // channel, unsevered).
   let chased_f = graph_chase(fh)
   let masked = match chased_f {
-    GNode(NBound(TFun(dps0, _, _)), _) => {
+    GNode(NBound(TFun(dps0, _, _, _)), _) => {
       // AN ARITY CHECK CANNOT LIVE HERE, and the attempt is worth recording
       // because the site looks perfect: the callee is BOUND to a TFun and
       // the args are in hand, so both counts are right there. A probe over
@@ -6652,10 +6700,10 @@ fn infer_call_saturated(args, fh, handle, answer, span: ValidSpan, cname) = {
     GNode(_, _) => [],
   }
   let erow = match chased_f {
-    GNode(NBound(TFun(_, _, crow0)), _) => crow0,
+    GNode(NBound(TFun(_, _, crow0, _)), _) => crow0,
     GNode(_, _) => mk_ef_open([], graph_fresh_row(InferredCallReturn(cname, Inferred("effects")))),
   }
-  let expected = TFun(build_inferred_params_masked(args, masked), TVar(ret_h), erow)
+  let expected = TFun(build_inferred_params_masked(args, masked), TVar(ret_h), erow, place_none)
   let expected_h = mint(InferredCallReturn(cname, Inferred("expected function type")))
   graph_bind(expected_h, expected, Located(span, InferredCallReturn(cname, Inferred("expected"))))
   unify(fh, expected_h, span, InferredCallReturn(cname, Inferred("unification")))
@@ -6676,7 +6724,7 @@ fn infer_call_saturated(args, fh, handle, answer, span: ValidSpan, cname) = {
   // a second callee's edge survive the frame's accumulation. The
   // unify-failure path charges nothing (the mismatch already reported).
   match graph_chase(fh) {
-    GNode(NBound(TFun(_, _, crow)), _) => {
+    GNode(NBound(TFun(_, _, crow, _)), _) => {
       inf_add_row_unified_at(
         handle,
         grounded_perform_row(fh, cname, mutation_masked(handle, fh, crow, args), args, span)
@@ -6756,13 +6804,14 @@ fn install_encloses(install, h) = match graph_parent_of(h) {
 // of whose parameters names its effect's.
 fn perform_dim_slots(func) = match callee_binding(func) {
   Some((sch, _, EffectOpScheme(en, _, _))) => match judgment_ty(sch) {
-    TFun(ps, _, _) => {
+    TFun(ps, _, _, _) => {
       let dims = effect_dim_names(en)
       let slots = fold([], perform_slot_of(dims, ??, ??), enumerate(ps))
       if len(slots) == 0 { None } else { Some((en, slots)) }
     },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => None,
   },
   None | Some(_) => None,
 }
@@ -6943,9 +6992,10 @@ fn unknowingly_at(call_h, span: ValidSpan, ah, pos) = match pos {
 // A contract is owed where the application fills its parameters: each
 // refined one claims of its argument (`discharge_arg`).
 fn contract_owes(t, args, call_h, span: ValidSpan) = match t {
-  TFun(dps, _, _) => if len(dps) == len(args) { discharge_arg_refinements(dps, args, 0, span, call_h) } else { () },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (),
+  TFun(dps, _, _, _) => if len(dps) == len(args) { discharge_arg_refinements(dps, args, 0, span, call_h) } else { () },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => (),
 }
 
 fn discharge_arg_refinements(dps, arg_handles, i, span: ValidSpan, call_h) = if i >= len(dps) || i >= len(arg_handles) {
@@ -7113,7 +7163,12 @@ fn infer_lambda(params, body_node, handle, span: ValidSpan, binder, site) = {
   }
   graph_bind(
     handle,
-    TFun(published, published_fn_ret(TVar(body_node), body_node), mk_ef_open([], row_handle)),
+    TFun(
+      published,
+      published_fn_ret(TVar(body_node), body_node),
+      mk_ef_open([], row_handle),
+      place_none
+    ),
     Located(span, Inferred("lambda"))
   )
   // H4: every lambda allocates a closure record on the heap.
@@ -7295,7 +7350,7 @@ fn stage_arrow_note(stage, func, values, answer, span: ValidSpan) = if stage == 
 } else {
   graph_bind(
     stage,
-    TFun(build_inferred_params(values), TVar(answer), callee_row(func)),
+    TFun(build_inferred_params(values), TVar(answer), callee_row(func), place_none),
     Located(span, stage_arrow_reason)
   )
 }
@@ -7309,14 +7364,14 @@ let stage_arrow_reason = Inferred("a stage, as the function of the values its pi
 // Law); a known function that takes nothing is a complete call, applied whole
 // to what the pipe hands it.
 fn callee_arrow_known(func) = match graph_chase(func) {
-  GNode(NBound(TFun(_, _, _)), _) => true,
+  GNode(NBound(TFun(_, _, _, _)), _) => true,
   GNode(_, _) => false,
 }
 
 // The row a callee's arrow carries, or a fresh one where the callee is no
 // function the judgment could read.
 fn callee_row(func) = match graph_chase(func) {
-  GNode(NBound(TFun(_, _, crow)), _) => crow,
+  GNode(NBound(TFun(_, _, crow, _)), _) => crow,
   GNode(_, _) => mk_ef_open([], graph_fresh_row(Inferred("the row of a stage whose callee is not a function"))),
 }
 
@@ -7346,20 +7401,20 @@ fn literal_stage_applied(values, stage, site, answer, span: ValidSpan) = {
   // drift-audit: ignore — "return" is a Reason string, not an imperative keyword
   let ret_h = mint(InferredPipeResult("|>", Inferred("return")))
   let erow = match graph_chase(stage) {
-    GNode(NBound(TFun(_, _, srow0)), _) => srow0,
+    GNode(NBound(TFun(_, _, srow0, _)), _) => srow0,
     GNode(_, _) => mk_ef_open([], graph_fresh_row(InferredPipeResult("|>", Inferred("effects")))),
   }
   let expected_h = mint(InferredPipeResult("|>", Inferred("expected fn")))
   graph_bind(
     expected_h,
-    TFun(build_inferred_params(values), TVar(ret_h), erow),
+    TFun(build_inferred_params(values), TVar(ret_h), erow, place_none),
     Located(span, InferredPipeResult("|>", Inferred("expected")))
   )
   unify(stage, expected_h, span, InferredPipeResult("|>", Inferred("target")))
   graph_bind(answer, TVar(ret_h), Located(span, InferredPipeResult("|>", Inferred("result"))))
   call_owes(fn_leaves(stage), values, site, span)
   match graph_chase(stage) {
-    GNode(NBound(TFun(_, _, crow)), _) => inf_add_row_unified_at(site, crow),
+    GNode(NBound(TFun(_, _, crow, _)), _) => inf_add_row_unified_at(site, crow),
     GNode(_, _) => (),
   }
   graph_product_note(site, values, [], CallApplied)
@@ -7940,9 +7995,10 @@ fn negating_decl_held(answering, left, reach, hname: String, span, g) = match wm
 // Whether a declaration's row names the effect or is still open, so it may
 // perform one of the effect's ops while it runs.
 fn decl_may_perform(g, e) = match chase_ty(TVar(g)) {
-  TFun(_, _, row) => note_carries([e], row),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => true,
+  TFun(_, _, row, _) => note_carries([e], row),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => true,
 }
 
 // The functions handed to a declaration at a call of it, walked for the
@@ -8527,9 +8583,9 @@ fn join_siblings(xs, ys) = match xs {
 // concrete arg is minted+bound once (rare — instance args are fresh vars).
 fn ty_arg_handle(ty) = match ty {
   TVar(h) => h,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => {
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => {
     let h = mint(Inferred("instance arg"))
     graph_bind(h, ty, Inferred("instance arg"))
     h
@@ -8537,9 +8593,9 @@ fn ty_arg_handle(ty) = match ty {
 }
 
 fn tname_args(ty) = match ty {
-  TName(_, args) => args,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TName(_, args, _) => args,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
   | TAlias(_, _) | TValue(_) => [],
 }
 
@@ -8547,9 +8603,9 @@ fn tname_args(ty) = match ty {
 // handles, what it answers and the row its arms perform, or none for a type
 // of another kind.
 fn handler_args(ty) = match ty {
-  TName(n, args) => if n == "Handler" { args } else { [] },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TName(n, args, _) => if n == "Handler" { args } else { [] },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
   | TAlias(_, _) | TValue(_) => [],
 }
 
@@ -8571,17 +8627,17 @@ fn handler_answer_ty(ty) = match handler_args(installed_handler_ty(ty)) {
 // The handler's residual row as its type carries it: the row of a function
 // type, the form generalization quantifies and instantiation copies, so the
 // reference at each install holds a copy of its own (PLAN §4㉜).
-fn residual_carried(r) = TFun([], TUnit, mk_ef_open([], r))
+fn residual_carried(r) = TFun([], TUnit, mk_ef_open([], r), place_none)
 
 // A handler's scheme: `Handler(P, A, R)`, the instance it serves, what it
 // answers and the row its arms perform, or a function of its configuration
 // returning it.
 fn handler_scheme(inst_ty, answer_h, carried, config_tparams) = {
-  let handler_ty = TName("Handler", [inst_ty, TVar(answer_h), carried])
+  let handler_ty = TName("Handler", [inst_ty, TVar(answer_h), carried], place_none)
   if len(config_tparams) == 0 {
     handler_ty
   } else {
-    TFun(config_tparams, handler_ty, mk_ef_closed([]))
+    TFun(config_tparams, handler_ty, mk_ef_closed([]), place_none)
   }
 }
 
@@ -8607,7 +8663,7 @@ fn residual_cell(hname: String) = match env_lookup(hname) {
 // value names no declaration's residual in its type, and the declaration's
 // row is read.
 fn installed_residual(right, resid_h) = match handler_args(installed_handler_ty(lookup_ty(right))) {
-  [_, _, TFun(_, _, row), ..._] => resolve_row(row),
+  [_, _, TFun(_, _, row, _), ..._] => resolve_row(row),
   _ => resolve_row(mk_ef_open([], resid_h)),
 }
 
@@ -8632,7 +8688,8 @@ fn install_answer(right, body_answer_h, span: ValidSpan, reason) = unify_types(
       TVar(mint(Inferred("the instance an install handles"))),
       TVar(body_answer_h),
       TVar(mint(Inferred("the row an install's handler performs")))
-    ]
+    ],
+    place_none
   ),
   span,
   reason
@@ -8641,9 +8698,10 @@ fn install_answer(right, body_answer_h, span: ValidSpan, reason) = unify_types(
 // A configured handler named bare is the zero-argument product
 // (`note_bare_handler_product`): what it installs is its scheme's result.
 fn installed_handler_ty(ty) = match ty {
-  TFun(_, res, _) => res,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => ty,
+  TFun(_, res, _, _) => res,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => ty,
 }
 
 // What an install's value stands on — the one reason the tee node is bound
@@ -8695,7 +8753,7 @@ fn instances_in_names(names, ename: String) = {
   let enh = intern_str(ename)
   list_to_flat(flatten(map(
     {
-      EParameterized(nm, args) => if nm == enh { [TName(ename, eparam_arg_tys(args))] } else { [] },
+      EParameterized(nm, args) => if nm == enh { [TName(ename, eparam_arg_tys(args), place_none)] } else { [] },
       ENamed(_) => [],
       // EffName is ENamed | EParameterized | EPure — TOTAL. EPure carries no
       // instance (nothing-drops law, peer subst_eff_names).
@@ -8750,7 +8808,7 @@ fn infer_pipe(kind, left, right, handle, span: ValidSpan) = match kind {
       // body performs is still performed — the edge JOINS, it does not
       // substitute (Hβ.effects.feedback-row-substitutes; repros at
       // tests/frontier/mn-feedback-negation.mn and -transport.mn).
-      GNode(NBound(TFun(params, ret_ty, lam_row)), _) => {
+      GNode(NBound(TFun(params, ret_ty, lam_row, _)), _) => {
         inf_add_row_at(handle, lam_row)
         if len(params) == 1 {
           unify_types(
@@ -8768,7 +8826,7 @@ fn infer_pipe(kind, left, right, handle, span: ValidSpan) = match kind {
     }
     unify_types(
       TVar(right),
-      TName("FeedbackSpec", [TVar(mint(Inferred("feedback state element")))]),
+      TName("FeedbackSpec", [TVar(mint(Inferred("feedback state element")))], place_none),
       span,
       InferredPipeResult("<~", Inferred("the RHS is a state element"))
     )
@@ -8907,9 +8965,10 @@ fn leaves_args_open(f, args) = match graph_node_body(f) {
 fn declared_arrow(name: String, h) = match ref_resolve(name, h) {
   Some(decl) => match graph_published(decl) {
     Some((scheme, _, FnScheme)) => match judgment_ty(scheme) {
-      TFun(ps, _, _) => Some(len(ps)),
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-      | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
+      TFun(ps, _, _, _) => Some(len(ps)),
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+      | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+      | TAlias(_, _) | TValue(_) => None,
     },
     Some(_) | None => None,
   },
@@ -8963,7 +9022,7 @@ fn infer_fanout_nary(branches, handle, span: ValidSpan) = {
   graph_boundary_set(handle, FanoutBoundary(edges))
   graph_bind(
     handle,
-    TTuple(map(boundary_result_ty, edges)),
+    TTuple(map(boundary_result_ty, edges), place_none),
     Located(span, Inferred("the product of the >< branches' results, each branch owning its input"))
   )
 }
@@ -9008,22 +9067,22 @@ fn infer_fanout_value_boundary(branch, span: ValidSpan, label: String) = {
   let thunk_row = mk_ef_open([], thunk_row_h)
   graph_bind(
     carrier_h,
-    TTuple([TVar(result_h)]),
+    TTuple([TVar(result_h)], place_none),
     Located(span, InferredPipeResult("><", Inferred("{label} boundary carrier")))
   )
   graph_bind(
     thunk_h,
-    TFun([], TVar(carrier_h), thunk_row),
+    TFun([], TVar(carrier_h), thunk_row, place_none),
     Located(span, InferredPipeResult("><", Inferred("{label} zero-argument boundary")))
   )
   graph_bind(
     thread_ticket_h,
-    TName("ThreadHandle", []),
+    TName("ThreadHandle", [], place_none),
     Located(span, InferredPipeResult("><", Inferred("{label} thread schedule ticket")))
   )
   graph_bind(
     persist_ticket_h,
-    TName("PersistHandle", []),
+    TName("PersistHandle", [], place_none),
     Located(span, InferredPipeResult("><", Inferred("{label} persist schedule ticket")))
   )
   inf_add_row_at(branch, thunk_row)
@@ -9062,13 +9121,13 @@ fn infer_fanout_share(left, right, handle, span: ValidSpan) = {
   // owns the tuple of application results.
   graph_bind(
     right,
-    TTuple(collect_tvar_types(branches)),
+    TTuple(collect_tvar_types(branches), place_none),
     Located(span, Inferred("the branches the <| shares its input with"))
   )
   graph_boundary_set(handle, FanoutBoundary(edges))
   graph_bind(
     handle,
-    TTuple(map(boundary_result_ty, edges)),
+    TTuple(map(boundary_result_ty, edges), place_none),
     Located(span, Inferred("the product of the <| branches' results, the input borrowed by each"))
   )
 }
@@ -9120,22 +9179,22 @@ fn infer_fanout_apply_one(branch, input_h, span: ValidSpan) = {
   let thunk_row = mk_ef_open([], thunk_row_h)
   graph_bind(
     carrier_h,
-    TTuple([TVar(ret_h)]),
+    TTuple([TVar(ret_h)], place_none),
     Located(span, InferredPipeResult("<|", Inferred("boundary carrier")))
   )
   graph_bind(
     thunk_h,
-    TFun([], TVar(carrier_h), thunk_row),
+    TFun([], TVar(carrier_h), thunk_row, place_none),
     Located(span, InferredPipeResult("<|", Inferred("zero-argument boundary")))
   )
   graph_bind(
     thread_ticket_h,
-    TName("ThreadHandle", []),
+    TName("ThreadHandle", [], place_none),
     Located(span, InferredPipeResult("<|", Inferred("thread schedule ticket")))
   )
   graph_bind(
     persist_ticket_h,
-    TName("PersistHandle", []),
+    TName("PersistHandle", [], place_none),
     Located(span, InferredPipeResult("<|", Inferred("persist schedule ticket")))
   )
   inf_add_row_at(branch, thunk_row)
@@ -9266,16 +9325,16 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
     TAlias(_, _) => true,
     TRefined(_, _) => true,
     TReprPin(_, _) => true,
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TCont(_, _, _, _) | TValue(_) => false,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => false,
   }
   let left_is_wrapper_or_var = match a {
     TVar(_) => true,
     TAlias(_, _) => true,
     TRefined(_, _) => true,
     TReprPin(_, _) => true,
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TCont(_, _, _, _) | TValue(_) => false,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => false,
   }
   if right_is_wrapper && !left_is_wrapper_or_var {
     match b {
@@ -9292,8 +9351,8 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
       // (apply_refinement_constraint via subst_self) and the call boundary
       // (discharge_arg_refinements — R2's third site).
       TRefined(base_b, _) => unify_types(a, base_b, span, reason),
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-      | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TCont(_, _, _, _) | TValue(_) => (),
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => (),
     }
   } else {
     match a {
@@ -9308,7 +9367,7 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
       TByte => expect_same(a, b, span, reason),
       // An address meets only an address: same_ground holds no Int arm
       // for it, so the number an address is never was and is a mismatch.
-      TAddr => expect_same(a, b, span, reason),
+      TAddr(_) => expect_same(a, b, span, reason),
       TVar(ha) => match b {
         TVar(hb) => unify(ha, hb, span, reason),
         // A cell holds a shape (`shape_of`), so a refinement never enters
@@ -9327,8 +9386,9 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
         // onto the lambda handle erased the lambda's own arrow, so the param
         // never met the binder and its field read floored on an open row). A
         // genuinely-free var still binds.
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => {
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => {
           let root = graph_chase_handle(ha)
           match graph_chase(root) {
             GNode(NBound(inner), _) => unify_types(inner, b, span, reason),
@@ -9355,9 +9415,10 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
               // graph_bind is not graph_bind_row and would otherwise carry
               // the row past every gate.
               match b {
-                TFun(_, _, brow) => gate_check_push(root, brow, span),
-                TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-                | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (),
+                TFun(_, _, brow, _) => gate_check_push(root, brow, span),
+                TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+                | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+                | TAlias(_, _) | TValue(_) => (),
               }
               // The same writer's demand half: every demand the cell carries
               // judges or reads the type entering it (demands_push).
@@ -9367,20 +9428,22 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
           }
         },
       },
-      TList(ea) => match b {
-        TList(eb) => unify_types(ea, eb, span, ListElement(reason)),
+      TList(ea, _) => match b {
+        TList(eb, _) => unify_types(ea, eb, span, ListElement(reason)),
         TVar(_) => unify_types(b, a, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TName(_, _) | TRecord(_)
-        | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
-      TTuple(ea) => match b {
-        TTuple(eb) => unify_type_lists(ea, eb, span, reason),
+      TTuple(ea, _) => match b {
+        TTuple(eb, _) => unify_type_lists(ea, eb, span, reason),
         TVar(_) => unify_types(b, a, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TName(_, _) | TRecord(_)
-        | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
-      TFun(pa, ra, ea) => match b {
-        TFun(pb, rb, eb) => {
+      TFun(pa, ra, ea, _) => match b {
+        TFun(pb, rb, eb, _) => {
           // DESIGN Ch 2 Insight 7: parameters ARE tuples. When arities
           // match, pair positionally. When one side has a single-param
           // TTuple(N) and the other has N params, decompose and pair
@@ -9394,10 +9457,11 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
           unify_row(ea, eb, row_kept_by_exit, row_replaced_by_exit, span, reason)
         },
         TVar(_) => unify_types(b, a, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TName(_, _) | TRecord(_)
-        | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
-      TName(na, aa) => match b {
+      TName(na, aa, _) => match b {
         // type_name_eq pins the String proof: a bare `na == nb` on two type
         // names carries no proof through the seed's weak inference and emits
         // POINTER-eq, so a name interned in one pass ("Iterate" at
@@ -9406,7 +9470,7 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
         // then skip unify_type_lists and every effect-instance position stays
         // free (fold's accumulator floored at `acc ++ xs`). The §9 name-compare
         // class; the field_name_eq precedent, one home for the type-name compare.
-        TName(nb, ab) => if type_name_eq(na, nb) {
+        TName(nb, ab, _) => if type_name_eq(na, nb) {
           unify_type_lists(aa, ab, span, reason)
         } else {
           type_mismatch(a, b, span, reason)
@@ -9421,28 +9485,28 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
         // SYNTAX forms; before this arm both falsely mismatched. A CLOSED
         // structural demand still refuses (exact-shape identity is the
         // brand's point).
-        TRecordOpen(fb, vb) => match nominal_record_fields(na) {
+        TRecordOpen(fb, vb, _) => match nominal_record_fields(na) {
           Some(declared) => unify_record_open_against_closed(declared, fb, vb, span, reason),
           None => type_mismatch(a, b, span, reason),
         },
         TVar(_) => unify_types(b, a, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TRecord(_)
-        | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
-      TRecord(fa) => match b {
-        TRecord(fb) => unify_record_fields_closed(fa, fb, span, reason),
-        TRecordOpen(fb, vb) => unify_record_open_against_closed(fa, fb, vb, span, reason),
+      TRecord(fa, _) => match b {
+        TRecord(fb, _) => unify_record_fields_closed(fa, fb, span, reason),
+        TRecordOpen(fb, vb, _) => unify_record_open_against_closed(fa, fb, vb, span, reason),
         TVar(_) => unify_types(b, a, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-        | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
-      TRecordOpen(fa, va) => match b {
-        TRecord(fb) => unify_record_open_against_closed(fb, fa, va, span, reason),
-        TRecordOpen(fb, vb) => unify_two_open_records(fa, va, fb, vb, span, reason),
-        TName(_, _) => unify_types(b, a, span, reason),
+      TRecordOpen(fa, va, _) => match b {
+        TRecord(fb, _) => unify_record_open_against_closed(fb, fa, va, span, reason),
+        TRecordOpen(fb, vb, _) => unify_two_open_records(fa, va, fb, vb, span, reason),
+        TName(_, _, _) => unify_types(b, a, span, reason),
         TVar(_) => unify_types(b, a, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TRefined(_, _)
-        | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
       // Refined types unify by their BASES; no arm here accrues an
       // obligation — unification has no value node, so a raw-pred verify
@@ -9455,12 +9519,12 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
       // never a conjunction pended at the unify.
       TRefined(base_a, _) => match b {
         TRefined(base_b, _) => unify_types(base_a, base_b, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-        | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _)
-        | TValue(_) => unify_types(base_a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => unify_types(base_a, b, span, reason),
       },
-      TCont(ria, saa, da, wa) => match b {
-        TCont(rib, sab, db, wb) => {
+      TCont(ria, saa, da, wa, _) => match b {
+        TCont(rib, sab, db, wb, _) => {
           // The continuation's TYPE carries four facts; unify ALL four. (1)
           // resume input R. (2) answer S. (3) resume cardinality:
           // OneShot/MultiShot are distinct
@@ -9476,31 +9540,33 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
           unify_row(wa, wb, row_kept_by_exit, row_replaced_by_exit, span, reason)
         },
         TVar(_) => unify_types(b, a, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
       // RN.2 — Unification alias preservation
       TAlias(name, inner_a) => match b {
         TVar(_) => unify_types(b, a, span, reason),
         TAlias(_, inner_b) => unify_types(inner_a, inner_b, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => unify_types(inner_a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TValue(_) => unify_types(inner_a, b, span, reason),
       },
       // The pin peels like the alias (RN.2's shape): a var binds the
       // PINNED type (repr_of chases to the pin); anything else meets the base.
       TReprPin(_, base_a) => match b {
         TVar(_) => unify_types(b, a, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-        | TAlias(_, _) | TValue(_) => unify_types(base_a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => unify_types(base_a, b, span, reason),
       },
       TValue(_) => match b {
         TVar(_) => unify_types(b, a, span, reason),
         TAlias(_, inner_b) => unify_types(a, inner_b, span, reason),
         TRefined(base_b, _) => unify_types(a, base_b, span, reason),
         TReprPin(_, base_b) => unify_types(a, base_b, span, reason),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TCont(_, _, _, _) | TValue(_) => type_mismatch(a, b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
     }
   }
@@ -9517,9 +9583,9 @@ fn expect_same(ref a, ref b, span: ValidSpan, reason) = match b {
   // bound inner (binding the binder for a free chain, reporting a genuine
   // mismatch for a bound-to-conflicting-scalar chain the raw bind masked).
   TVar(_) => unify_types(b, a, span, reason),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => if same_ground(a, b) { () } else { type_mismatch(a, b, span, reason) },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => if same_ground(a, b) { () } else { type_mismatch(a, b, span, reason) },
 }
 
 // H6: exhaustive Ty enumeration. Ground scalars match their same-
@@ -9544,43 +9610,45 @@ fn same_ground(ref a, ref b) with Pure = match a {
   TInt => match b {
     TInt => true,
     TByte => true,
-    TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+    TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
   TFloat => match b {
     TFloat => true,
-    TInt | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => false,
+    TInt | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
   TUnit => match b {
     TUnit => true,
-    TInt | TFloat | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => false,
+    TInt | TFloat | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
   TByte => match b {
     TByte => true,
     TInt => true,
-    TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+    TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
-  TAddr => match b {
-    TAddr => true,
-    TInt | TFloat | TUnit | TByte | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => false,
+  TAddr(_) => match b {
+    TAddr(_) => true,
+    TInt | TFloat | TUnit | TByte | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
   },
   // Compound types: same_ground rejects; unify_types handles structurally
   TVar(_) => false,
-  TList(_) => false,
-  TTuple(_) => false,
-  TFun(_, _, _) => false,
-  TName(_, _) => false,
-  TRecord(_) => false,
-  TRecordOpen(_, _) => false,
+  TList(_, _) => false,
+  TTuple(_, _) => false,
+  TFun(_, _, _, _) => false,
+  TName(_, _, _) => false,
+  TRecord(_, _) => false,
+  TRecordOpen(_, _, _) => false,
   TRefined(_, _) => false,
-  TCont(_, _, _, _) => false,
+  TCont(_, _, _, _, _) => false,
   TAlias(_, inner) => same_ground(inner, b),
   // The pin is a gradient INPUT (an annotation, not a type — §4①):
   // identity is the base's; only emission reads the width.
@@ -9589,9 +9657,9 @@ fn same_ground(ref a, ref b) with Pure = match a {
   // nothing grounds may be either, and binds nothing.
   TValue(x) => match b {
     TValue(y) => !eff_arg_scalar_unequal(x, y),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) => false,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) => false,
   },
 }
 
@@ -9618,7 +9686,7 @@ fn unify_type_lists(as_list, bs_list, span: ValidSpan, reason) = if len(as_list)
 // fields bind the open's row variable. Open×open: intersect known
 // fields; bind one variable to the residual relative to the other.
 fn unify_record_fields_closed(fa, fb, span: ValidSpan, reason) = if len(fa) != len(fb) {
-  type_mismatch(TRecord(fa), TRecord(fb), span, reason)
+  type_mismatch(TRecord(fa, place_none), TRecord(fb, place_none), span, reason)
 } else {
   unify_record_fields_loop(fa, fb, 0, len(fa), span, reason)
 }
@@ -9632,7 +9700,7 @@ fn unify_record_fields_loop(fa, fb, i, n, span: ValidSpan, reason) = if i >= n {
         unify_types(ta, tb, span, reason)
         unify_record_fields_loop(fa, fb, i + 1, n, span, reason)
       } else {
-        type_mismatch(TRecord(fa), TRecord(fb), span, reason)
+        type_mismatch(TRecord(fa, place_none), TRecord(fb, place_none), span, reason)
       },
     },
   }
@@ -9673,7 +9741,7 @@ fn unify_record_open_against_closed(closed_fields, open_fields, open_var, span: 
       RowEndClosed => if len(residual) == 0 {
         ()
       } else {
-        type_mismatch(TRecord(closed_fields), TRecord(known), span, reason)
+        type_mismatch(TRecord(closed_fields, place_none), TRecord(known, place_none), span, reason)
       },
     }
   },
@@ -9686,7 +9754,7 @@ fn unify_record_open_subset(needed, available, span: ValidSpan, reason) = if len
     (n, t) => {
       let pos = find_record_field_pos(available, n)
       if pos < 0 {
-        type_mismatch(TRecord(needed), TRecord(available), span, reason)
+        type_mismatch(TRecord(needed, place_none), TRecord(available, place_none), span, reason)
       } else {
         match list_index(available, pos) {
           (_, t2) => {
@@ -9718,7 +9786,7 @@ fn unify_two_open_records(fa, va, fb, vb, span: ValidSpan, reason) = match recor
           RowEndClosed => if len(extra_a) == 0 && len(extra_b) == 0 {
             ()
           } else {
-            type_mismatch(TRecord(ka), TRecord(kb), span, reason)
+            type_mismatch(TRecord(ka, place_none), TRecord(kb, place_none), span, reason)
           },
           RowEndFree(tb) => row_end_closes(tb, extra_a, extra_b, ka, kb, span, reason),
         },
@@ -9737,7 +9805,7 @@ fn unify_two_open_records(fa, va, fb, vb, span: ValidSpan, reason) = match recor
 fn row_end_closes(t, rest, stray, closed, open, span: ValidSpan, reason) = if len(stray) == 0 {
   record_row_write(t, rest, RowClosed, span, reason)
 } else {
-  type_mismatch(TRecord(closed), TRecord(open), span, reason)
+  type_mismatch(TRecord(closed, place_none), TRecord(open, place_none), span, reason)
 }
 
 // Two free rests. The same rest with different known fields is one record
@@ -9755,7 +9823,7 @@ fn rows_meet(ta, extra_b, tb, extra_a, ka, kb, span: ValidSpan, reason) = if ta 
   if len(extra_a) == 0 && len(extra_b) == 0 {
     ()
   } else {
-    type_mismatch(TRecord(ka), TRecord(kb), span, reason)
+    type_mismatch(TRecord(ka, place_none), TRecord(kb, place_none), span, reason)
   }
 } else if len(extra_a) == 0 && len(extra_b) == 0 {
   demands_ride(tb, ta, span)
@@ -9793,7 +9861,11 @@ fn row_learns_past(t, fields, next, span: ValidSpan, reason) = match record_row_
           graph_bind(re, TVar(rn), Located(span, reason))
         }
       },
-      RowEndClosed => if len(fresh) == 0 { () } else { type_mismatch(TRecord(fields), TRecord(known), span, reason) },
+      RowEndClosed => if len(fresh) == 0 {
+        ()
+      } else {
+        type_mismatch(TRecord(fields, place_none), TRecord(known, place_none), span, reason)
+      },
     }
   },
 }
@@ -9978,7 +10050,7 @@ fn index_receiver_shallow(rh) = match graph_chase(rh) {
 fn infer_index_force(rh, ih, handle, span: ValidSpan) = {
   let elem_h = mint(Inferred("subscript element"))
   let exp_r = mint(Inferred("subscript receiver"))
-  graph_bind(exp_r, TList(TVar(elem_h)), Located(span, Inferred("subscript receiver")))
+  graph_bind(exp_r, TList(TVar(elem_h), place_none), Located(span, Inferred("subscript receiver")))
   unify(rh, exp_r, span, Inferred("subscript receiver"))
   graph_bind(handle, TVar(elem_h), Located(span, Inferred("subscript result")))
   // PARTIALITY IS A ROW FACT, one primitive over (TRAP): the read traps
@@ -10385,18 +10457,18 @@ fn shape_whole_roots(t) = match t {
   TFloat => [],
   TUnit => [],
   TByte => [],
-  TAddr => [],
-  TList(e) => shape_whole_roots(e),
-  TTuple(es) => flat_map(shape_whole_roots, es),
-  TFun(ps, r, _) => flat_map(param_whole_roots, ps) ++ shape_whole_roots(r),
-  TName(_, args) => flat_map(shape_whole_roots, args),
-  TRecord(fs) => flat_map(field_whole_roots, fs),
-  TRecordOpen(fs, v) => match record_row_full(fs, v) {
+  TAddr(_) => [],
+  TList(e, _) => shape_whole_roots(e),
+  TTuple(es, _) => flat_map(shape_whole_roots, es),
+  TFun(ps, r, _, _) => flat_map(param_whole_roots, ps) ++ shape_whole_roots(r),
+  TName(_, args, _) => flat_map(shape_whole_roots, args),
+  TRecord(fs, _) => flat_map(field_whole_roots, fs),
+  TRecordOpen(fs, v, _) => match record_row_full(fs, v) {
     (all, end) => flat_map(field_whole_roots, all) ++ row_end_roots(end),
   },
   TRefined(b, _) => shape_whole_roots(b),
   TReprPin(_, b) => shape_whole_roots(b),
-  TCont(i, a, _, _) => shape_whole_roots(i) ++ shape_whole_roots(a),
+  TCont(i, a, _, _, _) => shape_whole_roots(i) ++ shape_whole_roots(a),
   TAlias(_, i) => shape_whole_roots(i),
   TValue(_) => [],
 }
@@ -10418,7 +10490,7 @@ fn shape_outer_roots(t) = match t {
       NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => [],
     },
   },
-  TRecordOpen(fs, v) => match record_row_full(fs, v) {
+  TRecordOpen(fs, v, _) => match record_row_full(fs, v) {
     (_, end) => row_end_roots(end),
   },
   TAlias(_, i) => shape_outer_roots(i),
@@ -10427,14 +10499,14 @@ fn shape_outer_roots(t) = match t {
   TFloat => [],
   TUnit => [],
   TByte => [],
-  TAddr => [],
-  TList(_) => [],
-  TTuple(_) => [],
-  TFun(_, _, _) => [],
-  TName(_, _) => [],
-  TRecord(_) => [],
+  TAddr(_) => [],
+  TList(_, _) => [],
+  TTuple(_, _) => [],
+  TFun(_, _, _, _) => [],
+  TName(_, _, _) => [],
+  TRecord(_, _) => [],
   TReprPin(_, _) => [],
-  TCont(_, _, _, _) => [],
+  TCont(_, _, _, _, _) => [],
   TValue(_) => [],
 }
 
@@ -10803,14 +10875,19 @@ fn rows_copy(base, copy, names, span: ValidSpan, reason) = match record_row_full
 fn row_lacks_refuse(held, t, span: ValidSpan, reason) = {
   let names = show_list(map(field_name, held), { n => "`{n}`" }, ", ")
   let why = Inferred("a row that lacks {names}, since a field in front of it holds the name")
-  type_mismatch(TRecord(held), mk_record_open([], t), span, Unified(reason, why))
+  type_mismatch(
+    TRecord(held, place_none),
+    mk_record_open([], t, place_none),
+    span,
+    Unified(reason, why)
+  )
 }
 
 // One side learns fields the other holds, written at its free end with a
 // fresh rest behind them; a closed end holds no more, so the two disagree.
 fn row_learns(end, fields, have, span: ValidSpan, reason) = match end {
   RowEndFree(t) => record_row_write(t, fields, RowContinues(graph_fresh_row(Located(span, reason))), span, reason),
-  RowEndClosed => type_mismatch(TRecord(fields), TRecord(have), span, reason),
+  RowEndClosed => type_mismatch(TRecord(fields, place_none), TRecord(have, place_none), span, reason),
 }
 
 // The two rows agree on every name either knows, so only what lies past them
@@ -11195,9 +11272,10 @@ fn ages_close_scope(decl, scope, body_h, param_handles, beyond) = match scope {
 // nested fn it returns, a lambda, a call of a maker — read at the close, once,
 // so a call of the function reads what it is handed back off the claim.
 fn returned_fns(body_h) = match chase_ty(TVar(body_h)) {
-  TFun(_, _, _) => fn_leaves(body_h),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => no_positions,
+  TFun(_, _, _, _) => fn_leaves(body_h),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => no_positions,
 }
 
 // The arms' claim, published where they end, read by each install as a call
@@ -11559,14 +11637,14 @@ fn seq_face_of_decl(decl) = if at_module_level(decl) {
 }
 
 fn is_face_list_of_element(t) = match t {
-  TList(e) => is_face_element(e),
+  TList(e, _) => is_face_element(e),
   TInt | TFloat => false,
   TUnit | TByte => false,
-  TAddr | TTuple(_) => false,
-  TFun(_, _, _) | TVar(_) => false,
-  TName(_, _) | TRecord(_) => false,
-  TRecordOpen(_, _) | TRefined(_, _) => false,
-  TReprPin(_, _) | TCont(_, _, _, _) => false,
+  TAddr(_) | TTuple(_, _) => false,
+  TFun(_, _, _, _) | TVar(_) => false,
+  TName(_, _, _) | TRecord(_, _) => false,
+  TRecordOpen(_, _, _) | TRefined(_, _) => false,
+  TReprPin(_, _) | TCont(_, _, _, _, _) => false,
   TAlias(_, _) | TValue(_) => false,
 }
 
@@ -11574,12 +11652,12 @@ fn is_face_string(t) = match t {
   TAlias(name, _) => name == "String",
   TInt | TFloat => false,
   TUnit | TByte => false,
-  TAddr | TList(_) => false,
-  TTuple(_) | TFun(_, _, _) => false,
-  TVar(_) | TName(_, _) => false,
-  TRecord(_) | TRecordOpen(_, _) => false,
+  TAddr(_) | TList(_, _) => false,
+  TTuple(_, _) | TFun(_, _, _, _) => false,
+  TVar(_) | TName(_, _, _) => false,
+  TRecord(_, _) | TRecordOpen(_, _, _) => false,
   TRefined(_, _) | TReprPin(_, _) => false,
-  TCont(_, _, _, _) | TValue(_) => false,
+  TCont(_, _, _, _, _) | TValue(_) => false,
 }
 
 fn face_slots_split(entries, ws: [Int], ps: [Int]) = match entries {
@@ -12945,11 +13023,11 @@ fn ty_may_hold_memory(ty) = match ty {
   TUnit | TByte => false,
   TAlias(_, inner) | TRefined(inner, _) => ty_may_hold_memory(inner),
   TReprPin(_, inner) => ty_may_hold_memory(inner),
-  TName(n, _) => n != "Bool",
-  TAddr | TList(_) => true,
-  TTuple(_) | TFun(_, _, _) => true,
-  TVar(_) | TRecord(_) => true,
-  TRecordOpen(_, _) | TCont(_, _, _, _) => true,
+  TName(n, _, _) => n != "Bool",
+  TAddr(_) | TList(_, _) => true,
+  TTuple(_, _) | TFun(_, _, _, _) => true,
+  TVar(_) | TRecord(_, _) => true,
+  TRecordOpen(_, _, _) | TCont(_, _, _, _, _) => true,
   TValue(_) => true,
 }
 
@@ -15054,24 +15132,24 @@ fn infer_binop(handle, op, lh, rh, span: ValidSpan) = {
       fold_spill_charge(handle, lh, span)
       graph_bind(
         handle,
-        TName("Bool", []),
+        TName("Bool", [], place_none),
         Located(span, OpConstraint(lbl, Inferred("comparison"), Declared("bool")))
       )
     },
     BKBool => {
       graph_bind(
         lh,
-        TName("Bool", []),
+        TName("Bool", [], place_none),
         Located(span, OpConstraint(lbl, Inferred("left"), Declared("bool")))
       )
       graph_bind(
         rh,
-        TName("Bool", []),
+        TName("Bool", [], place_none),
         Located(span, OpConstraint(lbl, Inferred("right"), Declared("bool")))
       )
       graph_bind(
         handle,
-        TName("Bool", []),
+        TName("Bool", [], place_none),
         Located(span, OpConstraint(lbl, Inferred("result"), Declared("bool")))
       )
     },
@@ -15141,9 +15219,10 @@ fn rest_cuts(at, charged) = match env_resolve_linked(list_rest_callee()) {
 // A declaration's published row, charged where a construct's cost lands.
 fn charge_published(charged, d) = match graph_published(d) {
   Some((scheme, _, _)) => match instantiate(scheme) {
-    TFun(_, _, row) => inf_add_row_at(charged, row),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (),
+    TFun(_, _, row, _) => inf_add_row_at(charged, row),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (),
   },
   None => (),
 }
@@ -15166,12 +15245,12 @@ fn infer_unaryop(handle, op, ih, span: ValidSpan) = match op {
   UNot => {
     graph_bind(
       ih,
-      TName("Bool", []),
+      TName("Bool", [], place_none),
       Located(span, OpConstraint("Not", Inferred("not"), Declared("bool")))
     )
     graph_bind(
       handle,
-      TName("Bool", []),
+      TName("Bool", [], place_none),
       Located(span, OpConstraint("Not", Inferred("result"), Declared("bool")))
     )
   },
@@ -15232,7 +15311,7 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
       LVInt(_) => TInt,
       LVFloat(_) => TFloat,
       LVString(_) => ty_string,
-      LVBool(_) => TName("Bool", []),
+      LVBool(_) => TName("Bool", [], place_none),
     }
     constrain_scrutinee(pat, handle, ty, span, Inferred("literal pattern"))
   },
@@ -15270,19 +15349,23 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
         (scheme, reason, kind) => {
           let ty = match kind {
             RecordSchemeKind(declared_fields) => match judgment_pair(scheme) {
-              (q, body) => instantiate(Frozen(q, TFun(build_ctor_params([TRecord(declared_fields)], 0), body, mk_ef_pure()))),
+              (q, body) => instantiate(Frozen(
+                q,
+                TFun(build_ctor_params([TRecord(declared_fields, place_none)], 0), body, mk_ef_pure(), place_none)
+              )),
             },
             FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
             | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
             | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => instantiate(scheme),
           }
           match ty {
-            TFun(params, ret_ty, _row) => {
+            TFun(params, ret_ty, _row, _) => {
               constrain_scrutinee(pat, handle, ret_ty, span, VarLookup(name, reason))
               bind_pcon_subpats(params, sub_pats, handle, span, reason, name)
             },
-            TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-            | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => constrain_scrutinee(pat, handle, ty, span, VarLookup(name, reason)),
+            TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+            | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+            | TAlias(_, _) | TValue(_) => constrain_scrutinee(pat, handle, ty, span, VarLookup(name, reason)),
           }
         },
       },
@@ -15302,7 +15385,7 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
     // so the row lacks them, or the rest could learn one and the record
     // hold it twice.
     if rest_names_a_binder(rest) { row_lacks_install(row_h, map(field_name, field_specs)) }
-    let pat_ty = mk_record_open(field_specs, row_h)
+    let pat_ty = mk_record_open(field_specs, row_h, place_none)
     constrain_scrutinee(pat, handle, pat_ty, span, Inferred("record pattern"))
     // The pattern places each field by the receiver's whole field set.
     shape_demand(handle, OuterShape)
@@ -15315,7 +15398,7 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
       Some(r) => {
         infer_pat_part(
           r,
-          mk_record_open([], row_h),
+          mk_record_open([], row_h, place_none),
           part_of(handle, PartRest),
           Inferred("record pattern rest"),
           span
@@ -15408,7 +15491,7 @@ fn expr_may_bound(b) = if len(graph_claims_of(b)) > 0 {
 }
 
 fn callee_may_bound(callee) = is_length_callee(callee) || match graph_chase(callee) {
-  GNode(NBound(TFun(_, ret, _)), _) => ty_carries_refinement(ret) || callee_is_word_prim(callee),
+  GNode(NBound(TFun(_, ret, _, _)), _) => ty_carries_refinement(ret) || callee_is_word_prim(callee),
   GNode(_, _) => true,
 }
 
@@ -15480,14 +15563,14 @@ fn ty_is_int(t) = match t {
   TFloat => false,
   TUnit => false,
   TByte => false,
-  TAddr => false,
-  TList(_) => false,
-  TTuple(_) => false,
-  TFun(_, _, _) => false,
-  TName(_, _) => false,
-  TRecord(_) => false,
-  TRecordOpen(_, _) => false,
-  TCont(_, _, _, _) => false,
+  TAddr(_) => false,
+  TList(_, _) => false,
+  TTuple(_, _) => false,
+  TFun(_, _, _, _) => false,
+  TName(_, _, _) => false,
+  TRecord(_, _) => false,
+  TRecordOpen(_, _, _) => false,
+  TCont(_, _, _, _, _) => false,
   TValue(_) => false,
 }
 
@@ -15601,7 +15684,13 @@ fn infer_pat_tuple(pat, pats, parent_handle, span: ValidSpan) = {
   // The scrutinee's proven element types flow into the bound vars, and
   // an arity mismatch is a unification failure at this edge — the exact
   // constraint the sibling infer_pat_list draws for lists.
-  constrain_scrutinee(pat, parent_handle, TTuple(elem_tys), span, Inferred("tuple pattern"))
+  constrain_scrutinee(
+    pat,
+    parent_handle,
+    TTuple(elem_tys, place_none),
+    span,
+    Inferred("tuple pattern")
+  )
   note_pats_bounds(pats)
 }
 
@@ -15620,7 +15709,7 @@ fn infer_pat_list(pat, pats, rest, parent_handle, span: ValidSpan) = {
     ),
     pats
   )
-  let list_ty = TList(elem_ty)
+  let list_ty = TList(elem_ty, place_none)
   constrain_scrutinee(pat, parent_handle, list_ty, span, Inferred("list pattern"))
   note_pats_bounds(pats)
   match rest {
@@ -16017,7 +16106,7 @@ fn pat_is_catch_all(pat) = match pat_of(pat) {
 // a refinement or a pin; empty for every other shape and for a nominal
 // record, which registers none.
 fn sum_roster(ty) = match ty {
-  TName(name, _) => variant_named_specs_at(TName(name, [])),
+  TName(name, _, pl) => variant_named_specs_at(TName(name, [], pl)),
   TAlias(_, base) => sum_roster(base),
   TRefined(base, _) => sum_roster(base),
   TReprPin(_, base) => sum_roster(base),
@@ -16025,14 +16114,14 @@ fn sum_roster(ty) = match ty {
   TFloat => [],
   TUnit => [],
   TByte => [],
-  TAddr => [],
-  TList(_) => [],
-  TTuple(_) => [],
-  TFun(_, _, _) => [],
+  TAddr(_) => [],
+  TList(_, _) => [],
+  TTuple(_, _) => [],
+  TFun(_, _, _, _) => [],
   TVar(_) => [],
-  TRecord(_) => [],
-  TRecordOpen(_, _) => [],
-  TCont(_, _, _, _) => [],
+  TRecord(_, _) => [],
+  TRecordOpen(_, _, _) => [],
+  TCont(_, _, _, _, _) => [],
   TValue(_) => [],
 }
 
@@ -16132,7 +16221,7 @@ fn infer_one_handler_arm(arm: {args: [Node], body: Node, op: Node}, result_h, in
       graph_ref_link(arm.op, d)
       match graph_published(d) {
         Some((scheme, _, _)) => match instantiate(scheme) {
-          TFun(params, ret_ty, op_row) => {
+          TFun(params, ret_ty, op_row, _) => {
             // The op's instantiated payload (Iterate(a) ⇒ a) IS this
             // handler's P, so the arm param binds the var `~>` unifies with
             // the body's performed E. Payload flows performer→handler
@@ -16143,8 +16232,9 @@ fn infer_one_handler_arm(arm: {args: [Node], body: Node, op: Node}, result_h, in
           },
           // An op registered without param structure IS its result type.
           other @ (
-            TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-            | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
+            TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+            | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+            | TAlias(_, _) | TValue(_)
           ) => other,
         },
         None => undeclared_arm_op(op_name, arm_span),
@@ -16165,7 +16255,7 @@ fn infer_one_handler_arm(arm: {args: [Node], body: Node, op: Node}, result_h, in
   let continuation_disc = op_disc_with(arm_disc_of(arm_grade(arm)), graph_ref_decl(arm.op))
   graph_bind(
     continuation_h,
-    TCont(op_ret_ty, TVar(result_h), continuation_disc, mk_ef_open([], world_h)),
+    TCont(op_ret_ty, TVar(result_h), continuation_disc, mk_ef_open([], world_h), place_none),
     Located(arm_span, Inferred("handler arm continuation R -> S"))
   )
   inf_enter_arm(continuation_h, op_ret_ty)
@@ -16196,7 +16286,7 @@ fn never_resume_check(hname: String, arm: {args: [Node], body: Node, op: Node}) 
 fn op_never_returns(od) = match published_at(od) {
   Some(entry) => match entry {
     (scheme, _, EffectOpScheme(_, _, _)) => match judgment_pair(scheme) {
-      (qs, TFun(params, TVar(r), row)) => any({ q => q == r }, qs) && !any({ v => v == r }, free_in_params(params) ++ free_in_row(row)),
+      (qs, TFun(params, TVar(r), row, _)) => any({ q => q == r }, qs) && !any({ v => v == r }, free_in_params(params) ++ free_in_row(row)),
       _ => false,
     },
     _ => false,
@@ -16280,7 +16370,7 @@ fn op_instance_ty(row) = match row {
 fn op_instance_in_names(names) = {
   let insts = flatten(map(
     {
-      EParameterized(nm, args) => [TName(intern_name_of(nm), eparam_arg_tys(args))],
+      EParameterized(nm, args) => [TName(intern_name_of(nm), eparam_arg_tys(args), place_none)],
       ENamed(_) => [],
       EPure => [],
     },
@@ -16318,13 +16408,14 @@ fn effect_instance_args(ename) = {
 // declaration's entry under the op's name — the compiler's own invariant
 // broken, refused where it is read.
 fn op_scheme_args(sch) = match judgment_ty(sch) {
-  TFun(_, _, row) => match op_instance_ty(row) {
-    Some(TName(_, args)) => args,
+  TFun(_, _, row, _) => match op_instance_ty(row) {
+    Some(TName(_, args, _)) => args,
     None | Some(_) => [],
   },
   other @ (
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_)
   ) => {
     report(EInternalInvariant("an op's scheme is `{show_type(other)}`, no function", span_zero()))
     []
@@ -16397,7 +16488,7 @@ fn generalize_signature(handle) = {
         // ran). Only ROW-sort cells reachable solely through the top row
         // stay unquantified-and-shared.
         match body_ty {
-          TFun(dps, ret, frow) => (
+          TFun(dps, ret, frow, _) => (
             unique(free_in_params(dps) ++ free_in_ty(ret) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(frow))),
             body_ty
           ),
@@ -16408,7 +16499,7 @@ fn generalize_signature(handle) = {
           // split at the TIME altitude. H6: exhaustive Ty arms below —
           // the former wildcard quantified a continuation's world rows
           // and silently absorbed every future variant.
-          TCont(input, answer, _, world) => (
+          TCont(input, answer, _, world, _) => (
             unique(free_in_ty(input) ++ free_in_ty(answer) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(world))),
             body_ty
           ),
@@ -16416,13 +16507,13 @@ fn generalize_signature(handle) = {
           TFloat => ([], body_ty),
           TUnit => ([], body_ty),
           TByte => ([], body_ty),
-          TAddr => ([], body_ty),
+          TAddr(_) => ([], body_ty),
           TVar(v) => ([v], body_ty),
-          TList(_) => (free_in_ty(body_ty), body_ty),
-          TTuple(_) => (free_in_ty(body_ty), body_ty),
-          TName(_, _) => (free_in_ty(body_ty), body_ty),
-          TRecord(_) => (free_in_ty(body_ty), body_ty),
-          TRecordOpen(_, _) => (free_in_ty(body_ty), body_ty),
+          TList(_, _) => (free_in_ty(body_ty), body_ty),
+          TTuple(_, _) => (free_in_ty(body_ty), body_ty),
+          TName(_, _, _) => (free_in_ty(body_ty), body_ty),
+          TRecord(_, _) => (free_in_ty(body_ty), body_ty),
+          TRecordOpen(_, _, _) => (free_in_ty(body_ty), body_ty),
           TRefined(_, _) => (free_in_ty(body_ty), body_ty),
           TAlias(_, _) => (free_in_ty(body_ty), body_ty),
           TReprPin(_, _) => (free_in_ty(body_ty), body_ty),
@@ -16476,9 +16567,10 @@ fn generalize_pair(handle) = match generalize_signature(handle) {
 }
 
 fn row_carried_by(ty, r) = match ty {
-  TFun(_, _, frow) => free_in_row(frow) |> any({ h => graph_chase_handle(h) == r }),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  TFun(_, _, frow, _) => free_in_row(frow) |> any({ h => graph_chase_handle(h) == r }),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => false,
 }
 
 // The free rows the spills the cells carry wait in, each once.
@@ -16564,20 +16656,20 @@ fn chase_deep(ty) = chase_deep_at(ty, 0)
 
 fn chase_probe_tag(ty) = match ty {
   TVar(h) => "TVar({int_to_str(h)})",
-  TFun(ps, _, _) => "TFun/{int_to_str(len(ps))}",
-  TList(_) => "TList",
-  TTuple(_) => "TTuple",
-  TName(n, _) => "TName({n})",
-  TRecord(_) => "TRecord",
-  TRecordOpen(_, _) => "TRecordOpen",
+  TFun(ps, _, _, _) => "TFun/{int_to_str(len(ps))}",
+  TList(_, _) => "TList",
+  TTuple(_, _) => "TTuple",
+  TName(n, _, _) => "TName({n})",
+  TRecord(_, _) => "TRecord",
+  TRecordOpen(_, _, _) => "TRecordOpen",
   TRefined(_, _) => "TRefined",
-  TCont(_, _, _, _) => "TCont",
+  TCont(_, _, _, _, _) => "TCont",
   TAlias(n, _) => "TAlias({n})",
   TInt => "TInt",
   TFloat => "TFloat",
   TUnit => "TUnit",
   TByte => "TByte",
-  TAddr => "TAddr",
+  TAddr(_) => "TAddr",
   TReprPin(_, _) => "TReprPin",
   TValue(_) => "TValue",
 }
@@ -16610,7 +16702,7 @@ fn chase_changes(ty, d) = if d > 200 {
     TFloat => false,
     TUnit => false,
     TByte => false,
-    TAddr => false,
+    TAddr(_) => false,
     TValue(_) => false,
     TVar(h) => match graph_chase(h) {
       GNode(kind, _) => match kind {
@@ -16622,14 +16714,14 @@ fn chase_changes(ty, d) = if d > 200 {
         NErrorHole(_) => false,
       },
     },
-    TList(elem) => chase_changes(elem, d + 1),
-    TTuple(elems) => chase_list_changes(elems, d + 1, 0, len(elems)),
-    TFun(params, ret, eff) => chase_params_changes(params, d + 1, 0, len(params)) || chase_changes(ret, d + 1) || chase_row_changes(eff, d + 1),
-    TName(_, args) => chase_list_changes(args, d + 1, 0, len(args)),
-    TRecord(fields) => chase_fields_changes(fields, d + 1, 0, len(fields)),
-    TRecordOpen(fields, v) => chase_fields_changes(fields, d + 1, 0, len(fields)) || record_rest_moves(v),
+    TList(elem, _) => chase_changes(elem, d + 1),
+    TTuple(elems, _) => chase_list_changes(elems, d + 1, 0, len(elems)),
+    TFun(params, ret, eff, _) => chase_params_changes(params, d + 1, 0, len(params)) || chase_changes(ret, d + 1) || chase_row_changes(eff, d + 1),
+    TName(_, args, _) => chase_list_changes(args, d + 1, 0, len(args)),
+    TRecord(fields, _) => chase_fields_changes(fields, d + 1, 0, len(fields)),
+    TRecordOpen(fields, v, _) => chase_fields_changes(fields, d + 1, 0, len(fields)) || record_rest_moves(v),
     TRefined(base, _) => chase_changes(base, d + 1),
-    TCont(input, answer, _, world) => chase_changes(input, d + 1) || chase_changes(answer, d + 1) || chase_row_changes(world, d + 1),
+    TCont(input, answer, _, world, _) => chase_changes(input, d + 1) || chase_changes(answer, d + 1) || chase_row_changes(world, d + 1),
     TAlias(_, inner) => chase_changes(inner, d + 1),
     TReprPin(_, base) => chase_changes(base, d + 1),
   }
@@ -16664,8 +16756,8 @@ fn chase_fields_changes(fields, d, i, n) = if i >= n {
 // record_row_full walks.
 fn record_rest_moves(v) = match graph_chase(v) {
   GNode(NRecordRowBound(_, _), _) => true,
-  GNode(NBound(TRecordOpen(_, _)), _) => true,
-  GNode(NBound(TRecord(_)), _) => true,
+  GNode(NBound(TRecordOpen(_, _, _)), _) => true,
+  GNode(NBound(TRecord(_, _)), _) => true,
   GNode(_, _) => graph_chase_handle(v) != v,
 }
 
@@ -16745,7 +16837,7 @@ fn chase_deep_build(ty, d) = if d > 200 {
     TFloat => ty,
     TUnit => ty,
     TByte => ty,
-    TAddr => ty,
+    TAddr(_) => ty,
     TValue(_) => ty,
     TVar(h) => match graph_chase(h) {
       GNode(kind, _) => match kind {
@@ -16768,8 +16860,8 @@ fn chase_deep_build(ty, d) = if d > 200 {
         NErrorHole(_) => ty,
       },
     },
-    TList(elem) => TList(chase_deep_at(elem, d + 1)),
-    TTuple(elems) => TTuple(map_chase_ty(elems, d + 1)),
+    TList(elem, pl) => TList(chase_deep_at(elem, d + 1), pl),
+    TTuple(elems, pl) => TTuple(map_chase_ty(elems, d + 1), pl),
     // The ROW canonicalizes with the type: an EParameterized instance's
     // EAType vars are the row's substitutable payload (free_in_row and
     // subst_row both descend them), so a snapshot that skipped the row kept
@@ -16778,9 +16870,9 @@ fn chase_deep_build(ty, d) = if d > 200 {
     // through iterate's published instance). The three vars-of-a-type walks
     // must agree over rows (the occurs-law trio); the snapshot now feeds all
     // three the same canonical form.
-    TFun(params, ret, eff) => TFun(chase_params(params, d + 1), chase_deep_at(ret, d + 1), chase_row_deep(eff, d + 1)),
-    TName(name, args) => TName(name, map_chase_ty(args, d + 1)),
-    TRecord(fields) => TRecord(chase_fields(fields, d + 1)),
+    TFun(params, ret, eff, pl) => TFun(chase_params(params, d + 1), chase_deep_at(ret, d + 1), chase_row_deep(eff, d + 1), pl),
+    TName(name, args, pl) => TName(name, map_chase_ty(args, d + 1), pl),
+    TRecord(fields, pl) => TRecord(chase_fields(fields, d + 1), pl),
     // The row is read to its END, as `free_in_record_row` and
     // `subst_row_walk` read it: every link's fields chased, the rest the free
     // root or the proven close. A snapshot that kept the head's fields over an
@@ -16789,14 +16881,20 @@ fn chase_deep_build(ty, d) = if d > 200 {
     // without their binding: a record parameter crossing a call kept the first
     // field it read and lost the rest, and a field of the wrong arity was
     // never refused (tests/micros/mn-record-chain-crosses-call.mn).
-    TRecordOpen(fields, v) => match record_row_full(fields, v) {
+    TRecordOpen(fields, v, pl) => match record_row_full(fields, v) {
       (all, end) => match end {
-        RowEndFree(t) => mk_record_open(chase_fields(all, d + 1), t),
-        RowEndClosed => TRecord(field_canonicalize(chase_fields(all, d + 1))),
+        RowEndFree(t) => mk_record_open(chase_fields(all, d + 1), t, pl),
+        RowEndClosed => TRecord(field_canonicalize(chase_fields(all, d + 1)), pl),
       },
     },
     TRefined(base, pred) => TRefined(chase_deep_at(base, d + 1), pred),
-    TCont(input, answer, disc, world) => TCont(chase_deep_at(input, d + 1), chase_deep_at(answer, d + 1), disc, chase_row_deep(world, d + 1)),
+    TCont(input, answer, disc, world, pl) => TCont(
+      chase_deep_at(input, d + 1),
+      chase_deep_at(answer, d + 1),
+      disc,
+      chase_row_deep(world, d + 1),
+      pl
+    ),
     TAlias(name, inner) => TAlias(name, chase_deep_at(inner, d + 1)),
     TReprPin(r, base) => TReprPin(r, chase_deep_at(base, d + 1)),
   }
@@ -16879,9 +16977,9 @@ fn chase_eff_arg(a, d) = match a {
 fn value_of_instance(t, a) = match t {
   TValue(x) => x,
   TVar(h) => EAVar(h),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) => a,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) => a,
 }
 
 fn map_chase_ty(tys, d) = map((t) => chase_deep_at(t, d), tys)
@@ -16899,17 +16997,17 @@ fn free_in_ty(ty) = match ty {
   TFloat => [],
   TUnit => [],
   TByte => [],
-  TAddr => [],
+  TAddr(_) => [],
   TValue(_) => [],
   TVar(id) => [id],
-  TList(elem) => free_in_ty(elem),
-  TTuple(elems) => free_in_list(elems),
-  TFun(params, ret, eff) => free_in_params(params) ++ free_in_ty(ret) ++ free_in_row(eff),
-  TName(_, args) => free_in_list(args),
-  TRecord(fields) => free_in_fields(fields),
-  TRecordOpen(fields, v) => free_in_record_row(v) ++ free_in_fields(fields),
+  TList(elem, _) => free_in_ty(elem),
+  TTuple(elems, _) => free_in_list(elems),
+  TFun(params, ret, eff, _) => free_in_params(params) ++ free_in_ty(ret) ++ free_in_row(eff),
+  TName(_, args, _) => free_in_list(args),
+  TRecord(fields, _) => free_in_fields(fields),
+  TRecordOpen(fields, v, _) => free_in_record_row(v) ++ free_in_fields(fields),
   TRefined(base, _) => free_in_ty(base),
-  TCont(input, answer, _, world) => free_in_ty(input) ++ free_in_ty(answer) ++ free_in_row(world),
+  TCont(input, answer, _, world, _) => free_in_ty(input) ++ free_in_ty(answer) ++ free_in_row(world),
   TAlias(_, inner) => free_in_ty(inner),
   TReprPin(_, base) => free_in_ty(base),
 }
@@ -17152,7 +17250,7 @@ fn subst_changes(ty, mapping) = match ty {
   TFloat => false,
   TUnit => false,
   TByte => false,
-  TAddr => false,
+  TAddr(_) => false,
   TValue(_) => false,
   // THE CHECK CHASES, SO THE BUILD CAN SHARE. This answered TRUE for every
   // bound var — "an NBound var inlines its binding (always differs)" — and
@@ -17180,17 +17278,17 @@ fn subst_changes(ty, mapping) = match ty {
       GNode(_, _) => false,
     }
   },
-  TList(elem) => subst_changes(elem, mapping),
-  TTuple(elems) => subst_list_changes(elems, mapping, 0, len(elems)),
-  TFun(params, ret, eff) => subst_params_changes(params, mapping, 0, len(params)) || subst_changes(ret, mapping) || subst_row_changes(eff, mapping),
-  TName(_, args) => subst_list_changes(args, mapping, 0, len(args)),
-  TRecord(fields) => subst_fields_changes(fields, mapping, 0, len(fields)),
+  TList(elem, _) => subst_changes(elem, mapping),
+  TTuple(elems, _) => subst_list_changes(elems, mapping, 0, len(elems)),
+  TFun(params, ret, eff, _) => subst_params_changes(params, mapping, 0, len(params)) || subst_changes(ret, mapping) || subst_row_changes(eff, mapping),
+  TName(_, args, _) => subst_list_changes(args, mapping, 0, len(args)),
+  TRecord(fields, _) => subst_fields_changes(fields, mapping, 0, len(fields)),
   // Mapping-first, matching the build: a quantified rest freshens even
   // when since-bound, so any hit IS a change — at the head or at any link
   // of the chain the build walks.
-  TRecordOpen(fields, v) => subst_fields_changes(fields, mapping, 0, len(fields)) || subst_row_chain_changes(v, mapping),
+  TRecordOpen(fields, v, _) => subst_fields_changes(fields, mapping, 0, len(fields)) || subst_row_chain_changes(v, mapping),
   TRefined(base, _) => subst_changes(base, mapping),
-  TCont(input, answer, _, world) => subst_changes(input, mapping) || subst_changes(answer, mapping) || subst_row_changes(world, mapping),
+  TCont(input, answer, _, world, _) => subst_changes(input, mapping) || subst_changes(answer, mapping) || subst_row_changes(world, mapping),
   TAlias(_, inner) => subst_changes(inner, mapping),
   TReprPin(_, base) => subst_changes(base, mapping),
 }
@@ -17287,7 +17385,7 @@ fn subst_ty_build(ty, mapping) = match ty {
   TFloat => ty,
   TUnit => ty,
   TByte => ty,
-  TAddr => ty,
+  TAddr(_) => ty,
   TValue(_) => ty,
   TVar(id) => {
     // THE FROZEN READ — the mapping decides BEFORE any live chase. A var in
@@ -17310,11 +17408,11 @@ fn subst_ty_build(ty, mapping) = match ty {
       }
     }
   },
-  TList(elem) => TList(subst_ty(elem, mapping)),
-  TTuple(elems) => TTuple(subst_list(elems, mapping)),
-  TFun(params, ret, eff) => TFun(subst_params(params, mapping), subst_ty(ret, mapping), subst_row(eff, mapping)),
-  TName(name, args) => TName(name, subst_list(args, mapping)),
-  TRecord(fields) => TRecord(subst_fields(fields, mapping)),
+  TList(elem, pl) => TList(subst_ty(elem, mapping), pl),
+  TTuple(elems, pl) => TTuple(subst_list(elems, mapping), pl),
+  TFun(params, ret, eff, pl) => TFun(subst_params(params, mapping), subst_ty(ret, mapping), subst_row(eff, mapping), pl),
+  TName(name, args, pl) => TName(name, subst_list(args, mapping), pl),
+  TRecord(fields, pl) => TRecord(subst_fields(fields, mapping), pl),
   // Freshen the rest, mirroring subst_row's edge walk: free_in_ty collects
   // the row's free rest, so generalize quantifies it and instantiate MUST
   // freshen it. The row is a CHAIN, and the instance is built from all of
@@ -17324,19 +17422,20 @@ fn subst_ty_build(ty, mapping) = match ty {
   // caller's offsets (tests/micros/mn-row-two-fields-two-shapes.mn). The
   // instance is the chain flattened, each field substituted, the rest a
   // fresh variable of this use or the proven end.
-  TRecordOpen(fields, v) => match subst_row_walk(fields, v, mapping) {
+  TRecordOpen(fields, v, pl) => match subst_row_walk(fields, v, mapping) {
     (all, end) => match end {
-      RowEndFree(t) => mk_record_open(subst_fields(all, mapping), t),
-      RowEndClosed => TRecord(field_canonicalize(subst_fields(all, mapping))),
+      RowEndFree(t) => mk_record_open(subst_fields(all, mapping), t, pl),
+      RowEndClosed => TRecord(field_canonicalize(subst_fields(all, mapping)), pl),
     },
   },
   TRefined(base, pred) => TRefined(subst_ty(base, mapping), pred),
-  TCont(input, answer, disc, world) => TCont(
+  TCont(input, answer, disc, world, pl) => TCont(
     subst_ty(input, mapping),
     subst_ty(answer, mapping),
     disc,
     // world is a row: freshen its row-var like TFun's eff (free_in/subst symmetry)
-    subst_row(world, mapping)
+    subst_row(world, mapping),
+    pl
   ),
   TAlias(name, inner) => TAlias(name, subst_ty(inner, mapping)),
   TReprPin(r, base) => TReprPin(r, subst_ty(base, mapping)),
@@ -17365,10 +17464,10 @@ fn subst_row_walk(fields, v, mapping) = {
         NRecordRowBound(residual, RowClosed) => (fields ++ residual, RowEndClosed),
         NRecordRowBound(residual, RowContinues(next)) => subst_row_walk(fields ++ residual, next, mapping),
         NBound(t) => match t {
-          TRecordOpen(more, next) => subst_row_walk(fields ++ more, next, mapping),
-          TRecord(more) => (fields ++ more, RowEndClosed),
-          TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-          | TName(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (fields, RowEndFree(r)),
+          TRecordOpen(more, next, _) => subst_row_walk(fields ++ more, next, mapping),
+          TRecord(more, _) => (fields ++ more, RowEndClosed),
+          TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+          | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (fields, RowEndFree(r)),
         },
         NFree(_) => (fields, RowEndFree(r)),
         NRowFree(_) => (fields, RowEndFree(r)),
@@ -17392,10 +17491,10 @@ fn subst_row_chain_changes(v, mapping) = {
         NRecordRowBound(residual, RowClosed) => subst_fields_changes(residual, mapping, 0, len(residual)),
         NRecordRowBound(residual, RowContinues(next)) => subst_fields_changes(residual, mapping, 0, len(residual)) || subst_row_chain_changes(next, mapping),
         NBound(t) => match t {
-          TRecordOpen(more, next) => subst_fields_changes(more, mapping, 0, len(more)) || subst_row_chain_changes(next, mapping),
-          TRecord(more) => subst_fields_changes(more, mapping, 0, len(more)),
-          TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-          | TName(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+          TRecordOpen(more, next, _) => subst_fields_changes(more, mapping, 0, len(more)) || subst_row_chain_changes(next, mapping),
+          TRecord(more, _) => subst_fields_changes(more, mapping, 0, len(more)),
+          TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+          | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
         },
         NFree(_) => false,
         NRowFree(_) => false,
@@ -17691,7 +17790,7 @@ fn with_guards(tparams, guards) =
 // recursive call judged against it charged the very cells filled below. A
 // declaration nobody registered (a nested fn) mints its own.
 fn judged_guards(handle, params, owner: String) = match graph_chase(handle) {
-  GNode(NBound(TFun(pps, _, _)), _) => if len(pps) == len(params) {
+  GNode(NBound(TFun(pps, _, _, _)), _) => if len(pps) == len(params) {
     pps |> map(guard_cell_of(owner, ??))
   } else {
     guard_cells(params, owner)
@@ -17784,9 +17883,9 @@ fn published_ret(pinned_ret, decl, body_h, ret_h) = match pinned_ret {
     Some(c) => c,
     None => published_fn_ret(pinned_ret, body_h),
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => pinned_ret,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => pinned_ret,
 }
 
 // A declaration or a lambda returning functions publishes, at every position
@@ -17843,11 +17942,11 @@ fn source_fn_type(src) = match source_learning(src) {
 }
 
 fn fn_type_of(t) = match t {
-  TFun(ps, r, row) => Some(TFun(ps, r, row)),
+  TFun(ps, r, row, pl) => Some(TFun(ps, r, row, pl)),
   TAlias(_, inner) => fn_type_of(inner),
   TRefined(base, _) => fn_type_of(base),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => None,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TValue(_) => None,
 }
 
 // A call through this declaration's own guard while its body was judged —
@@ -17914,7 +18013,7 @@ fn settle_unit_guards(hs) = {
 // What a member's guards owe the callers that reached them open, charged
 // to those callers on the way.
 fn member_owed_late(h) = match graph_chase(h) {
-  GNode(NBound(TFun(pps, _, _)), _) => pps |> map(param_owed_late) |> fold(guards_nothing(), row_join),
+  GNode(NBound(TFun(pps, _, _, _)), _) => pps |> map(param_owed_late) |> fold(guards_nothing(), row_join),
   GNode(_, _) => guards_nothing(),
 }
 
@@ -17944,7 +18043,7 @@ fn param_owed_late(p) = match param_row(p) {
 // Mutate here by its own claim, and a late guard is written into every member.
 fn member_takes(handle, owed, why: String) = match graph_node_body(handle) {
   NStmt(FnStmt(name, _, _, effs, _)) => match graph_chase(handle) {
-    GNode(NBound(TFun(_, _, frow)), _) => match frow {
+    GNode(NBound(TFun(_, _, frow, _)), _) => match frow {
       EfRow(_, _, EtOpen([e])) => if row_holds_names(resolve_row_compress(mk_ef_open([], edge_cell(e))), owed) {
         ()
       } else {
@@ -18145,24 +18244,26 @@ fn fn_at(t, path) = match t {
   TVar(_) => match chase_ty(t) {
     TVar(_) => None,
     u @ (
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_)
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
     ) => fn_at(class_scrub(u), path),
   },
   TAlias(_, inner) => fn_at(inner, path),
-  TRecordOpen(fs, v) => match record_seen(fs, v, class_scrub) {
-    (all, end) => fn_at_stated(record_of(all, end), path),
+  TRecordOpen(fs, v, pl) => match record_seen(fs, v, class_scrub) {
+    (all, end) => fn_at_stated(record_of(all, end, pl), path),
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-  | TRecord(_) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => fn_at_stated(t, path),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TValue(_) => fn_at_stated(t, path),
 }
 
 fn fn_at_stated(t, path) = match path {
   [] => match t {
-    TFun(ps, ret, row) => Some((ps, ret, row)),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
+    TFun(ps, ret, row, _) => Some((ps, ret, row)),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => None,
   },
   [step, ...rest] => match contract_part(t, step) {
     Some(part) => fn_at(part, rest),
@@ -18184,9 +18285,9 @@ fn read_field(read, f) = match f {
   (n, t) => (n, read(t)),
 }
 
-fn record_of(fields, end) = match end {
-  RowEndClosed => TRecord(fields),
-  RowEndFree(e) => TRecordOpen(fields, e),
+fn record_of(fields, end, pl) = match end {
+  RowEndClosed => TRecord(fields, pl),
+  RowEndFree(e) => TRecordOpen(fields, e, pl),
 }
 
 // A type read through its cell: a variable bound to a type is that type
@@ -18196,30 +18297,30 @@ fn chase_ty(t) = match t {
     GNode(NBound(u), _) => u,
     GNode(_, _) => t,
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => t,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => t,
 }
 
 // A class's structure as nothing learned: every function position handed
 // nothing yet, no guard on its row, and no demand on a result.
 fn class_scrub(t) = match t {
-  TFun(ps, ret, row) => TFun(ps |> map(unprovided_param), class_scrub(ret), row),
-  TList(e) => TList(class_scrub(e)),
-  TTuple(es) => TTuple(es |> map(class_scrub)),
-  TRecord(fs) => TRecord(fs |> map(scrub_field)),
-  TRecordOpen(fs, v) => TRecordOpen(fs |> map(scrub_field), v),
-  TName(n, args) => TName(n, args |> map(class_scrub)),
+  TFun(ps, ret, row, pl) => TFun(ps |> map(unprovided_param), class_scrub(ret), row, pl),
+  TList(e, pl) => TList(class_scrub(e), pl),
+  TTuple(es, pl) => TTuple(es |> map(class_scrub), pl),
+  TRecord(fs, pl) => TRecord(fs |> map(scrub_field), pl),
+  TRecordOpen(fs, v, pl) => TRecordOpen(fs |> map(scrub_field), v, pl),
+  TName(n, args, pl) => TName(n, args |> map(class_scrub), pl),
   TAlias(_, _) => match shape_of(t) {
     TAlias(n, inner) => TAlias(n, class_scrub(inner)),
     s @ (
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-      | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TValue(_)
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TValue(_)
     ) => class_scrub(s),
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TValue(_) => shape_of(t),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TValue(_) => shape_of(t),
 }
 
 fn scrub_field(f) = match f {
@@ -18243,31 +18344,31 @@ fn fn_at_path(t, path, part, read) = match path {
     TVar(_) => match chase_ty(t) {
       TVar(_) => t,
       u @ (
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-        | TAlias(_, _) | TValue(_)
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
       ) => fn_at_path(read(u), path, part, read),
     },
-    TList(e) => match step {
-      PartElem => TList(fn_at_path(e, rest, part, read)),
+    TList(e, pl) => match step {
+      PartElem => TList(fn_at_path(e, rest, part, read), pl),
       PartIndex(_) | PartCtor(_, _) | PartField(_) | PartRest | PartTypeArg(_) => t,
     },
-    TTuple(es) => match step {
-      PartIndex(i) => TTuple(es |> enumerate |> map(fn_in_slot(i, rest, part, read, ??))),
+    TTuple(es, pl) => match step {
+      PartIndex(i) => TTuple(es |> enumerate |> map(fn_in_slot(i, rest, part, read, ??)), pl),
       PartCtor(_, _) | PartField(_) | PartElem | PartRest | PartTypeArg(_) => t,
     },
-    TRecord(fs) => TRecord(fs |> map(fn_in_field(step, rest, part, read, ??))),
-    TRecordOpen(fs, v) => match record_seen(fs, v, read) {
-      (all, end) => record_of(all |> map(fn_in_field(step, rest, part, read, ??)), end),
+    TRecord(fs, pl) => TRecord(fs |> map(fn_in_field(step, rest, part, read, ??)), pl),
+    TRecordOpen(fs, v, pl) => match record_seen(fs, v, read) {
+      (all, end) => record_of(all |> map(fn_in_field(step, rest, part, read, ??)), end, pl),
     },
-    TName(n, args) => match step {
-      PartTypeArg(k) => TName(n, args |> enumerate |> map(fn_in_slot(k, rest, part, read, ??))),
+    TName(n, args, pl) => match step {
+      PartTypeArg(k) => TName(n, args |> enumerate |> map(fn_in_slot(k, rest, part, read, ??)), pl),
       PartIndex(_) | PartCtor(_, _) | PartField(_) | PartElem | PartRest => t,
     },
     TAlias(n, inner) => TAlias(n, fn_at_path(inner, path, part, read)),
     TRefined(base, pred) => TRefined(fn_at_path(base, path, part, read), pred),
-    TInt | TFloat | TUnit | TByte | TAddr | TFun(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TValue(_) => t,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TValue(_) => t,
   },
 }
 
@@ -18320,7 +18421,7 @@ fn learn_application(b, path, provisions, demand) =
 
 fn applied_with(provisions, demand, found) = match found {
   (ps, ret, row) => if len(ps) == len(provisions) {
-    Some(TFun(zip(ps, provisions) |> map(provided_with), learned_result(ret, demand), row))
+    Some(TFun(zip(ps, provisions) |> map(provided_with), learned_result(ret, demand), row, place_none))
   } else {
     None
   },
@@ -18400,18 +18501,18 @@ fn provided_ty(t, provided) = TRefined(provision_base(t), PProvides(provided))
 
 fn provision_base(t) = match t {
   TRefined(base, PProvides(_)) => base,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => class_scrub(t),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => class_scrub(t),
 }
 
 // What a position's type says it is handed; None for a contract — a
 // refinement or a function type the provider states.
 fn provided_of(t) = match t {
   TRefined(_, PProvides(provided)) => Some(provided),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => None,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => None,
 }
 
 fn is_provision(t) = match provided_of(t) {
@@ -18451,16 +18552,16 @@ fn provision_join(prior, next) = match provided_of(prior) {
 // A type states something a crossing is judged against: a refinement, a
 // provision that has reached it, or a function contract with one inside.
 fn ty_carries_contract(t) = match t {
-  TFun(ps, ret, _) => any(param_carries_contract, ps) || ty_carries_contract(ret),
-  TList(e) => ty_carries_contract(e),
-  TTuple(es) => any(ty_carries_contract, es),
-  TRecord(fs) => any(field_carries_contract, fs),
-  TRecordOpen(fs, _) => any(field_carries_contract, fs),
-  TName(_, args) => any(ty_carries_contract, args),
+  TFun(ps, ret, _, _) => any(param_carries_contract, ps) || ty_carries_contract(ret),
+  TList(e, _) => ty_carries_contract(e),
+  TTuple(es, _) => any(ty_carries_contract, es),
+  TRecord(fs, _) => any(field_carries_contract, fs),
+  TRecordOpen(fs, _, _) => any(field_carries_contract, fs),
+  TName(_, args, _) => any(ty_carries_contract, args),
   TRefined(_, PProvides(ProvidedNone)) => false,
   TAlias(_, inner) => ty_carries_contract(inner) || ty_carries_refinement(t),
-  TInt | TFloat | TUnit | TByte | TAddr | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TValue(_) => ty_carries_refinement(t),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TValue(_) => ty_carries_refinement(t),
 }
 
 fn param_carries_contract(p) = ty_carries_contract(param_ty(p)) || !guard_owes_nothing(param_row(p))
@@ -18491,7 +18592,7 @@ fn learn_result_demand(ah, contract) = match applied_path(ah) {
 }
 
 fn demanded_with(contract, found) = match found {
-  (ps, ret, row) => if ty_carries_contract(ret) { None } else { Some(TFun(ps, contract, row)) },
+  (ps, ret, row) => if ty_carries_contract(ret) { None } else { Some(TFun(ps, contract, row, place_none)) },
 }
 
 // The learning parameter — or the function at a part of one — a value is
@@ -18560,19 +18661,21 @@ fn leaf_fn_type(leaf) = if learning_param(leaf) {
   None
 } else {
   match graph_chase(leaf) {
-    GNode(NBound(TFun(ps, ret, row)), _) => Some(TFun(ps, ret, row)),
+    GNode(NBound(TFun(ps, ret, row, pl)), _) => Some(TFun(ps, ret, row, pl)),
     GNode(_, _) => None,
   }
 }
 
 fn fn_meet(a, b) = match a {
-  TFun(pa, ra, row) => match b {
-    TFun(pb, rb, _) => if len(pa) == len(pb) { TFun(zip(pa, pb) |> map(param_meet), ret_join(ra, rb), row) } else { a },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => a,
+  TFun(pa, ra, row, pl) => match b {
+    TFun(pb, rb, _, _) => if len(pa) == len(pb) { TFun(zip(pa, pb) |> map(param_meet), ret_join(ra, rb), row, pl) } else { a },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => a,
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => a,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => a,
 }
 
 fn param_meet(pair) = match pair {
@@ -18706,15 +18809,15 @@ fn apply_refinement_constraint(ty, value_handle, said_at) = match ty {
     verify_claim(value_handle, said_at, subst_self(pred, value_handle), Refinement(pred, PTrue)),
     cross_parts(base, value_handle, said_at)
   ),
-  TFun(eps, eret, _) => {
+  TFun(eps, eret, _, _) => {
     fun_refinement_crossing(eps, eret, value_handle, said_at)
     Some(true)
   },
-  TList(_) => cross_parts(ty, value_handle, said_at),
-  TTuple(_) => cross_parts(ty, value_handle, said_at),
-  TRecord(_) => cross_parts(ty, value_handle, said_at),
-  TRecordOpen(_, _) => cross_parts(ty, value_handle, said_at),
-  TName(_, _) => cross_parts(ty, value_handle, said_at),
+  TList(_, _) => cross_parts(ty, value_handle, said_at),
+  TTuple(_, _) => cross_parts(ty, value_handle, said_at),
+  TRecord(_, _) => cross_parts(ty, value_handle, said_at),
+  TRecordOpen(_, _, _) => cross_parts(ty, value_handle, said_at),
+  TName(_, _, _) => cross_parts(ty, value_handle, said_at),
   TVar(_) => {
     // A position whose contract is a variable states no use of what it is
     // handed. A function in sight carries its own contract on to wherever it
@@ -18730,7 +18833,7 @@ fn apply_refinement_constraint(ty, value_handle, said_at) = match ty {
     hand_on_value(value_handle)
     Some(true)
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => Some(true),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TReprPin(_, _) | TCont(_, _, _, _, _) | TValue(_) => Some(true),
 }
 
 // A STRUCTURE claimed under a structured contract is claimed part by part,
@@ -18767,14 +18870,14 @@ fn value_parts_verdict(ty, value_handle, said_at) = if ty_carries_refinement(ty)
 
 // A contract's parts that hold a function, each with its step.
 fn contract_parts(ty) = match ty {
-  TList(e) => fn_parts([(PartElem, e)]),
-  TTuple(es) => fn_parts(es |> enumerate |> map(index_step_of)),
-  TRecord(fs) => fn_parts(fs |> map(field_step)),
-  TRecordOpen(fs, _) => fn_parts(fs |> map(field_step)),
-  TName(_, args) => fn_parts(args |> enumerate |> map(type_arg_step)),
+  TList(e, _) => fn_parts([(PartElem, e)]),
+  TTuple(es, _) => fn_parts(es |> enumerate |> map(index_step_of)),
+  TRecord(fs, _) => fn_parts(fs |> map(field_step)),
+  TRecordOpen(fs, _, _) => fn_parts(fs |> map(field_step)),
+  TName(_, args, _) => fn_parts(args |> enumerate |> map(type_arg_step)),
   TAlias(_, inner) => contract_parts(inner),
-  TInt | TFloat | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TValue(_) => [],
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _)
+  | TReprPin(_, _) | TCont(_, _, _, _, _) | TValue(_) => [],
 }
 
 // A contract's parts that carry a refinement and hold no function — a part
@@ -18784,15 +18887,15 @@ fn contract_parts(ty) = match ty {
 // fields the arguments reach: a field with a refinement of its own is claimed
 // where the constructor is applied.
 fn value_parts(ty) = match ty {
-  TList(e) => refined_parts([(PartElem, e)]),
-  TTuple(es) => refined_parts(es |> enumerate |> map(index_step_of)),
-  TRecord(fs) => refined_parts(fs |> map(field_step)),
-  TRecordOpen(fs, _) => refined_parts(fs |> map(field_step)),
-  TName(n, _) => refined_parts(zip(variant_named_specs_at(TName(n, [])), variant_named_specs_at(ty)) |> flat_map(argument_fields)),
+  TList(e, _) => refined_parts([(PartElem, e)]),
+  TTuple(es, _) => refined_parts(es |> enumerate |> map(index_step_of)),
+  TRecord(fs, _) => refined_parts(fs |> map(field_step)),
+  TRecordOpen(fs, _, _) => refined_parts(fs |> map(field_step)),
+  TName(n, _, pl) => refined_parts(zip(variant_named_specs_at(TName(n, [], pl)), variant_named_specs_at(ty)) |> flat_map(argument_fields)),
   TAlias(_, inner) => value_parts(inner),
   TRefined(base, _) => value_parts(base),
-  TInt | TFloat | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TValue(_) => [],
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TValue(_) => [],
 }
 
 fn refined_parts(parts) = parts |> filter(part_is_refined)
@@ -18897,15 +19000,16 @@ fn opaque_surface(h, path, pt, said_at) = match demand_refinement(pt) {
 fn fn_parts(parts) = parts |> filter({ (_, t) => contract_holds_fn(t) })
 
 fn contract_holds_fn(t) = match t {
-  TFun(_, _, _) => true,
-  TList(e) => contract_holds_fn(e),
-  TTuple(es) => any(contract_holds_fn, es),
-  TRecord(fs) => any(field_holds_fn, fs),
-  TRecordOpen(fs, _) => any(field_holds_fn, fs),
-  TName(_, args) => len(args) > 0 && any(contract_holds_fn, args),
+  TFun(_, _, _, _) => true,
+  TList(e, _) => contract_holds_fn(e),
+  TTuple(es, _) => any(contract_holds_fn, es),
+  TRecord(fs, _) => any(field_holds_fn, fs),
+  TRecordOpen(fs, _, _) => any(field_holds_fn, fs),
+  TName(_, args, _) => len(args) > 0 && any(contract_holds_fn, args),
   TAlias(_, inner) => contract_holds_fn(inner),
   TRefined(base, _) => contract_holds_fn(base),
-  TInt | TFloat | TUnit | TByte | TAddr | TVar(_) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => false,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TValue(_) => false,
 }
 
 fn field_holds_fn(f) = match f {
@@ -18914,23 +19018,23 @@ fn field_holds_fn(f) = match f {
 
 // Does a type hold a function anywhere a part path reaches?
 fn ty_has_fn(t) = match t {
-  TFun(_, _, _) => true,
+  TFun(_, _, _, _) => true,
   TVar(_) => match chase_ty(t) {
     TVar(_) => false,
     u @ (
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_)
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
     ) => ty_has_fn(u),
   },
-  TList(e) => ty_has_fn(e),
-  TTuple(es) => any(ty_has_fn, es),
-  TRecord(fs) => any(field_has_fn, fs),
-  TRecordOpen(fs, _) => any(field_has_fn, fs),
-  TName(_, args) => len(args) > 0 && any(ty_has_fn, args),
+  TList(e, _) => ty_has_fn(e),
+  TTuple(es, _) => any(ty_has_fn, es),
+  TRecord(fs, _) => any(field_has_fn, fs),
+  TRecordOpen(fs, _, _) => any(field_has_fn, fs),
+  TName(_, args, _) => len(args) > 0 && any(ty_has_fn, args),
   TAlias(_, inner) => ty_has_fn(inner),
   TRefined(base, _) => ty_has_fn(base),
-  TInt | TFloat | TUnit | TByte | TAddr | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => false,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TReprPin(_, _) | TCont(_, _, _, _, _) | TValue(_) => false,
 }
 
 fn field_has_fn(f) = match f {
@@ -19018,7 +19122,7 @@ fn cross_leaf(eps, eret, value_handle, said_at, leaf) = match learning_path(leaf
     (b, path) => transport_at(b, path, eps, eret),
   },
   None => match graph_chase(leaf) {
-    GNode(NBound(TFun(aps, aret, _)), _) => cross_contract_at(aps, aret, eps, eret, lambda_body(leaf), value_handle, said_at),
+    GNode(NBound(TFun(aps, aret, _, _)), _) => cross_contract_at(aps, aret, eps, eret, lambda_body(leaf), value_handle, said_at),
     GNode(_, _) => (),
   },
 }
@@ -19061,26 +19165,28 @@ fn cross_position(value_handle, said_at, pair) = match pair {
 }
 
 fn fn_position(t) = match t {
-  TFun(_, _, _) => true,
+  TFun(_, _, _, _) => true,
   TRefined(base, _) => fn_position(base),
   TAlias(_, inner) => fn_position(inner),
   TVar(_) => match chase_ty(t) {
-    TFun(_, _, _) => true,
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+    TFun(_, _, _, _) => true,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => false,
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => false,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TValue(_) => false,
 }
 
 // How a function uses the function it is handed at a position: what it
 // hands each of that function's positions, and what it demands of its
 // result. None where nothing is known of the use.
 fn fn_usage(t) = match t {
-  TFun(ps, ret, _) => Some((ps, ret)),
+  TFun(ps, ret, _, _) => Some((ps, ret)),
   TAlias(_, inner) => fn_usage(inner),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => None,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TValue(_) => None,
 }
 
 // What a position's values are judged by. A demand decided against values
@@ -19201,7 +19307,7 @@ fn cross_provided(usage, value_handle, said_at, leaf) = if learning_param(leaf) 
 // built, through its part (`PartTypeArg` for a nominal type's), never off
 // the class a unification merged it into.
 fn provided_contract(leaf) = match graph_chase(leaf) {
-  GNode(NBound(TFun(aps, aret, _)), _) => Some((aps, aret, lambda_body(leaf))),
+  GNode(NBound(TFun(aps, aret, _, _)), _) => Some((aps, aret, lambda_body(leaf))),
   GNode(_, _) => None,
 }
 
@@ -19354,8 +19460,9 @@ fn surface_refinement(ty) = match ty {
     None => None,
   },
   TRefined(_, pred) => Some(("", pred)),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => None,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TValue(_) => None,
 }
 
 // Does `ty` carry the named refinement? An unnamed one is never provably the
@@ -19436,7 +19543,7 @@ fn fn_leaves_read(n) = Some(fn_leaves(n))
 // inv2 } else { inv })` is whichever branch's function the join took. Any
 // other result is the call itself, read off its class.
 fn result_leaves(h) = match chase_ty(TVar(h)) {
-  TFun(_, _, _) => match application_of(h) {
+  TFun(_, _, _, _) => match application_of(h) {
     Some(app) => match app {
       (callee_h, args) => match declared_scheme(callee_h) {
         Some(sch) => match sch {
@@ -19453,8 +19560,9 @@ fn result_leaves(h) = match chase_ty(TVar(h)) {
     },
     None => [h],
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => [h],
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => [h],
 }
 
 fn result_var(qs, dret, drow) = match bare_var(qs, dret) {
@@ -19519,9 +19627,10 @@ fn declared_scheme(callee_h) = match graph_ref_decl(callee_h) {
     match graph_published(d) {
       Some((binding, _, FnScheme)) => match judgment_pair(binding) {
         (qs, ty) => match ty {
-          TFun(dps, dret, drow) => Some((qs, dps, dret, drow)),
-          TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-          | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => None,
+          TFun(dps, dret, drow, _) => Some((qs, dps, dret, drow)),
+          TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+          | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+          | TAlias(_, _) | TValue(_) => None,
         },
       },
       None | Some(_) => None,
@@ -19578,7 +19687,7 @@ fn channel_candidate(args) =
   len(args) >= 2 && any(receives_a_function, args) && count(holds_a_function, args) >= 2
 
 fn receives_a_function(h) = match graph_chase(h) {
-  GNode(NBound(TFun(ps, _, _)), _) => any({ p => ty_has_fn(param_ty(p)) }, ps),
+  GNode(NBound(TFun(ps, _, _, _)), _) => any({ p => ty_has_fn(param_ty(p)) }, ps),
   GNode(_, _) => false,
 }
 
@@ -19649,7 +19758,7 @@ fn result_sources(sub, src) = match src {
     match lambda_body(leaf) {
       Some(body) => sources_at(body, sub),
       None => match graph_chase(leaf) {
-        GNode(NBound(TFun(_, ret, _)), _) => [contract_source(ret, sub, leaf)],
+        GNode(NBound(TFun(_, ret, _, _)), _) => [contract_source(ret, sub, leaf)],
         GNode(_, _) => [SrcUnknown],
       },
     }
@@ -19674,15 +19783,16 @@ fn callback_positions(dps) =
   dps |> enumerate |> flat_map({ (i, dp) => fn_positions(i, param_ty(dp), []) })
 
 fn fn_positions(i, t, path) = match t {
-  TFun(ps, _, _) => [(i, path, ps)],
-  TList(e) => fn_positions(i, e, path ++ [PartElem]),
-  TTuple(es) => es |> enumerate |> flat_map({ (k, e) => fn_positions(i, e, path ++ [PartIndex(k)]) }),
-  TRecord(fs) => fs |> flat_map({ (n, ft) => fn_positions(i, ft, path ++ [PartField(n)]) }),
-  TRecordOpen(fs, _) => fs |> flat_map({ (n, ft) => fn_positions(i, ft, path ++ [PartField(n)]) }),
-  TName(_, args) => args |> enumerate |> flat_map(type_arg_positions(i, path, ??)),
+  TFun(ps, _, _, _) => [(i, path, ps)],
+  TList(e, _) => fn_positions(i, e, path ++ [PartElem]),
+  TTuple(es, _) => es |> enumerate |> flat_map({ (k, e) => fn_positions(i, e, path ++ [PartIndex(k)]) }),
+  TRecord(fs, _) => fs |> flat_map({ (n, ft) => fn_positions(i, ft, path ++ [PartField(n)]) }),
+  TRecordOpen(fs, _, _) => fs |> flat_map({ (n, ft) => fn_positions(i, ft, path ++ [PartField(n)]) }),
+  TName(_, args, _) => args |> enumerate |> flat_map(type_arg_positions(i, path, ??)),
   TAlias(_, inner) => fn_positions(i, inner, path),
   TRefined(base, _) => fn_positions(i, base, path),
-  TInt | TFloat | TUnit | TByte | TAddr | TVar(_) | TReprPin(_, _) | TCont(_, _, _, _) | TValue(_) => [],
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TValue(_) => [],
 }
 
 fn type_arg_positions(i, path, slot) = match slot {
@@ -19740,7 +19850,7 @@ fn source_learning(src) = match src {
 // The positions a function in sight states of itself.
 fn source_positions(src) = match src {
   SrcLeaf(leaf) => match graph_chase(leaf) {
-    GNode(NBound(TFun(aps, _, _)), _) => Some(aps),
+    GNode(NBound(TFun(aps, _, _, _)), _) => Some(aps),
     GNode(_, _) => None,
   },
   SrcPart(_, _) => None,
@@ -19813,11 +19923,11 @@ fn source_into(usage, call_h, span: ValidSpan, src) = match usage {
           (b, lp) => transport_at(b, lp ++ path, kps, kret),
         },
         None => match contract_at(chase_deep(TVar(h)), path) {
-          Some(ct) => class_part(ct, TFun(kps, kret, mk_ef_pure()), h, call_h),
+          Some(ct) => class_part(ct, TFun(kps, kret, mk_ef_pure(), place_none), h, call_h),
           None => (),
         },
       },
-      SrcContract(c, at) => class_part(c, TFun(kps, kret, mk_ef_pure()), at, call_h),
+      SrcContract(c, at) => class_part(c, TFun(kps, kret, mk_ef_pure(), place_none), at, call_h),
       SrcUnknown => usage_of_unknown(usage, call_h, call_h),
     },
   },
@@ -19831,7 +19941,7 @@ fn source_unknowingly(call_h, span: ValidSpan, src) = match source_learning(src)
   Some(at) => learn_unknown_use(at),
   None => match src {
     SrcLeaf(leaf) => match graph_chase(leaf) {
-      GNode(NBound(TFun(aps, _, _)), _) => applied_unknowingly(aps, leaf, call_h),
+      GNode(NBound(TFun(aps, _, _, _)), _) => applied_unknowingly(aps, leaf, call_h),
       GNode(_, _) => (),
     },
     SrcPart(_, _) => (),
@@ -19884,7 +19994,7 @@ fn hand_on(src) = match source_learning(src) {
 }
 
 fn unknown_with(found) = match found {
-  (ps, ret, row) => Some(TFun(ps |> map({ p => provided_with((p, handed_unknown())) }), ret, row)),
+  (ps, ret, row) => Some(TFun(ps |> map({ p => provided_with((p, handed_unknown())) }), ret, row, place_none)),
 }
 
 fn build_inferred_params(handles) = map((h) => mk_param("_", TVar(h)), handles)
@@ -19910,7 +20020,7 @@ fn register_type_constructors(type_name, variants, decl) = {
       // perform E (tests/crown/leak-field-row-unwritten.mn).
       let all_handles = map({ (_, h) => h }, qmap)
       let param_handles = filter((h) => !is_row_handle(h), all_handles)
-      let result_ty = TName(type_name, map(TVar, param_handles))
+      let result_ty = TName(type_name, map(TVar, param_handles), place_none)
       let qhandles = param_handles
       // THE GROUPING IS CARRIED, NEVER RE-DERIVED: the type's own env entry
       // holds its variant specs — minted here where the list is already in
@@ -20075,7 +20185,7 @@ fn quantify_ctor_ty(ty, qmap, owner) = match ty {
   // occurrence mints its OWN fresh var, never a shared qmap entry: bottom
   // is per-site, so `abort() -> !` instantiates to a type every consumer
   // unifies with, at every call independently.
-  TName(name, args) => if len(args) == 0 && type_name_eq(name, "!") {
+  TName(name, args, pl) => if len(args) == 0 && type_name_eq(name, "!") {
     (TVar(graph_fresh_ty(Inferred("bottom: never returns"))), qmap)
   } else if len(args) == 0 && first_char_code(name) >= 97 && first_char_code(name) <= 122 {
     match qmap_find(qmap, name) {
@@ -20101,16 +20211,16 @@ fn quantify_ctor_ty(ty, qmap, owner) = match ty {
     (named_type(name, env_resolve_type(name)), qmap)
   } else {
     match quantify_ty_list(args, qmap, owner) {
-      (args2, q2) => (TName(name, args2), q2),
+      (args2, q2) => (TName(name, args2, pl), q2),
     }
   },
-  TList(elem) => match quantify_ctor_ty(elem, qmap, owner) {
-    (e2, q2) => (TList(e2), q2),
+  TList(elem, pl) => match quantify_ctor_ty(elem, qmap, owner) {
+    (e2, q2) => (TList(e2, pl), q2),
   },
-  TTuple(elems) => match quantify_ty_list(elems, qmap, owner) {
-    (es2, q2) => (TTuple(es2), q2),
+  TTuple(elems, pl) => match quantify_ty_list(elems, qmap, owner) {
+    (es2, q2) => (TTuple(es2, pl), q2),
   },
-  TFun(params, ret, row) => match quantify_tparam_list(params, qmap, owner) {
+  TFun(params, ret, row, pl) => match quantify_tparam_list(params, qmap, owner) {
     (ps2, q1) => match quantify_ctor_ty(ret, q1, owner) {
       // A function-typed FIELD's open row tail must be a ROW variable: the row
       // of everything stored in the field (`field_rows_close`). parse_type_ty
@@ -20121,35 +20231,35 @@ fn quantify_ctor_ty(ty, qmap, owner) = match ty {
       // result_ty filters row handles out by node-kind, so the type stays
       // non-parametric.
       (r2, q2) => match quantify_ctor_row(written_fn_row(row, owner), q2, owner) {
-        (row2, q3) => (TFun(ps2, r2, row2), q3),
+        (row2, q3) => (TFun(ps2, r2, row2, pl), q3),
       },
     },
   },
-  TRecord(fields) => match quantify_field_list(fields, qmap, owner) {
-    (fs2, q2) => (TRecord(fs2), q2),
+  TRecord(fields, pl) => match quantify_field_list(fields, qmap, owner) {
+    (fs2, q2) => (TRecord(fs2, pl), q2),
   },
   TVar(h) => resolve_written(h, ty, qmap, owner),
   // An open record's fields quantify as a closed one's; a rest its author
   // named (`...r`) is the signature's one row variable for that name, so
   // `{name: String, ...r} -> {name: String, age: Int, ...r}` carries the
   // same remainder through, lacking every field written in front of it.
-  TRecordOpen(fields, v) => match quantify_field_list(fields, qmap, owner) {
+  TRecordOpen(fields, v, pl) => match quantify_field_list(fields, qmap, owner) {
     (fs2, q2) => match declared_var_name(v) {
       Some(r) => match qmap_find(q2, "...{r}") {
         Some(h) => {
           row_lacks_install(h, map(field_name, fs2))
-          (TRecordOpen(fs2, h), q2)
+          (TRecordOpen(fs2, h, pl), q2)
         },
         None => {
           let h = graph_fresh_row(Declared(r))
           row_lacks_install(h, map(field_name, fs2))
-          (TRecordOpen(fs2, h), push(q2, ("...{r}", h)))
+          (TRecordOpen(fs2, h, pl), push(q2, ("...{r}", h)))
         },
       },
-      None => (TRecordOpen(fs2, v), q2),
+      None => (TRecordOpen(fs2, v, pl), q2),
     },
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
   | TAlias(_, _) | TValue(_) => (ty, qmap),
 }
 
@@ -20159,7 +20269,7 @@ fn quantify_ctor_ty(ty, qmap, owner) = match ty {
 // the annotation, and bound to the type the name resolves to. Any other
 // variable is the judgment's own and passes through.
 fn resolve_written(h, ty, qmap, owner) = match graph_node_body(h) {
-  NTypeAnn(TName(name, args)) => {
+  NTypeAnn(TName(name, args, pl)) => {
     let decl = type_decl_named(name)
     match decl {
       Some(d) => graph_ref_link(h, d),
@@ -20169,7 +20279,7 @@ fn resolve_written(h, ty, qmap, owner) = match graph_node_body(h) {
       (named_type(name, decl), qmap)
     } else {
       match quantify_ty_list(args, qmap, owner) {
-        (args2, q2) => (TName(name, args2), q2),
+        (args2, q2) => (TName(name, args2, pl), q2),
       }
     } {
       (resolved, q) => {
@@ -20191,7 +20301,7 @@ fn resolve_written(h, ty, qmap, owner) = match graph_node_body(h) {
 // declaration to link to.
 fn link_written(c) = {
   match graph_node_body(c) {
-    NTypeAnn(TName(name, _)) => match type_decl_named(name) {
+    NTypeAnn(TName(name, _, _)) => match type_decl_named(name) {
       Some(d) => graph_ref_link(c, d),
       None => (),
     },
@@ -20219,13 +20329,13 @@ fn named_type(name: String, decl) = match decl {
   Some(d) => match graph_published(d) {
     Some((scheme, _, _)) => match judgment_ty(scheme) {
       alias @ TAlias(_, _) => alias,
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-      | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TValue(_) => TName(name, []),
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TValue(_) => TName(name, [], place_none),
     },
-    None => TName(name, []),
+    None => TName(name, [], place_none),
   },
-  None => TName(name, []),
+  None => TName(name, [], place_none),
 }
 
 fn quantify_tparam_list(params, qmap, owner) = if len(params) == 0 {
@@ -20312,7 +20422,7 @@ fn register_one_variant(type_name: String, result_ty, qhandles, field_types, var
     bind_declared(vnode, declared, ctor_name)
     if single_record_payload {
       match list_index(field_types, 0) {
-        TRecord(declared_fields) => env_extend(
+        TRecord(declared_fields, _) => env_extend(
           ctor_name,
           Frozen(qhandles, declared),
           Declared(ctor_name),
@@ -20322,8 +20432,8 @@ fn register_one_variant(type_name: String, result_ty, qhandles, field_types, var
         // is_record_ty above proves TRecord — the impossible branch (SYNTAX
         // §exhaustiveness); the refutable let-destructure that stood here was
         // the census's own "misses 13 of 14" finding, true by the law.
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-        | TName(_, _) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+        | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
         | TAlias(_, _) | TValue(_) => (),
       }
     } else {
@@ -20346,7 +20456,7 @@ fn register_one_variant(type_name: String, result_ty, qhandles, field_types, var
 fn ctor_type(result_ty, field_types) = if len(field_types) == 0 {
   result_ty
 } else {
-  TFun(build_ctor_params(field_types, 0), result_ty, construction_row())
+  TFun(build_ctor_params(field_types, 0), result_ty, construction_row(), place_none)
 }
 
 // A declaration's node carries what it declares, bound where the judgment
@@ -20357,9 +20467,9 @@ fn bind_declared(node, ty, name: String) =
   graph_bind(node, ty, Located(graph_span_of(node), Declared(name)))
 
 fn is_record_ty(ty) with Pure = match ty {
-  TRecord(_) => true,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TName(_, _) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TRecord(_, _) => true,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
   | TAlias(_, _) | TValue(_) => false,
 }
 
@@ -20379,7 +20489,7 @@ fn register_effect_ops(effect_name, params, ops, decl) = {
   let op_names = map({ (n, _, _, _) => n }, ops)
   env_extend(
     effect_name,
-    Frozen([], TTuple(instance_param_types(params))),
+    Frozen([], TTuple(instance_param_types(params), place_none)),
     Declared(effect_name),
     EffectDeclKind(op_names, map(param_name, params)),
     decl
@@ -20514,28 +20624,28 @@ fn effect_type_vars(ops) =
 // ARGUMENTS, which is the wrong altitude. The variant-payload leak is real
 // and belongs at the type declaration: `Hβ.effects.variant-payload-fn-row`.
 fn cap_result_fn_row(t) = match t {
-  TFun(ps, r, row) => {
+  TFun(ps, r, row, pl) => {
     let capped = if row_cap_form(row) { row } else { mk_ef_pure() }
-    TFun(ps, cap_result_fn_row(r), capped)
+    TFun(ps, cap_result_fn_row(r), capped, pl)
   },
-  TList(e) => TList(cap_result_fn_row(e)),
-  TTuple(es) => TTuple(map(cap_result_fn_row, es)),
-  TRecord(fs) => TRecord(map(cap_result_field, fs)),
-  TRecordOpen(fs, v) => TRecordOpen(map(cap_result_field, fs), v),
+  TList(e, pl) => TList(cap_result_fn_row(e), pl),
+  TTuple(es, pl) => TTuple(map(cap_result_fn_row, es), pl),
+  TRecord(fs, pl) => TRecord(map(cap_result_field, fs), pl),
+  TRecordOpen(fs, v, pl) => TRecordOpen(map(cap_result_field, fs), v, pl),
   TAlias(n, inner) => TAlias(n, cap_result_fn_row(inner)),
   TRefined(inner, p) => TRefined(cap_result_fn_row(inner), p),
   TReprPin(r, inner) => TReprPin(r, cap_result_fn_row(inner)),
   // A continuation's own R and S are the resume boundary, typed by the
   // typed-resume law at the arm; the result cap has no business rewriting
   // them.
-  TCont(a, b, d, w) => TCont(a, b, d, w),
-  TName(n, args) => TName(n, args),
+  TCont(a, b, d, w, pl) => TCont(a, b, d, w, pl),
+  TName(n, args, pl) => TName(n, args, pl),
   TVar(h) => TVar(h),
   TInt => TInt,
   TFloat => TFloat,
   TUnit => TUnit,
   TByte => TByte,
-  TAddr => TAddr,
+  TAddr(pl) => TAddr(pl),
   TValue(a) => TValue(a),
 }
 
@@ -20621,10 +20731,10 @@ fn register_one_op(effect_name, eff_name, op) = match op {
       None => (),
     }
     // The op's own node carries the operation it declares (bind_declared).
-    bind_declared(op_node, TFun(params, ret_type, row), op_name)
+    bind_declared(op_node, TFun(params, ret_type, row, place_none), op_name)
     env_extend(
       op_name,
-      Frozen(qvars, TFun(params, ret_type, row)),
+      Frozen(qvars, TFun(params, ret_type, row, place_none)),
       Declared(op_name),
       // An op with no handler is OneShot, the direct return; the first arm
       // drawn onto it gives it that arm's discipline (`disc_with_arm`).
@@ -20753,7 +20863,7 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   let ename = derive_handler_ename(arms, hname)
   handler_exhaustive_check(hname, arms, span)
   let inst_vars = mint_instance_vars(ename, effect_instance_args(ename))
-  let inst_ty = TName(ename, map(TVar, inst_vars))
+  let inst_ty = TName(ename, map(TVar, inst_vars), place_none)
   let inst_h = mint(Inferred("effect '{ename}' instance"))
   graph_bind(inst_h, inst_ty, Inferred("effect '{ename}' instance"))
   // The cell every arm's value is judged into: an arm answers its install,
@@ -20931,7 +21041,12 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   let after_arms = mint(Inferred("handler scheme of '{hname}' after its arms"))
   graph_bind(
     after_arms,
-    handler_scheme(inst_ty, s_h, TFun([], TUnit, resolve_row(mk_ef_open([], r_handle))), config_tparams),
+    handler_scheme(
+      inst_ty,
+      s_h,
+      TFun([], TUnit, resolve_row(mk_ef_open([], r_handle)), place_none),
+      config_tparams
+    ),
     Inferred("handler scheme of '{hname}' after its arms")
   )
   env_extend(
@@ -21031,10 +21146,11 @@ fn scheme_with_disc_cost(scheme, disc) = match disc {
 }
 
 fn ty_with_row_added(ty, extra) = match ty {
-  TFun(ps, ret, row) => TFun(ps, ret, union_row(row, extra)),
+  TFun(ps, ret, row, pl) => TFun(ps, ret, union_row(row, extra), pl),
   other @ (
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_)
   ) => other,
 }
 

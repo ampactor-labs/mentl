@@ -494,9 +494,9 @@ fn render_stmt_tokens(s) with !Mutate = match s {
 fn render_decl_type(ty) with !Mutate = match ty {
   TReprPin(r, base) => "{render_type_tokens(base)} repr {repr_wat(r)}",
   t @ (
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TCont(_, _, _, _) | TAlias(_, _)
-    | TValue(_)
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_)
   ) => render_type_tokens(t),
 }
 
@@ -1062,7 +1062,7 @@ fn render_let_ann(ann) with !Mutate = match graph_node_body(ann) {
 // redundant spelling principle 2 rejects. A variant carrying prose of its
 // own keeps the variant line the prose stands above.
 fn nominal_record_of(name, variants) = match variants {
-  [(vname, [TRecord(fields)], cn)] => if vname == name && graph_comment_at(cn) == "" { Some(fields) } else { None },
+  [(vname, [TRecord(fields, _)], cn)] => if vname == name && graph_comment_at(cn) == "" { Some(fields) } else { None },
   others => None,
 }
 
@@ -1070,7 +1070,7 @@ fn nominal_record_of(name, variants) = match variants {
 // declaration fits the line, else one field per line, each closed by its
 // comma.
 fn render_record_decl(name, fields) with !Mutate = {
-  let inline = "type {name} = {render_type_tokens(TRecord(fields))}"
+  let inline = "type {name} = {render_type_tokens(TRecord(fields, place_none))}"
   if fits_inline(inline) {
     inline
   } else {
@@ -1196,9 +1196,9 @@ fn render_effect_ops(ref ops: [(String, [TParam], Ty, Node)], i) with !Mutate = 
       let ret = match rty {
         TUnit => "",
         t @ (
-          TInt | TFloat | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-          | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-          | TAlias(_, _) | TValue(_)
+          TInt | TFloat | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+          | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+          | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
         ) => " -> {render_type_tokens(t)}",
       }
       "{render_stmt_comment(cnode)}{oname}({join(", ", map(render_op_param, params))}){ret}\n{render_effect_ops(ops, i + 1)}"
@@ -1566,13 +1566,14 @@ fn render_authored_eff_name(name) with !Mutate =
 fn render_retty(ann, effs) with !Mutate = match ann {
   NTypeAnn(TUnit) => "",
   NTypeAnn(ann_ty) => match ann_ty {
-    TFun(_, _, _) => if len(effs) > 0 {
+    TFun(_, _, _, _) => if len(effs) > 0 {
       " -> ({render_type_tokens(ann_ty)})"
     } else {
       " -> {render_type_tokens(ann_ty)}"
     },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => " -> {render_type_tokens(ann_ty)}",
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => " -> {render_type_tokens(ann_ty)}",
   },
   // An inferred return renders no clause.
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => "",

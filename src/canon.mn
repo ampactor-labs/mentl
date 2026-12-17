@@ -14,7 +14,7 @@ import types
 // volume), and one shared node cannot partially migrate. The alias name
 // is the render (show_type's TAlias arm prints "String"); the inner
 // byte-list is the truth every walk sees through the peel.
-let ty_string = TAlias("String", TList(TByte))
+let ty_string = TAlias("String", TList(TByte, place_none))
 
 // The sequence node-kind's projections, by the name each substrate primitive
 // is declared with. A sequence is ONE kernel node-kind (§4①), and these read
@@ -57,8 +57,8 @@ fn is_fold_face(cname: String) with Pure = cname == "to_string" || cname == "has
 // the value walk reads which slot a writer stores — the one typed by the
 // element alone.
 fn seq_face(cname: String, elem) = match cname {
-  "last" => Some(([TList(elem)], elem)),
-  "list_index" => Some(([TList(elem), TInt], elem)),
+  "last" => Some(([TList(elem, place_none)], elem)),
+  "list_index" => Some(([TList(elem, place_none), TInt], elem)),
   "int_to_str" => Some(([TInt], ty_string)),
   // The String face: byte_at IS list_index over [byte], byte_len IS len.
   "byte_len" => Some(([ty_string], TInt)),
@@ -69,23 +69,23 @@ fn seq_face(cname: String, elem) = match cname {
   // str_payload resolves a String to the address of its contiguous stride-1
   // payload; str_of_buf is the way back, a filled buffer's address read as
   // the String it holds.
-  "str_payload" => Some(([ty_string], TAddr)),
-  "str_of_buf" => Some(([TAddr], ty_string)),
+  "str_payload" => Some(([ty_string], TAddr(place_none))),
+  "str_of_buf" => Some(([TAddr(place_none)], ty_string)),
   "float_to_str" => Some(([TFloat], ty_string)),
   "float_render_positive" => Some(([TFloat], ty_string)),
   "float_zero_pad" => Some(([TInt], ty_string)),
-  "float_format_fixed" => Some(([TList(TInt), TInt], ty_string)),
-  "float_format_scientific" => Some(([TList(TInt), TInt], ty_string)),
-  "float_digits_to_str" => Some(([TList(TInt), TInt, TInt], ty_string)),
-  "len" => Some(([TList(elem)], TInt)),
-  "drop_last" => Some(([TList(elem)], TList(elem))),
-  "list_set" => Some(([TList(elem), TInt, elem], TList(elem))),
-  "push" => Some(([TList(elem), elem], TList(elem))),
-  "slice" => Some(([TList(elem), TInt, TInt], TList(elem))),
-  "list_concat" => Some(([TList(elem), TList(elem)], TList(elem))),
+  "float_format_fixed" => Some(([TList(TInt, place_none), TInt], ty_string)),
+  "float_format_scientific" => Some(([TList(TInt, place_none), TInt], ty_string)),
+  "float_digits_to_str" => Some(([TList(TInt, place_none), TInt, TInt], ty_string)),
+  "len" => Some(([TList(elem, place_none)], TInt)),
+  "drop_last" => Some(([TList(elem, place_none)], TList(elem, place_none))),
+  "list_set" => Some(([TList(elem, place_none), TInt, elem], TList(elem, place_none))),
+  "push" => Some(([TList(elem, place_none), elem], TList(elem, place_none))),
+  "slice" => Some(([TList(elem, place_none), TInt, TInt], TList(elem, place_none))),
+  "list_concat" => Some(([TList(elem, place_none), TList(elem, place_none)], TList(elem, place_none))),
   // Flatten is representation-only: type-preserving [a] -> [a] (flat_raw is
   // its raw altitude; a raw-typed list_to_flat poisoned iterate's element).
-  "list_to_flat" => Some(([TList(elem)], TList(elem))),
-  "make_list" => Some(([TInt], TList(elem))),
+  "list_to_flat" => Some(([TList(elem, place_none)], TList(elem, place_none))),
+  "make_list" => Some(([TInt], TList(elem, place_none))),
   _ => None,
 }

@@ -1300,7 +1300,7 @@ fn parse_type_decl(ref tokens, pos) = {
         let sorted = sort_record_type_fields(flds)
         // A nominal record is closed by definition — its name IS the brand,
         // so an open rest is meaningless here; the closed TRecord is the body.
-        let body = TRecord(sorted)
+        let body = TRecord(sorted, place_none)
         let variant = (name, [body], mint_node(NTypeAnn(body), start))
         (TypeDefStmt(name, [variant]), p3)
       },
@@ -1387,20 +1387,20 @@ fn row_term_joins(tokens, pos) = match kind_at(tokens, pos) {
 // node that holds it.
 fn written_constructor(ty) = match ty {
   TVar(n) => match graph_node_body(n) {
-    NTypeAnn(TName(vname, fields)) => Some((vname, fields, n)),
+    NTypeAnn(TName(vname, fields, _)) => Some((vname, fields, n)),
     NTypeAnn(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_)
     | NRow(_) | NParam(_) => None,
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => None,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => None,
 }
 
 // A constructor the type parse read as a written name declares a variant:
 // its node is the variant's position, holding the fields it declares.
 fn constructor_variant(head) = match head {
   (vname, fields, n) => {
-    graph_register_node(n, NTypeAnn(TTuple(fields)))
+    graph_register_node(n, NTypeAnn(TTuple(fields, place_none)))
     (vname, fields, n)
   },
 }
@@ -1478,7 +1478,7 @@ fn parse_variants(ref tokens, pos) = {
       ([], p2)
     } {
       (fields, p3) => {
-        let cnode = mint_node(NTypeAnn(TTuple(fields)), vspan)
+        let cnode = mint_node(NTypeAnn(TTuple(fields, place_none)), vspan)
         let variant = (vname, fields, cnode)
         let p4 = skip_ws(tokens, p3)
         if at(tokens, p4, TPipe) {
@@ -3667,7 +3667,7 @@ fn parse_type_ty(ref tokens, pos) = match type_head_items(tokens, pos) {
             // it as text.
             (mk_ef_open([], graph_fresh_ty(Placeholder(span_at(tokens, pos)))), p2)
           } {
-            (row, p_row) => (TFun(map((t) => mk_param("_", t), param_tys), ret, row), p_row),
+            (row, p_row) => (TFun(map((t) => mk_param("_", t), param_tys), ret, row, place_none), p_row),
           }
         },
       }
@@ -3711,9 +3711,9 @@ fn parse_type_atom(ref tokens, pos) = match kind_at(tokens, pos) {
     match primitive_type(v) {
       Some(t) => (t, p_after),
       None => if upper_initial(v) {
-        (written_type_name(TName(v, args), span_at(tokens, pos)), p_after)
+        (written_type_name(TName(v, args, place_none), span_at(tokens, pos)), p_after)
       } else {
-        (TName(v, args), p_after)
+        (TName(v, args, place_none), p_after)
       },
     }
   },
@@ -3721,7 +3721,7 @@ fn parse_type_atom(ref tokens, pos) = match kind_at(tokens, pos) {
   // syntactic name "!" resolves at quantify_ctor_ty to a FRESH quantified var
   // per occurrence: bottom unifies with every consumer, exactly the
   // bottom-producing sibling `fail(msg) -> a` spelled as intent.
-  TBang => (TName("!", []), pos + 1),
+  TBang => (TName("!", [], place_none), pos + 1),
   TLParen => match parse_paren_types(tokens, pos) {
     (items, p) => (paren_group_type(items), p),
   },
@@ -3735,8 +3735,8 @@ fn parse_type_atom(ref tokens, pos) = match kind_at(tokens, pos) {
     (flds, rest_var, p) => {
       let sorted = sort_record_type_fields(flds)
       let ty = match rest_var {
-        Some(v) => mk_record_open(sorted, v),
-        None => TRecord(sorted),
+        Some(v) => mk_record_open(sorted, v, place_none),
+        None => TRecord(sorted, place_none),
       }
       (ty, p)
     },
@@ -3747,7 +3747,7 @@ fn parse_type_atom(ref tokens, pos) = match kind_at(tokens, pos) {
   // Invocation ctor desynced into the silent `_ => TUnit` fallback →
   // P_UnexpectedToken at pass-2). One element type, then `]`.
   TLBracket => match parse_type_ty(tokens, skip_ws(tokens, pos + 1)) {
-    (elem, p) => (TList(elem), expect(tokens, skip_ws(tokens, p), TRBracket)),
+    (elem, p) => (TList(elem, place_none), expect(tokens, skip_ws(tokens, p), TRBracket)),
   },
   TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
   | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIntLit(_) | TFloatLit(_) | TComment(_)
@@ -3783,7 +3783,7 @@ fn primitive_type(v: String) = if str_eq(v, "Int") {
 } else if str_eq(v, "Unit") {
   Some(TUnit)
 } else if str_eq(v, "Addr") {
-  Some(TAddr)
+  Some(TAddr(place_none))
 } else {
   None
 }
@@ -3829,7 +3829,7 @@ fn parse_paren_types(tokens, pos) = {
 fn paren_group_type(items) = match items {
   [] => TUnit,
   [one] => one,
-  _ => TTuple(items),
+  _ => TTuple(items, place_none),
 }
 
 fn parse_type_ty_tail(ref tokens, pos, own buf, count) = {

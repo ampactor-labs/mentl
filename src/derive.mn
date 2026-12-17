@@ -463,9 +463,10 @@ fn repr_is_f64(r) = match r {
 fn is_fun_at(h) = if h == 0 { false } else { is_fun_ty(lookup_ty(h)) }
 
 fn is_fun_ty(ty) = match fold_strip(slot_ty(ty)) {
-  TFun(_, _, _) => true,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  TFun(_, _, _, _) => true,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => false,
 }
 
 // A value of a kind that never moves with the seed: a word that is not a
@@ -477,10 +478,11 @@ fn is_word_at(h) = if h == 0 {
     TInt => true,
     TUnit => true,
     TByte => true,
-    TAddr => true,
-    TName(n, args) => len(args) == 0 && field_name_eq(n, "Bool"),
-    TFloat | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TRecord(_) | TRecordOpen(_, _)
-    | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+    TAddr(_) => true,
+    TName(n, args, _) => len(args) == 0 && field_name_eq(n, "Bool"),
+    TFloat | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_) | TRecord(_, _)
+    | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _)
+    | TValue(_) => false,
   }
 }
 
@@ -1180,9 +1182,10 @@ fn val_repr(v) = match lexpr_handle(v) {
 fn callee_result_repr(f, h) = match lexpr_handle(f) {
   0 => val_repr(LLocal(h, "")),
   fh => match fold_strip(slot_ty(lookup_ty(fh))) {
-    TFun(_, ret, _) => slot_repr(ret),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => val_repr(LLocal(h, "")),
+    TFun(_, ret, _, _) => slot_repr(ret),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => val_repr(LLocal(h, "")),
   },
 }
 
@@ -2992,11 +2995,11 @@ fn seed_product(h, sh, key: String) = if sh == 0 {
   None
 } else {
   let fields = match fold_strip(slot_ty(lookup_ty(sh))) {
-    TRecord(fs) => seed_record_fields(h, fs, 0, []),
-    TRecordOpen(fs, _) => seed_record_fields(h, fs, 0, []),
-    TTuple(ts) => seed_tuple_fields(h, ts, 0, []),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => [],
+    TRecord(fs, _) => seed_record_fields(h, fs, 0, []),
+    TRecordOpen(fs, _, _) => seed_record_fields(h, fs, 0, []),
+    TTuple(ts, _) => seed_tuple_fields(h, ts, 0, []),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => [],
   }
   match fields {
     [] => None,

@@ -631,9 +631,10 @@ fn own_traces(uses, h) = match graph_node_body(h) {
   NStmt(FnStmt(name, _, _, _, _)) => if at_module_level(h) {
     match env_lookup(name) {
       Some((scheme, _, _)) => match judgment_ty(scheme) {
-        TFun(params, _, _) => params |> filter(param_is_owned) |> map(trace_of(uses, h, ??)) |> filter(trace_has_uses),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-        | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => [],
+        TFun(params, _, _, _) => params |> filter(param_is_owned) |> map(trace_of(uses, h, ??)) |> filter(trace_has_uses),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => [],
       },
       None => [],
     }
@@ -1861,9 +1862,9 @@ fn node_query_line(h, kind) = match graph_node_body(h) {
   NHole(_) => match hole_demand(h) {
     TVar(_) => "_ — still free: annotate the enclosing function's param or result and the fan arrives with the type",
     ty @ (
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_)
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
     ) => show_type(ty),
   },
   // A literal's type IS its body when the cell is still free (a top-level

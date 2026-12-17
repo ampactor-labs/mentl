@@ -275,14 +275,14 @@ handler emit_site_module {
 fn show_hash_ty(x) = fold_strip(chase_deep(lookup_ty(lexpr_handle(x))))
 
 fn spec_is_agg(ty) with Pure = match ty {
-  TList(TByte) => false,
-  TList(_) => true,
-  TTuple(_) => true,
-  TName(_, _) => true,
-  TRecord(_) => true,
-  TRecordOpen(_, _) => true,
-  TInt | TFloat | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  TList(TByte, _) => false,
+  TList(_, _) => true,
+  TTuple(_, _) => true,
+  TName(_, _, _) => true,
+  TRecord(_, _) => true,
+  TRecordOpen(_, _, _) => true,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _)
+  | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
 }
 
 // The scalar/word face of show — the synthesized call (a show through a
@@ -290,26 +290,26 @@ fn spec_is_agg(ty) with Pure = match ty {
 fn show_node_of(h, x) = {
   let ty = show_hash_ty(x)
   match ty {
-    TList(TByte) => x,
+    TList(TByte, _) => x,
     TFloat => LCall(h, LGlobal(h, vocabulary_callee("float_to_str")), [x]),
-    TList(_) => x,
-    TTuple(_) => x,
-    TName(_, _) => x,
-    TRecord(_) => x,
-    TRecordOpen(_, _) => x,
-    TAddr => x,
-    TInt | TUnit | TByte | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => LCall(h, LGlobal(h, vocabulary_callee("int_to_str")), [x]),
+    TList(_, _) => x,
+    TTuple(_, _) => x,
+    TName(_, _, _) => x,
+    TRecord(_, _) => x,
+    TRecordOpen(_, _, _) => x,
+    TAddr(_) => x,
+    TInt | TUnit | TByte | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => LCall(h, LGlobal(h, vocabulary_callee("int_to_str")), [x]),
   }
 }
 
 // A show the generated `$show_<sig>` leaf renders: every aggregate, and an
 // address, whose leaf reads the word unsigned.
 fn show_is_leaf(ty) = match ty {
-  TAddr => true,
-  TInt | TFloat | TUnit | TByte | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => spec_is_agg(ty),
+  TAddr(_) => true,
+  TInt | TFloat | TUnit | TByte | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => spec_is_agg(ty),
 }
 
 fn hash_node_of(h, x) = {
@@ -320,23 +320,23 @@ fn hash_node_of(h, x) = {
     // route split the A.4 recon surfaced: top-level hash(s) ran the
     // length-seeded list mix while a field ran the text mix — one type,
     // two hash fns, the divergence the fold family exists to forbid.
-    TList(e) => match seq_elem_face(e) {
+    TList(e, _) => match seq_elem_face(e) {
       TByte => LCall(h, LGlobal(h, vocabulary_callee("str_hash")), [x]),
-      TInt | TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_) => LCall(h, LGlobal(h, vocabulary_callee("list_hash")), [x]),
+      TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => LCall(h, LGlobal(h, vocabulary_callee("list_hash")), [x]),
     },
     TFloat => LCall(
       h,
       LGlobal(h, vocabulary_callee("str_hash")),
       [LCall(h, LGlobal(h, vocabulary_callee("float_to_str")), [x])]
     ),
-    TTuple(_) => x,
-    TName(_, _) => x,
-    TRecord(_) => x,
-    TRecordOpen(_, _) => x,
-    TInt | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => x,
+    TTuple(_, _) => x,
+    TName(_, _, _) => x,
+    TRecord(_, _) => x,
+    TRecordOpen(_, _, _) => x,
+    TInt | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => x,
   }
 }
 
@@ -368,10 +368,10 @@ fn emit_hash(h, x) = {
 // collector contributed none — top-level hash of any word list was
 // an undefined-symbol assembly break (measured: hash([1, 2])).
 fn hash_is_agg(ty) = match ty {
-  TList(e) => seq_face_structural(seq_elem_face(e)),
-  TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => spec_is_agg(ty),
+  TList(e, _) => seq_face_structural(seq_elem_face(e)),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => spec_is_agg(ty),
 }
 
 // The closure-mint face of `spec_target_name`'s redirect (lower.mn, where
@@ -750,11 +750,11 @@ fn settle_binop(site: String, h, op, l) = {
   let lh = lexpr_handle(l)
   match op {
     BConcat => match fold_strip(lookup_ty(lh)) {
-      TList(_) => (),
+      TList(_, _) => (),
       other @ (
-        TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-        | TAlias(_, _) | TValue(_)
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
       ) => settle_unprovable(h, "`++` on {show_type(other)}, emitting {site}"),
     },
     BEq => settle_compare(site, h, op, lh),
@@ -780,9 +780,9 @@ fn settle_binop(site: String, h, op, l) = {
 fn settle_compare(site: String, h, op, lh) = if lh != 0 {
   match fold_strip(chase_deep(lookup_ty(lh))) {
     TVar(_) => settle_unprovable(h, "`{binop_to_str(op)}` on {show_type(lookup_ty(lh))}, emitting {site}"),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => (),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (),
   }
 }
 
@@ -791,9 +791,9 @@ fn settle_compare(site: String, h, op, lh) = if lh != 0 {
 // a handler head rendered its config list as `(66036)`). Said at the show.
 fn settle_shape(site: String, h, what: String, x) = match show_hash_ty(x) {
   TVar(_) => settle_unprovable(h, "{what} of {show_type(show_hash_ty(x))}, emitting {site}"),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => (),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (),
 }
 
 fn settle_unprovable(h, why: String) = report_at(h, EShapeUnprovable(why, graph_span_of(h)))
@@ -1122,10 +1122,11 @@ fn alloc_unit_named(name: String, sym: String, enc: String, parent) = match pare
 
 fn alloc_owner_row(owner) = match owner {
   OwnedByFn(origin) => match lookup_ty(origin) {
-    TFun(_, _, row) => alloc_row_read(row),
+    TFun(_, _, row, _) => alloc_row_read(row),
     other @ (
-      TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-      | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+      | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+      | TAlias(_, _) | TValue(_)
     ) => RowAbsent("its origin is not a function: {show_type(other)}"),
   },
   OwnedByHandler(hd) => alloc_handler_row(hd),
@@ -1165,9 +1166,10 @@ fn alloc_named_answer(c) = match graph_emitfn_at(callee_symbol(c)) {
   [] => match c {
     DeclaredAt(d) => match graph_published(d) {
       Some((scheme, _, _)) => match judgment_ty(scheme) {
-        TFun(_, _, row) => row_read_allows(alloc_row_read(row)),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-        | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+        TFun(_, _, row, _) => row_read_allows(alloc_row_read(row)),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => false,
       },
       None => false,
     },
@@ -1677,10 +1679,10 @@ fn spec_demand_accept(acc, d) = match acc {
 fn field_sel_offset(ref rec, sel) = match sel {
   FByName(fname) => resolve_field_offset(lexpr_handle(rec), fname),
   FByIndex(i) => match lookup_ty(lexpr_handle(rec)) {
-    TTuple(elems) => tuple_elem_offset(elems, i, 0, 0),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => -1,
+    TTuple(elems, _) => tuple_elem_offset(elems, i, 0, 0),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => -1,
   },
 }
 
@@ -1705,10 +1707,10 @@ fn field_sel_slot_ty(rec, sel) = match sel {
     None => None,
   },
   FByIndex(i) => match lookup_ty(lexpr_handle(rec)) {
-    TTuple(elems) => if i < len(elems) { Some(list_index(elems, i)) } else { None },
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => None,
+    TTuple(elems, _) => if i < len(elems) { Some(list_index(elems, i)) } else { None },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => None,
   },
 }
 
@@ -2158,9 +2160,10 @@ fn race_body(local, ctx, rowpairs, visited, recs, e) = match e {
 fn race_fanout(h, br, stack, rowpairs) = match br {
   FanBranches(bs) => each(race_branch(stack, rowpairs), bs),
   FanSeq(f_h) => match lookup_ty(f_h) {
-    TFun(_, _, row) => each(threaded_effect_check(h, stack, ""), row_effects_under(row, rowpairs)),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => (),
+    TFun(_, _, row, _) => each(threaded_effect_check(h, stack, ""), row_effects_under(row, rowpairs)),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (),
   },
 }
 
@@ -2189,31 +2192,32 @@ fn row_pairs_walk(st0, it0, acc) = match fold_strip(st0) {
     GNode(NBound(inner), _) => row_pairs_walk(inner, it0, acc),
     GNode(_, _) => acc,
   },
-  TFun(ps, r, srow) => match fold_strip(it0) {
-    TFun(ips, ir, irow) => row_pairs_params(ps, ips, row_pairs_walk(r, ir, row_pair_add(acc, srow, irow))),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => acc,
-  },
-  TList(e) => match fold_strip(it0) {
-    TList(ie) => row_pairs_walk(e, ie, acc),
-    TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TFun(ps, r, srow, _) => match fold_strip(it0) {
+    TFun(ips, ir, irow, _) => row_pairs_params(ps, ips, row_pairs_walk(r, ir, row_pair_add(acc, srow, irow))),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
     | TAlias(_, _) | TValue(_) => acc,
   },
-  TTuple(es) => match fold_strip(it0) {
-    TTuple(ies) => row_pairs_list(es, ies, acc),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TList(e, _) => match fold_strip(it0) {
+    TList(ie, _) => row_pairs_walk(e, ie, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+  },
+  TTuple(es, _) => match fold_strip(it0) {
+    TTuple(ies, _) => row_pairs_list(es, ies, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+  },
+  TName(_, args, _) => match fold_strip(it0) {
+    TName(_, iargs, _) => row_pairs_list(args, iargs, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
     | TAlias(_, _) | TValue(_) => acc,
   },
-  TName(_, args) => match fold_strip(it0) {
-    TName(_, iargs) => row_pairs_list(args, iargs, acc),
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_) => acc,
-  },
-  TInt | TFloat | TUnit | TByte | TAddr | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _)
-  | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _)
+  | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => acc,
 }
 
 fn row_pairs_list(xs, ys, acc) = match xs {
@@ -2945,21 +2949,22 @@ fn register_show_literals_list(tys, seen) = if len(tys) == 0 {
 // registered (the join + the list-body's empty terminal). visit_string dedups
 // (string_entry_exists), so registering a literal twice is harmless.
 fn register_one_show_literals(ty) = match fold_strip(ty) {
-  TName(_, _) => register_show_sum_literals(variant_named_specs_at(fold_strip(ty)), 0),
-  TList(_) => {
+  TName(_, _, _) => register_show_sum_literals(variant_named_specs_at(fold_strip(ty)), 0),
+  TList(_, _) => {
     visit_string("[")
     visit_string("]")
     visit_string(", ")
     visit_string("")
   },
-  TTuple(_) => {
+  TTuple(_, _) => {
     visit_string("(")
     visit_string(")")
     visit_string(", ")
     register_show_field_name_literals(show_named_fields(fold_strip(ty)), 0, false)
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TRecord(_) | TRecordOpen(_, _)
-  | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => {
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRecord(_, _)
+  | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _)
+  | TValue(_) => {
     visit_string("\{")
     visit_string("\}")
     visit_string(", ")
@@ -4943,12 +4948,12 @@ fn emit_claim_checks() = {
 // from, laid in the data section by the plan walk. None where the
 // scrutinee is no sum.
 fn claim_names(scrut_h) = match fold_strip(lookup_ty(scrut_h)) {
-  TName(n, args) => match variant_named_specs_at(TName(n, args)) {
+  TName(n, args, pl) => match variant_named_specs_at(TName(n, args, pl)) {
     [] => None,
     specs @ [_, ..._] => Some(specs |> map({ (_, name, _) => name }) |> join("\n", ??)),
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TFun(_, _, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TFun(_, _, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
   | TAlias(_, _) | TValue(_) => None,
 }
 
@@ -9017,11 +9022,11 @@ fn emit_binop_for(h, op, l, r) = {
       // concat the judgment linked the `++` to (the carrier's sc rides it).
       // An unresolved operand keeps the loud floor.
       match fold_strip(lookup_ty(left_h)) {
-        TList(_) => wat_emit("    (call ${callee_symbol(sugar_callee(h, concat_callee()))})\n"),
+        TList(_, _) => wat_emit("    (call ${callee_symbol(sugar_callee(h, concat_callee()))})\n"),
         other @ (
-          TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-          | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-          | TAlias(_, _) | TValue(_)
+          TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+          | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+          | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
         ) => emit_concat_unresolved(other),
       }
     },
@@ -9244,9 +9249,10 @@ fn call_result_repr(f, h) = match lexpr_handle(f) {
 // The result a site answers, read off the node at `fh`: an arrow's return
 // where that node's type is one, else the site's own proof.
 fn result_repr_at(fh, h) = match lookup_ty(fh) {
-  TFun(_, ret, _) => slot_repr(ret),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => repr_of(lookup_ty(h)),
+  TFun(_, ret, _, _) => slot_repr(ret),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => repr_of(lookup_ty(h)),
 }
 
 // A perform site's vector: its result the op's answer the site proves. The
@@ -9419,14 +9425,14 @@ fn emit_eq_for_ty(ty, neg) = match ty {
   // (emit_eq_leaf_seq — word compare on a struct element or a Float's
   // reference is pointer identity), and a word element keeps the floor,
   // which IS value-faithful for single-word elements.
-  TList(e) => {
+  TList(e, _) => {
     emit_fold_state_insert()
     match seq_elem_face(e) {
       TByte => emit_vocab_call("str_eq"),
       face @ (
-        TInt | TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-        | TAlias(_, _) | TValue(_)
+        TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
       ) => if seq_face_structural(face) {
         wat_emit("    (call $eq_")
         wat_emit(fold_sig(ty))
@@ -9441,14 +9447,14 @@ fn emit_eq_for_ty(ty, neg) = match ty {
   // helper (emit_one_eq_helper) takes (__state, a, b) and ANDs each
   // field's eq at the canonical width-summed offset, recursing for nested
   // products. The eq/hash-disagreement footgun is unsayable: ONE traversal.
-  TRecord(fields) => emit_eq_product_call(fold_sig(ty), neg),
-  TRecordOpen(fields, _) => emit_eq_product_call(fold_sig(ty), neg),
-  TTuple(elems) => emit_eq_product_call(fold_sig(ty), neg),
+  TRecord(fields, _) => emit_eq_product_call(fold_sig(ty), neg),
+  TRecordOpen(fields, _, _) => emit_eq_product_call(fold_sig(ty), neg),
+  TTuple(elems, _) => emit_eq_product_call(fold_sig(ty), neg),
   // Sum payload-ADT — per-variant tag-then-payload recursion via the generated
   // $eq_n<Name> helper (the fifth leaf, reading the env's ConstructorScheme
   // variant payload types). A sum with no payload is its tag word, so its
   // fold is the word compare in place.
-  TName(_, _) => if sum_is_tag(ty) { emit_word_eq(neg) } else { emit_eq_sum_call(fold_sig(ty), neg) },
+  TName(_, _, _) => if sum_is_tag(ty) { emit_word_eq(neg) } else { emit_eq_sum_call(fold_sig(ty), neg) },
   // The word leaf READS THE GRADIENT (§5.U: "the word-leaf reads the
   // gradient — f64.eq for an f64 field"): a proven-Float operand compares
   // at its native width. i32.eq on two f64 operands was the one leaf the
@@ -9460,8 +9466,8 @@ fn emit_eq_for_ty(ty, neg) = match ty {
   // `==` leaves a Bool regardless of operand width. A VARIABLE reaches this
   // arm only where the settle point proved nothing runs it as anything but a
   // word (`settle_node` refused every executable site where it would be).
-  TInt | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => emit_word_eq(neg),
+  TInt | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => emit_word_eq(neg),
 }
 
 fn emit_word_eq(neg) = if neg { wat_emit("    (i32.ne)\n") } else { wat_emit("    (i32.eq)\n") }
@@ -9862,10 +9868,11 @@ fn machine_part(kinds, pty) = match smap_get(kinds, fold_sig(pty)) {
 }
 
 fn emit_machine_kind(op, kinds, k, ty) = match fold_strip(ty) {
-  TName(_, _) => emit_machine_sum(op, kinds, k, fold_strip(ty)),
-  TList(elem) => emit_machine_list(op, kinds, k, elem),
-  TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => emit_machine_product(op, kinds, k, fold_strip(ty)),
+  TName(_, _, _) => emit_machine_sum(op, kinds, k, fold_strip(ty)),
+  TList(elem, _) => emit_machine_list(op, kinds, k, elem),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => emit_machine_product(op, kinds, k, fold_strip(ty)),
 }
 
 // A switch over the part an item resumes at: `count` parts and the point
@@ -10378,10 +10385,11 @@ fn emit_hash_leaf_seq(sig, elem) = {
 fn emit_one_eq_helper(sig, ty) = match fold_strip(ty) {
   // A sum with no payload compares as its word where it is compared, so
   // nothing calls a helper for it.
-  TName(_, _) => if sum_is_tag(fold_strip(ty)) { () } else { emit_eq_leaf_sum(sig, fold_strip(ty)) },
-  TList(elem) => emit_eq_leaf_seq(sig, elem),
-  TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => {
+  TName(_, _, _) => if sum_is_tag(fold_strip(ty)) { () } else { emit_eq_leaf_sum(sig, fold_strip(ty)) },
+  TList(elem, _) => emit_eq_leaf_seq(sig, elem),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => {
     wat_emit("  (func $eq_")
     wat_emit(sig)
     wat_emit(" (param $__state i32) (param $a i32) (param $b i32) (result i32)")
@@ -10558,15 +10566,15 @@ fn primitive_repr(p) with Pure = match p {
 // same five-node-kind leaf emit_eq_for_ty drives at the top-level `==`.
 fn emit_field_eq(fty) = match fty {
   // One sequence arm, element-face dispatched (the top-level eq's twin).
-  TList(e) => {
+  TList(e, _) => {
     wat_emit("    (local.get $__state)\n")
     emit_swap_under_state()
     match seq_elem_face(e) {
       TByte => emit_vocab_call("str_eq"),
       face @ (
-        TInt | TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-        | TAlias(_, _) | TValue(_)
+        TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
       ) => if seq_face_structural(face) {
         wat_emit("    (call $eq_")
         wat_emit(fold_sig(fty))
@@ -10576,15 +10584,15 @@ fn emit_field_eq(fty) = match fty {
       },
     }
   },
-  TRecord(_) => emit_field_product_eq(fold_sig(fty)),
-  TRecordOpen(_, _) => emit_field_product_eq(fold_sig(fty)),
-  TTuple(_) => emit_field_product_eq(fold_sig(fty)),
+  TRecord(_, _) => emit_field_product_eq(fold_sig(fty)),
+  TRecordOpen(_, _, _) => emit_field_product_eq(fold_sig(fty)),
+  TTuple(_, _) => emit_field_product_eq(fold_sig(fty)),
   // A sum-typed field: insert __state under the pair and recurse into the
   // variant's own generated $eq_n<Name> helper (same convention as a nested
   // product). Recursive ADTs descend the value at runtime — finite, the call
   // (never inline) is what makes a self-referential type well-founded. A
   // sum with no payload is its tag word.
-  TName(_, _) => if sum_is_tag(fty) { wat_emit("    (i32.eq)\n") } else { emit_field_product_eq(fold_sig(fty)) },
+  TName(_, _, _) => if sum_is_tag(fty) { wat_emit("    (i32.eq)\n") } else { emit_field_product_eq(fold_sig(fty)) },
   // Inside a fold a Float is equal by its total-order key, so a NaN equals
   // itself and -0.0 is not 0.0 — the order compare and hash read.
   TFloat => {
@@ -10592,8 +10600,8 @@ fn emit_field_eq(fty) = match fty {
     wat_emit("    (i64.eq (local.get $ka) (local.get $kb))\n")
   },
   // Int / Unit / resolved-TVar / nullary-tag / fn-idx / cont-ptr — word eq.
-  TInt | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => wat_emit("    (i32.eq)\n"),
+  TInt | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => wat_emit("    (i32.eq)\n"),
 }
 
 // The scratch a fold helper's Float leaves use: the pair of f64s and their
@@ -10667,27 +10675,27 @@ fn emit_struct_cmp(op, left_h) = if left_h == 0 {
 // [Byte]/[a] instance; a product/sum the generated $compare_<sig>.
 fn emit_cmp_for_ty(op, ty) = match ty {
   // One sequence arm, element-face dispatched (the eq routing's twin).
-  TList(e) => match seq_elem_face(e) {
+  TList(e, _) => match seq_elem_face(e) {
     TByte => emit_cmp_seq_call(vocab_symbol("str_compare"), op),
     face @ (
-      TInt | TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_)
+      TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
     ) => if seq_face_structural(face) {
       emit_cmp_agg_call(fold_sig(ty), op)
     } else {
       emit_cmp_seq_call(vocab_symbol("list_compare"), op)
     },
   },
-  TRecord(_) => emit_cmp_agg_call(fold_sig(ty), op),
-  TRecordOpen(_, _) => emit_cmp_agg_call(fold_sig(ty), op),
-  TTuple(_) => emit_cmp_agg_call(fold_sig(ty), op),
-  TName(_, _) => emit_cmp_agg_call(fold_sig(ty), op),
+  TRecord(_, _) => emit_cmp_agg_call(fold_sig(ty), op),
+  TRecordOpen(_, _, _) => emit_cmp_agg_call(fold_sig(ty), op),
+  TTuple(_, _) => emit_cmp_agg_call(fold_sig(ty), op),
+  TName(_, _, _) => emit_cmp_agg_call(fold_sig(ty), op),
   TFloat => emit_binop_repr(op, RF64),
   // Int / Unit / resolved-TVar / nullary-tag / fn-idx / cont-ptr / address —
   // word compare, in the word's own order.
-  TInt | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => match word_order_of(ty) {
+  TInt | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => match word_order_of(ty) {
     Signed => emit_binop_repr(op, RI32),
     Unsigned => emit_unsigned_cmp(op),
   },
@@ -10699,10 +10707,10 @@ fn emit_cmp_for_ty(op, ty) = match ty {
 type WordOrder = Signed | Unsigned
 
 fn word_order_of(ty) = match ty {
-  TAddr => Unsigned,
-  TInt | TFloat | TUnit | TByte | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => Signed,
+  TAddr(_) => Unsigned,
+  TInt | TFloat | TUnit | TByte | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => Signed,
 }
 
 fn emit_unsigned_cmp(op) = match op {
@@ -10756,10 +10764,11 @@ fn emit_cmp_sign_test(op) = {
 // compares tags first (sign of the tag difference), then the matched variant's
 // payload fields. One generator, two of the five leaves — divergence unsayable.
 fn emit_one_compare_helper(sig, ty) = match fold_strip(ty) {
-  TName(_, _) => emit_one_compare_sum_helper(sig, fold_strip(ty)),
-  TList(elem) => emit_cmp_leaf_seq(sig, elem),
-  TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => {
+  TName(_, _, _) => emit_one_compare_sum_helper(sig, fold_strip(ty)),
+  TList(elem, _) => emit_cmp_leaf_seq(sig, elem),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => {
     wat_emit("  (func $compare_")
     wat_emit(sig)
     wat_emit(" (param $__state i32) (param $a i32) (param $b i32) (result i32)")
@@ -10892,15 +10901,15 @@ fn emit_cmp_helper_chain(fields, i, n, off) = if n == 0 {
 // drives at the top-level compare — eq and compare cannot diverge.
 fn emit_field_cmp(fty) = match fty {
   // One sequence arm, element-face dispatched (the eq routing's twin).
-  TList(e) => {
+  TList(e, _) => {
     wat_emit("    (local.get $__state)\n")
     emit_swap_under_state()
     match seq_elem_face(e) {
       TByte => emit_vocab_call("str_compare"),
       face @ (
-        TInt | TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-        | TAlias(_, _) | TValue(_)
+        TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
       ) => if seq_face_structural(face) {
         wat_emit("    (call $compare_")
         wat_emit(fold_sig(fty))
@@ -10910,10 +10919,10 @@ fn emit_field_cmp(fty) = match fty {
       },
     }
   },
-  TRecord(_) => emit_field_agg_cmp(fold_sig(fty)),
-  TRecordOpen(_, _) => emit_field_agg_cmp(fold_sig(fty)),
-  TTuple(_) => emit_field_agg_cmp(fold_sig(fty)),
-  TName(_, _) => emit_field_agg_cmp(fold_sig(fty)),
+  TRecord(_, _) => emit_field_agg_cmp(fold_sig(fty)),
+  TRecordOpen(_, _, _) => emit_field_agg_cmp(fold_sig(fty)),
+  TTuple(_, _) => emit_field_agg_cmp(fold_sig(fty)),
+  TName(_, _, _) => emit_field_agg_cmp(fold_sig(fty)),
   // The keys' sign: gt ⇒ 1, else lt ⇒ -1, else 0, in IEEE total order.
   TFloat => {
     emit_float_keys()
@@ -10923,8 +10932,8 @@ fn emit_field_cmp(fty) = match fty {
   // sign-of-difference in the word's own order. The stack has [a_field,
   // b_field]; (select 1 (select -1 0 (i32.lt_s)) (i32.gt_s)) needs the pair
   // twice, so reload through scratch.
-  TInt | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => emit_word_field_sign_compare(word_order_of(fty)),
+  TInt | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => emit_word_field_sign_compare(word_order_of(fty)),
 }
 
 // Word field compare with the pair on the stack: save both, then emit the
@@ -10954,11 +10963,11 @@ fn emit_field_agg_cmp(sig) = {
 // type (the fields TRecord/TTuple already carry; a tuple's positional elems
 // ARE its product fields). Non-product types have no field set (empty).
 fn product_field_tys(ty) = match fold_strip(ty) {
-  TRecord(fields) => map(field_type_of, fields),
-  TRecordOpen(fields, _) => map(field_type_of, fields),
-  TTuple(elems) => elems,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-  | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => [],
+  TRecord(fields, _) => map(field_type_of, fields),
+  TRecordOpen(fields, _, _) => map(field_type_of, fields),
+  TTuple(elems, _) => elems,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => [],
 }
 
 // A == operand contributes its aggregate type AND every nested aggregate its
@@ -10983,13 +10992,13 @@ fn eq_operand_contrib(left_h, acc) =
 // boundary chase_deep at eq/hash_operand_contrib), so the walk and the
 // dispatch sig identical types by invariant.
 fn eq_subtys(ty, seen, acc) = match fold_strip(ty) {
-  TRecord(fields) => eq_subtys_fields(fields, 0, len(fields), seen, [ty] ++ acc),
-  TRecordOpen(fields, _) => eq_subtys_fields(fields, 0, len(fields), seen, [ty] ++ acc),
-  TTuple(elems) => eq_subtys_list(elems, 0, len(elems), seen, [ty] ++ acc),
+  TRecord(fields, _) => eq_subtys_fields(fields, 0, len(fields), seen, [ty] ++ acc),
+  TRecordOpen(fields, _, _) => eq_subtys_fields(fields, 0, len(fields), seen, [ty] ++ acc),
+  TTuple(elems, _) => eq_subtys_list(elems, 0, len(elems), seen, [ty] ++ acc),
   // A structural-face list contributes ITSELF (its generated sequence
   // walker) plus its element's closure; word/byte/float faces ride the
   // runtime families and contribute only what the element reaches.
-  TList(elem) => if seq_face_structural(seq_elem_face(elem)) {
+  TList(elem, _) => if seq_face_structural(seq_elem_face(elem)) {
     eq_subtys(elem, seen, [ty] ++ acc)
   } else {
     eq_subtys(elem, seen, acc)
@@ -11000,7 +11009,7 @@ fn eq_subtys(ty, seen, acc) = match fold_strip(ty) {
   // while keeping `Option(Int)` and `Option(Boxed)` the two collections they
   // are. Keyed by name, the second instantiation was silently skipped and
   // its helper went uncollected.
-  TName(_, _) => if ls_find_str_local(seen, fold_sig(fold_strip(ty)), 0) >= 0 {
+  TName(_, _, _) => if ls_find_str_local(seen, fold_sig(fold_strip(ty)), 0) >= 0 {
     acc
   } else {
     // The specs at THIS instantiation: a payload that is the type's own
@@ -11010,8 +11019,8 @@ fn eq_subtys(ty, seen, acc) = match fold_strip(ty) {
     let specs = variant_specs_at(fold_strip(ty))
     eq_subtys_variants(specs, 0, len(specs), [fold_sig(fold_strip(ty))] ++ seen, [ty] ++ acc)
   },
-  TInt | TFloat | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _)
+  | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => acc,
 }
 
 fn eq_subtys_fields(fields, i, n, seen, acc) = if i >= n {
@@ -11059,11 +11068,12 @@ fn eq_subtys_variants(specs, i, n, seen, acc) = if i >= n {
 // s-expressions — the value, the field-loads, and the recursive show calls are
 // sub-expressions of the concat tree (correct stack discipline, no interleave).
 fn emit_one_show_helper(sig, ty) = match fold_strip(ty) {
-  TName(_, _) => emit_one_show_sum_helper(sig, fold_strip(ty)),
-  TList(elem) => emit_one_show_list_helper(sig, elem),
-  TAddr => emit_one_show_addr_helper(sig),
-  TInt | TFloat | TUnit | TByte | TTuple(_) | TFun(_, _, _) | TVar(_) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => emit_one_show_product_helper(sig, ty),
+  TName(_, _, _) => emit_one_show_sum_helper(sig, fold_strip(ty)),
+  TList(elem, _) => emit_one_show_list_helper(sig, elem),
+  TAddr(_) => emit_one_show_addr_helper(sig),
+  TInt | TFloat | TUnit | TByte | TTuple(_, _) | TFun(_, _, _, _) | TVar(_) | TRecord(_, _)
+  | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _)
+  | TValue(_) => emit_one_show_product_helper(sig, ty),
 }
 
 // The word leaf in the unsigned order: an address renders as the number it
@@ -11114,10 +11124,10 @@ fn emit_one_show_product_helper(sig, ty) = {
 // ty_is_record — the delimiter discriminator (record → braces+names, tuple →
 // parens+positional). Read from the proven node-kind.
 fn ty_is_record(ty) with Pure = match ty {
-  TRecord(_) => true,
-  TRecordOpen(_, _) => true,
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TName(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  TRecord(_, _) => true,
+  TRecordOpen(_, _, _) => true,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
 }
 
 // The named field set the show fold descends: a record's (name, ty) pairs in
@@ -11125,11 +11135,11 @@ fn ty_is_record(ty) with Pure = match ty {
 // from the proven type — the SAME field set product_field_tys gives eq, plus
 // the names show prints.
 fn show_named_fields(ty) = match ty {
-  TRecord(fields) => fields,
-  TRecordOpen(fields, _) => fields,
-  TTuple(elems) => name_positional(elems, 0, len(elems)),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-  | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => [],
+  TRecord(fields, _) => fields,
+  TRecordOpen(fields, _, _) => fields,
+  TTuple(elems, _) => name_positional(elems, 0, len(elems)),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => [],
 }
 
 fn name_positional(elems, i, n) =
@@ -11175,17 +11185,17 @@ fn show_field_name(fname: String, is_record) = if is_record { "{fname}: " } else
 fn emit_show_field_render(off, r, fty) = match fty {
   // A byte sequence RENDERS AS TEXT (§4①: String is the text VIEW of [byte]) —
   // never the bracket-list render ("hi", not [104, 105]).
-  TList(TByte) => emit_show_field_load(off, r),
+  TList(TByte, _) => emit_show_field_load(off, r),
   TFloat => emit_show_call_field(vocab_symbol("float_to_str"), off, r),
-  TList(_) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
-  TRecord(_) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
-  TRecordOpen(_, _) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
-  TTuple(_) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
-  TName(_, _) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
-  TAddr => emit_show_call_field("show_{fold_sig(fty)}", off, r),
+  TList(_, _) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
+  TRecord(_, _) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
+  TRecordOpen(_, _, _) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
+  TTuple(_, _) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
+  TName(_, _, _) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
+  TAddr(_) => emit_show_call_field("show_{fold_sig(fty)}", off, r),
   // Int / Unit / resolved-TVar / closure / continuation — render the word.
-  TInt | TUnit | TByte | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => emit_show_call_field(vocab_symbol("int_to_str"), off, r),
+  TInt | TUnit | TByte | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => emit_show_call_field(vocab_symbol("int_to_str"), off, r),
 }
 
 // emit_show_call_field — a folded `(call $name (local.get $__state) <field-load>)`.
@@ -11304,16 +11314,16 @@ fn emit_show_variant_payloads(payloads, i, n) = if i >= n {
 // reads the SAME width the store wrote (Carried-Truth).
 fn emit_show_variant_payload_render(off, pty) = match pty {
   // text view (§4①)
-  TList(TByte) => emit_show_variant_load(off, pty),
+  TList(TByte, _) => emit_show_variant_load(off, pty),
   TFloat => emit_show_call_variant(vocab_symbol("float_to_str"), off, pty),
-  TList(_) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
-  TRecord(_) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
-  TRecordOpen(_, _) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
-  TTuple(_) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
-  TName(_, _) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
-  TAddr => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
-  TInt | TUnit | TByte | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => emit_show_call_variant(vocab_symbol("int_to_str"), off, pty),
+  TList(_, _) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
+  TRecord(_, _) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
+  TRecordOpen(_, _, _) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
+  TTuple(_, _) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
+  TName(_, _, _) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
+  TAddr(_) => emit_show_call_variant("show_{fold_sig(pty)}", off, pty),
+  TInt | TUnit | TByte | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => emit_show_call_variant(vocab_symbol("int_to_str"), off, pty),
 }
 
 // A folded `(call $name (local.get $__state) (<repr>.load offset=off (local.get $a)))`
@@ -11378,16 +11388,16 @@ fn emit_show_list_elem_render(elem) = match elem {
   // text view (§4①)
   // The element read yields the f64's REFERENCE (the word protocol); deref
   // before the native-faced renderer.
-  TList(TByte) => emit_show_list_index(),
+  TList(TByte, _) => emit_show_list_index(),
   TFloat => emit_show_call_listidx_deref(vocab_symbol("float_to_str")),
-  TList(_) => emit_show_call_listidx("show_{fold_sig(elem)}"),
-  TRecord(_) => emit_show_call_listidx("show_{fold_sig(elem)}"),
-  TRecordOpen(_, _) => emit_show_call_listidx("show_{fold_sig(elem)}"),
-  TTuple(_) => emit_show_call_listidx("show_{fold_sig(elem)}"),
-  TName(_, _) => emit_show_call_listidx("show_{fold_sig(elem)}"),
-  TAddr => emit_show_call_listidx("show_{fold_sig(elem)}"),
-  TInt | TUnit | TByte | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => emit_show_call_listidx(vocab_symbol("int_to_str")),
+  TList(_, _) => emit_show_call_listidx("show_{fold_sig(elem)}"),
+  TRecord(_, _) => emit_show_call_listidx("show_{fold_sig(elem)}"),
+  TRecordOpen(_, _, _) => emit_show_call_listidx("show_{fold_sig(elem)}"),
+  TTuple(_, _) => emit_show_call_listidx("show_{fold_sig(elem)}"),
+  TName(_, _, _) => emit_show_call_listidx("show_{fold_sig(elem)}"),
+  TAddr(_) => emit_show_call_listidx("show_{fold_sig(elem)}"),
+  TInt | TUnit | TByte | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => emit_show_call_listidx(vocab_symbol("int_to_str")),
 }
 
 // A folded `(call $name (local.get $__state) (call $list_index … i))` — the
@@ -11439,9 +11449,9 @@ fn emit_show_concat_close() = wat_emit("    )\n")
 // descends the element. `seen` guards recursive ADTs (collected once; the
 // runtime helper recurses the value).
 fn show_subtys(ty, seen, acc) = match fold_strip(ty) {
-  TRecord(fields) => show_subtys_fields(fields, 0, len(fields), seen, [ty] ++ acc),
-  TRecordOpen(fields, _) => show_subtys_fields(fields, 0, len(fields), seen, [ty] ++ acc),
-  TTuple(elems) => show_subtys_list(elems, 0, len(elems), seen, [ty] ++ acc),
+  TRecord(fields, _) => show_subtys_fields(fields, 0, len(fields), seen, [ty] ++ acc),
+  TRecordOpen(fields, _, _) => show_subtys_fields(fields, 0, len(fields), seen, [ty] ++ acc),
+  TTuple(elems, _) => show_subtys_list(elems, 0, len(elems), seen, [ty] ++ acc),
   // text view (§4①): every render surface — the dispatch
   // (spec_is_agg), the product field, the list element, the variant
   // payload — treats a byte sequence AS-IS, so no $show_lb leaf is
@@ -11451,19 +11461,19 @@ fn show_subtys(ty, seen, acc) = match fold_strip(ty) {
   // worklist ended (its dead-decl wide seeds no longer flow), caught
   // as the interp micros' undefined-$int_to_str assembly break. The
   // collector reads the same fact the dispatch reads.
-  TList(TByte) => acc,
-  TList(elem) => show_subtys(elem, seen, [ty] ++ acc),
+  TList(TByte, _) => acc,
+  TList(elem, _) => show_subtys(elem, seen, [ty] ++ acc),
   // Keyed by the fold SIG, the helper's own identity — see eq_subtys.
-  TName(_, _) => if ls_find_str_local(seen, fold_sig(fold_strip(ty)), 0) >= 0 {
+  TName(_, _, _) => if ls_find_str_local(seen, fold_sig(fold_strip(ty)), 0) >= 0 {
     acc
   } else {
     let specs = variant_specs_at(fold_strip(ty))
     show_subtys_variants(specs, 0, len(specs), [fold_sig(fold_strip(ty))] ++ seen, [ty] ++ acc)
   },
   // an address renders through its own leaf, wherever it sits
-  TAddr => [ty] ++ acc,
-  TInt | TFloat | TUnit | TByte | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+  TAddr(_) => [ty] ++ acc,
+  TInt | TFloat | TUnit | TByte | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => acc,
 }
 
 fn show_subtys_fields(fields, i, n, seen, acc) = if i >= n {
@@ -11512,10 +11522,11 @@ fn show_operand_contrib(arg, acc) = {
 // variant's payload. The FNV offset basis (2166136261) and prime (16777619)
 // are the SAME str_hash / hash_source share — one hash family, no divergence.
 fn emit_one_hash_helper(sig, ty) = match fold_strip(ty) {
-  TName(_, _) => emit_one_hash_sum_helper(sig, fold_strip(ty)),
-  TList(elem) => emit_hash_leaf_seq(sig, elem),
-  TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => {
+  TName(_, _, _) => emit_one_hash_sum_helper(sig, fold_strip(ty)),
+  TList(elem, _) => emit_hash_leaf_seq(sig, elem),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => {
     wat_emit("  (func $hash_")
     wat_emit(sig)
     wat_emit(" (param $__state i32) (param $a i32) (result i32)")
@@ -11602,29 +11613,29 @@ fn emit_part_hash(part: String, fty) = match fty {
   // Byte sequence == the String family (§4①). Load-bearing here: list_hash
   // seeds its FNV mix with the length, str_hash does not — one type must
   // hash through ONE route or eq-equal values hash unequal.
-  TList(e) => match seq_elem_face(e) {
+  TList(e, _) => match seq_elem_face(e) {
     TByte => emit_part_call(vocab_symbol("str_hash"), part),
     face @ (
-      TInt | TFloat | TUnit | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-      | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-      | TAlias(_, _) | TValue(_)
+      TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
     ) => if seq_face_structural(face) {
       emit_part_call("hash_{fold_sig(fty)}", part)
     } else {
       emit_part_call(vocab_symbol("list_hash"), part)
     },
   },
-  TRecord(_) => emit_part_call("hash_{fold_sig(fty)}", part),
-  TRecordOpen(_, _) => emit_part_call("hash_{fold_sig(fty)}", part),
-  TTuple(_) => emit_part_call("hash_{fold_sig(fty)}", part),
-  TName(_, _) => emit_part_call("hash_{fold_sig(fty)}", part),
+  TRecord(_, _) => emit_part_call("hash_{fold_sig(fty)}", part),
+  TRecordOpen(_, _, _) => emit_part_call("hash_{fold_sig(fty)}", part),
+  TTuple(_, _) => emit_part_call("hash_{fold_sig(fty)}", part),
+  TName(_, _, _) => emit_part_call("hash_{fold_sig(fty)}", part),
   // The f64's key, its low half mixed by the prime before the high half
   // joins it — a bare xor of the halves would fold -0.0's key, every bit
   // set, onto 0.0's, none.
   TFloat => wat_emit("(local.set $fa {part}) (i32.xor (i32.mul (i32.wrap_i64 (local.tee $ka {float_key("$fa")})) (i32.const 16777619)) (i32.wrap_i64 (i64.shr_u (local.get $ka) (i64.const 32))))"),
   // Int / Unit / resolved-TVar / nullary-tag — the read word IS its hash.
-  TInt | TUnit | TByte | TAddr | TFun(_, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => wat_emit(part),
+  TInt | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => wat_emit(part),
 }
 
 // A part's hash through a helper or the runtime, __state threaded (the W7
@@ -12928,11 +12939,11 @@ fn list_literal_callee(sc) = if sc == 0 { "make_list" } else { "make_list_sc" }
 // list literal is a list wherever the judgment let it through, and a type
 // that is no list is the compiler's own invariant broken, refused here.
 fn literal_stride_class(h) = match fold_strip(lookup_ty(h)) {
-  TList(e) => stride_class(seq_elem_face(e)),
+  TList(e, _) => stride_class(seq_elem_face(e)),
   other @ (
-    TInt | TFloat | TUnit | TByte | TAddr | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_)
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
   ) => {
     diag_report_at(
       EInternalInvariant("a list literal's type is `{show_type(other)}`, no list", graph_span_of(h)),

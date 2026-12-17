@@ -342,7 +342,7 @@ fn annotated_head(ann, name: String, params, ret, effs) with !Mutate = match ann
   APure(_) => render_fn_head(name, params, ret, effs ++ [(RtEff(EPure, None), false, EcUnion)]),
   ANotEffect(n, _) => render_fn_head(name, params, ret, effs ++ [(RtEff(ENamed(intern_str(n)), None), true, EcUnion)]),
   ARefined(r) => fn_head_text(name, join(", ", map(restated_param(r.param, r.alias, ??), params)), ret, effs),
-  AReturns(r) => render_fn_head(name, params, NTypeAnn(TName(r.alias, [])), effs),
+  AReturns(r) => render_fn_head(name, params, NTypeAnn(TName(r.alias, [], place_none)), effs),
 }
 
 // The parameter the refinement restates renders with the alias as its

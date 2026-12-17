@@ -477,9 +477,10 @@ fn query_answer(q) = match q {
     None => QRError("not found: {name}"),
     Some(entry) => match entry {
       (scheme, _, _) => match chase_deep(judgment_ty(scheme)) {
-        TFun(_, _, row) => QREffects(row),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-        | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => QRError("{name} is not a function"),
+        TFun(_, _, row, _) => QREffects(row),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => QRError("{name} is not a function"),
       },
     },
   },
@@ -487,9 +488,10 @@ fn query_answer(q) = match q {
     None => QRError("not found: {name}"),
     Some(entry) => match entry {
       (scheme, _, _) => match chase_deep(judgment_ty(scheme)) {
-        TFun(params, _, _) => QROwnership(params),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-        | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => QRError("{name} is not a function"),
+        TFun(params, _, _, _) => QROwnership(params),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => QRError("{name} is not a function"),
       },
     },
   },
@@ -736,16 +738,16 @@ fn has_free_tvar(ref ty) = match ty {
       NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => false,
     },
   },
-  TList(elem) => has_free_tvar(elem),
-  TTuple(elems) => has_free_tvar_list(elems),
-  TFun(params, ret, _) => has_free_tvar(ret) || has_free_tvar_params(params),
-  TName(_, args) => has_free_tvar_list(args),
-  TRecord(fields) => has_free_tvar_fields(fields),
-  TRecordOpen(fields, _) => has_free_tvar_fields(fields),
+  TList(elem, _) => has_free_tvar(elem),
+  TTuple(elems, _) => has_free_tvar_list(elems),
+  TFun(params, ret, _, _) => has_free_tvar(ret) || has_free_tvar_params(params),
+  TName(_, args, _) => has_free_tvar_list(args),
+  TRecord(fields, _) => has_free_tvar_fields(fields),
+  TRecordOpen(fields, _, _) => has_free_tvar_fields(fields),
   TRefined(base, _) => has_free_tvar(base),
-  TCont(input, answer, _, _) => has_free_tvar(input) || has_free_tvar(answer),
+  TCont(input, answer, _, _, _) => has_free_tvar(input) || has_free_tvar(answer),
   TAlias(_, inner) => has_free_tvar(inner),
-  TInt | TFloat | TUnit | TByte | TAddr | TReprPin(_, _) | TValue(_) => false,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TReprPin(_, _) | TValue(_) => false,
 }
 
 fn has_free_tvar_list(ref tys) with !Mutate =
@@ -3016,7 +3018,7 @@ fn arg_is_var(a, n: String) = match graph_node_body(a) {
 // open polymorphic tail at a HOF boundary — stays silent: pure
 // vocabulary never narrates.
 fn lambda_carries_row(h) with !Mutate = match graph_chase(h) {
-  GNode(NBound(TFun(_, _, row)), _) => match resolve_row(row) {
+  GNode(NBound(TFun(_, _, row, _)), _) => match resolve_row(row) {
     EfRow(present, _, _) => len(present) > 0,
   },
   GNode(_, _) => false,
@@ -3134,9 +3136,10 @@ fn head_failures(decl) = match decl {
     let authored = render_fn_head(name, params, graph_node_body(retty), effs)
     let eye = match env_lookup(name) {
       Some((sch, _, _)) => match chase_deep(judgment_ty(sch)) {
-        TFun(ps, ret, row) => "fn {show_head(name, ps, ret, row)} =",
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-        | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => authored,
+        TFun(ps, ret, row, _) => "fn {show_head(name, ps, ret, row)} =",
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => authored,
       },
       None => authored,
     }
@@ -3238,9 +3241,9 @@ fn clause_badge(decl) with !Mutate = match decl {
 // The result's badge; a unit result has none, as its head writes no arrow.
 fn ret_badge(ret) with !Mutate = match chase_ret(ret) {
   TUnit => [],
-  TInt | TFloat | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_) | TName(_, _)
-  | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-  | TAlias(_, _) | TValue(_) => ["-> {value_type(ret)} @ {width_badge(ret)}"],
+  TInt | TFloat | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => ["-> {value_type(ret)} @ {width_badge(ret)}"],
 }
 
 // A site whose own frame installs no schedule runs under the one its
@@ -3294,9 +3297,9 @@ fn value_badge(name: String, ty) with !Mutate = "{name} : {value_type(ty)} @ {wi
 fn value_type(ty) with !Mutate = match chase_deep(ty) {
   TReprPin(_, base) => render_ty(base),
   shown @ (
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-    | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TCont(_, _, _, _) | TAlias(_, _)
-    | TValue(_)
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_)
   ) => render_ty(shown),
 }
 
@@ -3307,9 +3310,9 @@ fn value_type(ty) with !Mutate = match chase_deep(ty) {
 fn width_badge(ty) with !Mutate = match chase_deep(ty) {
   TVar(_) => "per instantiation",
   chased @ (
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-    | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-    | TAlias(_, _) | TValue(_)
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
   ) => known_width(chased),
 }
 
@@ -3409,10 +3412,11 @@ fn is_ctor_of(kind, scheme, type_name) = match kind {
 // Stage Law: the type name is configuration, the candidate result type is
 // the flowing datum.
 fn scheme_result_is(type_name, ty) with Pure = match ty {
-  TName(n, _) => n == type_name,
-  TFun(_, ret, _) => scheme_result_is(type_name, ret),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  TName(n, _, _) => n == type_name,
+  TFun(_, ret, _, _) => scheme_result_is(type_name, ret),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TRecord(_, _)
+  | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _)
+  | TValue(_) => false,
 }
 
 fn variants_of(tname: String) = match env_snapshot() {
@@ -3440,17 +3444,19 @@ fn variant_lines(entries, tname: String, i, n, acc) = if i >= n {
 }
 
 fn ctor_arity(scheme) = match judgment_ty(scheme) {
-  TFun(params, _, _) => len(params),
+  TFun(params, _, _, _) => len(params),
   // A scheme that is no function takes no parameters.
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-  | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_) => 0,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => 0,
 }
 
 fn op_resume_ty(scheme) with !Mutate = match chase_deep(judgment_ty(scheme)) {
-  TFun(_, ret, _) => show_type(ret),
+  TFun(_, ret, _, _) => show_type(ret),
   other @ (
-    TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TVar(_) | TName(_, _) | TRecord(_)
-    | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _) | TAlias(_, _) | TValue(_)
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_)
   ) => show_type(other),
 }
 
@@ -3479,8 +3485,8 @@ fn ty_has_repr_pin(ty) with Pure = match ty {
   TReprPin(_, _) => true,
   TAlias(_, base) => ty_has_repr_pin(base),
   TRefined(base, _) => ty_has_repr_pin(base),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TName(_, _) | TRecord(_) | TRecordOpen(_, _) | TCont(_, _, _, _) | TValue(_) => false,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => false,
 }
 
 // The fanout sites of a body, each with the schedule its own frame

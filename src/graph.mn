@@ -1706,9 +1706,9 @@ fn chase_node(ref nodes, seed, handle, depth) with !Mutate = if depth > 100 {
     GNode(kind, reason) => match kind {
       NBound(ty) => match ty {
         TVar(next) => chase_node(nodes, seed, next, depth + 1),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-        | TAlias(_, _) | TValue(_) => GNode(kind, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => GNode(kind, reason),
       },
       NRowBound(row) => match row {
         // The chase folds the chain under the READING LAW: each level's
@@ -1761,9 +1761,9 @@ fn chase_handle(ref nodes, seed, handle, depth) with !Mutate = if depth > 100 {
     GNode(kind, _) => match kind {
       NBound(ty) => match ty {
         TVar(next) => chase_handle(nodes, seed, next, depth + 1),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-        | TAlias(_, _) | TValue(_) => handle,
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => handle,
       },
       // Row aliases: unify_row links open row cells as `va → EfRow(_, _, EtOpen([vb]))`.
       // find follows a SINGLE edge to the canonical root, exactly as it
@@ -1896,9 +1896,9 @@ fn chain_passes(nodes, seed, v, written, depth) with !Mutate = if v == written {
     GNode(kind, _) => match kind {
       NBound(ty) => match ty {
         TVar(n) => chain_passes(nodes, seed, n, written, depth + 1),
-        TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TName(_, _)
-        | TRecord(_) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
-        | TAlias(_, _) | TValue(_) => false,
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
       },
       NRowBound(row) => match row {
         EfRow(_, _, EtOpen(edges)) => if len(edges) == 1 {
@@ -1935,7 +1935,7 @@ fn occurs_in(nodes, seed, handle, ref ty) = match ty {
   TFloat => false,
   TUnit => false,
   TByte => false,
-  TAddr => false,
+  TAddr(_) => false,
   // The leaf answers "does handle occur in the type GRAPH reachable from
   // here" — three tiers, each a hole the selfapply fixture found trapping
   // the compiler (f(f) spun chase_deep/subst_ty to stack exhaustion with
@@ -1963,12 +1963,12 @@ fn occurs_in(nodes, seed, handle, ref ty) = match ty {
       }
     }
   },
-  TList(elem) => occurs_in(nodes, seed, handle, elem),
-  TTuple(elems) => occurs_in_list(nodes, seed, handle, elems),
-  TFun(params, ret, eff) => occurs_in_params(nodes, seed, handle, params) || occurs_in(nodes, seed, handle, ret) || occurs_in_row(nodes, seed, handle, eff),
-  TName(_, args) => occurs_in_list(nodes, seed, handle, args),
-  TRecord(fields) => occurs_in_fields(nodes, seed, handle, fields),
-  TRecordOpen(fields, v) => if v == handle || occurs_in_fields(nodes, seed, handle, fields) {
+  TList(elem, _) => occurs_in(nodes, seed, handle, elem),
+  TTuple(elems, _) => occurs_in_list(nodes, seed, handle, elems),
+  TFun(params, ret, eff, _) => occurs_in_params(nodes, seed, handle, params) || occurs_in(nodes, seed, handle, ret) || occurs_in_row(nodes, seed, handle, eff),
+  TName(_, args, _) => occurs_in_list(nodes, seed, handle, args),
+  TRecord(fields, _) => occurs_in_fields(nodes, seed, handle, fields),
+  TRecordOpen(fields, v, _) => if v == handle || occurs_in_fields(nodes, seed, handle, fields) {
     true
   } else {
     let vroot = chase_handle(nodes, seed, v, 0)
@@ -1986,7 +1986,7 @@ fn occurs_in(nodes, seed, handle, ref ty) = match ty {
     }
   },
   TRefined(base, _) => occurs_in(nodes, seed, handle, base),
-  TCont(input, answer, _, world) => occurs_in(nodes, seed, handle, input) || occurs_in(nodes, seed, handle, answer) || occurs_in_row(nodes, seed, handle, world),
+  TCont(input, answer, _, world, _) => occurs_in(nodes, seed, handle, input) || occurs_in(nodes, seed, handle, answer) || occurs_in_row(nodes, seed, handle, world),
   TAlias(_, inner) => occurs_in(nodes, seed, handle, inner),
   TReprPin(_, base) => occurs_in(nodes, seed, handle, base),
 }
@@ -2126,7 +2126,7 @@ fn occurs_in_record_fields(nodes, seed, handle, ref fields) = if len(fields) == 
 // handle, so there is nothing to close.
 fn occurs_in_row_tail(nodes, seed, handle, tail) = match tail {
   RowClosed => false,
-  RowContinues(next) => occurs_in(nodes, seed, handle, TRecordOpen([], next)),
+  RowContinues(next) => occurs_in(nodes, seed, handle, TRecordOpen([], next, place_none)),
 }
 
 fn record_row_tail_is(tail, handle) with Pure = match tail {
@@ -2426,17 +2426,17 @@ fn term_nodes(t) = match t {
 // name's own arguments are its children in turn.
 fn written_cells(ty) = match ty {
   TVar(h) => [h],
-  TList(elem) => written_cells(elem),
-  TTuple(elems) => flat_map(written_cells, elems),
-  TFun(params, ret, row) => flat_map({ p => written_cells(param_ty(p)) }, params) ++ written_cells(ret) ++ row_cells(row),
-  TName(_, args) => flat_map(written_cells, args),
-  TRecord(fields) => flat_map({ (_, fty) => written_cells(fty) }, fields),
-  TRecordOpen(fields, _) => flat_map({ (_, fty) => written_cells(fty) }, fields),
+  TList(elem, _) => written_cells(elem),
+  TTuple(elems, _) => flat_map(written_cells, elems),
+  TFun(params, ret, row, _) => flat_map({ p => written_cells(param_ty(p)) }, params) ++ written_cells(ret) ++ row_cells(row),
+  TName(_, args, _) => flat_map(written_cells, args),
+  TRecord(fields, _) => flat_map({ (_, fty) => written_cells(fty) }, fields),
+  TRecordOpen(fields, _, _) => flat_map({ (_, fty) => written_cells(fty) }, fields),
   TRefined(base, _) => written_cells(base),
-  TCont(input, answer, _, _) => written_cells(input) ++ written_cells(answer),
+  TCont(input, answer, _, _, _) => written_cells(input) ++ written_cells(answer),
   TAlias(_, inner) => written_cells(inner),
   TReprPin(_, base) => written_cells(base),
-  TInt | TFloat | TUnit | TByte | TAddr | TValue(_) => [],
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TValue(_) => [],
 }
 
 // A pattern's sub-patterns, each a node of its own, a rest among them.
@@ -3133,7 +3133,7 @@ fn spec_copy_rest(t, pairs, found, d) = match found {
     DemandCopy(base, copy, names) => match record_row_full([], copy) {
       (in_front, end) => match record_row_full([], base) {
         (_, base_end) => if row_ends_at(end, t) && !row_ends_at(base_end, t) {
-          spec_copy_fields(spec_subst_pairs(TRecordOpen([], base), pairs), names, in_front)
+          spec_copy_fields(spec_subst_pairs(TRecordOpen([], base, place_none), pairs), names, in_front)
         } else {
           None
         },
@@ -3146,9 +3146,9 @@ fn spec_copy_rest(t, pairs, found, d) = match found {
 // The base's record, once the pairs close it, less the written names and
 // the fields the copy's chain holds in front of its end.
 fn spec_copy_fields(whole, names, in_front) = match whole {
-  TRecord(fs) => Some(TRecord(filter({ f => copy_holds_past(names, in_front, f) }, fs))),
-  TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-  | TName(_, _) | TRecordOpen(_, _) | TRefined(_, _) | TCont(_, _, _, _) | TAlias(_, _)
+  TRecord(fs, pl) => Some(TRecord(filter({ f => copy_holds_past(names, in_front, f) }, fs), pl)),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TCont(_, _, _, _, _) | TAlias(_, _)
   | TReprPin(_, _) | TValue(_) => None,
 }
 
@@ -3179,22 +3179,23 @@ fn spec_subst_pairs(t, pairs) = match t {
       // every field offset — and an INTERIOR site, a call inside another
       // twin's own body, read the decl's unlearned row again. A bound cell is
       // a link in a chain, so it answers as the record the chain spells.
-      NRecordRowBound(_, _) => spec_subst_pairs(TRecordOpen([], u), pairs),
+      NRecordRowBound(_, _) => spec_subst_pairs(TRecordOpen([], u, place_none), pairs),
       NRowFree(_) => match spec_row_rest(graph_chase_handle(u), pairs) {
         Some(c) => c,
         None => TVar(u),
       },
     },
   },
-  TList(e) => TList(spec_subst_pairs(e, pairs)),
-  TTuple(es) => TTuple(map(spec_subst_pairs(??, pairs), es)),
-  TFun(ps, r, eff) => TFun(
+  TList(e, pl) => TList(spec_subst_pairs(e, pairs), pl),
+  TTuple(es, pl) => TTuple(map(spec_subst_pairs(??, pairs), es), pl),
+  TFun(ps, r, eff, pl) => TFun(
     map((p) => param_with_ty(p, spec_subst_pairs(param_ty(p), pairs)), ps),
     spec_subst_pairs(r, pairs),
-    eff
+    eff,
+    pl
   ),
-  TName(n, args) => TName(n, map(spec_subst_pairs(??, pairs), args)),
-  TRecord(fs) => TRecord(map({ (n, ft) => (n, spec_subst_pairs(ft, pairs)) }, fs)),
+  TName(n, args, pl) => TName(n, map(spec_subst_pairs(??, pairs), args), pl),
+  TRecord(fs, pl) => TRecord(map({ (n, ft) => (n, spec_subst_pairs(ft, pairs)) }, fs), pl),
   // A row var is a var, and its pair is the RESIDUAL the site proved past
   // it. The row is read to its END first: a key sits on the chain's free
   // terminal, never on a link, so a receiver whose row learned fields
@@ -3205,30 +3206,30 @@ fn spec_subst_pairs(t, pairs) = match t {
   // fields, its pattern's rest binder past them), and each spells its own
   // record from its own start. Unpaired, the row stays open at its
   // terminal; closed, it is the record.
-  TRecordOpen(fs, v) => match record_row_full(fs, v) {
+  TRecordOpen(fs, v, pl) => match record_row_full(fs, v) {
     (all, end) => {
       let learned = map({ (n, ft) => (n, spec_subst_pairs(ft, pairs)) }, all)
       match end {
         RowEndFree(t) => match spec_row_rest(t, pairs) {
           Some(residual) => match residual {
-            TRecord(rfs) => TRecord(field_canonicalize(learned ++ rfs)),
+            TRecord(rfs, _) => TRecord(field_canonicalize(learned ++ rfs), pl),
             // only lower.mn's spec_pairs_key_rest pairs a row terminal, always as a closed record
             other @ (
-              TInt | TFloat | TUnit | TByte | TAddr | TList(_) | TTuple(_) | TFun(_, _, _) | TVar(_)
-              | TName(_, _) | TRecordOpen(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _)
+              TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+              | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
               | TAlias(_, _) | TValue(_)
             ) => other,
           },
-          None => mk_record_open(learned, t),
+          None => mk_record_open(learned, t, pl),
         },
-        RowEndClosed => TRecord(field_canonicalize(learned)),
+        RowEndClosed => TRecord(field_canonicalize(learned), pl),
       }
     },
   },
   TRefined(b, p) => TRefined(spec_subst_pairs(b, pairs), p),
   TAlias(n, i) => TAlias(n, spec_subst_pairs(i, pairs)),
-  TCont(i, a, d, w) => TCont(spec_subst_pairs(i, pairs), spec_subst_pairs(a, pairs), d, w),
-  TInt | TFloat | TUnit | TByte | TAddr | TReprPin(_, _) | TValue(_) => t,
+  TCont(i, a, d, w, pl) => TCont(spec_subst_pairs(i, pairs), spec_subst_pairs(a, pairs), d, w, pl),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TReprPin(_, _) | TValue(_) => t,
 }
 
 // lookup_ty_graph — GraphRead → LookupTy bridge (spec 05)
