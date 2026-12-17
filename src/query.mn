@@ -3460,12 +3460,14 @@ fn op_resume_ty(scheme) with !Mutate = match chase_deep(judgment_ty(scheme)) {
   ) => show_type(other),
 }
 
-// SYNTAX §«Resume discipline»: ->1 one-shot, ->* multi-shot; ->0 is
-// Abandon — the arm never resumes, the continuation deadens.
+// SYNTAX «Resume discipline»: ->1 one-shot, ->* multi-shot; ->0 is
+// Abandon, the arm never resumes and its value is the install's; ->! is
+// Stops, no arm resumes or ends, so the perform never comes back.
 fn disc_glyph(disc) with Pure = match disc {
   OneShot => "->1",
   MultiShot => "->*",
   Abandon => "->0",
+  Stops => "->!",
 }
 
 fn repr_name(r) with Pure = match r {

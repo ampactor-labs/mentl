@@ -1129,6 +1129,12 @@ type ResumeDiscipline
   // the arm never resumes: its value is the install's, the continuation is
   // dead, and the perform unwinds to the install whose arm answers
   | Abandon
+  // no arm resumes or ends: each one that answers the op calls an op the
+  // compiler projects as the machine's stop, as the arena's arm for
+  // `exhausted` forwards it, so the perform is a call that never comes back
+  // and nothing unwinds. Such an arm asks nothing of the op's
+  // representation, so it is the identity of the join over an op's arms.
+  | Stops
 
 // ─── Usage — the coeffect multiplicity grade {0, 1, ω} ─────────────
 // How many times a value is used, as a join-semilattice. THE shared
@@ -1175,39 +1181,41 @@ fn usage_join(a, b) = match a {
 }
 
 // ─── ResumeUse — the resume classifier's grade: multiplicity × position ──
-// A continuation is a value and `resume(v)` is its use. The count alone
-// decided the representation until 2026-09-27, when the measurement was
-// `handler dbl { ask() => { let r = resume(1); r * 2 } }` over `ask() + 1`
-// answering 2 where the deep-handler contract says 4: the single use bound
-// by `let` lowered as the stack return, so the code after it was dead and
-// the install answered the remainder's own value
-// (tests/micros/mn-oneshot-nontail-resume.mn). WHERE the one use sits
-// decides whether the arm ever HOLDS the continuation: at the RESULT
-// position of the arm (through if/match/block tails and a tail call into a
-// resuming helper) the arm hands it straight back — the stack return; at an
-// INTERIOR position (a let RHS, an operand, an argument, an element, a
-// lambda body) the arm keeps computing after the remainder returns, so the
-// remainder must exist as a record the arm can call — the reified path,
-// called once. That is ownership's own distinction (a value returned is
-// transferred; a value used inside is consumed), so this is the
-// multiplicity lattice extended by the position mode: RNone/RTail/RDeep/
-// RMany project onto Usage as UZero/UOne/UOne/UMany.
-type ResumeUse = RNone | RTail | RDeep | RMany
+// A continuation is a value and `resume(v)` is its use. The grade says how
+// many times an arm's paths use it and where the one use sits. At the
+// arm's result position (through if/match/block tails and a tail call into
+// a resuming helper) the arm hands the remainder's answer straight back, the
+// stack return (RTail). At an interior position (a let's value, an operand,
+// an argument, an element, a lambda body) the arm keeps computing after the
+// remainder returns, so the remainder must be a record the arm can call
+// (RDeep): `handler dbl { ask() => { let r = resume(1); r * 2 } }` over
+// `ask() + 1` answers 4 only that way (tests/micros/mn-oneshot-nontail-resume.mn).
+// That is ownership's own distinction (a value returned is transferred, a
+// value used inside is consumed), so the grades project onto Usage: RNever
+// and RNone as UZero, RTail and RDeep as UOne, RMany as UMany. RNone is a
+// path that ends with no resume. RNever is a path that never ends, because
+// it calls an op declared `-> !` that the compiler projects as the machine's
+// stop: it is the bottom, so an alternative that never ends adds nothing to
+// a join, and nothing after it runs.
+type ResumeUse = RNone | RTail | RDeep | RMany | RNever
 
 // `a` then `b`, with `b` at the result position of the sequence: any use in
 // `a` has code after it, so a tail use in `a` becomes a held one, and two
-// uses on one path are many. Not symmetric — the fold that applies it runs
-// in source order.
+// uses on one path are many. Nothing after a path that never ends runs.
+// Not symmetric — the fold that applies it runs in source order.
 fn resume_seq(a, b) = match a {
+  RNever => RNever,
   RNone => b,
   RMany => RMany,
   RTail => match b {
+    RNever => RDeep,
     RNone => RDeep,
     RTail => RMany,
     RDeep => RMany,
     RMany => RMany,
   },
   RDeep => match b {
+    RNever => RDeep,
     RNone => RDeep,
     RTail => RMany,
     RDeep => RMany,
@@ -1215,17 +1223,21 @@ fn resume_seq(a, b) = match a {
   },
 }
 
-// Alternatives — exactly one branch runs, so the grades join, never add.
+// Alternatives — exactly one branch runs, so the grades join, never add. A
+// branch that never ends adds nothing.
 fn resume_join(a, b) = match a {
-  RNone => b,
+  RNever => b,
+  RNone => if b == RNever { RNone } else { b },
   RMany => RMany,
   RTail => match b {
+    RNever => RTail,
     RNone => RTail,
     RTail => RTail,
     RDeep => RDeep,
     RMany => RMany,
   },
   RDeep => match b {
+    RNever => RDeep,
     RNone => RDeep,
     RTail => RDeep,
     RDeep => RDeep,
@@ -1236,6 +1248,7 @@ fn resume_join(a, b) = match a {
 // The value is consumed at an interior position — an operand, an argument,
 // an element, a lambda body — so a tail use becomes a held one.
 fn resume_interior(a) = match a {
+  RNever => RNever,
   RNone => RNone,
   RTail => RDeep,
   RDeep => RDeep,
@@ -6358,6 +6371,7 @@ fn show_discipline(d) with Pure = match d {
   OneShot => "OneShot",
   MultiShot => "MultiShot",
   Abandon => "Abandon",
+  Stops => "Stops",
 }
 
 // A function's row after its type: nothing when it performs nothing, else

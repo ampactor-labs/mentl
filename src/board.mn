@@ -811,8 +811,10 @@ fn board_bounds() = [
   // pipe's own judgment and lowering that cited the boots they were measured
   // on left with that code. 35 -> 34 (2026-11-13): the note on the verify
   // ledger's forget, which cited the boot it was measured on, left with the
-  // ledger.
-  Bound({ceiling: 34, question: QCensus(CsProseClass(PcCommit))}),
+  // ledger. 34 -> 33 (2026-12-17): the note over an arm's discipline, which
+  // cited the boot a wrong answer was measured on, was rewritten with the
+  // grade of an arm that never ends.
+  Bound({ceiling: 33, question: QCensus(CsProseClass(PcCommit))}),
   // Numbered citations of the archived spec corpus. 20 -> 19 (2026-10-15):
   // the banner over the pattern type left when a pattern became a node.
   // 19 -> 18 (2026-10-20): the graph module's trail prose left with the

@@ -742,11 +742,12 @@ fn callee_is_op(callee) with !Mutate = match graph_ref_decl(callee) {
   None => false,
 }
 
-// Whether a reference names an op whose every handler's arm never resumes,
-// the discipline its published entry joins from the arms (`Abandon`).
+// Whether a reference names an op whose perform never comes back to it: each
+// arm that answers it either gives its install a value (`Abandon`) or never
+// ends (`Stops`), the discipline its published entry joins from the arms.
 fn callee_abandons(callee) with !Mutate = match graph_ref_decl(callee) {
   Some(d) => match graph_published(d) {
-    Some((_, _, EffectOpScheme(_, _, disc))) => disc == Abandon,
+    Some((_, _, EffectOpScheme(_, _, disc))) => disc == Abandon || disc == Stops,
     Some(_) | None => false,
   },
   None => false,

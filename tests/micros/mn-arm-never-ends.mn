@@ -1,0 +1,22 @@
+// transcript
+// An arm that calls an op the compiler projects as the machine's stop never
+// ends, so a perform of the op it answers is a call that never comes back
+// and unwinds nothing (`->!`). An arm that gives its install a value
+// abandons the body instead (`->0`).
+effect Halt {
+  halt() -> !
+}
+
+effect Bail {
+  bail() -> !
+}
+
+handler stops_here {
+  halt() => trap(),
+}
+
+handler catches {
+  bail() => 7,
+}
+
+fn main() = bail() ~> catches

@@ -16284,8 +16284,17 @@ fn undeclared_arm_op(op_name: String, arm_span: ValidSpan) = {
 // An arm may not resume an op declared `-> !` (`EResumeOfNever`): its result
 // is quantified per perform, so the value the arm would hand back has no one
 // type every performer can receive.
-fn never_resume_check(hname: String, arm: {args: [Node], body: Node, op: Node}) = if op_never_returns(graph_ref_decl(arm.op)) && arm_grade(arm) != RNone {
+fn never_resume_check(hname: String, arm: {args: [Node], body: Node, op: Node}) = if op_never_returns(graph_ref_decl(arm.op)) && grade_resumes(arm_grade(arm)) {
   report(EResumeOfNever(hname, handler_arm_op_name(arm), graph_span_of(arm.body)))
+}
+
+// Whether a grade holds a resume on some path.
+fn grade_resumes(grade) = match grade {
+  RNone => false,
+  RNever => false,
+  RTail => true,
+  RDeep => true,
+  RMany => true,
 }
 
 // An op whose result is a variable its own scheme quantifies and nothing else
@@ -21152,6 +21161,7 @@ fn scheme_with_disc_cost(scheme, disc) = match disc {
   },
   OneShot => scheme,
   Abandon => scheme,
+  Stops => scheme,
 }
 
 fn ty_with_row_added(ty, extra) = match ty {
@@ -21269,7 +21279,7 @@ effect ResumeSummaries {
 // resolves to (`callee_tails`). `bound` holds the names the binders the arm
 // can see write (`arm_binders`).
 handler arm_summaries(grades, decls, bound) {
-  summary_of(name) => resume(fold(RNone, join_named(name, ??, ??), grades)),
+  summary_of(name) => resume(fold(call_base(decls, bound, name), join_named(name, ??, ??), grades)),
   tail_params_of(name) => resume(match find(declares(name, ??), decls) {
     Some((_, _, t)) => t,
     None => callee_tails(bound, name),
@@ -21282,7 +21292,7 @@ handler arm_summaries(grades, decls, bound) {
 // sight, so it has none. Any other name is resolved in the scope the arm is
 // graded in, which holds every function of the statements being judged
 // (`pre_register_decls`).
-fn callee_tails(bound: [String], name: String) = if bound |> any({ b => b == name }) {
+fn callee_tails(bound: [String], name: String) = if arm_binds(bound, name) {
   []
 } else {
   match env_resolve(name) {
@@ -21290,6 +21300,24 @@ fn callee_tails(bound: [String], name: String) = if bound |> any({ b => b == nam
     None => [],
   }
 }
+
+// What a call of `name` is graded before the arm's own declarations of the
+// name join in. When the arm declares the name, nothing yet: their join
+// starts at the bottom. Otherwise the call never returns when the name, read
+// as `callee_tails` reads it, resolves to an op declared `-> !` that the
+// compiler projects as the machine's own stop (`substrate_projected`), such
+// as `trap` and `exhausted`: no handler's arm ever runs for it, so nothing
+// unwinds from it either. A never-returning op that handlers answer may be
+// caught by one that gives its install a value, which unwinds through the
+// call, so its call is graded as any other call that returns.
+fn call_base(decls, bound: [String], name: String) =
+  if any(declares(name, ??), decls) || callee_stops(bound, name) { RNever } else { RNone }
+
+fn callee_stops(bound: [String], name: String) =
+  !arm_binds(bound, name) && substrate_projected(name) && op_never_returns(env_resolve(name))
+
+// Whether a binder the arm can see writes `name`.
+fn arm_binds(bound: [String], name: String) = bound |> any({ b => b == name })
 
 // A function statement's tail facts, read at its node; nothing else has any.
 fn fn_tails(decl) = match stmt_at(decl) {
@@ -21358,8 +21386,9 @@ fn arm_graded(arm) = {
   resume_grade(body) ~> arm_summaries(grades, decls, bound)
 }
 
+// An arm's declarations start their fixpoint at the grade's bottom.
 fn ungraded(decl) = match decl {
-  (n, _, _) => (n, RNone),
+  (n, _, _) => (n, RNever),
 }
 
 // The arm's declarations graded to their fixpoint: each round grades every
@@ -21549,36 +21578,35 @@ fn collect_fn_decls_updates(updates, acc) = if len(updates) == 0 {
 // they fold — one lattice home for this walk and own.mn's mode-paired
 // ownership grade (§11 4.2; own cannot import infer).
 //
-// The resume grade decides the op's discipline. RMany drives a real k
-// (MultiShot); RDeep is the same record called once; RTail is the stack
-// return (OneShot). RNone — the arm NEVER resumes — is ABANDON: the arm's
-// value is the install's value (AN-1) and the continuation is dead, so the
-// perform unwinds to the install. There is no "bottom return" exception.
-// `fail -> a` graded OneShot handed the arm's value back to the perform site
-// as whatever `a` had unified with — `let s: String = fail("x"); len(s) +
-// 100` answered 100 on boot 311479e1, the arm's 7 read as a String — and
-// `abort -> !` parses TUnit, a value like any other. The wheel's
-// never-resuming handler, `fail_exit`, abandons (AN-2, 2026-10-03); the
-// other, catch_abort, left with the dead Abort subsystem on 2026-10-12.
+// The resume grade decides the op's discipline. An arm that resumes more
+// than once drives a real continuation (MultiShot), and so does one that
+// calls it once with code after the call, since that code needs the
+// continuation as a record (tests/micros/mn-oneshot-nontail-resume.mn). An
+// arm that resumes once at its tail is the stack return (OneShot). An arm
+// that ends with no resume abandons its body: its value is the install's,
+// and the perform unwinds to the install. Read as the stack return, its
+// value would come back to the perform as the op's answer, so a perform
+// expecting a `String` could be handed the arm's `7`. An arm that never
+// ends, each of its paths calling an op the compiler projects as the
+// machine's stop (`call_base`), unwinds nothing and asks nothing of the op's
+// representation (`Stops`): its perform is a call that never comes back.
+// The arena's arm for `exhausted` is one.
 fn arm_disc_of(grade) = match grade {
   RMany => MultiShot,
-  // ONE use, HELD: the arm computes after the remainder returns, so the
-  // remainder is reified as the continuation record and called once — the
-  // deep form on the record path (the record is the representation; how
-  // often the arm calls it is the arm's own business). Graded UOne and
-  // lowered as the stack return until 2026-09-27, which deleted the code
-  // after the resume (tests/micros/mn-oneshot-nontail-resume.mn).
   RDeep => MultiShot,
   RTail => OneShot,
   RNone => Abandon,
+  RNever => Stops,
 }
 
 // The discipline of an op whose handlers' arms have the disciplines `a` and
 // `b`. Two that agree keep their representation. Two that differ keep the
 // continuation record: a perform is lowered once, without knowing which
 // handler answers it, and only the record serves an arm that resumes once,
-// one that resumes many times and one that never resumes.
-fn disc_join(a, b) = if a == b { a } else { MultiShot }
+// one that resumes many times and one that never resumes. An arm that
+// never ends asks nothing of the representation (`Stops`), so it joins as
+// the identity.
+fn disc_join(a, b) = if a == Stops || a == b { b } else if b == Stops { a } else { MultiShot }
 
 // The discipline of an op once an arm of discipline `arm` joins it. An op
 // whose providers are none has had no arm joined yet, so the arm's own
@@ -21600,6 +21628,7 @@ fn continuation_held(disc) = match disc {
   MultiShot => true,
   Abandon => true,
   OneShot => false,
+  Stops => false,
 }
 
 // The grade is a `ResumeUse` (types.mn): the multiplicity of the arm's

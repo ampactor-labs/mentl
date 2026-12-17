@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `c8a1b9c6cc79` (pin 693, F11b: a list's length is checked in one place where it is formed), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `6bdfcf0467d0` (pin 694, F12: an arm that only stops the run unwinds nothing), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -183,8 +183,15 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   place where the run checks whether to unwind, in every program that
   opens an arena: the compiler's own module grew from 840,622 lines to
   965,131. The arena answers `exhausted` by forwarding it, an arm that
-  never ends, and the compiler grades such an arm as one that abandons
-  its body. F12 corrects the grade next (§11.B).
+  never ends, and the compiler graded such an arm as one that abandons
+  its body. F12 landed the same day (pin 694): an arm each of whose paths
+  calls an op the compiler projects as the machine's stop is graded
+  `Stops` (`->!`) and unwinds nothing, so the compiler's module is 841,209
+  lines again, it executes 5.3% fewer instructions compiling itself than
+  pin 693, and lesson 11, whose only handler of `fail` stops the run,
+  compiles with no unwinding check where pin 693 wrote 70. Measuring it
+  found an arm that gives its install a value on one path and resumes on
+  another, which the stack return hands back to the perform (§7, F12b).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1580,7 +1587,9 @@ on 2026-12-11 on pin 687, each a function handed to an operation
 on 2026-12-17 on pin 691 and closed by F11b the same day (pin 693), and
 its programs are fixtures (tests/micros/mn-list-concat-past-memory-stops.mn,
 mn-list-length-never-wraps.mn). Two more were measured that day: a list
-and a string of different element widths joined (below).
+and a string of different element widths joined (below). One more was
+found the same day on pin 693: an arm that gives its install a value on
+one path and resumes on another (below).
 `mentl check` accepts each program below and `mentl run` shows the break. The
 programs of 2026-12-05 were not kept, so each entry describes its
 program well enough to write it again as the failing test of the
@@ -1827,6 +1836,28 @@ landing that closes it (§11.B).
   `[Int]` cannot be `!Trap`. What a Byte is, what arithmetic on one
   answers and whether an `Int` may stand where one is wanted are Morgan's
   to decide (asked on 2026-12-17; §11.B, F11d).
+- An arm that gives its install a value on one path and resumes on
+  another hands that value back to the perform as the op's answer.
+  Measured on 2026-12-17 on pin 693, the whole program:
+
+  ```
+  effect Ask {
+    ask(Bool) -> Int
+  }
+
+  handler mixed {
+    ask(c) => if c { 7 } else { resume(1) },
+  }
+
+  fn main() = (ask(true) + 100) ~> mixed
+  ```
+
+  `mentl check` prints nothing and `mentl run` exits 107. An arm's value
+  is its install's (SYNTAX, "An arm's value is the install's value"), so
+  the run's answer is 7; with `ask(false)` it exits 101, which is right.
+  `mentl where FILE ask` answers `->1`: the grade joins the path that
+  ends with 7 and the path that resumes at its tail into the stack return
+  (§11.B, F12b).
 - A wrong proof is caught only where a fixture asks for a witness build
   with `// witness: N` on its first line, as
   tests/micros/mn-witness-proven-read-stops.mn does. No battery builds its
@@ -2291,6 +2322,12 @@ landing that closes it (§11.B).
   aliases" says an alias and what it names are interchangeable (a scratch
   program, 2026-11-15, on pins d95430724348 and 7b55b5ba47c5; §11.3).
 - The verbs' own defects, found by running each one, are listed in §11.5.
+- No verb says which operations make a program's calls places where the
+  run checks whether to unwind, or how many such checks the program
+  holds. `mentl where FILE OP` gives one op's discipline (`->0` unwinds),
+  and F12's measurements of 2026-12-17 (17 checks in lesson 11's module
+  from `fail`'s one handler, 70 once `exhausted` was graded `->0`) were
+  counted in the emitted module by hand (§11.5).
 - A tuple pattern written as a parameter of a module-level function builds
   and runs, and its head does not print back as one declaration. `mentl
   query FILE heads` counts it, and the landing pass refuses a pin over it
@@ -2946,67 +2983,26 @@ passes `mentl check` on pin 690. Line 1 is the program's first line.
   memory a caller may own. In the carrier program `make_list(1)` is its
   own contents: the substrate rules join a list's elements with the list.
 
-F12. An arm that cannot end unwinds nothing, so an operation that never
-   returns costs its callers nothing. Found on 2026-12-17 when F11b
-   landed, and it runs before the rest of F11.
-   - What a person sees. `mentl where examples/pulse/course/11-footprint.mn
-     exhausted` answers `resume a ->1 answer`, as `trap` does, where pin
-     693 answers `->0`. Lesson 11 compiles with the 17 checks of the
-     unwinding flag it had before F11b's library, where pin 693 writes 70,
-     and the compiler's own module loses what F11b added for the same
-     reason.
-   - Measured on 2026-12-17 on pin 693. Compiling lesson 11 against F11a's
-     library, pin 693 writes 7,388 lines with 17 checks of the flag ("a
-     live continuation past a boundary that mints no remainder"), and
-     against F11b's library 7,851 lines with 70. The compiler's module,
-     built from its own source, grew from 840,622 lines (pin 692) to
-     965,131 (pin 693). Compiling the same wheel, pin 693 executes 94.76 to
-     94.79 billion units of wasmtime's fuel counter and pin 692 93.53 to
-     93.56, 1.3% fewer (found by bisection on `-W fuel`, since the engine
-     reports fuel only by stopping).
-   - Why. An arm's discipline is read from how its body resumes
-     (`arm_disc_of(arm_grade(arm))`, src/infer.mn). An arm that never
-     resumes is read as one that abandons: its value becomes the install's,
-     so a perform unwinds to the install, and every call whose callee's row
-     carries an effect with such an op checks the flag after it returns
-     (`can_yield` over `effect_has_multishot_op`, src/lower.mn). The arena
-     answers `exhausted` with `exhausted() => exhausted()`. That arm
-     forwards the op to the root's stop and never ends, since `exhausted`
-     never returns, so nothing ever unwinds to the arena's install. Graded
-     `->0`, it makes `Alloc` an effect that unwinds.
-   - The change. `arm_disc_of` takes the arm and reads its grade itself.
-     An arm that never resumes abandons when one of its tails can end, and
-     a tail that performs an op declared `-> !` cannot. An arm none of
-     whose tails can end has the stack form, `OneShot`: its perform is a
-     call that never returns. The signatures: `arm_disc_of(arm: {args:
-     [Node], body: Node, op: Node}) -> ResumeDiscipline`, `arm_can_end(arm)
-     -> Bool` and `tail_can_end(t: Int) -> Bool`. The three readers of an
-     arm's discipline call it with the arm: the op's discipline
-     (`draw_op_edges`), the arm's continuation (the arm's judgment, through
-     `op_disc_with`) and what a judged handler serves (`arm_discipline`).
-   - The facts it reads. The arm's tails, from its body's nodes
-     (`arm_tails`, which the caret's reason reads already). Whether a tail
-     performs an op, and which (`performed_op`). Whether that op never
-     returns, from its published scheme, the face (`op_never_returns`):
-     `mentl where src/main.mn exhausted` prints its result as `a`, a
-     variable the scheme quantifies and nothing else names.
-   - Edge cases. An arm of an op declared `-> !` that gives the install a
-     value (`bail() => 7`) still abandons. An arm that forwards an op that
-     returns (`ask() => ask()`) still abandons, since the outer handler's
-     answer becomes the install's value. An arm with one tail that forwards
-     a never-returning op and one that ends abandons. An op answered by one
-     arm that cannot end and one that abandons keeps the continuation
-     record (`disc_join`), which serves both; no program has such a pair.
-   - It refuses nothing new, and it leaves alone the check that an arm may
-     not resume an op declared `-> !` (`never_resume_check`).
-   - Proven by tests/micros/mn-arm-never-ends.mn, whose transcript shows
-     `->1` for an op whose only arm forwards it and `->0` for one whose arm
-     gives the install a value, by lesson 11's compile, and by the march's
-     line count and cost line. The same landing closes the dated allowance
-     on the self-compile's wall time that F11b took.
-   - What pays for it: the three readers' own calls of `arm_grade` become
-     one. The count of places that can trap with no claim is measured on
-     the candidate before the landing pass.
+F12b. A path that ends without resuming, joined with one that resumes,
+   is graded as the continuation record, so an arm's value always reaches
+   its install. Found on 2026-12-17 while F12 was measured.
+   - Measured on pin 693: the program in §7 that `mentl check` accepts and
+     whose run exits 107 where the install's value is 7.
+   - Why. The grade's join reads "no resume on this path" as its identity
+     (`resume_join(RNone, x)` is `x`, src/types.mn). That is right for a
+     path that never ends, which F12 grades `RNever`, and wrong for one
+     that ends with a value: `ask(c) => if c { 7 } else { resume(1) }` is
+     graded `RTail`, the stack return, so the arm's 7 comes back to the
+     perform as the op's answer. Since F12 grades a path that never ends
+     `RNever`, `resume_join(RNone, RTail)` can become `RDeep`, the record,
+     which serves an arm that resumes once and one that abandons.
+   - Measured before F12b is written exact: which arms in src/, lib/ and
+     examples/ change grade; and whether a call of a helper that receives
+     a resuming function at a parameter it calls only at its tail keeps
+     `RTail`. It may only when every tail of the helper calls one of those
+     parameters, which `tail_transparent_params` does not check: in `fn
+     maybe(f, c) = if c { f() } else { 0 }`, `f` reads as such a
+     parameter, and the helper can return 0 without calling it.
 
 F11. A list's facts are stated once, where they are formed, so the
    judgment decides them and no caller is charged for a check it cannot
@@ -3028,8 +3024,8 @@ F11. A list's facts are stated once, where they are formed, so the
      lib/prelude.mn map Trap` answers that `map` never uses `Trap`. With
      `++` and `push` checking their sums as a `Trap` instead, 4,941. The
      link holds 102 explicit calls of `make_list` and 123 of `list_set`.
-   - F11c, after F12. `make_list`'s count and `list_set`'s index become
-     claims raised at an explicit call, as `slice`'s is.
+   - F11c. `make_list`'s count and `list_set`'s index become claims raised
+     at an explicit call, as `slice`'s is.
    - F11d. A byte's range is a fact of its type, checked where a word
      becomes a byte, so a store into a list checks nothing a type already
      says (`Hβ.infer.byte-narrowing-ground-discharge`).

@@ -102,6 +102,7 @@ fn multishot_ops_of(hd) = match handler_shape_at(hd) {
     // M4 — an abandon op needs the driver too: it delivers the arm value on flag-clear (the redrive's existing behaviour IS abandon)
     Abandon => true,
     OneShot => false,
+    Stops => false,
   }) |> map((a) => (handler_arm_op_name(a), handler_arm_arity(a))),
   None => [],
 }
@@ -1486,12 +1487,14 @@ fn disc_yields(d) = match d {
   MultiShot => true,
   Abandon => true,
   OneShot => false,
+  Stops => false,
 }
 
 fn disc_live(d) = match d {
   MultiShot => true,
   Abandon => false,
   OneShot => false,
+  Stops => false,
 }
 
 // An op's discipline satisfies the predicate — the one test every reader of
@@ -2107,7 +2110,7 @@ fn expr_diverges(node) = match graph_node_body(node) {
   NStmt(LetStmt(_, init, _)) => expr_diverges(init),
   NExpr(CallExpr(f, _)) => match graph_node_body(f) {
     NExpr(VarRef(_)) => match op_resume_discipline(graph_ref_decl(f)) {
-      Abandon => true,
+      Abandon | Stops => true,
       OneShot | MultiShot => false,
     },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -2167,6 +2170,9 @@ fn lower_perform_dispatch(handle, op_name, lo_args) = match op_resume_discipline
   // skip an install's driver bracket — the M1.3 finding).
   Abandon => LAbandon(handle, op_name, lo_args),
   OneShot => lower_perform_walk(handle, op_name, lo_args),
+  // A perform no arm resumes or ends is a call into the arm, which never
+  // comes back, so nothing unwinds.
+  Stops => lower_perform_walk(handle, op_name, lo_args),
 }
 
 // THE ONE WALK, ASKED AT LOWER. It is the same traversal the runtime does —
@@ -2625,6 +2631,9 @@ fn lower_expr_body(e, handle, span) = match e {
     // one lowered, the abandoning perform's dead continuation would trap
     // here at its first call.
     Abandon => lower_resume_callk(handle, val, state_updates),
+    // An arm that resumes is never graded `Stops`, so no resume is lowered
+    // under it either.
+    Stops => lower_resume_callk(handle, val, state_updates),
   },
   // W6: the field NAME rides the node; the offset projects at emit from
   // the receiver's live type under the bracket.
@@ -4656,6 +4665,7 @@ fn lower_one_arm_decl(arm: {args: [Node], body: Node, op: Node}, hd, config, sta
     // M4 — the driver pushes (record, k) uniformly; an Abandon arm takes __k and ignores it (it never resumes), returning its value flag-clear so the driver delivers it as the install's
     Abandon => ["__k"] ++ arg_names,
     OneShot => arg_names,
+    Stops => arg_names,
   }
   let locals_handles = zeros_of_len(len(arm_params))
   // The arm's param edges are the OP's declared arg types, read from the
@@ -4676,6 +4686,7 @@ fn lower_one_arm_decl(arm: {args: [Node], body: Node, op: Node}, hd, config, sta
       MultiShot => floor_tys(1) ++ arm_arg_tys,
       Abandon => floor_tys(1) ++ arm_arg_tys,
       OneShot => arm_arg_tys,
+      Stops => arm_arg_tys,
     }
   } else {
     floor_tys(len(arm_params))
@@ -4687,6 +4698,7 @@ fn lower_one_arm_decl(arm: {args: [Node], body: Node, op: Node}, hd, config, sta
     MultiShot => Some(lookup_ty(arm.body)),
     Abandon => Some(lookup_ty(arm.body)),
     OneShot => at_instance(at_inst, op_ret_ty(op)),
+    Stops => at_instance(at_inst, op_ret_ty(op)),
   }
   graph_emitfn_note(EmitFnEntry{
     caps: [],
@@ -4763,6 +4775,7 @@ fn disc_redrives(disc) = match disc {
   MultiShot => true,
   Abandon => true,
   OneShot => false,
+  Stops => false,
 }
 
 // OneShot resume — the zero-cost stack return, byte-identical to the
@@ -7946,6 +7959,7 @@ fn op_answers_its_driver(op: String) = match op_resume_discipline(env_resolve(op
   OneShot => false,
   MultiShot => true,
   Abandon => true,
+  Stops => false,
 }
 
 // The key an install's arms run under. They share one: every arm and the
