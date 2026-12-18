@@ -2466,6 +2466,18 @@ landing that closes it (§11.B).
   2026-12-11 that a body declares no handler (§4㉙). What falls short is
   the refusal: six diagnostics, the last advising the author to install
   the handler they wrote (§11.B, R2).
+- A session over the compiler's own source stops after ten answers.
+  Measured on 2026-12-18 on pin 696: `mentl session src/main.mn` given
+  eleven carets, one per line (src/effects.mn:539, src/effects.mn:547,
+  src/effects.mn:2087, src/env.mn:169, lib/imap.mn:541, lib/imap.mn:569,
+  lib/imap.mn:580, lib/lists.mn:404, src/parser.mn:2982,
+  src/parser.mn:2987, lib/prelude.mn:377), answers the first ten and
+  stops at the eleventh with "trap: memory is exhausted" (exit 134), 46
+  calls of `standing_at` deep, each through `flat_map` and `map`, under
+  the caret's teaching line (`row_suggestions`, from `decl_teaching`).
+  Asked alone, `mentl lib/prelude.mn:377` answers. Each answer says it
+  cost 8 bytes of image, and no count says what the ten answers left in
+  memory (§11.6).
 - `mentl where` marks an op `->*` when an arm resumes more than once and
   also when an arm resumes once and keeps its continuation as a record:
   a resume with code after it, or an arm that gives its install a value
@@ -3244,10 +3256,8 @@ F11. A list's facts are stated once, where they are formed, so the
        each value, with a list's width a projection of the range of what is
        stored into it (MENTL_MEMORY.md's M9), so `TByte` and its 357
        references leave. That projection reads every store into an
-       allocation by its place, which is K7c, so F11d follows K7c, and K7b's
-       24 places are paid by F11c and by what K7b's own code can prove
-       (measured before F11c is written exact: which check each of the 24
-       reaches).
+       allocation by its place, which is K7c, so F11d follows K7c, and K7b
+       is paid as the last item here says.
    - F11e. A handler's state is read in its own arms with the invariant
      every write to it keeps (`Hβ.verify.state-reads-its-invariant`).
      Measured on 2026-12-17: a collector's index into its own buffer needs
@@ -3261,10 +3271,27 @@ F11. A list's facts are stated once, where they are formed, so the
    - Measured before F11c to F11e are written exact: how many of the 225
      explicit calls each claim proves, and how an open one moves from the
      count of silent traps to the count of open call claims.
-   - K7b's landing reads F11. K7b's code adds 24 places that can trap with
-     no claim, each a call of a list stage that reaches these checks, so
-     it lands after the part of F11 whose proofs pay for them: F11c, since
-     F11d follows K7c (above).
+   - K7b's landing reads F11. Measured on 2026-12-18 on a K7b candidate
+     built on pin 691's source: K7b adds 24 places that can trap with no
+     claim and removes 4. Of the 24, 21 reach `make_list`'s count check
+     first, 1 `store_strided`'s byte check (through `unique`), and 2 a trap
+     in the wheel through a closure. With every `make_list` count and
+     `list_set` index proven, all 24 still trap, through `list_index` in
+     `list_copy_into`, `slice`, `list_set`'s tag stop and `store_strided`'s
+     byte check. 20 leave only when that byte check leaves, and 2 also need
+     `zip_with_fill`'s index bounded. So no part of F11 before F11d takes
+     K7b's places away one by one, and K7b is paid in the board's total.
+     F11c's `make_list` half takes 52 places off the count: on pin 696 a
+     candidate proved 81 of the 102 calls and passed the micros but for one
+     transcript whose effect order moved. It lands once its 21 open calls
+     are proven, since the open obligations stand at their bound. Of the
+     21, 3 are parameters with no precondition (`list_filled`'s,
+     `scope_latest`'s and `census_memo`'s), 8 are counts formed by
+     arithmetic that can wrap, which need the verifier to read a list's
+     length as at most what one list can hold (`count_most`), 5 are
+     increments of a local, 3 are answers of `sp_cap_for`, and 3 are not
+     yet read. `list_set`'s half left 120 of its 123 calls open on pin 691,
+     past the bound on open call claims.
 
 K7. A value's place is a part of its type, and the walks that guess it
    leave. Three landings: K7a landed on 2026-12-17 (pin 691), and K7b
