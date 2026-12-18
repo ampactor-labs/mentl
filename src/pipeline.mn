@@ -1611,6 +1611,27 @@ fn render_env_row(row) = match row {
 fn render_perform_rows(rows) =
   "→ {int_to_str(len(rows))} effect(s); {int_to_str(count(perform_row_is_partial, rows))} with ops nothing performs\n{str_join_indented(map(render_perform_row, filter(perform_row_is_partial, rows)))}"
 
+// Each op whose perform may unwind, then each handler's arm for it with the
+// arm's own mark, so the arm that asks for the unwinding is named.
+fn render_unwind_rows(rows) = if len(rows) == 0 {
+  "→ 0 op(s) whose perform may unwind, so no call checks whether to unwind"
+} else {
+  rows |> fold(
+    "→ {int_to_str(len(rows))} op(s) whose perform may unwind, so a call that may perform one checks whether to unwind",
+    add_unwind_row
+  )
+}
+
+fn add_unwind_row(text, row) = "{text}{render_unwind_row(row)}"
+
+fn render_unwind_row(row) = match row {
+  (op, ename, mark, address, arms) => arms |> fold("\n  {op} {mark} ({ename}){address}", add_unwind_arm),
+}
+
+fn add_unwind_arm(text, arm) = match arm {
+  (hname, mark, address) => "{text}\n    {hname} {mark}{address}",
+}
+
 // A declaration nothing references, carrying prose that explains how it is
 // used. The bytes are the weight of the belief; the zero is the graph
 // disagreeing with it. Read the prose to decide — this names the sites, it
@@ -1673,6 +1694,7 @@ fn render_query_result(result) = match result {
   QRUnreferenced(rows) => render_unref_rows(rows),
   QRUnreachable(rows) => render_unreach_rows(rows),
   QRPerforms(rows) => render_perform_rows(rows),
+  QRUnwinds(rows) => render_unwind_rows(rows),
   QREnv(rows) => render_env_rows(rows),
   QROrphanClaims(rows) => render_orphan_rows(rows),
   QRCost(mods, lines, nodes) => "→ {int_to_str(mods)} module(s) · {int_to_str(lines)} source line(s) · {int_to_str(nodes)} node(s) minted",
@@ -1879,6 +1901,7 @@ type QueryVerb
   | QVUnreferenced
   | QVUnreachable
   | QVPerforms
+  | QVUnwinds
   | QVEnv
   | QVOrphanClaims
   | QVCost
@@ -1934,6 +1957,8 @@ fn classify_query_verb(w: String) with Pure = if w == "type" {
   QVUnreachable
 } else if w == "performs" {
   QVPerforms
+} else if w == "unwinds" {
+  QVUnwinds
 } else if w == "env" {
   QVEnv
 } else if w == "orphan-claims" {
@@ -1990,9 +2015,9 @@ fn parse_query_string(scope: String, q) = {
         verb @ (
           QVType | QVEffects | QVOwnership | QVRefs | QVOwed | QVProvider | QVUnresolved | QVVerification
           | QVReports | QVFlow | QVClaim | QVCensus | QVWhere | QVDecls | QVVariants | QVModules | QVImports
-          | QVUnreferenced | QVUnreachable | QVPerforms | QVEnv | QVOrphanClaims | QVCost | QVGhosts | QVHeads
-          | QVSmt | QVText | QVProse | QVWrites | QVReads | QVTraps | QVWrittenBack | QVUnplacedCauses
-          | QVUnknownVerb
+          | QVUnreferenced | QVUnreachable | QVPerforms | QVUnwinds | QVEnv | QVOrphanClaims | QVCost
+          | QVGhosts | QVHeads | QVSmt | QVText | QVProse | QVWrites | QVReads | QVTraps | QVWrittenBack
+          | QVUnplacedCauses | QVUnknownVerb
         ) => build_question(verb, w2, q, scope),
       }
     },
@@ -2035,6 +2060,7 @@ fn build_question(verb, arg, raw, scope: String) = match verb {
   QVUnreferenced => QUnreferenced,
   QVUnreachable => QUnreachable,
   QVPerforms => QPerforms,
+  QVUnwinds => QUnwinds,
   QVEnv => QEnv,
   QVOrphanClaims => QOrphanClaims,
   QVCost => QCost,

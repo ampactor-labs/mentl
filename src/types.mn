@@ -1136,6 +1136,17 @@ type ResumeDiscipline
   // representation, so it is the identity of the join over an op's arms.
   | Stops
 
+// Whether a perform of an op of this discipline may unwind: an arm that
+// gives its install a value, or one that holds the continuation as a
+// record, leaves the perform by raising the flag, so every call that may
+// reach the perform checks the flag after it returns.
+fn disc_yields(d) with Pure = match d {
+  MultiShot => true,
+  Abandon => true,
+  OneShot => false,
+  Stops => false,
+}
+
 // ─── Usage — the coeffect multiplicity grade {0, 1, ω} ─────────────
 // How many times a value is used, as a join-semilattice. THE shared
 // use-count lattice of the medium: OWNERSHIP reads it on a param's

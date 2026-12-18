@@ -1,0 +1,6 @@
+$ mentl query tests/micros/mn-arm-never-ends.mn unwinds
+  → 1 op(s) whose perform may unwind, so a call that may perform one checks whether to unwind
+    bail ->0 (Bail)  at tests/micros/mn-arm-never-ends:11
+      catches ->0  at tests/micros/mn-arm-never-ends:19
+$ mentl query examples/pulse/course/11-footprint.mn unwinds
+  → 0 op(s) whose perform may unwind, so no call checks whether to unwind

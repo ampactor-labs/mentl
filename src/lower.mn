@@ -1483,13 +1483,6 @@ fn effect_yield_facts(stmts) = flat_map(
   stmts
 )
 
-fn disc_yields(d) = match d {
-  MultiShot => true,
-  Abandon => true,
-  OneShot => false,
-  Stops => false,
-}
-
 fn disc_live(d) = match d {
   MultiShot => true,
   Abandon => false,

@@ -285,6 +285,9 @@ type Question
   // cannot reach over the frees DAG
   | QUnreachable
   | QPerforms
+  // "unwinds" — every op whose perform may unwind (`->0` or `->*`), and each
+  // handler's arm for it with that arm's own discipline (`unwind_report`)
+  | QUnwinds
   // "env" — every variable the program reads beneath a host install, with
   // its read site and declaration (`env_demand`)
   | QEnv
@@ -397,6 +400,9 @@ type QueryResult
   | QRUnreachable([(String, String, Bool, Span)])
   // (module, effect, op count, the ops nothing performs)
   | QRPerforms([(String, String, Int, [String])])
+  // each op whose perform may unwind: its name, its effect, its mark, its
+  // address, and each handler's arm for it as (handler, mark, address)
+  | QRUnwinds([(String, String, String, String, [(String, String, String)])])
   | QREnv([EnvDemand])
   | QROrphanClaims([(String, String, Int)])
   // modules linked, source lines processed, nodes minted
@@ -586,6 +592,7 @@ fn query_answer(q) = match q {
   QUnreferenced => QRUnreferenced(unreferenced_report(module_cells())),
   QUnreachable => QRUnreachable(reach_report(module_cells())),
   QPerforms => QRPerforms(effect_report(module_cells())),
+  QUnwinds => QRUnwinds(unwind_report(module_cells())),
   QEnv => QREnv(env_demand()),
   QOrphanClaims => QROrphanClaims(orphan_claim_report(module_cells())),
   QCost => QRCost(len(module_cells()), weave_line_extent(), graph_next()),
@@ -690,8 +697,8 @@ fn sites_at(place, answer) = match answer {
   unscoped @ (
     QRType(_, _) | QRUnresolved(_) | QREffects(_) | QROwnership(_) | QRWhy(_) | QRAbsent(_, _)
     | QRHandlerProvider(_) | QRFlow(_, _) | QRModules(_) | QRImports(_) | QRUnreferenced(_)
-    | QRUnreachable(_) | QRPerforms(_) | QREnv(_) | QROrphanClaims(_) | QRCost(_, _, _) | QRWhere(_, _)
-    | QRClaim(_, _) | QRTraps(_)
+    | QRUnreachable(_) | QRPerforms(_) | QRUnwinds(_) | QREnv(_) | QROrphanClaims(_) | QRCost(_, _, _)
+    | QRWhere(_, _) | QRClaim(_, _) | QRTraps(_)
   ) => QRError("`in` keeps a site facet's sites: refs of, reads of, census, unplaced-causes, text, prose, ghosts, owed, decls, verification, smt, reports"),
 }
 
@@ -1329,14 +1336,21 @@ fn effect_rows_for(cell) with !Mutate = match cell {
 
 // A row is the effect, its op count and the names of the ops nothing
 // performs — the ops a deletion takes with their arms.
-fn effect_row_join(path: String, acc, d) with !Mutate = match graph_node_body(d) {
+fn effect_row_join(path: String, acc, d) with !Mutate = match effect_decl_ops(d) {
+  Some((n, ops)) => push(acc, (path, n, len(ops), ops |> filter(op_is_unperformed(d, ??)) |> map(op_name))),
+  None => acc,
+}
+
+// The effect a declaration declares, with its ops; none for any other
+// declaration. The two reports of a link's effects read it.
+fn effect_decl_ops(d) with !Mutate = match graph_node_body(d) {
   NStmt(s) => match s {
-    EffectDeclStmt(n, _, ops) => push(acc, (path, n, len(ops), ops |> filter(op_is_unperformed(d, ??)) |> map(op_name))),
+    EffectDeclStmt(n, _, ops) => Some((n, ops)),
     LetStmt(_, _, _) | FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | HandlerDeclStmt(_, _, _, _, _, _)
     | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_) | RefineStmt(_, _, _) | AliasStmt(_, _)
-    | RowAliasStmt(_, _) => acc,
+    | RowAliasStmt(_, _) => None,
   },
-  NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => acc,
+  NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
 }
 
 fn op_is_unperformed(stmt, op) with !Mutate = match op {
@@ -1352,6 +1366,61 @@ fn performs_at(r) with !Mutate = match graph_node_body(r) {
 
 fn op_name(op) with Pure = match op {
   (name, _, _, _) => name,
+}
+
+// The ops whose perform may unwind. An op whose arms give the install a
+// value (`->0`) or hold its continuation as a record (`->*`) makes a
+// perform of it a place the run may leave by unwinding, so a call whose
+// callee may perform it checks a flag after it returns. The answer is each
+// such op the link declares, with the discipline published at the op, and
+// under it each handler's arm for the op with the discipline its own grade
+// gives, so the arm that asks for the unwinding is named.
+fn unwind_report(cells) with !Mutate = cells |> flat_map(unwind_rows_for)
+
+fn unwind_rows_for(cell) with !Mutate = match cell {
+  (_h, _, _, decls) => decls |> flat_map(unwind_rows_at),
+}
+
+fn unwind_rows_at(d) with !Mutate = match effect_decl_ops(d) {
+  Some((ename, ops)) => ops |> flat_map(unwind_row(ename, ??)),
+  None => [],
+}
+
+fn unwind_row(ename: String, op) with !Mutate = match op {
+  (name, _, _, onode) => match published_kind(Some(onode)) {
+    Some(EffectOpScheme(_, providers, disc)) => if disc_yields(disc) {
+      [
+        (
+          name,
+          ename,
+          disc_glyph(disc),
+          decl_at(onode),
+          providers |> flat_map(provider_arm_lines(onode, ??))
+        )
+      ]
+    } else {
+      []
+    },
+    Some(_) | None => [],
+  },
+}
+
+// Each arm the handler `hd` declares for the op at `op_decl`, found by the
+// arm's op edge, as the handler's name, the arm's own mark and its address.
+fn provider_arm_lines(op_decl: Int, hd) with !Mutate = match decl_spelling(hd) {
+  Some(hname) => handler_arms_of(hd) |> filter(arm_serves(op_decl, ??)) |> map(arm_line(hname, ??)),
+  None => [],
+}
+
+fn arm_serves(op_decl: Int, arm) with !Mutate = graph_ref_decl(handler_arm_op(arm)) == Some(op_decl)
+
+fn arm_line(hname: String, arm) with !Mutate =
+  (hname, arm_mark(arm), decl_at(handler_arm_body(arm)))
+
+// An arm's own mark, read off the grade the judgment noted at its body.
+fn arm_mark(arm) with !Mutate = match graph_arm_grade_of(handler_arm_body(arm)) {
+  Some(grade) => disc_glyph(arm_disc_of(grade)),
+  None => "(not graded)",
 }
 
 // ─── The decls column's projection — one home, two readers ──────────
@@ -1566,6 +1635,7 @@ fn noted_answer(r) = match r {
   QRUnreferenced(_) => None,
   QRUnreachable(rows) => Some(("fn decl(s) the entry cannot reach", rows |> filter(ur_row_is_dead) |> map(ur_site))),
   QRPerforms(_) => None,
+  QRUnwinds(_) => None,
   QREnv(_) => None,
   QROrphanClaims(_) => None,
   QRCost(_, _, _) => None,

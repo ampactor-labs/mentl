@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `6bdfcf0467d0` (pin 694, F12: an arm that only stops the run unwinds nothing), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `17bb9ab27c67` (pin 695, L4: `mentl query FILE unwinds` names the ops whose perform may unwind), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -192,6 +192,14 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   compiles with no unwinding check where pin 693 wrote 70. Measuring it
   found an arm that gives its install a value on one path and resumes on
   another, which the stack return hands back to the perform (§7, F12b).
+  L4 followed (pin 695): `mentl query FILE unwinds` names each op whose
+  perform may unwind and each handler's arm for it with that arm's own
+  mark, the question F12 had answered by reading the emitted module by
+  hand. On the compiler's own source it names `fail`, `choose` and
+  `asm_refuse`. On 2026-12-18 a function literal or a reference inside an
+  arm was found graded as if making it called it, so pin 694 refuses an
+  arm that makes a function ending in `trap()` and then resumes, which pin
+  693 ran to 42 (§7, F12b).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -2208,6 +2216,33 @@ landing that closes it (§11.B).
 
 **The graph and the lowering.**
 
+- An arm that makes a function whose body ends in an op the compiler
+  projects as a stop, and then resumes, is refused with an internal error
+  since F12 (pin 694). Measured on 2026-12-18, the whole program:
+
+  ```
+  effect Ask {
+    ask() -> Int
+  }
+
+  handler h {
+    ask() => {
+      let guard = () => trap()
+      resume(1)
+    },
+  }
+
+  fn main() = (ask() + 41) ~> h
+  ```
+
+  `mentl check` prints "E_InternalInvariant error: internal invariant:
+  resume k outside the argument/capture ladder", and `mentl where FILE
+  ask` answers `->!`; pin 693 runs it to 42. The grader reads a function
+  literal by its body's grade, as if making it called it (`resume_grade`'s
+  `LambdaExpr` case), so the arm's first path is graded as one that never
+  ends. A reference to a function the arm declares does the same (`fn
+  stop() = trap()`, then `let g = stop`, refused on pin 694 and 42 on pin
+  693). Making or naming a function does not call it (§11.B, F12b).
 - A type, a `Reason` and the lowered program are value trees. The lowered
   program is identified by its symbol, so the emit's reach walks key their
   units by spelling (§11.2, §11.3).
@@ -2372,12 +2407,6 @@ landing that closes it (§11.B).
   aliases" says an alias and what it names are interchangeable (a scratch
   program, 2026-11-15, on pins d95430724348 and 7b55b5ba47c5; §11.3).
 - The verbs' own defects, found by running each one, are listed in §11.5.
-- No verb says which operations make a program's calls places where the
-  run checks whether to unwind, or how many such checks the program
-  holds. `mentl where FILE OP` gives one op's discipline (`->0` unwinds),
-  and F12's measurements of 2026-12-17 (17 checks in lesson 11's module
-  from `fail`'s one handler, 70 once `exhausted` was graded `->0`) were
-  counted in the emitted module by hand (§11.5).
 - A tuple pattern written as a parameter of a module-level function builds
   and runs, and its head does not print back as one declaration. `mentl
   query FILE heads` counts it, and the landing pass refuses a pin over it
