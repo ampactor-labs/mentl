@@ -1,0 +1,22 @@
+$ mentl where tests/micros/mn-arm-value-or-resume.mn ask
+  → ask : Ask op — resume Int ->* answer  at tests/micros/mn-arm-value-or-resume:7
+$ mentl where tests/micros/mn-arm-makes-stopping-fn.mn ask
+  → ask : Ask op — resume Int ->1 answer  at tests/micros/mn-arm-makes-stopping-fn:5
+$ mentl where tests/micros/mn-arm-names-stopping-fn.mn ask
+  → ask : Ask op — resume Int ->1 answer  at tests/micros/mn-arm-names-stopping-fn:5
+$ mentl where tests/micros/mn-arm-stops-before-resume.mn ask
+  → ask : Ask op — resume Int ->! answer  at tests/micros/mn-arm-stops-before-resume:5
+$ mentl where tests/micros/mn-tail-helper-total.mn ask
+  → ask : Ask op — resume Int ->1 answer  at tests/micros/mn-tail-helper-total:6
+$ mentl where tests/micros/mn-tail-helper-maybe.mn ask
+  → ask : Ask op — resume Int ->* answer  at tests/micros/mn-tail-helper-maybe:8
+$ mentl where tests/micros/mn-tail-helper-shadowed.mn ask
+  → ask : Ask op — resume Int ->* answer  at tests/micros/mn-tail-helper-shadowed:7
+$ mentl where tests/micros/mn-tail-helper-pattern-shadows.mn ask
+  → ask : Ask op — resume Int ->* answer  at tests/micros/mn-tail-helper-pattern-shadows:6
+$ mentl where tests/micros/mn-tail-helper-stops.mn ask
+  → ask : Ask op — resume Int ->0 answer  at tests/micros/mn-tail-helper-stops:8
+$ mentl query tests/micros/mn-arm-value-or-resume.mn unwinds
+  → 1 op(s) whose perform may unwind, so a call that may perform one checks whether to unwind
+    ask ->* (Ask)  at tests/micros/mn-arm-value-or-resume:8
+      mixed ->*  at tests/micros/mn-arm-value-or-resume:12

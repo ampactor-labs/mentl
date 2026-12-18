@@ -1,0 +1,18 @@
+// expect: 7
+// `maybe` calls its parameter at its tail on one branch and returns 7 on
+// the other, so it may return without calling the function it is handed.
+// The arm's paths are a resume through the helper and the helper's own 7,
+// so the arm keeps its continuation as a record (`->*`). With its flag
+// false the helper never calls the resume, the arm ends with 7, and 7 is
+// the install's value.
+effect Ask {
+  ask(Bool) -> Int
+}
+
+fn maybe(f, c) = if c { f() } else { 7 }
+
+handler h {
+  ask(c) => maybe(() => resume(1), c),
+}
+
+fn main() = (ask(false) + 100) ~> h

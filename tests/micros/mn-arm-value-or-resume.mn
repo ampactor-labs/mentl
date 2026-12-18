@@ -1,0 +1,15 @@
+// expect: 7
+// An arm that gives its install a value on one path and resumes on the
+// other keeps its continuation as a record (`->*`). With `ask(true)` the
+// arm gives 7 without resuming, and an arm's value is its install's, so
+// the run answers 7. Read as the stack return, the arm would hand 7 back
+// to the perform as the op's answer, and the run would answer 107.
+effect Ask {
+  ask(Bool) -> Int
+}
+
+handler mixed {
+  ask(c) => if c { 7 } else { resume(1) },
+}
+
+fn main() = (ask(true) + 100) ~> mixed

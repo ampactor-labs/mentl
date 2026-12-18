@@ -1,0 +1,17 @@
+// expect: 42
+// An arm that declares a function whose body stops the run, names it as a
+// value without calling it, and resumes. Naming a function does not call
+// it, so the arm resumes at its tail and the body answers 42.
+effect Ask {
+  ask() -> Int
+}
+
+handler h {
+  ask() => {
+    fn stop() = trap()
+    let g = stop
+    resume(1)
+  },
+}
+
+fn main() = (ask() + 41) ~> h

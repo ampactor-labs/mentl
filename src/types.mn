@@ -1202,13 +1202,17 @@ fn usage_join(a, b) = match a {
 // (RDeep): `handler dbl { ask() => { let r = resume(1); r * 2 } }` over
 // `ask() + 1` answers 4 only that way (tests/micros/mn-oneshot-nontail-resume.mn).
 // That is ownership's own distinction (a value returned is transferred, a
-// value used inside is consumed), so the grades project onto Usage: RNever
-// and RNone as UZero, RTail and RDeep as UOne, RMany as UMany. RNone is a
-// path that ends with no resume. RNever is a path that never ends, because
-// it calls an op declared `-> !` that the compiler projects as the machine's
-// stop: it is the bottom, so an alternative that never ends adds nothing to
-// a join, and nothing after it runs.
-type ResumeUse = RNone | RTail | RDeep | RMany | RNever
+// value used inside is consumed), so the grades project onto Usage: RNever,
+// RLeave and RNone as UZero, RTail and RDeep as UOne, RMany as UMany. RNone
+// is a path that ends with no resume, so the arm's value is the install's.
+// RNever is a path that never ends, because it calls an op declared `-> !`
+// that the compiler projects as the machine's stop: it is the bottom, so an
+// alternative that never ends adds nothing to a join, and nothing after it
+// runs. RLeave is a path that leaves the arm through an op declared `-> !`
+// that handlers answer, such as `fail`: it never comes back to the arm and
+// gives the install no value, but that op's own handler may unwind through
+// the arm. It sits above RNever and below RNone and RTail.
+type ResumeUse = RNone | RTail | RDeep | RMany | RNever | RLeave
 
 // `a` then `b`, with `b` at the result position of the sequence: any use in
 // `a` has code after it, so a tail use in `a` becomes a held one, and two
@@ -1216,10 +1220,12 @@ type ResumeUse = RNone | RTail | RDeep | RMany | RNever
 // Not symmetric — the fold that applies it runs in source order.
 fn resume_seq(a, b) = match a {
   RNever => RNever,
+  RLeave => RLeave,
   RNone => b,
   RMany => RMany,
   RTail => match b {
     RNever => RDeep,
+    RLeave => RDeep,
     RNone => RDeep,
     RTail => RMany,
     RDeep => RMany,
@@ -1227,6 +1233,7 @@ fn resume_seq(a, b) = match a {
   },
   RDeep => match b {
     RNever => RDeep,
+    RLeave => RDeep,
     RNone => RDeep,
     RTail => RMany,
     RDeep => RMany,
@@ -1234,21 +1241,47 @@ fn resume_seq(a, b) = match a {
   },
 }
 
-// Alternatives — exactly one branch runs, so the grades join, never add. A
-// branch that never ends adds nothing.
+// Alternatives: exactly one branch runs, so the grades join and never add.
+// A branch that never ends adds nothing, so RNever is the join's identity.
+// A branch that ends with no resume, joined with one that resumes at its
+// tail, is a held use (RDeep). On the first path the arm's own value must
+// reach the install, and on the second the rest of the body must run. Only
+// a continuation the arm calls does both. Read as the stack return (RTail),
+// the arm's value on the first path would come back to the perform as the
+// op's answer, and the rest of the body would run when it must not. A
+// branch that leaves through another op (RLeave) gives the install no value
+// and resumes nothing, so it asks nothing of either and adds only what
+// sets it apart from a branch that never ends.
 fn resume_join(a, b) = match a {
   RNever => b,
-  RNone => if b == RNever { RNone } else { b },
+  RLeave => match b {
+    RNever => RLeave,
+    RLeave => RLeave,
+    RNone => RNone,
+    RTail => RTail,
+    RDeep => RDeep,
+    RMany => RMany,
+  },
+  RNone => match b {
+    RNever => RNone,
+    RLeave => RNone,
+    RNone => RNone,
+    RTail => RDeep,
+    RDeep => RDeep,
+    RMany => RMany,
+  },
   RMany => RMany,
   RTail => match b {
     RNever => RTail,
-    RNone => RTail,
+    RLeave => RTail,
+    RNone => RDeep,
     RTail => RTail,
     RDeep => RDeep,
     RMany => RMany,
   },
   RDeep => match b {
     RNever => RDeep,
+    RLeave => RDeep,
     RNone => RDeep,
     RTail => RDeep,
     RDeep => RDeep,
@@ -1260,6 +1293,7 @@ fn resume_join(a, b) = match a {
 // an element, a lambda body — so a tail use becomes a held one.
 fn resume_interior(a) = match a {
   RNever => RNever,
+  RLeave => RLeave,
   RNone => RNone,
   RTail => RDeep,
   RDeep => RDeep,

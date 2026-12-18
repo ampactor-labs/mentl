@@ -1,0 +1,21 @@
+// expect: 134
+// `call_it` calls its parameter at its tail on every path, and the arm
+// hands it a function that stops the run, so the call never returns. It
+// could still leave through an op `call_it` performs before its tail,
+// which the grade cannot see, so the call is a path that leaves and the
+// arm abandons (`->0`). The resume after the call never runs, and the run
+// stops.
+effect Ask {
+  ask() -> Int
+}
+
+fn call_it(f) = f()
+
+handler h {
+  ask() => {
+    let z = call_it(() => trap())
+    resume(z)
+  },
+}
+
+fn main() = (ask() + 41) ~> h

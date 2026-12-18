@@ -1,0 +1,16 @@
+// expect: 134
+// An arm that stops the run before a resume that can never run. The arm
+// never ends (`->!`), its dead resume takes the stack-return form, which
+// needs no continuation, and the run stops.
+effect Ask {
+  ask() -> Int
+}
+
+handler h {
+  ask() => {
+    trap()
+    resume(1)
+  },
+}
+
+fn main() = (ask() + 41) ~> h

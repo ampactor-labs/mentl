@@ -628,6 +628,13 @@ Each rule here was paid for by a stop or a wrong answer.
   sites trace to (`mentl why FILE FN Trap`). Three print calls over the
   limit traced to one library check that could not fire; removing it took
   162 places off the count and made printing trap-free in every program.
+- A census shape can see one library stage and miss another, so a
+  reshape can move a count without moving what can trap. On 2026-12-18 a
+  walk over a match's arms counted one place that can trap when written
+  with `fold` and none with `all`, though both hand the library the same
+  function. Ask `mentl why FILE FN Trap` of the old code and the new, keep
+  the form the pinned code already has, and record the shape the census
+  misses in PLAN §7.
 - A line added to a library file goes below every line a fixture cites,
   since contracts name library lines.
 - A stored ceiling on a count that grows with the code it reads pushes

@@ -1,0 +1,16 @@
+// expect: 103
+// `either` calls one of its two parameters at its tail on every path, so a
+// call that hands it two functions runs one of them at the call's result.
+// Each resumes at the arm's tail, so the arm is the stack return (`->1`),
+// and with its flag true the first resumes with 3.
+effect Ask {
+  ask(Bool) -> Int
+}
+
+fn either(f, g, c) = if c { f() } else { g() }
+
+handler h {
+  ask(c) => either(() => resume(3), () => resume(4), c),
+}
+
+fn main() = (ask(true) + 100) ~> h

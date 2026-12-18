@@ -1,0 +1,17 @@
+// expect: 42
+// `call2` calls its second parameter at its tail. The arm hands both
+// arguments by label in the other order, so the resume stands in the
+// first parameter's argument, which runs before the call. The resume runs
+// the body, which answers 41, and the arm's value is the second argument
+// applied to 41, which is 42.
+effect Ask {
+  ask() -> Int
+}
+
+fn call2(x: Int, f: (Int) -> Int) -> Int = f(x)
+
+handler h {
+  ask() => call2(f = { y => y + 1 }, x = resume(1)),
+}
+
+fn main() = (ask() + 40) ~> h

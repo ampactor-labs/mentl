@@ -1,0 +1,22 @@
+// expect: 5
+// Every tail of `tricky` is a call of a name spelled like its first
+// parameter, but on the else branch that name is a local function that
+// shadows the parameter. With its flag false the helper never calls the
+// function it is handed, so the arm's resume never runs, the arm ends with
+// 5, and 5 is the install's value.
+effect Ask {
+  ask(Bool) -> Int
+}
+
+fn tricky(f: () -> Int, c: Bool) -> Int = if c {
+  f()
+} else {
+  let f = () => 5
+  f()
+}
+
+handler h {
+  ask(c) => tricky(() => resume(1), c),
+}
+
+fn main() = (ask(false) + 100) ~> h

@@ -1,0 +1,29 @@
+// expect: 42
+// Inside an arm, an install whose body performs `bail` and then stops the
+// run. `catcher` answers `bail` with 7 without resuming, so the install
+// ends with 7 and the body never reaches the stop. A body that never ends
+// does not make its install never end: the arm's let holds 7, the arm
+// resumes with 8, and the install of `h` answers 8 + 34.
+effect Ask {
+  ask() -> Int
+}
+
+effect Bail {
+  bail() -> Int
+}
+
+handler catcher {
+  bail() => 7,
+}
+
+handler h {
+  ask() => {
+    let z = {
+      let x = bail()
+      trap()
+    } ~> catcher
+    resume(z + 1)
+  },
+}
+
+fn main() = (ask() + 34) ~> h

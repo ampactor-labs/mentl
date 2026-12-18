@@ -8017,10 +8017,12 @@ fn site_handed_performs(walk, r) = match graph_parent_of(r) {
 // than the frame that makes the store, so an arm's store is the arm's own
 // and the install answers for it by the age of what it reaches
 // (`install_mutation`); a declaration's `!Mutate` speaks of its own frame.
-// An arm that never resumes ends the extents below it at the perform, so
-// it runs after them and is bound by none of their negations.
+// An arm that abandons the body ends the extents below it at the perform,
+// so it runs after them and is bound by none of their negations
+// (`arm_disc_of`: an arm that never resumes and either ends or leaves
+// through another op). An arm that stops runs at the perform, under them.
 fn arm_uses(arm) =
-  if arm_grade(arm) == RNone { [] } else { arm_row_uses(arm) |> filter(not_mutate) }
+  if arm_disc_of(arm_grade(arm)) == Abandon { [] } else { arm_row_uses(arm) |> filter(not_mutate) }
 
 fn arm_row_uses(arm) = match row_of_subtree(arm.body) {
   Some(EfRow(present, _, _)) => present,
@@ -16292,6 +16294,7 @@ fn never_resume_check(hname: String, arm: {args: [Node], body: Node, op: Node}) 
 fn grade_resumes(grade) = match grade {
   RNone => false,
   RNever => false,
+  RLeave => false,
   RTail => true,
   RDeep => true,
   RMany => true,
@@ -21263,66 +21266,72 @@ fn subtree_updates(h) = {
 // RMany in its second round. A `resume` stands only inside an arm, so the
 // only functions with a summary are the ones an arm's body declares, and an
 // arm's summaries are a fixpoint over those (`arm_graded`), which nothing
-// outside the arm reads. Every other callee adds only the parameters it
-// calls at its own tail, read from the declaration its name resolves to
-// (`callee_tails`). tests/micros/mn-resume-summary-is-the-arms.mn holds a
-// program that one table of summaries for the whole program refused.
+// outside the arm reads. Every other callee adds what it does with its
+// parameters at its own tail (`tail_facts`), read from the declaration its
+// name resolves to (`callee_tails`). tests/micros/mn-resume-summary-is-the-arms.mn
+// holds a program that one table of summaries for the whole program refused.
 effect ResumeSummaries {
   summary_of(String) -> ResumeUse
-  tail_params_of(String) -> [Int]
+  tail_facts_of(String) -> Option({arity: Int, kept: [Int], total: Bool})
 }
 
 // One arm's summaries: the grade of a function its body declares, two of
 // one name there joining theirs (either is the one a reference may reach),
-// and the parameters a callee calls at its own tail, read off the arm's own
-// declaration of the name first, and then off the declaration the name
-// resolves to (`callee_tails`). `bound` holds the names the binders the arm
-// can see write (`arm_binders`).
+// and a callee's tail facts, read off the arm's own declaration of the name
+// first, and then off the declaration the name resolves to
+// (`callee_tails`). `bound` holds the names the binders the arm can see
+// write (`arm_binders`).
 handler arm_summaries(grades, decls, bound) {
   summary_of(name) => resume(fold(call_base(decls, bound, name), join_named(name, ??, ??), grades)),
-  tail_params_of(name) => resume(match find(declares(name, ??), decls) {
-    Some((_, _, t)) => t,
+  tail_facts_of(name) => resume(match find(declares(name, ??), decls) {
+    Some((_, _, t)) => Some(t),
     None => callee_tails(bound, name),
   }),
 }
 
-// The parameters a callee calls only at its own tail, read from the
-// declaration its name resolves to. A name that a binder the arm can see
-// writes reaches that binder, and the body of the value it holds is out of
-// sight, so it has none. Any other name is resolved in the scope the arm is
-// graded in, which holds every function of the statements being judged
-// (`pre_register_decls`).
+// A callee's tail facts, read from the declaration its name resolves to. A
+// name that a binder the arm can see writes reaches that binder, and the
+// body of the value it holds is out of sight, so it has none. Any other name
+// is resolved in the scope the arm is graded in, which holds every function
+// of the statements being judged (`pre_register_decls`).
 fn callee_tails(bound: [String], name: String) = if arm_binds(bound, name) {
-  []
+  None
 } else {
   match env_resolve(name) {
     Some(decl) => fn_tails(decl),
-    None => [],
+    None => None,
   }
 }
 
 // What a call of `name` is graded before the arm's own declarations of the
 // name join in. When the arm declares the name, nothing yet: their join
-// starts at the bottom. Otherwise the call never returns when the name, read
-// as `callee_tails` reads it, resolves to an op declared `-> !` that the
-// compiler projects as the machine's own stop (`substrate_projected`), such
-// as `trap` and `exhausted`: no handler's arm ever runs for it, so nothing
-// unwinds from it either. A never-returning op that handlers answer may be
-// caught by one that gives its install a value, which unwinds through the
-// call, so its call is graded as any other call that returns.
+// starts at the bottom. Otherwise it is what the name, read as
+// `callee_tails` reads it, resolves to (`callee_grade`).
 fn call_base(decls, bound: [String], name: String) =
-  if any(declares(name, ??), decls) || callee_stops(bound, name) { RNever } else { RNone }
+  if any(declares(name, ??), decls) { RNever } else { callee_grade(bound, name) }
 
-fn callee_stops(bound: [String], name: String) =
-  !arm_binds(bound, name) && substrate_projected(name) && op_never_returns(env_resolve(name))
+// A call of an op declared `-> !` never comes back to the arm. When the
+// compiler projects the op as the machine's own stop (`substrate_projected`),
+// as it does `trap` and `exhausted`, no handler's arm ever runs for it and
+// nothing unwinds from it: the path never ends (RNever). An op that handlers
+// answer, as `fail` is, may be caught by one that gives its install a
+// value, and that unwinds through the call: the path leaves the arm
+// (RLeave). Any other call returns (RNone).
+fn callee_grade(bound: [String], name: String) = if arm_binds(bound, name) || !op_never_returns(env_resolve(name)) {
+  RNone
+} else if substrate_projected(name) {
+  RNever
+} else {
+  RLeave
+}
 
 // Whether a binder the arm can see writes `name`.
 fn arm_binds(bound: [String], name: String) = bound |> any({ b => b == name })
 
 // A function statement's tail facts, read at its node; nothing else has any.
 fn fn_tails(decl) = match stmt_at(decl) {
-  Some(FnStmt(_, params, _, _, body)) => tail_transparent_params(params, body),
-  Some(_) | None => [],
+  Some(FnStmt(_, params, _, _, body)) => Some(tail_facts(params, body)),
+  Some(_) | None => None,
 }
 
 // The names the binders an arm can see write: a parameter of its handler,
@@ -21401,61 +21410,97 @@ fn arm_rounds(decls, bound, grades) = {
   if next == grades { next } else { arm_rounds(decls, bound, next) }
 }
 
+// A declaration's grade this round, joined with what the last round gave
+// its name (`summary_of`), so each round only climbs. A path that leaves
+// through another op and then stops is RLeave while one that ends and then
+// stops is RNever, so a sequence can fall as the grades it reads rise, and
+// the join keeps the rounds from turning back.
 fn classify_grade(decl) = match decl {
-  (n, b, _) => (n, resume_grade(b)),
+  (n, b, _) => (n, resume_join(summary_of(n), resume_grade(b))),
 }
 
-// ─── Tail-transparent parameters — a proof, never an accident ─────────
-// `fn call_thunk(f) = f()` calls its parameter ONLY at its own result
-// position, so a lambda handed to it runs at the CALL's result: a resume
-// inside that lambda is still the arm's tail, and the stack return is
+// ─── Tail-transparent parameters ─────────────────────────────────────
+// `fn call_thunk(f) = f()` calls its parameter only at its own result
+// position, so a lambda handed to it runs at the call's result: a resume
+// inside that lambda is still at the arm's tail, and the stack return is
 // exact. `fn twice(f) = f() + f()`, `fn wrap(f) = run(f)` and
-// `fn keep(f) = () => f()` are not — a resume handed to them is HELD, and
+// `fn keep(f) = () => f()` are not: a resume handed to them is held, and
 // the arm's grade says so. Before 2026-09-27 a lambda-wrapped resume was
 // graded as if the lambda's caller were transparent, which was true of
 // the thunk caller in tests/micros/mn-oneshot-lambda-commit.mn by accident
 // and false of the one in tests/micros/mn-held-resume-in-thunk.mn, which
-// answered 22 where the deep-handler contract says 21. Read off the
-// callee's parse structure at collection: every mention of the parameter
-// in the body must be a callee at a tail position (a block's final, both
-// branches, every arm); a mention anywhere else — as an argument, in a
-// condition, inside a returned closure — disqualifies it. The indices are
-// what `resume_grade` reads through `tail_params_of`, positionally against
-// the call's arguments.
-// The cost is on the board: the first form walked every parameter of every
-// declaration through a free-variable collection and raised the wheel's
-// self-compile peak by ~100MB of transient lists (the march refused the
-// repin). Almost no declaration calls a parameter at its tail, so the tail
-// spine is read FIRST — an O(depth) walk with no allocation — and the
-// collection runs only for the parameters that appear there.
-fn tail_transparent_params(params, body) = {
-  let callees = tail_callee_names(body, [])
-  if len(callees) == 0 { [] } else { tail_transparent_loop(params, body, callees, 0, []) }
+// answered 22 where the deep-handler contract says 21.
+// A function's tail facts are read off its parse structure when its
+// declaration is collected: how many parameters it takes, the positions of
+// the parameters it keeps, and whether it is total. A parameter is kept
+// when a tail calls it, every other mention of it in the body is such a
+// call at a tail position (a block's final, both branches of an `if`,
+// every arm of a `match`), and no binder on the way to a tail writes its
+// name again (`tail_transparent`). A mention anywhere else, as an
+// argument, in a condition or inside a returned closure, disqualifies it,
+// and so does a local or a pattern that shadows it. A kept parameter is
+// called at most once on each path, at the call's result. The function is
+// total when every tail calls a kept parameter, so that it never returns
+// without running one; `fn maybe(f, c) = if c { f() } else { 0 }` is not,
+// since it may return without calling `f`.
+// `resume_grade` reads the facts through `tail_facts_of` (`call_tails`).
+// Walking every parameter of every declaration through a free-variable
+// collection raised the wheel's self-compile peak by about 100 MB of
+// short-lived lists, and the march refused that pin. Almost no declaration
+// calls a parameter at its tail, so the tail positions are read first, in
+// time proportional to their depth, and the collection runs only for the
+// parameters that appear there.
+fn tail_facts(params, body) =
+  tail_callee_names(body, {names: [], tails: 0}) |> facts_of_tails(params, body, ??)
+
+// The facts read off a body's tails (`tail_callee_names`). A body that
+// calls no name at a tail keeps no parameter, which is nearly every body.
+fn facts_of_tails(params, body, read) = if len(read.names) == 0 {
+  {arity: len(params), kept: [], total: false}
+} else {
+  tail_transparent_loop(params, body, read.names, 0, {calls: 0, kept: []}) |> counted_facts(len(params), read.tails, ??)
 }
+
+// The facts once the kept parameters are found, with how many tails call
+// them. A tail calls at most one name, and no binder on the way to a tail
+// writes a kept parameter's name again, so the kept parameters are called
+// at every tail exactly when the tails that call them number as many as
+// the tails.
+fn counted_facts(arity, tails, found) =
+  {arity, kept: found.kept, total: len(found.kept) > 0 && found.calls == tails}
 
 fn tail_transparent_loop(params, body, callees, i, acc) = if i >= len(params) {
   acc
 } else {
   let pname = param_binder(list_index(params, i))
-  let acc2 =
-    if string_in_list(callees, pname) && tail_transparent(body, pname) { push(acc, i) } else { acc }
+  let acc2 = if string_in_list(callees, pname) && tail_transparent(body, pname) {
+    kept_at(acc, i, callees |> count({ n => n == pname }))
+  } else {
+    acc
+  }
   tail_transparent_loop(params, body, callees, i + 1, acc2)
 }
 
-// The names in callee position at the body's tail positions — the block's
-// final, both branches, every arm — and nothing else.
+// The parameter at position `i` kept, beside the tails that call it.
+fn kept_at(acc, i, calls) = {calls: acc.calls + calls, kept: push(acc.kept, i)}
+
+// What the body's tails call: the names in callee position at its tail
+// positions (the block's final, both branches, every arm), and how many
+// tails it has, whatever each one is.
 fn tail_callee_names(node, acc) = match graph_node_body(node) {
   NExpr(BlockExpr(_, final)) => tail_callee_names(final, acc),
   NExpr(IfExpr(_, t, e)) => tail_callee_names(e, tail_callee_names(t, acc)),
   NExpr(MatchExpr(_, arms)) => tail_callee_names_arms(arms, acc),
   NExpr(CallExpr(f, _)) => match graph_node_body(f) {
-    NExpr(VarRef(n)) => push(acc, n),
+    NExpr(VarRef(n)) => {names: push(acc.names, n), tails: acc.tails + 1},
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => acc,
+    | NRow(_) | NParam(_) => one_more_tail(acc),
   },
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => acc,
+  | NRow(_) | NParam(_) => one_more_tail(acc),
 }
+
+fn one_more_tail(acc) = {...acc, tails: acc.tails + 1}
 
 fn tail_callee_names_arms(arms, acc) = if len(arms) == 0 {
   acc
@@ -21465,13 +21510,16 @@ fn tail_callee_names_arms(arms, acc) = if len(arms) == 0 {
   }
 }
 
-// Every mention of `p` in `node` is a callee at a tail position.
+// Every mention of `p` in `node` is a callee at a tail position, and no
+// binder on the way to a tail writes `p` again: a block's statement
+// (`free_vars_stmts`) or an arm's pattern (`pat_binder_names`). So at
+// every tail under `node`, the name `p` is the parameter.
 fn tail_transparent(node, p: String) = match graph_node_body(node) {
   NExpr(BlockExpr(stmts, final)) => match free_vars_stmts(stmts, [], []) {
-    (uses, _) => !free_uses_contains(uses, p) && tail_transparent(final, p),
+    (uses, bound) => !free_uses_contains(uses, p) && !string_in_list(bound, p) && tail_transparent(final, p),
   },
   NExpr(IfExpr(c, t, e)) => !string_in_list(collect_free_vars(c, []), p) && tail_transparent(t, p) && tail_transparent(e, p),
-  NExpr(MatchExpr(scrut, arms)) => !string_in_list(collect_free_vars(scrut, []), p) && all({ (_, body) => tail_transparent(body, p) }, arms),
+  NExpr(MatchExpr(scrut, arms)) => !string_in_list(collect_free_vars(scrut, []), p) && all({ (pat, body) => !string_in_list(pat_binder_names(pat), p) && tail_transparent(body, p) }, arms),
   NExpr(CallExpr(f, args)) => match graph_node_body(f) {
     NExpr(VarRef(n)) => if n == p {
       !any({ a => string_in_list(collect_free_vars(a, []), p) }, args)
@@ -21486,7 +21534,7 @@ fn tail_transparent(node, p: String) = match graph_node_body(node) {
 }
 
 // Every fn declared under a node — the node itself, and every one nested in
-// it — as (name, body, tail-transparent parameter indices). The walk mirrors
+// it — as (name, body, tail facts). The walk mirrors
 // resume_grade's enumeration (the same child-bearing forms); a form added to
 // one without the other starves an arm's summaries.
 fn collect_fn_decls_list(nodes, acc) = if len(nodes) == 0 {
@@ -21497,7 +21545,7 @@ fn collect_fn_decls_list(nodes, acc) = if len(nodes) == 0 {
 
 fn collect_fn_decls(node, acc) = match graph_node_body(node) {
   // drift-audit: ignore — decl-count-bounded cons, not a hot loop
-  NStmt(FnStmt(name, params, _, _, b)) => collect_fn_decls(b, [(name, b, tail_transparent_params(params, b))] ++ acc),
+  NStmt(FnStmt(name, params, _, _, b)) => collect_fn_decls(b, [(name, b, tail_facts(params, b))] ++ acc),
   NStmt(HandlerDeclStmt(_, _, _, _, arms, _)) => collect_fn_decls_arms(arms, acc),
   NStmt(HandlerChainStmt(_, chain)) => collect_fn_decls(chain, acc),
   NStmt(LetStmt(_, v, _)) => collect_fn_decls(v, acc),
@@ -21597,6 +21645,11 @@ fn arm_disc_of(grade) = match grade {
   RTail => OneShot,
   RNone => Abandon,
   RNever => Stops,
+  // An arm that never resumes and leaves through an op whose handlers may
+  // unwind, as one calling `fail` does, unwinds to its install first, as an
+  // abandoning arm does, so that op's unwinding never crosses a perform
+  // that does not check for it.
+  RLeave => Abandon,
 }
 
 // The discipline of an op whose handlers' arms have the disciplines `a` and
@@ -21652,24 +21705,27 @@ fn resume_grade(node) = match graph_node_body(node) {
   NExpr(CallExpr(f, args)) => match match graph_node_body(f) {
     // A named callee runs its body at the call, so its uses count once, as
     // the call's own — never again as a value handed out.
-    NExpr(VarRef(cn)) => (RNone, summary_of(cn), tail_params_of(cn)),
+    NExpr(VarRef(cn)) => (RNone, summary_of(cn), tail_facts_of(cn) |> call_tails(args, ??)),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => (resume_grade(f), RNone, []),
+    | NRow(_) | NParam(_) => (resume_grade(f), RNone, ([], RNone)),
   } {
     // The callee's own evaluation, the arguments in order, the callee's own
-    // uses, then the arguments the callee calls at its tail — those run at
-    // the CALL's result (tail_transparent_params), so a lambda there keeps
-    // its body's grade and a reference there contributes its summary.
-    (callee_value, callee_g, tails) => resume_seq(
-      resume_seq(resume_seq(callee_value, grade_args_interior(args, tails, 0, RNone)), callee_g),
-      grade_args_tail(args, tails, 0, RNone)
+    // uses, then the arguments the callee calls at its tail. Those run at
+    // the call's result (`call_tails`), so a lambda there keeps its body's
+    // grade and a reference there contributes its summary, joined with the
+    // path on which the callee returns without calling any of them.
+    (callee_value, callee_g, (kept, ends)) => resume_seq(
+      resume_seq(resume_seq(callee_value, grade_args_interior(args, kept, 0, RNone)), callee_g),
+      grade_args_tail(args, kept, 0, ends)
     ),
   },
   NExpr(BinOpExpr(_, l, r)) => resume_interior(resume_seq(resume_grade(l), resume_grade(r))),
   NExpr(UnaryOpExpr(_, x)) => resume_interior(resume_grade(x)),
   // A resume inside a lambda runs when the lambda is called, from wherever
-  // that is — never provably at the arm's result, so the arm holds it.
-  NExpr(LambdaExpr(_, lbody)) => resume_interior(resume_grade(lbody)),
+  // that is, so it is never provably at the arm's result and the arm holds
+  // it. Making the lambda does not call it, so a body that never ends does
+  // not make this path never end (`may_end`).
+  NExpr(LambdaExpr(_, lbody)) => resume_interior(may_end(resume_grade(lbody))),
   NExpr(MakeListExpr(elems)) => resume_interior(grade_nodes(elems)),
   NExpr(MakeTupleExpr(elems)) => resume_interior(grade_nodes(elems)),
   NExpr(MakeRecordExpr(fields)) => resume_interior(grade_fields(fields)),
@@ -21677,7 +21733,7 @@ fn resume_grade(node) = match graph_node_body(node) {
   NExpr(NamedRecordExpr(_, fields)) => resume_interior(grade_fields(fields)),
   NExpr(FieldExpr(b, _)) => resume_interior(resume_grade(b)),
   NExpr(IndexExpr(receiver, index)) => resume_interior(resume_seq(resume_grade(receiver), resume_grade(index))),
-  NExpr(PipeExpr(_, l, r)) => resume_interior(resume_seq(resume_grade(l), resume_grade(r))),
+  NExpr(PipeExpr(kind, l, r)) => resume_interior(resume_seq(piped_grade(kind, resume_grade(l)), resume_grade(r))),
   NExpr(FanoutExpr(branches)) => resume_interior(grade_nodes(branches)),
   NExpr(RestExpr(_)) => RNone,
   NExpr(MakeStringExpr(frags)) => resume_interior(grade_nodes(frags)),
@@ -21710,9 +21766,11 @@ fn resume_grade(node) = match graph_node_body(node) {
   // lambda's are: an arm that hands `fold` a nested fn that resumes is a
   // resuming arm, never an abandoning one whose `resume` answers its
   // argument without running the remainder
-  // (tests/micros/mn-resume-in-referenced-fn.mn). A name with no summary — a
-  // parameter, a local, an op — carries none.
-  NExpr(VarRef(n)) => resume_interior(summary_of(n)),
+  // (tests/micros/mn-resume-in-referenced-fn.mn). A name with no summary (a
+  // parameter, a local, an op) carries none. Naming a function does not
+  // call it, so a body that never ends does not make this path never end
+  // (`may_end`).
+  NExpr(VarRef(n)) => resume_interior(may_end(summary_of(n))),
   NExpr(ExprPlaceholder) => RNone,
   NHole(_) => RNone,
   NPat(_) => RNone,
@@ -21722,6 +21780,33 @@ fn resume_grade(node) = match graph_node_body(node) {
   NTypeAnn(_) => RNone,
   NName(_) => RNone,
   NParam(_) => RNone,
+}
+
+// A grade read where its code need not run to its end for the path to go
+// on: a function made or named is not called, and an install can end with
+// a value its handler's arm gives it. So a body that never ends (RNever) or
+// leaves through another op (RLeave) does not end the path, which goes on
+// with no resume (RNone). Every other grade is the body's own, held by
+// whoever calls the value or runs the body.
+fn may_end(g: ResumeUse) -> ResumeUse = match g {
+  RNever => RNone,
+  RLeave => RNone,
+  RNone => RNone,
+  RTail => RTail,
+  RDeep => RDeep,
+  RMany => RMany,
+}
+
+// The grade of a pipe's left side as the pipe reads it. An install's body
+// may never end while the install ends with its handler's value: a body
+// that performs an op whose arm gives the install a value, and then stops
+// the run, ends with that value (`may_end`). Every other operator runs its
+// left side to its end.
+fn piped_grade(kind, g) = match kind {
+  PTee => may_end(g),
+  PForward => g,
+  PFanout(_) => g,
+  PFeedback => g,
 }
 
 // Sequential composition over a node list (block stmts, call args, list
@@ -21736,8 +21821,43 @@ fn grade_nodes(nodes) = if len(nodes) == 0 {
   resume_seq(grade_nodes(drop_last(nodes)), resume_grade(last(nodes)))
 }
 
-// A call's arguments other than the callee's tail-transparent ones, in
-// source order, each consumed by the call that follows it.
+// What a call reads of its callee's tail facts: the positions of the
+// arguments that run at the call's result, and the grade of the path on
+// which the callee returns without calling any of them. Only a call that
+// hands the callee exactly its parameters, each in its own position, fills
+// parameter i with argument i: a label fills the parameter it names, a
+// missing argument takes its default or leaves the call a function waiting
+// for it, and a hole leaves its parameter for later. Every other call holds
+// each argument it is handed. A total callee calls a kept argument on
+// every path that reaches its tail, so it never returns without one; it
+// may still leave before its tail, through an op it performs whose handler
+// unwinds past the arm, and the grader cannot see its body's ops, so the
+// kept arguments join with a path that leaves (RLeave). So a kept argument
+// that resumes at its tail keeps the arm one-shot, and one that stops the
+// run makes the call a path that leaves, never one that cannot end. Any
+// other callee may return without calling one, a path that ends with no
+// resume (RNone).
+fn call_tails(args, facts) = match facts {
+  Some(t) => if len(args) == t.arity && (args |> all(fills_its_position)) {
+    (t.kept, if t.total { RLeave } else { RNone })
+  } else {
+    ([], RNone)
+  },
+  None => ([], RNone),
+}
+
+// Whether an argument fills the parameter at its own position. One written
+// with a label fills the parameter it names, and a hole leaves its
+// parameter unfilled.
+fn fills_its_position(a) = match expr_at(a) {
+  Some(LabeledArg(_, _)) => false,
+  Some(ExprPlaceholder) => false,
+  Some(_) => true,
+  None => false,
+}
+
+// A call's arguments other than the ones at the kept positions, in source
+// order, each consumed by the call that follows it.
 fn grade_args_interior(args, tails, i, acc) = if i >= len(args) {
   acc
 } else {
@@ -21745,10 +21865,12 @@ fn grade_args_interior(args, tails, i, acc) = if i >= len(args) {
   grade_args_interior(args, tails, i + 1, resume_seq(acc, g))
 }
 
-// The arguments the callee calls only at its tail: a lambda's BODY grade
-// (its resume is at the call's result, not inside a value the arm holds),
-// a reference's summary. Joined — the callee's tail runs one of them per
-// path.
+// The arguments at the kept positions (`call_tails`): a lambda's body
+// grade (its resume is at the call's result, not inside a value the arm
+// holds), a reference's summary. They are joined, since the callee's tail
+// runs at most one of them on each path, starting from the grade of the
+// paths on which it runs none. Every other argument adds RNever, the
+// join's identity.
 fn grade_args_tail(args, tails, i, acc) = if i >= len(args) {
   acc
 } else {
@@ -21760,15 +21882,17 @@ fn grade_args_tail(args, tails, i, acc) = if i >= len(args) {
       | NRow(_) | NParam(_) => resume_grade(list_index(args, i)),
     }
   } else {
-    RNone
+    RNever
   }
   grade_args_tail(args, tails, i + 1, resume_join(acc, g))
 }
 
 // Alternation over match arms ((pat, body) tuples): exactly one arm runs, so
-// ⊔-join their grades — two resumes in sibling arms is still one per path.
+// their grades are joined, and two resumes in sibling arms are still one per
+// path. The join starts from RNever, its identity, so the arms alone decide
+// the grade.
 fn grade_join_arms(arms) = if len(arms) == 0 {
-  RNone
+  RNever
 } else {
   match last(arms) {
     (_, b) => resume_join(resume_grade(b), grade_join_arms(drop_last(arms))),

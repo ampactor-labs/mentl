@@ -2624,9 +2624,10 @@ fn lower_expr_body(e, handle, span) = match e {
     // one lowered, the abandoning perform's dead continuation would trap
     // here at its first call.
     Abandon => lower_resume_callk(handle, val, state_updates),
-    // An arm that resumes is never graded `Stops`, so no resume is lowered
-    // under it either.
-    Stops => lower_resume_callk(handle, val, state_updates),
+    // A resume under `Stops` stands after a call that stops the run, as in
+    // `{ trap(); resume(1) }`, so it never runs. It takes the stack-return
+    // form, which needs no continuation, as a `Stops` arm has none.
+    Stops => lower_resume_oneshot(handle, val, state_updates),
   },
   // W6: the field NAME rides the node; the offset projects at emit from
   // the receiver's live type under the bracket.

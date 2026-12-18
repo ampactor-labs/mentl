@@ -1,0 +1,18 @@
+// expect: 5
+// The only tail of `pick` is a call of a name spelled like its first
+// parameter, but the match arm's pattern binds that name to the second
+// parameter, so the tail calls the function that returns 5. The resuming
+// function is never called, so the arm ends with 5, the install's value.
+effect Ask {
+  ask() -> Int
+}
+
+fn pick(f, g) = match g {
+  f => f(),
+}
+
+handler h {
+  ask() => pick(() => resume(1), () => 5),
+}
+
+fn main() = (ask() + 100) ~> h

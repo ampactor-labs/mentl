@@ -1,0 +1,16 @@
+// expect: 42
+// An arm that makes a function whose body stops the run, never calls it,
+// and resumes. Making a function does not call it, so the arm resumes at
+// its tail (`->1`) and the body answers 42.
+effect Ask {
+  ask() -> Int
+}
+
+handler h {
+  ask() => {
+    let guard = () => trap()
+    resume(1)
+  },
+}
+
+fn main() = (ask() + 41) ~> h

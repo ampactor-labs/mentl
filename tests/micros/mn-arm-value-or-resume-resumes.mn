@@ -1,0 +1,12 @@
+// expect: 101
+// The arm of mn-arm-value-or-resume.mn on its other path: `resume(1)` runs
+// the rest of the body, and the body's value, 101, is the install's.
+effect Ask {
+  ask(Bool) -> Int
+}
+
+handler mixed {
+  ask(c) => if c { 7 } else { resume(1) },
+}
+
+fn main() = (ask(false) + 100) ~> mixed

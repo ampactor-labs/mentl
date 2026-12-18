@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `17bb9ab27c67` (pin 695, L4: `mentl query FILE unwinds` names the ops whose perform may unwind), on wasmtime 36.0.17. `mentl land --quick`
+- The pin is `d88fc6560f3a` (pin 696, F12b: an arm that gives its install a value on one path and resumes on another answers with the arm's value), on wasmtime 36.0.17. `mentl land --quick`
   says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
@@ -189,17 +189,26 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   `Stops` (`->!`) and unwinds nothing, so the compiler's module is 841,209
   lines again, it executes 5.3% fewer instructions compiling itself than
   pin 693, and lesson 11, whose only handler of `fail` stops the run,
-  compiles with no unwinding check where pin 693 wrote 70. Measuring it
-  found an arm that gives its install a value on one path and resumes on
-  another, which the stack return hands back to the perform (§7, F12b).
-  L4 followed (pin 695): `mentl query FILE unwinds` names each op whose
-  perform may unwind and each handler's arm for it with that arm's own
-  mark, the question F12 had answered by reading the emitted module by
-  hand. On the compiler's own source it names `fail`, `choose` and
-  `asm_refuse`. On 2026-12-18 a function literal or a reference inside an
-  arm was found graded as if making it called it, so pin 694 refuses an
-  arm that makes a function ending in `trap()` and then resumes, which pin
-  693 ran to 42 (§7, F12b).
+  compiles with no unwinding check where pin 693 wrote 70. L4 followed
+  (pin 695): `mentl query FILE unwinds` names each op whose perform may
+  unwind and each handler's arm for it with that arm's own mark, the
+  question F12 had answered by reading the emitted module by hand. On the
+  compiler's own source it names `fail`, `choose` and `asm_refuse`. F12b
+  followed on 2026-12-18 (pin 696): an arm that gives its install a value
+  on one path and resumes on another keeps its continuation as a record,
+  so `(ask(true) + 100)` under `ask(c) => if c { 7 } else { resume(1) }`
+  answers 7 where pins 693 to 695 answered 107; making or naming a
+  function no longer counts as calling it, so the arms pin 694 refused
+  with an internal error run to 42; and a helper called at an arm's tail
+  is read in the scope each of its tails stands in, so a local that
+  shadows its parameter no longer passes for it. Of 228 programs written
+  to break the new grading, pin 696 answers 208 as their first lines
+  state, 66 of them ones pin 695 answers wrongly. It answers the other 20
+  as pin 695 does: 7 state an answer the language does not give or
+  accept a refusal it gives, and 13 meet four older defects that §7 now
+  holds with their programs (a row the F9 family binds too early, a
+  default read in the caller's scope, a handler of `trap` whose arm never
+  runs, and an unwind that crosses a frame which does not check for it).
 - Sessions run in the build container and, since 2026-11-12, on Morgan's
   own machine, where the Daisy Seed and its probe are on the desk. §11.B's
   N0 to N4 say what each machine holds.
@@ -1646,8 +1655,15 @@ on 2026-12-17 on pin 691 and closed by F11b the same day (pin 693), and
 its programs are fixtures (tests/micros/mn-list-concat-past-memory-stops.mn,
 mn-list-length-never-wraps.mn). Two more were measured that day: a list
 and a string of different element widths joined (below). One more was
-found the same day on pin 693: an arm that gives its install a value on
-one path and resumes on another (below).
+found the same day on pin 693, an arm that gives its install a value on
+one path and resumes on another, and F12b closed it on 2026-12-18 (pin
+696), with the arms F12 had graded wrongly and the helpers whose
+parameters a local shadows; their programs are fixtures
+(tests/micros/mn-arm-value-or-resume.mn, mn-arm-makes-stopping-fn.mn,
+mn-tail-helper-*.mn and arm-grades.transcript). Programs written to break
+it found two older ones the same day (below): an unwind that crosses a
+frame which does not check for it, and a default read in the caller's
+scope.
 `mentl check` accepts each program below and `mentl run` shows the break. The
 programs of 2026-12-05 were not kept, so each entry describes its
 program well enough to write it again as the failing test of the
@@ -1657,7 +1673,10 @@ landing that closes it (§11.B).
   exhausted": running out of stack is a trap that no row shows (§11.2).
 - A handler of `trap` takes `Trap` out of the row while `trap` still stops
   the machine, so `main with !Trap` over a deliberate trap is accepted and
-  the run stops (§11.12).
+  the run stops (§11.12). Its arm never runs either: `(trap() + 3) ~>
+  soft` under `handler soft { trap() => 7 }` builds, `mentl where FILE
+  trap` answers `->0`, and the run stops where 7 is the install's value
+  (2026-12-18, pins 695 and 696).
 - A function that picks a member of its own recursive group in an `if`
   publishes none of that member's effects, so `fn quiet() with !Name =
   r(5)` is accepted and the run performs `ask` (§11.1). Measured again on
@@ -1867,6 +1886,12 @@ landing that closes it (§11.B).
   carries the operation's gate and the install joins the function's row
   into it (tests/frontier/mn-persist-branch-external.mn, whose second
   line in tests/frontier/refusal-words.transcript is the install's).
+  A `with !Alloc` over a perform whose op keeps its continuation as a
+  record is refused twice the same way, and the second refusal names
+  another handler's install as "the resume at 23:11-23:31" (a program of
+  2026-12-18 on pin 696: `fn quiet(c) with !Alloc = ask(c) + 100` under
+  a handler that resumes at its tail, with a second handler of `ask`
+  installed elsewhere that gives its install a value on one path).
 - A correct program is refused when a line opens with `[` after a `let`
   whose value is a function literal (2026-12-06, pin 681). In `fn main()
   = { let f = (c) => c + 1`, then `[f(2)] |> head }` on the next line,
@@ -1894,28 +1919,72 @@ landing that closes it (§11.B).
   `[Int]` cannot be `!Trap`. What a byte is was decided on 2026-12-17
   (§4㊱): an `Int` between 0 and 255, stored by its range, so the first
   join is a list of `Int` and the second a list of words; F11d builds it.
-- An arm that gives its install a value on one path and resumes on
-  another hands that value back to the perform as the op's answer.
-  Measured on 2026-12-17 on pin 693, the whole program:
+- An unwind can cross a frame that does not check for it. Measured on
+  2026-12-18 on pins 695 and 696, the whole program:
 
   ```
   effect Ask {
-    ask(Bool) -> Int
+    ask() -> Int
   }
 
-  handler mixed {
-    ask(c) => if c { 7 } else { resume(1) },
+  effect Bail {
+    bail() -> Int
   }
 
-  fn main() = (ask(true) + 100) ~> mixed
+  handler catcher {
+    bail() => 7,
+  }
+
+  handler h {
+    ask() => {
+      let x = bail()
+      resume(x)
+    },
+  }
+
+  fn inner() = ask() + 1
+
+  fn outer() = {
+    let v = inner()
+    trap()
+  }
+
+  fn main() = (outer() ~> h) ~> catcher
   ```
 
-  `mentl check` prints nothing and `mentl run` exits 107. An arm's value
-  is its install's (SYNTAX, "An arm's value is the install's value"), so
-  the run's answer is 7; with `ask(false)` it exits 101, which is right.
-  `mentl where FILE ask` answers `->1`: the grade joins the path that
-  ends with 7 and the path that resumes at its tail into the stack return
-  (§11.B, F12b).
+  `mentl check` reports no error and `mentl run` stops at `outer`'s
+  `trap()` (exit 134), where 7, the value `catcher` gives its install,
+  is right. The arm of `ask` performs `bail`, and `catcher`, outside the
+  install of `h`, unwinds through the arm, the perform in `inner` and
+  the call of `inner` in `outer`. A call checks for an unwind when its
+  callee's row carries an effect one of whose ops may unwind (`can_yield`,
+  src/lower.mn), and `inner`'s row carries only `Ask`, whose arm's own
+  `bail` is charged at the install of `h`. Without the frame between, a
+  perform's own site checks, and the run answers 7. The arm `{ let x =
+  bail() trap() }` does the same, and so does `{ let x = foo() trap() }`
+  with `fn foo() = bail()`; `mentl where` marks both `->!`, and `mentl
+  query FILE unwinds` says nothing unwinds there, since the grade is
+  drawn before any body is judged and the ops a callee performs do not
+  enter it. The compiler's own `intern_view` arm has such a path, `None
+  => fail(...)`, and `fail`'s handler `fail_said` gives its install a
+  value (§11.2).
+- A default that names an earlier parameter reads the caller's binding
+  of the name. Measured on 2026-12-18 on pin 695, the whole program:
+
+  ```
+  fn calle(f, g = f) = g()
+
+  fn main() = {
+    let f = () => 9
+    calle(() => 5)
+  }
+  ```
+
+  `mentl check` prints nothing and `mentl run` exits 9, where SYNTAX
+  («Default parameter values») says the default is evaluated in the
+  callee's parameter scope, so `g` is `calle`'s own `f` and the answer is
+  5. With no `f` where the call stands, `fn main() = calle(() => 7)` is
+  refused with "E_MissingVariable error: f" at the default (§11.3).
 - A wrong proof is caught only where a fixture asks for a witness build
   with `// witness: N` on its first line, as
   tests/micros/mn-witness-proven-read-stops.mn does. No battery builds its
@@ -1990,6 +2059,14 @@ landing that closes it (§11.B).
   with `handler giver { give() => resume(() => op()) }`, `give()()`
   under handlers of `Give` and `E` is told "the declaration says `with
   E`, and the code here uses Pure" (2026-12-11, pin 687; §11.B, F9e).
+  A recursive helper that calls itself with a pure function binds its
+  function parameter's row at Pure: with `fn rec(f, n) = if n == 0 {
+  f() } else { rec(() => 5, n - 1) }`, the arm `ask() => rec(() =>
+  resume(1), 2)` is told "the declaration says `with Pure`, and the code
+  here uses Alloc", the record its held resume builds (2026-12-18, pin
+  696). The answer is 5, since the arm's function is never called; pin
+  695 graded the resume as the stack return and answered 105 (§11.B,
+  F9d).
 - A claim proven only through the program's calls leaves the `Trap` in the
   row, so `with !Trap` cannot rest on it yet (§11.3).
 - `i32_or` and a signed shift over a value that is no constant are out of
@@ -2047,7 +2124,12 @@ landing that closes it (§11.B).
   only the `fold` call (two scratch programs, 2026-11-13). Written as a
   fold, the battery's walk took 100 places out of the compiler's count
   this way, though no place gained a claim (a candidate compiler,
-  2026-11-13; §11.1).
+  2026-11-13; §11.1). Handed to `all`, such a function leaves no place
+  in the count at all: `tail_transparent` (src/infer.mn) hands `all` a
+  function over a match's arms that reaches the parser's `last`, and
+  `mentl query src/main.mn "census silent-trap in infer.tail_transparent"`
+  counts none, while the same walk written with `fold` counted one
+  (2026-12-18, a candidate compiler).
 - `mentl teach` proposes locks, preconditions and lifts and little else,
   and lists every function's step in source order with nothing ranked
   (`mentl teach examples/pulse/course/07-bounds.mn`; §11.5).
@@ -2216,33 +2298,51 @@ landing that closes it (§11.B).
 
 **The graph and the lowering.**
 
-- An arm that makes a function whose body ends in an op the compiler
-  projects as a stop, and then resumes, is refused with an internal error
-  since F12 (pin 694). Measured on 2026-12-18, the whole program:
+- A handler applied to a configuration whose call may suspend does not
+  build. Measured on 2026-12-18 on pins 695 and 696, the whole program:
 
   ```
-  effect Ask {
-    ask() -> Int
+  effect Choice {
+    choose() -> Int
   }
 
-  handler h {
-    ask() => {
-      let guard = () => trap()
-      resume(1)
-    },
+  effect Get {
+    get() -> Int
   }
 
-  fn main() = (ask() + 41) ~> h
+  handler every {
+    choose() => resume(1) + resume(2),
+  }
+
+  handler holds(k) {
+    get() => resume(k),
+  }
+
+  fn base() = choose() * 10
+
+  fn body() = get() + 5
+
+  fn main() = (body() ~> holds(base())) ~> every
   ```
 
-  `mentl check` prints "E_InternalInvariant error: internal invariant:
-  resume k outside the argument/capture ladder", and `mentl where FILE
-  ask` answers `->!`; pin 693 runs it to 42. The grader reads a function
-  literal by its body's grade, as if making it called it (`resume_grade`'s
-  `LambdaExpr` case), so the arm's first path is graded as one that never
-  ends. A reference to a function the arm declares does the same (`fn
-  stop() = trap()`, then `let g = stop`, refused on pin 694 and 42 on pin
-  693). Making or naming a function does not call it (§11.B, F12b).
+  `mentl check` prints nothing, and `mentl run` stops at assembly with
+  "no global named `$<module>.holds`": where the configuration's call may
+  suspend, the lowering holds the handler in a temporary read as a module
+  value, which no handler is. The answer is 40, (10 + 5) + (20 + 5). The
+  compiler's own `~> flow_summaries(flow_stores())` in src/verify.mn
+  failed the same way in a probe compiler of 2026-12-18 that graded the
+  Intern ops `->*` (§11.2, a continuation captured at any position).
+- An arm that gives its install a value on one path and resumes at its
+  tail on another keeps its continuation as a record (`->*`), so a
+  perform of its op allocates and `with !Alloc` refuses it: `fn body()
+  with !Alloc = ask(false) + ask(true) + 100` under `ask(c) => if c { 7 }
+  else { resume(1) }` is refused with E_EffectMismatch (2026-12-18, pin
+  696). Such an arm resumes at most once and only at its tail, so its
+  perform could be a call that returns the resume's value or unwinds with
+  the arm's, with no record. The same holds of an op answered by one
+  handler that abandons and one that resumes at its tail. No arm in src/,
+  lib/ or examples/ has either shape (`mentl query src/main.mn unwinds`
+  names only `fail`, `choose` and `asm_refuse`) (§11.2).
 - A type, a `Reason` and the lowered program are value trees. The lowered
   program is identified by its symbol, so the emit's reach walks key their
   units by spelling (§11.2, §11.3).
@@ -2253,7 +2353,13 @@ landing that closes it (§11.B).
   node it names (tests/frontier/where-badges.transcript; §11.2).
 - A callee's tail facts are derived again from its body each time an arm
   that calls it is graded, and a function an arm declares is found by
-  its spelling among the arm's own declarations (§11.3). The emit cuts a
+  its spelling among the arm's own declarations (§11.3). The grader runs
+  before the judgment writes a call's product, so it matches arguments
+  to parameters by position only: a call with a label, a default left out
+  or a hole reads none of the callee's tail facts, and the arm holds what
+  it hands (tests/micros/mn-tail-helper-by-label.mn). A parameter whose
+  name a binder on the way to one tail writes again is not kept at all,
+  though only that tail calls something else. The emit cuts a
   list rest, names an arm's kind and writes a schedule's performs by
   spelling (§11.2, §11.3, §11.4).
 - A scheme is a value: a declaration's type is frozen at its exit and
@@ -2360,6 +2466,13 @@ landing that closes it (§11.B).
   2026-12-11 that a body declares no handler (§4㉙). What falls short is
   the refusal: six diagnostics, the last advising the author to install
   the handler they wrote (§11.B, R2).
+- `mentl where` marks an op `->*` when an arm resumes more than once and
+  also when an arm resumes once and keeps its continuation as a record:
+  a resume with code after it, or an arm that gives its install a value
+  on one path and resumes at its tail on another. SYNTAX calls `->*`
+  multi-shot, so the mark does not say how many times an arm resumes
+  (tests/micros/mn-oneshot-nontail-resume.mn and mn-arm-value-or-resume.mn
+  both read `->*`; §11.5).
 - A parse error's recovery is reported as a hole the author wrote. With
   `type Holds(e) = Holds(() -> Int with e)`, a form SYNTAX does not have,
   `mentl check` prints five parser errors, and `mentl run` adds "this
@@ -2372,7 +2485,9 @@ landing that closes it (§11.B).
   `<link>:0:0`, with no line of the file and no word of `strings`. `with
   Pure` over a body that prints is told the six effects the body has and
   no call that brings them, where a negation's refusal names the path call
-  by call (three scratch programs, 2026-11-11; §11.5).
+  by call (three scratch programs, 2026-11-11; §11.5). `let resume = …`
+  in an arm is told "unexpected token in pattern position", with no word
+  that `resume` is reserved (2026-12-18, pin 695).
 - The caret on an unannotated pipeline over a list, `fn process(xs) = xs
   |> filter(positive) |> map(double) |> sum`, answers 48 lines, 42 of them
   six chains into the library's list walk, and `mentl teach` on the same
@@ -3061,27 +3176,6 @@ passes `mentl check` on pin 690. Line 1 is the program's first line.
   shares a class with `p`, so the store into `xs` reads as a store into
   memory a caller may own. In the carrier program `make_list(1)` is its
   own contents: the substrate rules join a list's elements with the list.
-
-F12b. A path that ends without resuming, joined with one that resumes,
-   is graded as the continuation record, so an arm's value always reaches
-   its install. Found on 2026-12-17 while F12 was measured.
-   - Measured on pin 693: the program in §7 that `mentl check` accepts and
-     whose run exits 107 where the install's value is 7.
-   - Why. The grade's join reads "no resume on this path" as its identity
-     (`resume_join(RNone, x)` is `x`, src/types.mn). That is right for a
-     path that never ends, which F12 grades `RNever`, and wrong for one
-     that ends with a value: `ask(c) => if c { 7 } else { resume(1) }` is
-     graded `RTail`, the stack return, so the arm's 7 comes back to the
-     perform as the op's answer. Since F12 grades a path that never ends
-     `RNever`, `resume_join(RNone, RTail)` can become `RDeep`, the record,
-     which serves an arm that resumes once and one that abandons.
-   - Measured before F12b is written exact: which arms in src/, lib/ and
-     examples/ change grade; and whether a call of a helper that receives
-     a resuming function at a parameter it calls only at its tail keeps
-     `RTail`. It may only when every tail of the helper calls one of those
-     parameters, which `tail_transparent_params` does not check: in `fn
-     maybe(f, c) = if c { f() } else { 0 }`, `f` reads as such a
-     parameter, and the helper can return 0 without calling it.
 
 F11. A list's facts are stated once, where they are formed, so the
    judgment decides them and no caller is charged for a check it cannot
