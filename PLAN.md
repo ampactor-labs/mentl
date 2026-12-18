@@ -3202,7 +3202,52 @@ F11. A list's facts are stated once, where they are formed, so the
    - F11d. A byte is an `Int` between 0 and 255 (§4㊱): its range is
      proven where a value is stored as a byte, `Byte` meets `Int` as a
      range meets its base, and a store into a list checks nothing a type
-     already says (`Hβ.infer.byte-narrowing-ground-discharge`).
+     already says (`Hβ.infer.byte-narrowing-ground-discharge`). Measured
+     on 2026-12-18 on pin 696, with programs and with a probe compiler
+     that reported each place `same_ground` (src/infer.mn) lets a byte and
+     an `Int` meet:
+     - Only the check inside `store_strided` (lib/lists.mn) stops a value
+       outside 0 to 255 from entering a byte list: `list_set("ab", 0,
+       300)`, `push("ab", 300)` and a String handed to a parameter typed
+       `[Int]` that stores 300 each stop the run there. `same_ground` lets
+       the two meet either way and binds nothing, so the type that reaches
+       a variable first stays: `s[0] + 200` is typed `Byte` though its
+       value is 297, and `"ab" ++ [300]` is a list of `Byte`. A list's
+       width is read from its header while the program runs
+       (`decode_stride`), and a join takes its left operand's
+       (`list_concat`).
+     - On the compiler's own source the two meet at 30 places, each a
+       whole String meeting a list, a function or a handler typed over
+       `Int`, and none an `Int` stored into a byte slot. In 27 a String
+       goes where `[Int]` is read: 9 parameters inference typed `[Int]`
+       (`str_escape`'s among them), 13 prelude stages whose element a
+       function argument bound to `Int`, and 5 handlers typed `Iterate(Int,
+       …)` over a String. In 3 a list of `Int` goes where a String is
+       wanted: `map(ascii_lower_byte, s)` in `ascii_lowered`, and the text
+       `assemble` and `asm_write` read from a file, inferred `[Int]`. The
+       course has none. The grid controller has one each way, an `if`
+       typed `Byte` whose other branch is -1 (examples/grid/station.mn:327).
+     - The name `Byte` resolves to no declaration, so `fn f(b: Byte) -> Int
+       = b + 1` is refused with "`+` on Byte". A store into a list of a
+       range type raises no claim: with `type Small = Int where 0 <= self
+       && self <= 255` and `xs: [Small]`, `list_set(xs, 0, 300)` is
+       accepted, and a later `pick(xs[0]) - 200` over `fn pick(s: Small)`
+       leaves its claim pending and exits 100, so `pick` was handed 300
+       (T1).
+     - What it needs. The check leaves only when every store's list width
+       is known before the program runs and every stored value is proven
+       to fit it, so that a list of `Int` is never a list of bytes
+       underneath. Unification has no direction (the probe's order flips
+       where a type variable stands between the two), so where a byte and
+       an `Int` meet, a byte read as an `Int` and an `Int` stored as a byte
+       cannot be told apart. ㊱'s form is one type whose range is a fact of
+       each value, with a list's width a projection of the range of what is
+       stored into it (MENTL_MEMORY.md's M9), so `TByte` and its 357
+       references leave. That projection reads every store into an
+       allocation by its place, which is K7c, so F11d follows K7c, and K7b's
+       24 places are paid by F11c and by what K7b's own code can prove
+       (measured before F11c is written exact: which check each of the 24
+       reaches).
    - F11e. A handler's state is read in its own arms with the invariant
      every write to it keeps (`Hβ.verify.state-reads-its-invariant`).
      Measured on 2026-12-17: a collector's index into its own buffer needs
@@ -3218,7 +3263,8 @@ F11. A list's facts are stated once, where they are formed, so the
      count of silent traps to the count of open call claims.
    - K7b's landing reads F11. K7b's code adds 24 places that can trap with
      no claim, each a call of a list stage that reaches these checks, so
-     it lands after the part of F11 whose proofs pay for them.
+     it lands after the part of F11 whose proofs pay for them: F11c, since
+     F11d follows K7c (above).
 
 K7. A value's place is a part of its type, and the walks that guess it
    leave. Three landings: K7a landed on 2026-12-17 (pin 691), and K7b
