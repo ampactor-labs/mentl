@@ -2466,18 +2466,27 @@ landing that closes it (§11.B).
   2026-12-11 that a body declares no handler (§4㉙). What falls short is
   the refusal: six diagnostics, the last advising the author to install
   the handler they wrote (§11.B, R2).
-- A session over the compiler's own source stops after ten answers.
-  Measured on 2026-12-18 on pin 696: `mentl session src/main.mn` given
-  eleven carets, one per line (src/effects.mn:539, src/effects.mn:547,
-  src/effects.mn:2087, src/env.mn:169, lib/imap.mn:541, lib/imap.mn:569,
-  lib/imap.mn:580, lib/lists.mn:404, src/parser.mn:2982,
-  src/parser.mn:2987, lib/prelude.mn:377), answers the first ten and
-  stops at the eleventh with "trap: memory is exhausted" (exit 134), 46
-  calls of `standing_at` deep, each through `flat_map` and `map`, under
-  the caret's teaching line (`row_suggestions`, from `decl_teaching`).
-  Asked alone, `mentl lib/prelude.mn:377` answers. Each answer says it
-  cost 8 bytes of image, and no count says what the ten answers left in
-  memory (§11.6).
+- A question about a function that much of the compiler calls runs out of
+  memory. `mentl session src/main.mn` given the one caret
+  lib/prelude.mn:377 stops with "trap: memory is exhausted" (exit 134),
+  and so do lib/prelude.mn:390 and lib/lists.mn:159, while fourteen carets
+  at ten other places are all answered in one session (2026-12-21, pin
+  696; the entry of 2026-12-18 blamed the number of questions, which is
+  not the cause). The trap is 28 to 47 calls of `standing_at` deep. To say which
+  clauses rest on a function, the caret's teaching line walks up through
+  its callers (`standing_clauses`, src/mentl.mn), and the list of callers
+  already seen is handed down one path only, so a caller reached by many
+  paths is walked once for each. That cause is read from the code, and no
+  fix has been measured yet. Asked with only its own modules linked,
+  `mentl lib/prelude.mn:377` answers (§11.6).
+- The refusal of `xs >< f` for a function that no `fn` declares does not
+  say what to write. SYNTAX's rule is that a function held by a parameter
+  is written as a literal, `xs >< { x => f(x) }`. Written bare, a
+  parameter, a `let` or a constructor (`[1, 2, 3] >< Some`) is paired with
+  the list as a value, and `mentl check` refuses the use of the result
+  with E_TypeMismatch, `([Int], (Int) -> Int with Pure) vs [a]`, naming
+  neither the rule nor the literal (2026-12-21, pin 696; `fanned_list`,
+  src/infer.mn; §11.3).
 - `mentl where` marks an op `->*` when an arm resumes more than once and
   also when an arm resumes once and keeps its continuation as a record:
   a resume with code after it, or an arm that gives its install a value
