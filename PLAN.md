@@ -437,7 +437,10 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   [Tree]`, means a recursive type. Such
   an alias is refused as an infinite type since 2026-11-15
   (tests/micros/mn-alias-names-itself.mn), and stays refused until he
-  says.
+  says. Two more since 2026-12-21: whether a program that holds `??` may
+  run while it is being written, once for each proven answer (§11.15 holds
+  the measurements), and what the grid controller's battery should do when
+  the frequency is high (§7, "Claims and proof").
 
 ---
 
@@ -2091,7 +2094,35 @@ landing that closes it (§11.B).
   at) }` over the state field `at` is left pending, and the same guard
   over a local first bound to `at` is proven, as it is over a function's
   parameter (a scratch program, 2026-11-12; §11.3, a handler is a
-  judgment unit).
+  judgment unit). Where the value the state starts at breaks the claim,
+  the correct program is refused outright (2026-12-21, pin 696). With
+  `handler reader with place = -1`, the arm `let xs = [7, 8, 9]` and then
+  `resume(if 0 <= place && place < 3 { xs[place] } else { 0 }) with place
+  = place + 1` is told "refinement predicate proven false at compile
+  time: 0 <= place && place < len(xs)". Started at 0 it is left pending,
+  and with `let here = place` read in its place it checks and runs to 7.
+- A rule that relates two values is left pending, so the right formula and
+  a wrong one look the same. Measured on 2026-12-21 on pin 696, the whole
+  program:
+
+  ```
+  type Plan = {draw: Int, pulse: Int, spin: Int}
+
+  type Balance = Plan where self.pulse + self.spin == self.draw
+
+  fn right(draw: Int, spin: Int) -> Balance = Plan{draw: draw, pulse: draw - spin, spin: spin}
+
+  fn wrong(draw: Int, spin: Int) -> Balance = Plan{draw: draw, pulse: spin, spin: spin}
+
+  fn main() = wrong(3, 1).pulse
+  ```
+
+  `mentl check` leaves both claims pending and the program builds and
+  runs. With every number known, the claim is decided both ways. No other
+  spelling states the rule: a `where` after a function's answer type and
+  one after a record type written in place are parse errors, and a guard
+  that calls `trap()` under `with !Trap` is refused for the right formula
+  too (§11.3; §11.8, linear arithmetic beyond the difference bounds).
 - A parameter pinned to 64 bits passes `mentl check`, and the engine
   refuses the module the compiler writes for `fn high(n: i64) = n /
   65536`: "type mismatch: expected i64, found i32" (a scratch program,
@@ -2140,7 +2171,33 @@ landing that closes it (§11.B).
   `Box(??)` where `tests/proposals/box-fill.mn` says the hole fills with
   it, and `mentl check` refuses the file that results, since a call that
   still holds `??` is a function waiting for that argument (pin 686;
-  §11.B, L1c).
+  §11.B, L1c). A proposal is also called proven while it leaves a claim
+  open. Measured on 2026-12-21 on pin 696, the whole program:
+
+  ```
+  type Mains = Int where 55000 < self && self < 65000
+
+  fn offset(hz: Mains) -> Int = hz - 60000
+
+  fn reading(count: Int) -> Int = ??
+
+  fn main() = reading(3)
+  ```
+
+  The caret at the hole lists `offset(count)` among "5 proven survivors".
+  Written in, `mentl check` leaves `55000 < self && self < 65000` pending
+  and the program builds (§4⑮; §11.5).
+- A hole with one answer left is filled with something the author did not
+  write about one time in six. Asked for each of the 717 expressions of
+  the twelve lessons and the 475 of the grid controller (2026-12-21, pin
+  696, `mentl query FILE written-back`), the oracle fills 67, and 12 of
+  those are wrong; the query names each as "filled with". Written in, 4 of
+  the 12 do not build. 2 leave two claims each open that the author's text
+  proves: `soft_clip` filled with `tone` in lesson 1, and with `cutoff_at`
+  in lesson 7. The other 6 build with nothing said, such as `addr(buf)`
+  filled with `buf` in lesson 12. One answer left is therefore no sign
+  that it is the right one, and `mentl accept` writes it without a
+  question (§11.B, L1c and L1d; §11.5).
 - The oracle leaves most of a program's expressions unwritten. Asked for
   each of lesson 8's 41 expressions, pin 686 writes back 6, puts the
   author's text first at 14 and among the proven at 12, and asks without
@@ -2156,6 +2213,27 @@ landing that closes it (§11.B).
   build, not this program" (a transcript on pin c866711ba72e,
   2026-11-17). Once a program holding an open claim does not build
   (§11.B, T1), every build at that path is proven.
+- Every claim a program states can hold while the program does the wrong
+  thing, and nothing in the medium says so. The grid controller is such a
+  program (2026-12-21, pin 696). In an ordinary hour at a steady 59.7 Hz
+  its flywheel gives 100 kW and its battery nothing, so the grid gets 100
+  kW. At 60.3 Hz the flywheel takes 100 kW and the battery gives 100 kW,
+  so the grid gets nothing. The comment above
+  examples/grid/station.mn:259 says the battery covers the flywheel's
+  top-up; the line covers whatever the flywheel takes, and `&& fast == 0`
+  added to its condition does what the comment says. A second pair
+  disagrees: the header says the flywheel pushes against a fast change,
+  and `reflex` pushes against the deviation, so a frequency falling fast
+  from 60.03 Hz is pushed further down for its first five readings. Which
+  text is right is Morgan's to say, and the program is unchanged. The
+  gate cannot help, since it judges the program it is given and never says
+  what a change does: `propose` answers "PROVEN — every claim in the
+  program is proven" for the controller as written, for the repaired line
+  and for four versions changed to be dangerous, one of which empties the
+  battery in the hour meant for charging it. How little a program's claims
+  settle can be measured: asked at each expression, the oracle is left
+  with the author's own text alone at 55 of the lessons' 717 and at none
+  of the controller's 475 (`mentl query FILE written-back`; §11.15).
 
 **The row.**
 
@@ -2343,6 +2421,51 @@ landing that closes it (§11.B).
   handler that abandons and one that resumes at its tail. No arm in src/,
   lib/ or examples/ has either shape (`mentl query src/main.mn unwinds`
   names only `fail`, `choose` and `asm_refuse`) (§11.2).
+- Two resumptions of one continuation share the state of the handlers
+  inside it. Measured on 2026-12-21 on pin 696, the whole program:
+
+  ```
+  import io
+
+  effect Pick {
+    pick() -> Int
+  }
+
+  effect Count {
+    tick() -> Int
+  }
+
+  handler counter with n = 0 {
+    tick() => resume(n + 1) with n = n + 1,
+  }
+
+  handler both {
+    pick() => 100 * resume(10) + resume(20),
+  }
+
+  fn body() = {
+    let base = pick()
+    tick()
+    tick() + base
+  }
+
+  fn main() = {
+    let inside = body() ~> counter ~> both
+    let outside = body() ~> both ~> counter
+    print_string("{inside} {outside}\n")
+    0
+  }
+  ```
+
+  It prints `1224 1224`. In the first line `counter` stands inside the
+  part of the program that `both` resumes twice, and the second resumption
+  counts on from where the first one stopped, so the order of the two
+  installs changes nothing. If each resumption had a count of its own, the
+  first number would be 1222. SYNTAX says that a handler's state record
+  "outlives every resume" (the `~>` row of "Composing the five") and never
+  says what a second resume finds in it. MENTL_MEMORY.md's law makes an
+  extent a version as well as a region, which gives each resumption its
+  own (§11.2).
 - A type, a `Reason` and the lowered program are value trees. The lowered
   program is identified by its symbol, so the emit's reach walks key their
   units by spelling (§11.2, §11.3).
@@ -6131,6 +6254,89 @@ Each capability has a model that takes a seed and a
 fault plan (delays, skew, failures). A verb runs `main` under the
 models, checks the program's claims and stated properties at each step,
 and on a failure prints the seed that replays the run exactly.
+
+What running a program this way would show, measured on 2026-12-21 on pin
+696 with scripts in place of the verb. The program is the grid
+controller, whose mistake §7 holds, and each version of it below was
+compiled by the pin and run.
+
+- Made-up readings find what a change does. Twenty streams of 600 random
+  readings went to the controller and to four versions changed to be
+  dangerous. Each of the four decided differently from the original in at
+  least 17 of the streams, and the first reading where it did is the
+  moment to show a person. A ten-second recording had missed one of the
+  four, whose battery differs only when the grid goes in a rush hour.
+- A question about a number separates answers that a question about names
+  does not. With `??` as the battery's order at line 259, the oracle
+  proves 71 answers and asks which of 23 names and literals the position
+  means. Run at a steady 60.3 Hz, the 71 do 17 different things, and the
+  question becomes how many kilowatts the battery should give. The line
+  as written answers 100 there, and the comment above it answers 0. None
+  of the 71 gives both 0 at 60.3 Hz and the right 20 kW at 60.0 Hz, so
+  the question finds the mistake and does not repair it.
+- One answer and the smallest change repair it. Of 243 edits of that line
+  that change one thing each, 242 are proven. 114 of them give 0 at 60.3
+  Hz. Ordered by how few of 13 other situations they change, the first
+  nine all do what the comment says in every situation.
+- An answered question makes a wider search affordable. In the island
+  rule the right text is `draw - spin_w`, which the oracle does not offer,
+  since it builds no arithmetic. Among 1,452 sums, differences and
+  products of the values in scope, two answered questions leave that text
+  alone.
+- A program saved at a perform goes on once in each process that reads
+  the image back, each with a memory of its own. The whole program:
+
+  ```
+  import choice
+
+  import fs
+
+  import io
+
+  import memory
+
+  import persist
+
+  let paused = [{ i => [i] }]
+
+  fn option_at(xs, i) = if 0 <= i && i < len(xs) { xs[i] } else { 0 }
+
+  handler audition with picked = -1 {
+    choose(options) => if picked < 0 {
+      list_set(paused, 0, { i => resume(option_at(options, i)) with picked = i })
+      persist(image_header(null_addr()), "choice.img")
+      []
+    } else {
+      resume(option_at(options, picked))
+    },
+  }
+
+  fn program() = {
+    let battery = choose([200, 100, 300])
+    print_string("the battery gives {battery} kW\n")
+    [battery]
+  }
+
+  fn world(i) = {
+    let _k = image_resume("choice.img")
+    let go_on = list_index(paused, 0)
+    go_on(i)
+  }
+
+  fn main(argv) = {
+    let _ran = if len(argv) > 1 { world(len(argv) - 2) } else { program() ~> audition }
+    0
+  } ~> persist_to_disk ~> wasi_filesystem ~> fail_exit
+  ```
+
+  `mentl run FILE` saves it at the choice and prints nothing. `mentl run
+  FILE x`, `FILE x x` and `FILE x x x` then print 200, 100 and 300 kW.
+
+A difference found this way is certain. Finding none is evidence and no
+proof. Whether a program that holds `??` may run while it is being
+written, once for each proven answer, is Morgan's to decide, since SYNTAX
+says a hole is never executed ("A hole is a suspension point", and the
+paragraph after it).
 
 ---
 

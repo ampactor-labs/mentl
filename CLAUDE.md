@@ -735,6 +735,11 @@ Each rule here was paid for by a stop or a wrong answer.
   string that prints the name. K7a's turned `"TAddr"` into `"TAddr(_)"`
   in one function, and only a read of the patch for changed strings
   found it, since both forms compile.
+- A proof says what a program never does, and only running it says what it
+  does. On 2026-12-21 the grid controller, whose every claim is proven on
+  each build, was run at steady frequencies and was found to cancel its own
+  response when the frequency is high (PLAN §7). Before an example is
+  shown to anyone, run it at the values its comments name and compare.
 - A false proof is kept as a fixture from the day it is found, its first
   line stating the right verdict (PLAN §11.B, P13). Until P13 lands, its
   program goes into PLAN §7 whole: programs kept only in a build
