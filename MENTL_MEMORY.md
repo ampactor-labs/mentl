@@ -1,53 +1,10 @@
-# Working plan: Mentl, from 2026-10-29 — the memory paradigm, and the landings that follow from it
+# Mentl — Memory as a Projection of the Graph
 
-This file is the working plan and the memory of this line of thought. It is
-written so that a reader who has lost the conversation can continue the work
-from it alone: what is decided, why, what it changes for the people who
-build Mentl and the people who use it, what each landing measures, and in
-what order. PLAN.md §11 stays the only list of open work in the repository;
-PLAN §7 the state; CLAUDE.md the method; the commits the measurements. A
-landing leaves this file when its check is in hand and one line joins
-"Done". The design sections stay until PLAN §4⑨ holds them (M1's commit),
-after which this file keeps a pointer and the landing list.
-
-## Standing rules
-
-The branch is `claude/hum-pitch-claims-check-g31gnj`; main only with the
-user's word. Commit as sonofagoose through the hooks, never `--no-verify`,
-no model name in any file, the `Claude-Session` trailer only. Plain English
-by CLAUDE.md, and "proves" never alone (the rule, the check through every
-call, the version that breaks it does not build). No subagents; no
-background work beyond `mentl land`. Every claim a command's output from
-this session. Every syntax example a real program in the repository with the
-pin's answer beside it. Mentl only: no other repository's firmware and no
-outside engine is part of the path to any host. Simplify and consolidate;
-use carried truth to its full extent; write new code with the five
-operators and the comment paradigm (a backticked name is an edge; a comment
-states intent); ask at every line "why, could this be better".
-
-## Done (the commits are the record)
-
-- a062fcb4 the standard (CLAUDE.md "How to talk about Mentl"), the README's
-  first screen, SYNTAX "Composing the five".
-- c68d167c a program that starts no thread owns an unshared memory (pin
-  f2721cd5); a6dbe178 the caret says each operator's shape (pin e4c8c79d);
-  pull request #26 merged both to main.
-- 826bdfdd PLAN carries the canon (§5.V), the state, the embedded path.
-- fb660f61 a hole proposes the values in scope around it (pin a3cef2997c4d).
-- 320cdfc7 the gate judges a proposal with the library it will run with (pin
-  fffd9481fdf3): `propose` on the controller answers PROVEN where the boot
-  before refused it with 31 missing names; the leaky twin is refused with
-  the path; one `gated_compile` record serves the battery and the gate.
-- The eight emails and the HUM wording patch with its PDFs: delivered as
-  files; the user sends and applies them.
-- Yoke readiness: the five MCP calls answer from the controller project on
-  the new pin; the honest price rule proves; the leaky form is refused with
-  the path; the document is yoke-night.md in the scratchpad (delivered).
-- Mentl Space keeps up by construction: `mentl space
-  examples/pulse/course/03-bus.mn:49:30` paints the topology sentence and
-  `mentl space main.mn:253:5` on the controller copy paints the 22-survivor
-  tie with its question (checked on the new pin). The deployed page
-  redeploys only from main, so it serves the new pin once main holds it.
+This document is the architectural north star for memory and the `M1`–`M11`
+memory landing sequence. It takes precedence over every other document on
+memory design and is never edited once pinned. `CLAUDE.md` holds the working
+method, `PLAN.md` §7 and §11 hold current state and the active queue, and
+`docs/SYNTAX.md` holds the surface grammar.
 
 ## The bottom of Mentl: memory is a projection of the graph
 
@@ -377,7 +334,8 @@ count. Later ones are specified only to the depth needed to order them; each
 gets its own planning pass when it starts.
 
 - **M1 — A module's memory starts where its data ends, and its first pages
-  are what its start needs; the runtime says its own counts.**
+  are what its start needs; the runtime says its own counts** (initial landing
+  shipped 2026-10-29).
   `emit_memory_decl` receives the data's end (known at 2464, before the
   declaration at 2549) and the start's bytes (the memo, the fold stack's
   home, the 2 MB journal when an arena is open, the argument area);
@@ -405,7 +363,8 @@ gets its own planning pass when it starts.
   line peak does not rise; the arena fixtures hold. This is the decisive
   test of reading 1; if the counts do not fall, the design is wrong where it
   matters and the table says where.
-- **M3 — The budget is a claim.** `Within(bytes)` on main's row (name to
+- **M3 — The budget is a claim** (initial landing shipped 2026-10-30 under
+  `Footprint(bytes)`). `Within(bytes)` on main's row (name to
   confirm): the emitter reads it as it reads a schedule, for the max pages,
   the grow step and the journal's size; a start need past it is refused
   naming both numbers; the memory line is the number `mentl compile` says.
@@ -466,24 +425,3 @@ Wizer: https://docs.rs/crate/wizer/latest/source/src/lib.rs ·
 Motoko orthogonal persistence: https://docs.internetcomputer.org/languages/motoko/fundamentals/actors/orthogonal-persistence/index.md ·
 Faust: https://en.wikipedia.org/wiki/FAUST_(programming_language) ·
 Zig allocators: https://antonz.org/allocators/
-
-## Other open landings
-
-- **The fan's rank reads the arms beside the hole** (PLAN §11.5). At the
-  controller's hole the question names `hz`, `island` and `level` (the names
-  used most often nearby) before the `draw` and `spin_w` the neighbouring
-  arms of the same `if` use. `candidate_rank` (src/synth_proposer.mn) gains
-  the sibling arms' references as its strongest term; a nested function in
-  scope is offered when its body does not reach the hole's declaration; a
-  fixture per rule, red on the boot. Title: "The question at a hole names
-  what its neighbours use first".
-- **The gate's JSON reader accepts `\uXXXX`** (lib/json.mn `decode_escape`;
-  PLAN §7 records it): a client that escapes non-ASCII is refused today.
-
-## Verification, every landing
-
-The check named in the landing, in hand as a command's output from this
-session; `mentl land` green and pinned for a compiler change, docs-only
-commits through `bash tools/doc-truth.sh`; the branch pushed after each
-commit; main only with the user's word. When a landing's check is in hand,
-its section leaves this file and one line joins "Done".
