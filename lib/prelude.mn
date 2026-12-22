@@ -124,60 +124,30 @@ fn iterate_from(xs, i: WalkAt) = if i < len(xs) {
 fn iterate(xs) = iterate_from(list_to_flat(xs), 0)
 
 // One handler per `~>` install: the transform and the collection fused into
-// one state record, its buffer grown in place and sliced at `result`, so a
-// collection costs O(N) in all.
-handler map_collector(f) with buf = make_list(16), count = 0 {
-  yield(elem) => {
-    let v = f(elem)
-    let extended = list_extend_to(buf, count + 1)
-    let written = list_set(extended, count, v)
-    resume() with buf = written, count = count + 1
-  },
-  result() => resume(list_to_flat(slice(buf, 0, count))),
+// one state, the list collected so far. Adding an element writes nothing that
+// is already collected, and `result` lays the elements side by side once, so
+// a collection costs O(N) in all, and nothing in it can trap.
+handler map_collector(f) with out = [] {
+  yield(elem) => resume() with out = out ++ [f(elem)],
+  result() => resume(list_to_flat(out)),
 }
 
-handler filter_collector(pred) with buf = make_list(16), count = 0 {
-  yield(elem) => if pred(elem) {
-    let extended = list_extend_to(buf, count + 1)
-    let written = list_set(extended, count, elem)
-    resume() with buf = written, count = count + 1
-  } else {
-    resume()
-  },
-  result() => resume(list_to_flat(slice(buf, 0, count))),
+handler filter_collector(pred) with out = [] {
+  yield(elem) => if pred(elem) { resume() with out = out ++ [elem] } else { resume() },
+  result() => resume(list_to_flat(out)),
 }
 
-handler take_collector(n) with buf = make_list(16), count = 0, remaining = n {
-  yield(elem) => if remaining > 0 {
-    let extended = list_extend_to(buf, count + 1)
-    let written = list_set(extended, count, elem)
-    resume() with buf = written, count = count + 1, remaining = remaining - 1
-  } else {
-    resume()
-  },
-  result() => resume(list_to_flat(slice(buf, 0, count))),
-}
-
-handler drop_collector(n) with buf = make_list(16), count = 0, skipped = 0 {
-  yield(elem) => if skipped < n {
-    resume() with skipped = skipped + 1
-  } else {
-    let extended = list_extend_to(buf, count + 1)
-    let written = list_set(extended, count, elem)
-    resume() with buf = written, count = count + 1
-  },
-  result() => resume(list_to_flat(slice(buf, 0, count))),
+// Each element beside its position, counted from 0.
+handler enumerating with at = 0, out = [] {
+  yield(elem) => resume() with at = at + 1, out = out ++ [(at, elem)],
+  result() => resume(list_to_flat(out)),
 }
 
 // General collector — for direct user use when materializing arbitrary
 // yields without transform.  `{ source_emitting_yields() } ~> collector`.
-handler collector with buf = make_list(16), count = 0 {
-  yield(elem) => {
-    let extended = list_extend_to(buf, count + 1)
-    let written = list_set(extended, count, elem)
-    resume() with buf = written, count = count + 1
-  },
-  result() => resume(list_to_flat(slice(buf, 0, count))),
+handler collector with out = [] {
+  yield(elem) => resume() with out = out ++ [elem],
+  result() => resume(list_to_flat(out)),
 }
 
 // List-producing operations — single fused handler per op.
@@ -191,15 +161,24 @@ fn filter(p, xs) = {
   result()
 } ~> filter_collector(p)
 
-fn take(n, xs) = {
-  iterate(xs)
-  result()
-} ~> take_collector(n)
+// The first `n` elements, or all of them where there are fewer: a copy, so it
+// costs the elements it answers and not the list it reads.
+fn take(n, xs) = if n <= 0 {
+  []
+} else if n < len(xs) {
+  list_to_flat(slice(xs, 0, n))
+} else {
+  list_to_flat(slice(xs, 0, len(xs)))
+}
 
-fn drop(n, xs) = {
-  iterate(xs)
-  result()
-} ~> drop_collector(n)
+// The elements after the first `n`, copied the same way.
+fn drop(n, xs) = if n <= 0 {
+  list_to_flat(slice(xs, 0, len(xs)))
+} else if n < len(xs) {
+  list_to_flat(slice(xs, n, len(xs)))
+} else {
+  []
+}
 
 handler fold_handler(f, init) with acc = init {
   yield(elem) => resume() with acc = f(acc, elem),
@@ -302,23 +281,23 @@ fn concat(xss) = flatten(xss)
 
 fn reduce(xs, f) = fold(head(xs), f, rest(xs))
 
-// One exact-size flat buffer and one tail-recursive fill: O(min(n)) work and
-// O(1) stack at any length.
-fn zip_with_fill(f, xs, ys, buf, i, n) =
-  if i < n { zip_with_fill(f, xs, ys, list_set(buf, i, f(xs[i], ys[i])), i + 1, n) } else { buf }
+// `f` of the two elements at each position, as far as the shorter list goes.
+fn zip_with(f, xs, ys) = zip_onto(f, list_to_flat(xs), list_to_flat(ys), 0, [])
 
-fn zip_with(f, xs, ys) = {
-  let nx = len(xs)
-  let ny = len(ys)
-  let n = if nx < ny { nx } else { ny }
-  zip_with_fill(f, list_to_flat(xs), list_to_flat(ys), make_list(n), 0, n)
+fn zip_onto(f, xs, ys, i: WalkAt, out) = if i < len(xs) && i < len(ys) {
+  zip_onto(f, xs, ys, i + 1, out ++ [f(xs[i], ys[i])])
+} else {
+  list_to_flat(out)
 }
 
 fn zip(xs, ys) = zip_with((a, b) => (a, b), xs, ys)
 
-fn enumerate(xs) = zip(range(0, len(xs)), xs)
+fn enumerate(xs) = {
+  iterate(xs)
+  result()
+} ~> enumerating
 
-fn unique(xs) = fold([], (acc, x) => if any((a) => a == x, acc) { acc } else { push(acc, x) }, xs)
+fn unique(xs) = fold([], (acc, x) => if any((a) => a == x, acc) { acc } else { acc ++ [x] }, xs)
 
 fn partition(pred, xs) = (filter(pred, xs), filter((x) => !pred(x), xs))
 

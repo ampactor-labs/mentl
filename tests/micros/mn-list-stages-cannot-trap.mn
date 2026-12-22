@@ -1,0 +1,31 @@
+// expect: 82
+// Each list stage below adds to one list and never writes a slot twice, so it
+// checks nothing that could stop the run, and a function that pipes through it
+// can promise `!Trap`. Pin 698 refused each one, since its stages filled a
+// buffer whose size and index the library checked where no caller could prove
+// them.
+fn doubled(xs: [Int]) -> [Int] with !Trap = xs |> map({ x => x * 2 })
+
+fn big(xs: [Int]) -> [Int] with !Trap = xs |> filter({ x => x > 2 })
+
+fn placed(xs: [Int]) -> [(Int, Int)] with !Trap = xs |> enumerate
+
+fn paired(xs: [Int], ys: [Int]) -> [(Int, Int)] with !Trap = zip(xs, ys)
+
+fn spread(xs: [Int]) -> [Int] with !Trap = xs |> flat_map({ x => [x, x] })
+
+fn some(xs: [Int]) -> [Int] with !Trap = xs |> drop(1) |> take(2)
+
+fn once(xs: [Int]) -> [Int] with !Trap = xs |> unique
+
+fn parted(xs: [Int]) -> ([Int], [Int]) with !Trap = xs |> partition({ x => x < 3 })
+
+fn total(xs: [Int]) -> Int with !Trap = xs |> sum
+
+fn main() = {
+  let xs = [1, 2, 3, 4]
+  let at = placed(xs) |> map({ (i, x) => i * x }) |> total
+  let (low, high) = parted([1, 5])
+  let kinds = total(once([1, 1, 2, 1])) + len(low) + len(high)
+  total(doubled(xs)) + total(big(xs)) + at + total(paired(xs, [1, 1]) |> map({ (a, b) => a + b })) + total(spread(xs)) + total(some(xs)) + kinds
+}

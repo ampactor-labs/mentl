@@ -46,21 +46,25 @@ $ mentl doc lib/prelude.mn
       a flat list as it is. The walk is a tail call, so the stack stays bounded
       at any length.
   iterate(own xs: [a]) with Address + Memory + Alloc + MemoryWrite + Diverge + Iterate(a, b)
-  map_collector(f: (a) -> b with e) -> Handler(Iterate(a, [b]), c, () -> () with Trap + Alloc + MemoryWrite + Address + Memory + Diverge + e)
+  map_collector(f: (a) -> b with e) -> Handler(Iterate(a, [b]), c, () -> () with Alloc + Memory + Address + MemoryWrite + Diverge + e)
       One handler per `~>` install: the transform and the collection fused into
-      one state record, its buffer grown in place and sliced at `result`, so a
-      collection costs O(N) in all.
-  filter_collector(pred: (a) -> Bool with e) -> Handler(Iterate(a, [a]), b, () -> () with Trap + Alloc + MemoryWrite + Address + Memory + Diverge + e)
-  take_collector(n: Int) -> Handler(Iterate(a, [a]), b, () -> () with Trap + Alloc + MemoryWrite + Address + Memory + Diverge)
-  drop_collector(n: Int) -> Handler(Iterate(a, [a]), b, () -> () with Trap + Alloc + MemoryWrite + Address + Memory + Diverge)
-  collector : Handler(Iterate(a, [a]), b, () -> () with Trap + Alloc + MemoryWrite + Address + Memory + Diverge)
+      one state, the list collected so far. Adding an element writes nothing that
+      is already collected, and `result` lays the elements side by side once, so
+      a collection costs O(N) in all, and nothing in it can trap.
+  filter_collector(pred: (a) -> Bool with e) -> Handler(Iterate(a, [a]), b, () -> () with Alloc + Memory + Address + MemoryWrite + Diverge + e)
+  enumerating : Handler(Iterate(a, [(Int, a)]), b, () -> () with Alloc + Memory + Address + MemoryWrite + Diverge)
+      Each element beside its position, counted from 0.
+  collector : Handler(Iterate(a, [a]), b, () -> () with Alloc + Memory + Address + MemoryWrite + Diverge)
       General collector — for direct user use when materializing arbitrary
       yields without transform.  `{ source_emitting_yields() } ~> collector`.
-  map(ref f: (a) -> b with e, own xs: [a]) -> [b] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
+  map(ref f: (a) -> b with e, own xs: [a]) -> [b] with Alloc + Address + Memory + MemoryWrite + Diverge + e
       List-producing operations — single fused handler per op.
-  filter(ref p: (a) -> Bool with e, own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
-  take(ref n: Int, own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
-  drop(ref n: Int, own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
+  filter(ref p: (a) -> Bool with e, own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + e
+  take(own n: Int, ref xs: [a]) -> [a] with Alloc + Memory + Address + MemoryWrite + Diverge
+      The first `n` elements, or all of them where there are fewer: a copy, so it
+      costs the elements it answers and not the list it reads.
+  drop(ref n: Int, ref xs: [a]) -> [a] with Memory + Address + Alloc + MemoryWrite + Diverge
+      The elements after the first `n`, copied the same way.
   fold_handler(f: (a, b) -> a with e, init: a) -> Handler(Iterate(b, a), c, () -> () with e)
   each_handler(f: (a) -> () with e) -> Handler(Iterate(a, ()), b, () -> () with e)
       Exhaustive over `Iterate` like its siblings: `each` collects nothing, so
@@ -89,24 +93,23 @@ $ mentl doc lib/prelude.mn
   rest(ref xs: [a]) -> [a] with Memory + Trap + Address + Alloc + MemoryWrite
   reverse(own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
   flatten(own xss: [[a]]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
-  flat_map(ref f: (a) -> [b] with e, own xs: [a]) -> [b] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
+  flat_map(ref f: (a) -> [b] with e, own xs: [a]) -> [b] with Alloc + Address + Memory + MemoryWrite + Diverge + e
   sum(own xs: [Int]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge
   product(own xs: [Int]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge
   concat(own xss: [[a]]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
   reduce(ref xs: [a], ref f: (a, a) -> a with e) -> a with Trap + Memory + Address + Diverge + Alloc + MemoryWrite + e
-  zip_with_fill(ref f: (a, b) -> c with e, ref xs: [a], ref ys: [b], own buf: [c], ref i: Int, ref n: Int) -> [c] with Trap + Memory + Address + Diverge + MemoryWrite + Mutate + e
-      One exact-size flat buffer and one tail-recursive fill: O(min(n)) work and
-      O(1) stack at any length.
-  zip_with(ref f: (a, b) -> c with e, own xs: [a], own ys: [b]) -> [c] with Memory + Address + Alloc + MemoryWrite + Diverge + Trap + e
-  zip(own xs: [a], own ys: [b]) -> [(a, b)] with Alloc + Memory + Address + MemoryWrite + Diverge + Trap
-  enumerate(own xs: [a]) -> [(Int, a)] with Memory + Trap + Alloc + MemoryWrite + Address + Diverge
-  unique(own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap
-  partition(ref pred: (a) -> Bool with e, ref xs: [a]) -> ([a], [a]) with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + e
+  zip_with(ref f: (a, b) -> c with e, own xs: [a], own ys: [b]) -> [c] with Address + Memory + Alloc + MemoryWrite + Diverge + e
+      `f` of the two elements at each position, as far as the shorter list goes.
+  zip_onto(ref f: (a, b) -> c with e, ref xs: [a], ref ys: [b], own i: WalkAt, own out: [c]) -> [c] with Memory + Address + Diverge + Alloc + MemoryWrite + e
+  zip(own xs: [a], own ys: [b]) -> [(a, b)] with Alloc + Address + Memory + MemoryWrite + Diverge
+  enumerate(own xs: [a]) -> [(Int, a)] with Alloc + Address + Memory + MemoryWrite + Diverge
+  unique(own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
+  partition(ref pred: (a) -> Bool with e, ref xs: [a]) -> ([a], [a]) with Alloc + Address + Memory + MemoryWrite + Diverge + e
   range_inclusive(own start: Int, own end: Int) -> [Int] with Trap + Alloc + MemoryWrite + Address + Memory + Diverge
   intersperse(own sep: a, own xs: [a]) -> [a] with Address + Memory + Alloc + MemoryWrite
   scanl(ref xs: [a], own init: b, ref f: (b, a) -> b with e) -> [b] with Address + Memory + Alloc + MemoryWrite + e
   repeat(own n: Int, own x: a) -> [a] with Alloc + Memory + Address + MemoryWrite + Diverge
-  chunk(ref n: Int, ref xs: [a]) -> [[a]] with Memory + Alloc + Address + MemoryWrite + Diverge + Trap
+  chunk(own n: Int, ref xs: [a]) -> [[a]] with Memory + Alloc + Address + MemoryWrite + Diverge
   sum_by(ref f: (a) -> Int with e, own xs: [a]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + e
   max_by(ref f: (a) -> b with e, ref xs: [a]) -> a with Alloc + Trap + Memory + Address + Diverge + MemoryWrite + e
   min_by(ref f: (a) -> b with e, ref xs: [a]) -> a with Alloc + Trap + Memory + Address + Diverge + MemoryWrite + e
@@ -156,7 +159,7 @@ $ mentl doc lib/prelude.mn
       `new` between each two pieces into one flat string.
   trim(ref s: String) -> String with Memory + Trap + Address + Diverge + Alloc + MemoryWrite
   parse_int(ref s: String) -> Int with Memory + Alloc + Address + Diverge + Trap
-  type FeedbackSpec  at prelude:466
+  type FeedbackSpec  at prelude:445
     Delay(Int)
     Accumulate(a)
     FilterSpec(Int, [Float])

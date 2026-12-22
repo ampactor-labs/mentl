@@ -364,8 +364,10 @@ fn board_bounds() = [
   // each element, `xs[i]` in `iterate_from`, is proven. 76 -> 73
   // (2026-12-22): what the proposer learns from judging a candidate carries
   // that candidate, so the three reads of a list of verdicts by the
-  // candidate's position left. Code removed; no claim was proven.
-  Bound({ceiling: 73, question: QVerifyDebt}),
+  // candidate's position left. Code removed; no claim was proven. 73 -> 71
+  // the same day: `zip_with` tests its position against the length of each
+  // list before it reads them, so both reads are proven.
+  Bound({ceiling: 71, question: QVerifyDebt}),
   // THE CLAIMS LEFT OPEN AT EXPLICIT CALLS OF A PARTIAL PRIMITIVE (`mentl
   // query src/main.mn "census call-claims"`): a read's or a cut's bounds,
   // owed where `list_index(xs, i)` or `slice(xs, a, b)` is called, as `xs[i]`
@@ -408,8 +410,12 @@ fn board_bounds() = [
   // the path, left the cursor. 635 -> 634 (2026-12-12): the read of an
   // install's configuration argument by index left with the join it served,
   // since each install reads its handler's residual off its own copy of the
-  // handler's type. Code removed; no claim was proven.
-  Bound({ceiling: 634, question: QCensus(CsCallClaim)}),
+  // handler's type. Code removed; no claim was proven. 634 -> 628
+  // (2026-12-22): five list stages and `split` cut their result out of a
+  // buffer at a count nothing proved inside it. Each now adds to one list and
+  // cuts nothing at its end, so six cuts left. Code removed; no claim was
+  // proven.
+  Bound({ceiling: 628, question: QCensus(CsCallClaim)}),
   // THE PLACES THAT CAN TRAP WITH NO CLAIM CHECKED THERE (`mentl query
   // src/main.mn "census silent-trap"`): a place in the program's own modules
   // whose `Trap` reaches main's row while no claim stands at it, most of them
@@ -523,8 +529,15 @@ fn board_bounds() = [
   // into its handler's residual left with its call of `enumerate` and its
   // helper's call of `filter`, each of which can stop at the size check of
   // `make_list`. The install's join of each position of its handler's
-  // instance walks its lists by pattern and adds no place.
-  Bound({ceiling: 2095, question: QCensus(CsSilentTrap)}),
+  // instance walks its lists by pattern and adds no place. 2,095 -> 958
+  // (2026-12-22): a list stage collects by adding to one list with `++`, which
+  // checks nothing, where it filled a buffer through the size check of
+  // `make_list`, the index check of `list_set` and the range check of
+  // `store_strided`. So `map`, `filter`, `enumerate`, `zip`, `take`, `drop`,
+  // `unique`, `flat_map` and `partition` never use `Trap`, and the 1,137
+  // places that called one of them left the count. None gained a claim: the
+  // checks they were charged for are gone.
+  Bound({ceiling: 958, question: QCensus(CsSilentTrap)}),
   // THE ARENAS WHOSE ROOTS THE JUDGMENT CANNOT PLACE (`ArenaRoots`, PLAN
   // §4⑨): an install whose body applies a function nothing names (a field
   // of a parameter, a value out of sight), writes memory nothing names, or

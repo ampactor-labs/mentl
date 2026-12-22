@@ -1,0 +1,29 @@
+// expect: 6
+// A join of a list a stage made and a written one, both built inside an arena,
+// leaves it whole: each number outlives the arena, whether the list was laid
+// flat inside it or is laid flat after it, and so does a record that holds the
+// join.
+import arena
+
+type Take = {at: Int, levels: [Float]}
+
+fn made(n: Float) -> [Float] = [1.0, 2.0] |> map({ x => x + n })
+
+fn outside() -> [Float] = made(1.0) ++ [3.5] ~> arena
+
+fn inside() -> [Float] = list_to_flat([3.5] ++ made(1.0)) ~> arena
+
+fn held() -> Take = Take{at: 2, levels: made(0.5) ++ [9.5]} ~> arena
+
+fn churn(n) = if n == 0 { 0 } else { len(made(7.0) ++ [9.5]) - 3 + churn(n - 1) } ~> arena
+
+fn right(xs: [Float], ys: [Float]) = if list_to_flat(xs) == ys { 1 } else { 0 }
+
+fn main() = {
+  let a = outside()
+  let b = inside()
+  let c = held()
+  let d = [outside(), inside()]
+  let same = churn(40)
+  right(a, [2.0, 3.0, 3.5]) + right(b, [3.5, 2.0, 3.0]) + right(c.levels, [1.5, 2.5, 9.5]) + right(d[0], [2.0, 3.0, 3.5]) + right(d[1], [3.5, 2.0, 3.0]) + if same == 0 && c.at == 2 { 1 } else { 0 }
+}

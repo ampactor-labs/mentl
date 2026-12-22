@@ -43,5 +43,5 @@ $ mentl doc examples/hello/five.mn
   row(ref x: Int) with Mutate + Alloc + Memory + Address + MemoryWrite + Console + Diverge
       The share, <|, sends each total to two stages, and
       the pipe, |>, hands both answers to `say`.
-  main() -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + Trap + Mutate + WASI
+  main() -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + Mutate + WASI
       The install, ~>, sends what `print` writes to the screen.

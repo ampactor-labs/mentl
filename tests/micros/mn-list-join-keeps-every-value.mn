@@ -1,0 +1,25 @@
+// expect: 10
+// A list of Float that a stage made holds the addresses of its numbers, and a
+// written one holds the numbers side by side. A String holds bytes, and a list
+// of Int holds words. Joined in either order, every element keeps its value
+// when the join is laid flat, which every list stage does first. Pin 698 read
+// the join at the width of its left part, so `made() ++ [3.5]` ended in 0.0
+// and `"ab" ++ [300]` in 44.
+fn made() -> [Float] = [1.0, 2.0] |> map({ x => x + 1.0 })
+
+fn right(xs, ys) = if list_to_flat(xs) == ys { 1 } else { 0 }
+
+fn joined() -> [Float] = made() ++ [3.5]
+
+fn floats() =
+  right(joined(), [2.0, 3.0, 3.5]) + right([3.5] ++ made(), [3.5, 2.0, 3.0]) + right(([1.0, 2.0, 3.0] |> filter({ x => x > 1.5 })) ++ [9.5] ++ made(), [2.0, 3.0, 9.5, 2.0, 3.0])
+
+fn after() =
+  right(joined() |> map({ x => x * 2.0 }), [4.0, 6.0, 7.0]) + right(slice(joined(), 1, 3), [3.0, 3.5]) + right(push(joined(), 4.5), [2.0, 3.0, 3.5, 4.5]) + if (joined() |> sum_of) == 8.5 { 1 } else { 0 }
+
+fn sum_of(xs: [Float]) -> Float = xs |> fold(0.0, (acc, x) => acc + x)
+
+fn bytes() =
+  right("ab" ++ [300], [97, 98, 300]) + right([7, 8] ++ "ab", [7, 8, 97, 98]) + right("ab" ++ "cd", "abcd")
+
+fn main() = floats() + after() + bytes()

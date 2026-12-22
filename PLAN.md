@@ -29,9 +29,10 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `0df7e716e1a5` (pin 698, L5b: a person can keep any answer the
-  compiler offers at a `??`, by its own text), on wasmtime 36.0.17. `mentl
-  land --quick` says where the tree stands against it.
+- The pin is `25b1787540f3` (pin 699, F11c: a list stage has nothing in it that
+  can stop a program, and a join of two lists keeps every value), on
+  wasmtime 36.0.17. `mentl land --quick` says where the tree stands against
+  it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
   written to break them. F5a and F8 held. Five checks let a program past
@@ -463,6 +464,15 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   of them, as prose, and no command wrote one where several fit. `mentl
   edit` and `mentl accept` had each decided an accept in code of their own
   and disagreed at a tie; both now call one function.
+- F11c landed on 2026-12-22 (pin 699 · 25b1787540f3): `map`, `filter`,
+  `enumerate`, `zip`, `take`, `drop`, `unique`, `flat_map` and `partition`
+  never use `Trap`, so a function that pipes a list through them can promise
+  `with !Trap`, which pin 698 refused. Each adds to one list with `++`, where
+  it filled a buffer at a count the library checked. The compiler's own
+  places that can trap with no claim fell from 2,095 to 958. The same
+  landing closes a wrong answer: a list of `Float` that a stage made, joined
+  with a written one, was read at the wrong width by the next stage, so
+  `made() ++ [3.5] |> find({ x => x == 3.5 })` answered `None`.
 - Open decisions of Morgan's: the one-line license statement; the
   direction's proposal that one rule at the root refuse an unknown row
   variable, a pending claim and a hole alike, which would make §4㉛ and
@@ -2004,23 +2014,18 @@ landing that closes it (§11.B).
   2. SYNTAX says a newline separates statements and is transparent only
   around binary operators, so the parser misses a rule (§11.6, where the
   parser learns the rules it misses).
-- A list and a string of different element widths join silently wrong.
-  Measured on 2026-12-17 on pin 691: `fn main() = list_to_flat("ab" ++
-  [300])[2]` is accepted with one pending read claim and exits 44, the 300
-  stored as one byte, and `fn main() = if list_to_flat([7, 8] ++ "ab")[2]
-  == 97 { 1 } else { 2 }` exits 2, the string's bytes read as four-byte
-  words. A concatenation node takes its left operand's element width for
-  the whole list (`list_concat`, lib/lists.mn), and the judgment lets
-  `[Int]` meet `String` because it lets `Int` and `Byte` meet
-  (`same_ground`, src/infer.mn), so a value's type does not decide its
-  layout, which MENTL_MEMORY.md's law requires ("its type is its layout").
-  `s[0] + 200` over a String is a Byte that holds 322, which `push` stops
-  at its byte check (lists:96:65). The byte check charges every `push` and
-  `list_set` whatever the element, 146 of the 2,095 places that can trap
-  with no claim (with only that check removed, 1,949), so a `push` onto an
-  `[Int]` cannot be `!Trap`. What a byte is was decided on 2026-12-17
-  (§4㊱): an `Int` between 0 and 255, stored by its range, so the first
-  join is a list of `Int` and the second a list of words; F11d builds it.
+- No type tells a byte from an `Int`, so a store into a list is checked
+  while the program runs. `s[0] + 200` over a String is typed `Byte` and its
+  value can be 297. So `push` and `list_set` check that what goes into a
+  String is between 0 and 255 (`store_strided`, lib/lists.mn), and that
+  check charges them whatever the list holds: a `push` onto an `[Int]`
+  cannot be `!Trap`, though `xs ++ [n]` can. What a byte is was decided on
+  2026-12-17 (§4㊱): an `Int` between 0 and 255, stored by its range. F11d
+  builds it. The join of a String and a list of `Int` was wrong for the same
+  reason until F11c (pin 699) joined two widths as a list of words. What a
+  stage answers over a String is typed as text and holds words, so it prints
+  as numbers: `"abc" |> filter({ b => b != 98 })` in an interpolation prints
+  `[97, 99]` (pins 698 and 699).
 - An unwind can cross a frame that does not check for it. Measured on
   2026-12-18 on pins 695 and 696, the whole program:
 
@@ -2070,6 +2075,111 @@ landing that closes it (§11.B).
   enter it. The compiler's own `intern_view` arm has such a path, `None
   => fail(...)`, and `fail`'s handler `fail_said` gives its install a
   value (§11.2).
+  A list stage loses a continuation the same way (2026-12-22, pins 698 and
+  699). Where one handler of an op keeps the op's continuation as a record,
+  a stage whose function performs that op answers an empty list or 0, with no
+  message, under every handler of the op. The whole program:
+
+  ```
+  import io
+
+  effect Pick {
+    pick(Int) -> Int
+  }
+
+  handler tail {
+    pick(x) => resume(x * 10),
+  }
+
+  handler held {
+    pick(x) => {
+      let answer = resume(x * 10)
+      answer
+    },
+  }
+
+  fn chosen() = [1, 2, 3] |> map({ x => pick(x) })
+
+  fn summed() = [1, 2, 3] |> fold(0, (acc, x) => acc + pick(x))
+
+  fn walked(n) = if n == 0 { [] } else { [pick(n)] ++ walked(n - 1) }
+
+  fn main() = {
+    let a = chosen() ~> tail
+    let b = chosen() ~> held
+    let c = summed() ~> tail
+    let d = summed() ~> held
+    let e = walked(3) ~> tail
+    let f = walked(3) ~> held
+    print_string("map {a} {b}, fold {c} {d}, recursion {e} {f}\n")
+    0
+  }
+  ```
+
+  It prints `map [] [], fold 0 0, recursion [30, 20, 10] [30, 20, 10]`,
+  where `[10, 20, 30]` twice and 60 twice are right. The stage is not the
+  cause. A handler written in a program does it too:
+
+  ```
+  import io
+
+  effect Ask {
+    ask(Int) -> Int
+  }
+
+  effect Sum {
+    add(Int) -> ()
+    total() -> Int
+  }
+
+  handler held {
+    ask(n) => {
+      let answer = resume(n * 10)
+      answer
+    },
+  }
+
+  handler summing(f) with sum = 0 {
+    add(n) => resume() with sum = sum + f(n),
+    total() => resume(sum),
+  }
+
+  fn walk(xs, i) = if 0 <= i && i < len(xs) {
+    add(xs[i])
+    walk(xs, i + 1)
+  } else {
+    ()
+  }
+
+  fn body() = {
+    add(1)
+    add(2)
+    total()
+  }
+
+  fn looped(xs) = {
+    walk(xs, 0)
+    total()
+  }
+
+  fn main() = {
+    let a = (body() ~> summing({ n => ask(n) })) ~> held
+    let b = (looped([1, 2]) ~> summing({ n => ask(n) })) ~> held
+    print_string("{a} {b}\n")
+    0
+  }
+  ```
+
+  It prints `30 0`, and 30 is right for both. `body` performs `add` itself,
+  and a perform's own site asks whether some handler's arm may yield.
+  `looped` calls `walk`, whose row names only `Sum`, whose own ops never
+  yield, so the call checks nothing and the rest of `walk` is lost. The arm
+  of `add` calls the function it was given, and that function performs
+  `ask`. So a call must ask what a perform asks: whether any handler of an
+  effect its callee's row names has an arm that may yield. That charges
+  every call under such a handler, so what it costs the compiler's own
+  module is measured first: F11b's like change took it from 840,622 lines to
+  965,131.
 - A default that names an earlier parameter reads the caller's binding
   of the name. Measured on 2026-12-18 on pin 695, the whole program:
 
@@ -2164,15 +2274,16 @@ landing that closes it (§11.B).
   a product of parameters whose declared ranges bound it are proven. The
   form that proves today gives the guarded value a name with a range of its
   own, `let early: Half = t` under `t < 15` (§11.3).
-- Most of the compiler's unproven trap places end in the library. Of
-  3,005 on pin `40d32798f19e`, 1,981 ended at one index in
-  `lib/prelude.mn`, the walk every list stage runs (`iterate_from`).
-  R1a states that walk's position (pin 683), so five functions that pipe
-  into `fold`, `any`, `all`, `count` and `find` under `!Trap` check, and
-  `mentl verify` counts 2,099. On R1a's first build (2026-12-05), 1,411
-  of the places left ended at `make_list`'s size guard, reached with the
-  literal 16, and 150 were the compiler's own. That build left 74
-  unproven reads in `lib/`, where the pin before it had 76 (§11.B, T1c
+- Many of the compiler's unproven trap places still end in the library.
+  Since F11c (pin 699) no list stage can trap, and `mentl query src/main.mn
+  "census silent-trap"` counts 958 places, where pin 698 counted 2,095. The
+  places left in three modules (format, cursor and pipeline, 69 of them) were
+  read, and those that end in the library end at a cut of a string (`split`,
+  `ends_with`), a byte read by an index (the string hash, which every map
+  keyed by text runs, `hex_nibble`, `after_last_slash`), a call of
+  `make_list` (`range`, and through it `str_contains`), the byte check in
+  `push`, or `head`, `rest` and `last` of a list that may be empty. Most of
+  the walks among them know their bounds and do not state them (§11.B, T1c
   with R1b).
 - The wheel moved away from the five operators between pins
   `8a201af57d54` and `40d32798f19e`: `|>` sites 1,100 to 1,049, `match`
@@ -2296,9 +2407,9 @@ landing that closes it (§11.B).
   with `fold` or `all` took places out of the compiler's count though none
   had gained a claim, and its cause was found on 2026-12-22 on pin 696.
   With `fn risky(n: Int) -> Int = 100 / n`, the pipe `[1, 2, 0] |>
-  map(risky) |> sum` lists one place, a check inside the library's
-  `make_list`, and not the division that stops the program, while
-  `sum(map(risky, [1, 2, 0]))` lists both. `trap_call` (src/query.mn)
+  map(risky) |> sum` lists one place, the `map` stage with no claim, and
+  not the division that stops the program, while `sum(map(risky, [1, 2,
+  0]))` lists the division. `trap_call` (src/query.mn)
   reads what a call hands on from the node's children. A `|>`'s children
   are its two sides, so the arguments of its stage are never read, and a
   function literal as a stage, the step of a `<~` and the function a `><`
@@ -2306,8 +2417,9 @@ landing that closes it (§11.B).
   src/infer.mn), so the two answers disagree about one pipe. The fix was
   built, measured and taken out again, because it raises the board's count
   on the compiler's own source from 2,095 to 2,320: the bound has been
-  missing 225 places. It lands with F11c's second half or after it
-  (§11.B), since the check in `make_list` is behind most of them. It reads
+  missing 225 places. That was measured before F11c took the check in
+  `make_list` out of the stages, which was behind most of them, so it is
+  measured again before it lands (§11.B). It reads
   the slots the call's judgment wrote, and follows an operator to the
   function it runs. In `trap_call`, `let handed = applied_args(h) |>
   filter(value_carries(trap_effect(), ??))` takes the place of the read of
@@ -2341,6 +2453,33 @@ landing that closes it (§11.B).
   after the judgment the node calls the operation the operator lowers to,
   which has no body, so `trap_call`'s arm for such a callee must follow
   what is handed on too (§11.1).
+- A `??` anywhere in a function's body hides every place in that body that
+  can trap, and `mentl why` then says something false about it. Measured on
+  2026-12-22 on pin 698, the whole program:
+
+  ```
+  fn power(n: Int) -> Int = {
+    let picked: Int = ??
+    100 / n
+  }
+
+  fn main() = power(3)
+  ```
+
+  `mentl query FILE traps` lists the call of `power` in `main` and not the
+  division, and `mentl why FILE power Trap` answers "the body's row without a site — a
+  guard a callee's precondition hands to its caller". Without the hole's
+  line the first lists the division and the second names the operator `/`.
+  `row_of_subtree` (src/graph.mn) answers `None` for a body that holds a
+  hole, meaning that its row is not known, and `carries` (src/infer.mn)
+  reads `None` as "does not carry" (§11.1).
+- A branch that never returns leaves its function's claim open. With `type
+  Count = Int where 0 <= self`, `fn or_stop(n: Int) -> Count = if n < 0 {
+  trap() } else { n }` is left pending at `Count`, and so it is with
+  `exhausted()`. Such a call has no value, so it gives the claim nothing to
+  hold for. That an op never returns is known to src/infer.mn
+  (`op_never_returns`) and out of src/verify.mn's sight (2026-12-22, pin
+  698; §11.3, an op's face).
 - `mentl teach` proposes locks, preconditions and lifts and little else,
   and lists every function's step in source order with nothing ranked
   (`mentl teach examples/pulse/course/07-bounds.mn`; §11.5).
@@ -2401,6 +2540,13 @@ landing that closes it (§11.B).
     `helper(cell: [Int], x)` whose body is `list_set(cell, 0, 1)` and then
     `if cell[0] == 0 { x } else { x |> ?? }`, and `fn power(n: Int) ->
     Percent = helper([0], 50)`, the hole offers `loose`.
+- The caret offers answers at a slot that a pipe already fills. In `fn
+  main() = 9 |> less(??, 2) |> ??` over `fn less(a: Int, b: Int) -> Int = a
+  - b`, the first `??` is where 9 goes, and `mentl FILE:L:C` there says "3
+  proven survivors — a tie: 0, 1, -1", though each of the three written in
+  is refused, since the pipe then has no slot to fill. `hole_is_open_slot`
+  (src/graph.mn) tells such a slot from a hole, and the proposer does not
+  ask it (2026-12-22, pin 698; §11.B, L5c).
 - Where the verifier cannot decide a claim even with the right answer
   written in, an answer is offered beside the claim it leaves open
   (2026-12-22, pin 697). The routes: a limit on the elements of `ns |>
@@ -2523,8 +2669,9 @@ landing that closes it (§11.B).
 - Absence is proven per effect and per instance, never per install. Two
   installs of one instance are one fact to a negation, and no row reads
   the link from a perform to the install that answers it (§11.1).
-- Every list stage carries `Alloc`, `Trap` and `Diverge`, so a pipeline
-  over a list is refused where the same work as an index walk is accepted:
+- Every list stage that builds a list carries `Alloc`, and every one
+  carries `Diverge`, so a pipeline over a list is refused under `!Alloc`
+  where the same work as an index walk is accepted:
   `fn energy(xs) with !Alloc = xs |> map(square) |> fold(0, plus)`
   (§11.13). Early exit cannot be written: `any`, `all`, `find` and `take`
   visit every element (§11.7).
@@ -2985,6 +3132,13 @@ landing that closes it (§11.B).
   with E_TypeMismatch, `([Int], (Int) -> Int with Pure) vs [a]`, naming
   neither the rule nor the literal (2026-12-21, pin 696; `fanned_list`,
   src/infer.mn; §11.3).
+- `mentl fmt` can change what a program means. In a block whose line `let c
+  = a + b` is followed by `(-1)` on a line of its own, `mentl check` prints
+  nothing, and `mentl fmt` writes `let c = a + b - 1`: it drops the
+  parentheses, and a line that begins with `-` continues the line above. So
+  `mentl accept tests/proposals/scope-binder-tie.mn:7:3 -1` writes a program
+  that does not check (2026-12-22, pin 698; §11.B, L5c, which writes the
+  parentheses).
 - `mentl where` marks an op `->*` when an arm resumes more than once and
   also when an arm resumes once and keeps its continuation as a record:
   a resume with code after it, or an arm that gives its install a value
@@ -3604,6 +3758,8 @@ yourself").
   comment above the function it names. An answer is named by its own text,
   in `mentl accept FILE:L:C ANSWER`, in the page and in the module L5c
   builds, so nothing keeps numbers in step.
+- F11c landed on 2026-12-22 (pin 699 · 25b1787540f3), ahead of L5c: a list stage
+  cannot stop a program, so L5c's own code fits the board.
 - L5c. One module runs any answer (§4㊲). The answers stand in the program
   as one choice, and the program is judged, lowered and assembled once. The
   module has no start: it exports one function for each answer, named by
@@ -3779,57 +3935,13 @@ F11. A list's facts are stated once, where they are formed, so the
      lib/prelude.mn map Trap` answers that `map` never uses `Trap`. With
      `++` and `push` checking their sums as a `Trap` instead, 4,941. The
      link holds 102 explicit calls of `make_list` and 123 of `list_set`.
-   - F11c. A list stage adds to one list, so nothing in it can stop a
-     program, and a join of two lists keeps every value of both. Rewritten
-     on 2026-12-22, and built before L5c, whose code needs the places it
-     takes off the board. The old text raised `make_list`'s count and
-     `list_set`'s index as claims, so that the stages could prove their own
-     calls. A candidate of it on pin 696 left 2,043 of the 2,095 places and
-     21 claims open, because a stage would have to prove how its count
-     relates to the size of its buffer. A stage with no buffer has nothing
-     to prove.
-     - What a person sees. `fn total(xs: [Int]) with !Trap = xs |>
-       map(double) |> filter(positive) |> sum` builds and runs, where pin
-       698 refuses it and names `make_list`'s size check. With `fn made()
-       -> [Float] = [1.0, 2.0] |> map({ x => x + 1.0 })`, `zip(made() ++
-       [3.5], [3.5] ++ made())` answers `[(2.0, 3.5), (3.0, 2.0), (3.5,
-       3.0)]`, where pin 698's second pair is `(3.0,
-       9.9999999999999999e-308)`, and `made() ++ [3.5] |> find({ x => x ==
-       3.5 })` answers `Some(3.5)`, where pin 698 answers `None`.
-     - Files and functions. lib/prelude.mn: `map_collector(f)`,
-       `filter_collector(pred)`, `collector` and a new `enumerating` hold
-       `out`, one list, add with `out ++ [x]` and answer
-       `list_to_flat(out)`; `take(n, xs)` and `drop(n, xs)` are cuts copied
-       flat under guards that prove their bounds; `zip_with` walks both
-       lists by a position tested against both lengths (`zip_onto`);
-       `unique` adds with `++`. lib/strings.mn: `split_walk` adds the same
-       way. lib/lists.mn: `list_concat` joins two lists of different
-       element widths as a list of words, and `copy_element` lays one
-       element of either width in a slot of either width. No file under
-       src/ changes but the board's limits.
-     - Edge cases. `take` and `drop` of a count below 0 or past the end; a
-       join of a String and a list of `Int`, in both orders; a join inside
-       an arena read after it; a pushed value outside 0 to 255, which still
-       stops a run, since `push` keeps its check for a String.
-     - What it leaves alone. `range` keeps `make_list`. `split` still cuts
-       its string with `slice`, `sort` cuts each half, and a hash and a
-       search read bytes by index, so those can still stop a run. A stage
-       whose function performs an operation that some handler keeps the
-       continuation of still answers an empty list (§7, "An unwind can
-       cross a frame").
-     - What it reads. That `++` checks nothing: `mentl why src/main.mn
-       list_concat Trap` answers that it never uses `Trap` (the face, F11b).
-     - What leaves: `take_collector`, `drop_collector`, `zip_with_fill`,
-       and a buffer with a count beside it in seven places.
-     - What it buys, on the compiler's own source with a test compiler:
-       places that can trap 2,095 to 958, open obligations 73 to 71, open
-       call claims 634 to 628. Compiling itself, the test compiler's arenas
-       peak at 288,742 KB where the pin's peak at 296,712 KB. What pays for
-       it is the code that leaves. A `map` over 200,000 elements allocates
-       36 bytes an element where it allocated 14, until M8 writes the list
-       in place (§4㉟, `[...out, x]`).
-     - Its tests: tests/micros/mn-list-join-keeps-every-value.mn,
-       mn-list-join-leaves-arena.mn and mn-list-stages-cannot-trap.mn.
+   - F11c landed on 2026-12-22 (pin 699 · 25b1787540f3). A list stage adds to
+     one list with `++`, which checks nothing, and a join of two lists of
+     different widths is a list of words. Its old text, which made
+     `make_list`'s count and `list_set`'s index claims at an explicit call,
+     is T1c's. A `map` over 200,000 elements allocates 36 bytes an element
+     where it allocated 14, until M8 writes the list in place (§4㉟, `[...out,
+     x]`).
    - F11d. A byte is an `Int` between 0 and 255 (§4㊱): its range is
      proven where a value is stored as a byte, `Byte` meets `Int` as a
      range meets its base, and a store into a list checks nothing a type
@@ -3900,17 +4012,15 @@ F11. A list's facts are stated once, where they are formed, so the
      byte check. 20 leave only when that byte check leaves, and 2 also need
      `zip_with_fill`'s index bounded. So no part of F11 before F11d takes
      K7b's places away one by one, and K7b is paid in the board's total.
-     F11c's `make_list` half takes 52 places off the count: on pin 696 a
-     candidate proved 81 of the 102 calls and passed the micros but for one
-     transcript whose effect order moved. It lands once its 21 open calls
-     are proven, since the open obligations stand at their bound. Of the
-     21, 3 are parameters with no precondition (`list_filled`'s,
-     `scope_latest`'s and `census_memo`'s), 8 are counts formed by
-     arithmetic that can wrap, which need the verifier to read a list's
-     length as at most what one list can hold (`count_most`), 5 are
-     increments of a local, 3 are answers of `sp_cap_for`, and 3 are not
-     yet read. `list_set`'s half left 120 of its 123 calls open on pin 691,
-     past the bound on open call claims.
+     F11c (pin 699) took the check of `make_list` out of the stages, so
+     the 24 are measured again before K7b lands. What a claim at each
+     explicit call of `make_list` would prove was measured on pin 696: 81 of
+     102 calls. Of the other 21, 3 are parameters with no precondition, 8
+     are counts formed by arithmetic that can wrap, which need the verifier
+     to read a list's length as at most what one list can hold
+     (`count_most`), 5 are increments of a local, 3 are answers of
+     `sp_cap_for`, and 3 are not yet read. The same claim on `list_set` left
+     120 of its 123 calls open on pin 691 (T1c).
 
 K7. A value's place is a part of its type, and the walks that guess it
    leave. Three landings: K7a landed on 2026-12-17 (pin 691), and K7b
@@ -4773,10 +4883,9 @@ compiler's own collectors of free variables hit (§7).
    683): `pt_keys_below`, `pt_leaves`, `smap_retain`, `link_held`,
    `put_parents`, `distinct_handles`, `product_filled`, `handed_at`,
    and the path-proof, binder-bound and store-contents
-   helpers the board's comments of 2026-11-27 to 2026-12-05 name. Until
-   T1c only stages that keep no buffer come back (`fold`, `any`, `all`,
-   `count`, `find`, `each`), since `map`, `filter` and `flat_map` still
-   trap at `make_list`'s guard. One box per module group, each receipt
+   helpers the board's comments of 2026-11-27 to 2026-12-05 name. Every
+   stage can come back since F11c (pin 699), since none of them can trap.
+   One box per module group, each receipt
    carrying the module's census on the pin beside the candidate's.
 23. K4a, a test of K4 and no box. A perform is charged with what the answering arm writes. The
     judgment already reads the answering arm's resume values

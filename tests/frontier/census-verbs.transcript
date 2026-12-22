@@ -70,72 +70,68 @@ $ mentl query tests/frontier/mn-census-verbs.mn census declared-row-hof in tests
   → 1 fn(s) with a declared row that call a parameter
     at tests/frontier/mn-census-verbs:42:1-42:31
 $ mentl audit tests/frontier/mn-census-verbs.mn
-  Nothing in this module uses 10 of the effects the program declares.
+  Nothing in this module uses Trap, so it is trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    It also never uses 10 other effect(s) that the program declares.
   inc performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
   fwd performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
   dup uses Alloc
-    never uses Trap, so it is trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
   par uses Alloc
-    never uses Trap, so it is trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
   tee uses Alloc
-    never uses Trap, so it is trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
   lam uses Alloc
-    never uses Trap, so it is trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
   fb uses Mutate
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
   pick uses e
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
   main performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
-  eta_site uses Alloc + Address + Memory + MemoryWrite + Diverge + Trap
+    never uses Alloc, so it is real-time safe (it never allocates memory)
+  eta_site uses Alloc + Address + Memory + MemoryWrite + Diverge
     could name its function values: 1 only wrap a call to a named function, which can be passed by its name
-  rowed_site uses Alloc + Address + Memory + MemoryWrite + Diverge + Trap
+  rowed_site uses Alloc + Address + Memory + MemoryWrite + Diverge
     could name its function values: 1 have effects, and a named function would say what each one does
   walk_site uses Diverge
-    never uses Alloc, Trap, so it is allocation-free (it never allocates memory; that it always finishes is not proven) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is allocation-free (it never allocates memory; that it always finishes is not proven)
     could be a fold, each or iterate stage: it calls itself with an index one higher, which is a loop written as recursion
   wz_site performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
     shapes the census counts here: 1 wildcard-zero arm(s); `mentl query <file> census` lists each
   fm_site performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
     shapes the census counts here: 1 failure-mask site(s); `mentl query <file> census` lists each
   println performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
   report performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
   pir_site performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
     shapes the census counts here: 1 print-in-report site(s); `mentl query <file> census` lists each
   wf_site performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
     shapes the census counts here: 1 wildcard-fabricates arm(s); `mentl query <file> census` lists each
   ur_site performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
     shapes the census counts here: 1 underscore-retain let(s); `mentl query <file> census` lists each
   fi_site performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
     shapes the census counts here: 1 flag-as-int compare(s); `mentl query <file> census` lists each
   pa_site performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
     shapes the census counts here: 1 parallel-arrays site(s); `mentl query <file> census` lists each
   vt_site uses Alloc
-    never uses Trap, so it is trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
     shapes the census counts here: 1 vtable-record literal(s); `mentl query <file> census` lists each
   pp_site performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
     shapes the census counts here: 1 parallel-arrays site(s); `mentl query <file> census` lists each
   push_frame performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
     shapes the census counts here: 1 env-frame site(s); `mentl query <file> census` lists each
   dp_site performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
   rp_site performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
   drh_site uses e
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
 $ mentl query no-such-source-anywhere.mn census anonymous
 ! driver: E_MissingModule error: module source not found: no-such-source-anywhere (searched no-such-source-anywhere.mn, src/no-such-source-anywhere.mn, lib/no-such-source-anywhere.mn, /mentl-home/src/no-such-source-anywhere.mn, /mentl-home/lib/no-such-source-anywhere.mn) at <link>:0:0-0:0
 ! mentl query: no source to project — no-such-source-anywhere never joined the weave

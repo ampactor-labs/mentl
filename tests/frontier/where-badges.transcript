@@ -29,7 +29,7 @@ $ mentl where tests/frontier/mn-where-badges.mn spread
     -> (Int, Int) @ i32 (inferred)
     <| [Seq ×2] at 49:16-49:49
 $ mentl where tests/frontier/mn-where-badges.mn doubled_each
-  → doubled_each(own xs: [Int]) -> [Int] with Alloc + Address + Memory + MemoryWrite + Diverge + Trap  at tests/frontier/mn-where-badges:51
+  → doubled_each(own xs: [Int]) -> [Int] with Alloc + Address + Memory + MemoryWrite + Diverge  at tests/frontier/mn-where-badges:51
     xs : [Int] @ i32 (inferred)
     -> [Int] @ i32 (inferred)
     fanout [Seq, a branch per element] at 51:23-51:43

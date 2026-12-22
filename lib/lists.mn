@@ -357,20 +357,15 @@ fn list_hash(xs) -> Int = {
   list_hash_loop(xs, 0, n, i32_xor(-2128831035, n) * 16777619)
 }
 
-// Push — O(1) snoc
-//
-// push — append val to list, returning a new snoc node (tag=1).
-// Ownership-aware path: if the list is tag=0 AND owned AND has capacity,
-// list_set is preferred by the caller (no node allocation). Otherwise
-// push allocates a 16-byte snoc node.
+// push — `list` with one more element at its end: a new node that holds the
+// element and a link to `list`, which stays as it was. The element is stored
+// at the list's own width, 4 bytes for a word, 8 for a packed Float and 1 for
+// a byte, so a value that is no byte stops the run where the list holds bytes.
 fn push(list, val) = {
-  let old_len = load_i32(list)
-  let sc = load_i32(addr_at(list, 4)) / 16
+  let sc = seq_sc(list)
   let st = decode_stride(sc)
-  // The value slot at +12 is stride-sized: 12+4=16 for a word list
-  // (byte-identical floor), 12+8 for a packed f64, 12+1 for a byte.
   let snoc = alloc(12 + st)
-  store_i32(snoc, list_count(old_len + 1, sc))
+  store_i32(snoc, list_count(load_i32(list) + 1, sc))
   store_i32(addr_at(snoc, 4), pack_tag(1, sc))
   store_addr(addr_at(snoc, 8), list)
   store_strided(addr_at(snoc, 12), 0, st, val)
@@ -397,8 +392,8 @@ fn list_pop(list) = {
   }
 }
 
-// range — produce a flat tag=0 list `[start, start+1, ..., end-1]`.
-// Returns make_list(0) for empty ranges (start >= end).
+// range — the numbers from `start` up to and not including `end`, in order,
+// as one flat list. It is empty where `end` is not past `start`.
 fn range(start, end) = {
   let n = if end > start { end - start } else { 0 }
   let buf = make_list(n)
@@ -412,6 +407,9 @@ fn range_fill(buf, cur, end, idx) =
 //
 // list_concat — join two lists. Returns either input directly if the other
 // is empty (no allocation), otherwise allocates a 16-byte concat node (tag=3).
+// Two lists whose elements are stored at different widths, such as numbers a
+// stage collected as words beside a literal's packed ones, join as a list of
+// words, which holds the elements of both.
 fn list_concat(a, b) = {
   let len_a = load_i32(a)
   let len_b = load_i32(b)
@@ -420,10 +418,11 @@ fn list_concat(a, b) = {
   } else if len_b == 0 {
     a
   } else {
-    let total = list_count(len_a + len_b, seq_sc(a))
+    let sc = if seq_sc(a) == seq_sc(b) { seq_sc(a) } else { 0 }
+    let total = list_count(len_a + len_b, sc)
     let node = alloc(16)
     store_i32(node, total)
-    store_i32(addr_at(node, 4), pack_tag(3, seq_sc(a)))
+    store_i32(addr_at(node, 4), pack_tag(3, sc))
     store_addr(addr_at(node, 8), a)
     store_addr(addr_at(node, 12), b)
     node
@@ -508,10 +507,11 @@ fn flat_raw(list) = match addr_at(list, 4) |> load_i32 |> seq_shape {
 
 // fill_range — node[src .. src + n) into flat[dest ..], each element read
 // once off the node's own structure, every call stepping down a link the
-// node holds, so the walk ends. The stride is uniform through a fill:
-// flat_raw allocates the destination with the tree's own sc, and every
-// sub-node carries its parent's, so a flat node is one mem_copy for word,
-// byte and wide elements alike, and a slice composes its offset.
+// node holds, so the walk ends. The destination has the width of the tree's
+// root, and a node beneath it has that width too or the root is a list of
+// words (`list_concat`). A flat node of the destination's width is one
+// mem_copy, one of another width is copied element by element, and a slice
+// composes its offset.
 //
 // A snoc node is [count][tag=1][left][last]: the last element sits at the
 // count less one, so past the range it is skipped, inside it it is the
@@ -523,13 +523,26 @@ fn fill_range(flat, node, dest, src, n, st) = if n == 0 {
   ()
 } else {
   match addr_at(node, 4) |> load_i32 |> seq_shape {
-    SeqFlat => mem_copy(addr_at(flat, 8 + dest * st), addr_at(node, 8 + src * st), n * st),
+    SeqFlat => {
+      let laid = seq_stride(node)
+      if laid == st {
+        mem_copy(addr_at(flat, 8 + dest * st), addr_at(node, 8 + src * st), n * st)
+      } else {
+        copy_element(
+          addr_at(flat, 8 + (dest + n - 1) * st),
+          st,
+          addr_at(node, 8 + (src + n - 1) * laid),
+          laid
+        )
+        fill_range(flat, node, dest, src, n - 1, st)
+      }
+    },
     SeqSnoc => {
       let left = load_addr(addr_at(node, 8))
       if load_i32(node) - 1 >= src + n {
         fill_range(flat, left, dest, src, n, st)
       } else {
-        copy_element(addr_at(flat, 8 + (dest + n - 1) * st), addr_at(node, 12), st)
+        copy_element(addr_at(flat, 8 + (dest + n - 1) * st), st, addr_at(node, 12), seq_stride(node))
         fill_range(flat, left, dest, src, n - 1, st)
       }
     },
@@ -551,16 +564,23 @@ fn fill_range(flat, node, dest, src, n, st) = if n == 0 {
   }
 }
 
-// One element copied between two slots of the same stride, its bits
-// unchanged: a byte, a word or a wide scalar. Nothing is narrowed on the
-// way, so there is no range to check. `store_strided` checks a range
-// because it takes a word that may be entering a byte slot.
-fn copy_element(dst, src, stride) = if stride == 1 {
+// One element copied into a slot `stride` bytes wide from one `laid` bytes
+// wide: the same width, or a word. A word takes a byte's value, and of a wide
+// scalar the address of a copy, so the new list keeps no link into the old
+// one's slots. Nothing is narrowed on the way, so there is no range to check,
+// where `store_strided` takes a word that may be entering a byte slot.
+fn copy_element(dst, stride, src, laid) = if stride == 1 {
   store_i8(dst, load_i8(src))
-} else if stride == 4 {
-  store_i32(dst, load_i32(src))
-} else {
+} else if stride != 4 {
   scalar_copy(dst, src, stride)
+} else if laid == 4 {
+  store_i32(dst, load_i32(src))
+} else if laid == 1 {
+  store_i32(dst, load_i8(src))
+} else {
+  let held = alloc(laid)
+  scalar_copy(held, src, laid)
+  store_addr(dst, held)
 }
 
 // A position in a list, counted from 0.

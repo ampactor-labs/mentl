@@ -1,23 +1,25 @@
 $ mentl check tests/frontier/mn-own-unconsumed.mn
 ! ownership: T_OwnUnconsumed Warning: 'buf' is declared own but never consumed on this path — an owned resource with no finalization; `mentl tighten` releases the marker to the inferred grade at tests/frontier/mn-own-unconsumed:10:1-10:23
 $ mentl audit tests/frontier/mn-audit-iteration-shape.mn
-  Nothing in this module uses 10 of the effects the program declares.
+  Nothing in this module uses Trap, so it is trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    It also never uses 10 other effect(s) that the program declares.
   walk_costume uses Diverge
-    never uses Alloc, Trap, so it is allocation-free (it never allocates memory; that it always finishes is not proven) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is allocation-free (it never allocates memory; that it always finishes is not proven)
     could be a fold, each or iterate stage: it calls itself with an index one higher, which is a loop written as recursion
-  stage_clean uses Alloc + Address + Memory + MemoryWrite + Diverge + Trap
-  main uses Alloc + Address + Memory + MemoryWrite + Diverge + Trap
+  stage_clean uses Alloc + Address + Memory + MemoryWrite + Diverge
+  main uses Alloc + Address + Memory + MemoryWrite + Diverge
 $ mentl audit tests/frontier/mn-anonymity-tier.mn
-  Nothing in this module uses 11 of the effects the program declares.
+  Nothing in this module uses Trap, so it is trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    It also never uses 11 other effect(s) that the program declares.
   inc performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
-  wraps uses Alloc + Address + Memory + MemoryWrite + Diverge + Trap
+    never uses Alloc, so it is real-time safe (it never allocates memory)
+  wraps uses Alloc + Address + Memory + MemoryWrite + Diverge
     could name its function values: 1 only wrap a call to a named function, which can be passed by its name
-  ticks uses Alloc + Address + Memory + MemoryWrite + Diverge + Trap
+  ticks uses Alloc + Address + Memory + MemoryWrite + Diverge
     could name its function values: 1 have effects, and a named function would say what each one does
-  pure_vocab uses Alloc + Address + Memory + MemoryWrite + Diverge + Trap
+  pure_vocab uses Alloc + Address + Memory + MemoryWrite + Diverge
   main performs no effect (Pure)
-    never uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)
+    never uses Alloc, so it is real-time safe (it never allocates memory)
 $ mentl check tests/frontier/mn-poly-teach.mn
 ! graph: E_OccursCheck error: infinite type: a occurs in [a] at tests/frontier/mn-poly-teach:9:39-9:54
 ! infer: T_PolyRecursionSignature Warning: the infinite type runs through 'bad''s own parameter or return — if 'bad' calls itself at a different type (polymorphic recursion), a FULL signature on 'bad' (every parameter and the return annotated) buys the poly self-call at tests/frontier/mn-poly-teach:9:39-9:54

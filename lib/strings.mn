@@ -241,31 +241,25 @@ fn str_repack_loop(flat, dest, stride, i, n) = if i >= n {
 }
 
 // split — sep-delimited tokens as zero-copy views into s (one
-// str_slice per token; no byte copies). One O(N) walk; buffer-
-// counter substrate per CLAUDE.md (list_extend_to + list_set +
-// slice — no ++ in the loop). A string built by `++` is flattened
-// first, so the walk reads each byte in one step and the tokens are
-// views into the flat copy. Adjacent separators yield empty tokens;
-// empty input yields [""]; empty sep yields [s].
+// str_slice per token; no byte copies), collected in one walk of s. A
+// string built by `++` is flattened first, so the walk reads each byte in
+// one step and the tokens are views into the flat copy. Adjacent separators
+// yield empty tokens; empty input yields [""]; empty sep yields [s].
 //
 // Separator first, datum last — the Stage Law: both arguments are String,
 // so the order is the contract `"a,b,c" |> split(",")` stands on.
 fn split(sep: String, s: String) = {
   let n = byte_len(s)
   let seplen = byte_len(sep)
-  if seplen == 0 { [s] } else { split_walk(list_to_flat(s), sep, n, seplen, 0, 0, make_list(0), 0) }
+  if seplen == 0 { [s] } else { split_walk(list_to_flat(s), sep, n, seplen, 0, 0, []) }
 }
 
-fn split_walk(s, sep, n, seplen, i, start, buf, count) = if i + seplen > n {
-  let grown = list_extend_to(buf, count + 1)
-  list_set(grown, count, str_slice(s, start, n))
-  slice(grown, 0, count + 1)
+fn split_walk(s, sep, n, seplen, i, start, out) = if i + seplen > n {
+  list_to_flat(out ++ [str_slice(s, start, n)])
 } else if sep_at(s, sep, i, seplen, 0) {
-  let grown = list_extend_to(buf, count + 1)
-  list_set(grown, count, str_slice(s, start, i))
-  split_walk(s, sep, n, seplen, i + seplen, i + seplen, grown, count + 1)
+  split_walk(s, sep, n, seplen, i + seplen, i + seplen, out ++ [str_slice(s, start, i)])
 } else {
-  split_walk(s, sep, n, seplen, i + 1, start, buf, count)
+  split_walk(s, sep, n, seplen, i + 1, start, out)
 }
 
 fn sep_at(s, sep, i, seplen, j) = if j >= seplen {

@@ -6,9 +6,9 @@ $ mentl check tests/crown/leak-op-arg-callee-applies.mn
 [exit 1]
 $ mentl check tests/crown/leak-op-arg-fanout-persisted.mn
 ! effects: E_EffectUnhandled error: nothing handles E. main uses E: at tests/crown/leak-op-arg-fanout-persisted:14:13, the install of `persist_to_disk`. Nothing would answer E's operations when the program runs, so the program is not built. Install one around the code that uses it: ~> seven. at tests/crown/leak-op-arg-fanout-persisted:14:1-14:80
-! verify: 1 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/crown/leak-op-arg-fanout-persisted traps` lists each with its claim
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/crown/leak-op-arg-fanout-persisted traps` lists each with its claim
 [exit 1]
 $ mentl check tests/crown/leak-op-arg-fanout-threaded.mn
 ! effects: E_EffectUnhandled error: nothing handles E. main uses E: at tests/crown/leak-op-arg-fanout-threaded:10:13, the install of `sequential_compose`. Nothing would answer E's operations when the program runs, so the program is not built. Install one around the code that uses it: ~> seven. at tests/crown/leak-op-arg-fanout-threaded:10:1-10:51
-! verify: 1 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/crown/leak-op-arg-fanout-threaded traps` lists each with its claim
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/crown/leak-op-arg-fanout-threaded traps` lists each with its claim
 [exit 1]
