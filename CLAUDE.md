@@ -119,10 +119,11 @@ distance from it.
 
 ## What to read
 
-Four documents guide the work. A session reads all four whole when it
-starts, and again before it does anything else when its context has been
-compacted, and keeps them in its context while it works (Morgan,
-2026-12-22).
+Four documents guide the work, and a session keeps all four whole in its
+context while it works (Morgan, 2026-12-22). The three lines at the end of
+this section load the other three with this file, when a session starts and
+again after its context has been compacted. In a tool that does not load
+them, read them whole before anything else.
 
 - `MENTL_MEMORY.md`, the north star for memory. It takes precedence over
   every other document, this one included, and is never edited: the
@@ -148,6 +149,10 @@ command prints on the pin.
 <id, title or word>` prints one part, such as `mentl map §11.1` or `mentl
 map "Resume discipline"`, for finding a passage again. `mentl mcp` serves
 the same reads. Nothing else is required reading.
+
+@MENTL_MEMORY.md
+@PLAN.md
+@docs/SYNTAX.md
 
 ## The main design rule
 
