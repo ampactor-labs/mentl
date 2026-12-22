@@ -1,0 +1,240 @@
+// answers.mn — a program that holds `??` is built once, and runs with any
+// answer the program holds with.
+//
+// `mentl compile FILE:L:C` writes one module for the `??` at an address. It has
+// a start for each answer, named by the answer's own text, and none of its own,
+// so nothing runs until somebody names an answer. The answers are the texts a
+// person names, or every answer the program offers. One answer is written at the
+// hole, as `mentl accept` writes it. For several, the body that holds the hole
+// is written once for each, as the arms of a match on the hole itself, and the
+// host hands the hole the number of the answer to run (`HoleUse`). That program
+// is judged, lowered and emitted once. The changed text is kept in memory, and
+// the author's file stays as it is.
+import cursor
+
+import cursor_transport
+
+import driver
+
+import effects
+
+import format
+
+import fs
+
+import graph
+
+import pipeline
+
+import query
+
+import space
+
+import strings
+
+import types
+
+// A `??` to try answers at. Its file's text is cut once, around the hole: what
+// stands before the body that holds it (`head`), that body up to the hole and
+// after it (`lead` and `tail`), and what follows the body (`foot`). `choice` is
+// where a hole stands that is written after a `match ` at the body's start.
+type OpenHole = {
+  choice: Span,
+  file: String,
+  foot: String,
+  head: String,
+  lead: String,
+  tail: String,
+  target: String,
+}
+
+// What to build at an address: the hole there, and the answers to hold. Where
+// there is nothing to build, stderr says why, and then each error the program
+// has as it stands. It says none of them before that, since an answer can be
+// what mends one.
+fn answers_at(target: String, line, col, named: [String]) = match address_node(driver_link(target), target, line, col) {
+  None => {
+    said(str_concat_all(standing_errors()))
+    None
+  },
+  Some(h) => if authored_hole(h) {
+    match answers_there(h, named) {
+      [] => nothing_built("no answer is offered at {site_address(h)}", standing_errors()),
+      answers => Some((open_hole(target, h), answers |> enumerate |> map(trial_at(h, ??)))),
+    }
+  } else {
+    nothing_built(
+      "no `??` waits for an answer at {target}:{int_to_str(line)}:{int_to_str(col)}",
+      standing_errors()
+    )
+  },
+}
+
+fn standing_errors() = error_lines(diag_banked())
+
+fn error_lines(reports) = reports |> filter(report_is_error) |> map(banked_line)
+
+fn nothing_built(why: String, errors: [String]) = {
+  said("mentl compile: {why}\n{str_concat_all(errors)}")
+  None
+}
+
+fn answers_there(h, named) = match named {
+  [_, ..._] => named,
+  [] => match propose_at(h) {
+    Proposal(p) => match p.verdict {
+      VFill(answer) => [answer.source],
+      VAsk(_, answers) => answers |> map({ a => a.source }),
+      VNone | VNoHole => [],
+    },
+  },
+}
+
+fn trial_at(h, entry) = match entry {
+  (number, answer) => Trial{answer, number, written: line_text(h, answer)},
+}
+
+fn open_hole(target, h) = {
+  let m = module_of(graph_module_of(h))
+  let body = graph_span_of(choice_body(h))
+  match (span_bytes(m.text, body), span_bytes(m.text, graph_span_of(h))) {
+    ((start, end), (at, after)) => OpenHole{
+      choice: choice_place(body),
+      file: m.file,
+      foot: m.text |> drop(end),
+      head: m.text |> take(start),
+      lead: m.text |> take(at) |> drop(start),
+      tail: m.text |> take(end) |> drop(after),
+      target,
+    },
+  }
+}
+
+fn choice_place(body) = match body {
+  Span(line, col, _, _) => Span(line, col + 6, line, col + 8),
+}
+
+// The text of one module that runs each of these answers, or None. A second
+// `??` that a run would read refuses the program whatever stands at the first.
+fn answers_built(open, trials: [Trial]) = match judged_with(open, trials) {
+  AttemptBuilt(built) => {
+    claims_said(trials, built.pending)
+    Some(built.module)
+  },
+  AttemptOpen(errors) => nothing_built("a run needs an answer for each `??`:", errors),
+  AttemptRefused(errors) => if len(trials) == 1 { refused_with(trials, errors) } else { standing_built(open, trials) },
+}
+
+// The claims the build leaves open. One answer's program is the author's own
+// with the answer written in, so each claim is said at its line, as `mentl
+// check` says it. A line of a program that holds a choice is nobody's, so one
+// sentence says how to see them.
+fn claims_said(trials: [Trial], pending: [String]) = match pending {
+  [] => (),
+  [_, ..._] => if len(trials) == 1 {
+    said(str_concat_all(pending))
+  } else {
+    said("mentl compile: with these answers in it the program holds a claim that is not proven; name one answer to see which\n")
+  },
+}
+
+// The answers that stand, built, once the program is refused with all of them in
+// it. Each is judged alone, and the ones it is refused with are left out.
+fn standing_built(open, trials: [Trial]) = {
+  let (standing, refused) = trials |> map({ trial => (trial, errors_alone(open, trial)) }) |> partition({ (_, errors) => len(errors) == 0 })
+  refusals_said(refused)
+  if len(refused) == 0 {
+    nothing_built(
+      "each of these answers builds alone, and they do not build in one module, so name the one to build",
+      []
+    )
+  } else if len(standing) == 0 {
+    None
+  } else {
+    answers_built(open, standing |> map(tried))
+  }
+}
+
+fn tried(entry: (Trial, [String])) = match entry {
+  (trial, _) => trial,
+}
+
+fn errors_alone(open, trial: Trial) = match judged_with(open, [trial]) {
+  AttemptBuilt(_) | AttemptOpen(_) => [],
+  AttemptRefused(errors) => errors,
+}
+
+// Each refusal is said once, with every answer it refuses.
+fn refusals_said(refused: [(Trial, [String])]) = match refused {
+  [] => (),
+  [(_, errors), ..._] => {
+    let words = str_concat_all(errors)
+    let (same, others) = refused |> partition({ (_, also) => str_concat_all(also) == words })
+    refused_with(same |> map(tried), errors)
+    refusals_said(others)
+  },
+}
+
+fn refused_with(trials: [Trial], errors: [String]) = {
+  let answers = trials |> map({ trial => "`{trial.answer}`" }) |> join(", ", ??)
+  nothing_built("the program is refused with {answers} at the `??`:", errors)
+}
+
+// A program with answers in it, gated as any build is: its module's text with
+// the claims it leaves open, or the errors that refuse it. `AttemptOpen` holds
+// the errors where each is another `??` that is still open.
+type Attempt
+  = AttemptBuilt({module: String, pending: [String]})
+  | AttemptOpen([String])
+  | AttemptRefused([String])
+
+// The program judged and gated with these answers in it. No saved analysis is
+// read or written.
+fn judged_with(open, trials: [Trial]) = {
+  file_changed(open.file, text_with(open, trials))
+  let judged = gated_quietly(open.target, answers_module())
+  match judged.left {
+    ArtifactWritten(_) => AttemptBuilt({module: fs_read_file(answers_module()), pending: judged.pending}),
+    ArtifactRefused => if judged.reports |> any(refuses_answers) {
+      AttemptRefused(error_lines(judged.reports))
+    } else {
+      AttemptOpen(error_lines(judged.reports))
+    },
+  }
+} ~> files_kept ~> memory_files ~> holes(HoleHanded({at: handed_place(open, trials), file: open.file, trials})) ~> fail_exit
+
+fn refuses_answers(entry) = report_is_error(entry) && banked_class(entry) != "E_UnresolvedHole"
+
+// Where the module's text is kept in memory until it is written out.
+fn answers_module() = ".build/answers.wat"
+
+// The file with these answers in it. One stands where the hole stood. For
+// several, a match on the hole the host hands in stands over the body, and each
+// of its arms is that body, letter for letter, with one answer at the hole.
+fn text_with(open, trials: [Trial]) = "{open.head}{answered_body(open, trials)}{open.foot}"
+
+fn answered_body(open, trials: [Trial]) = match trials {
+  [] => "{open.lead}??{open.tail}",
+  [only] => body_with(open, only),
+  [first, ...more] => "match ?? \{\n{more |> map(numbered_arm(open, ??)) |> str_concat_all}_ => {body_with(open, first)},\n\}",
+}
+
+fn numbered_arm(open, trial: Trial) = "{int_to_str(trial.number)} => {body_with(open, trial)},\n"
+
+fn body_with(open, trial: Trial) = "{open.lead}{trial.written}{open.tail}"
+
+// One answer needs no choice, so no hole is handed in.
+fn handed_place(open, trials: [Trial]) = if len(trials) == 1 { None } else { Some(open.choice) }
+
+// The body the choice stands over: that of the innermost function, function
+// literal, handler arm or module value that holds the hole. Each answer is then
+// judged with its whole body around it, as it would be written there.
+fn choice_body(h) = match graph_parent_of(h) {
+  None => h,
+  Some(p) => match graph_node_body(p) {
+    NExpr(LambdaExpr(_, _)) => h,
+    NExpr(_) => choice_body(p),
+    NStmt(LetStmt(_, _, _)) | NStmt(ExprStmt(_)) => if at_module_level(p) { h } else { choice_body(p) },
+    NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => h,
+  },
+}

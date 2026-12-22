@@ -80,6 +80,7 @@ $ mentl tests/proposals/two-holes-answer-each-other.mn:9:26
     · refused sum — with it here, `0 < self` at tests/proposals/two-holes-answer-each-other:9:15 is not proven
     · refused product — with it here, `0 < self` at tests/proposals/two-holes-answer-each-other:9:15 is not proven
     · refused sum_by — Option(Int) vs Int — list element: call to 'sum_by' → inferred from unification
+    · refused index_from — with it here, `0 < self` at tests/proposals/two-holes-answer-each-other:9:26 is not proven while the hole at tests/proposals/two-holes-answer-each-other:11:22 is open
     · refused index_of — with it here, `0 < self` at tests/proposals/two-holes-answer-each-other:9:15 is not proven
     · refused parse_int — with it here, `0 < self` at tests/proposals/two-holes-answer-each-other:9:15 is not proven
     · 50 call(s) left out, the first of them a call of count: the search takes the three nearest candidates for each argument

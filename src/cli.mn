@@ -33,6 +33,9 @@ type EntryVerb
   | VFmt(FmtMode, [String])
   // target REQUIRED — carried non-optionally
   | VCompile(String)
+  // the compile at an address: `mentl compile <path>:<line>:<col>` builds one
+  // module that runs each answer offered at the `??` there
+  | VAnswers(String, Int, Int, [String])
   // the WAT file to assemble; absent means stdin
   | VAsm(Option(String))
   // a persisted image path — the file IS the argument
@@ -97,12 +100,22 @@ type EntryHandlerInvocation = Invocation(EntryVerb) | ParseError(String)
 // runner arm in dispatch_invocation.
 type VerbSpec = VerbSpec(String, String, ([String]) -> EntryHandlerInvocation, String)
 
-// The target-REQUIRED verbs (compile / audit): the first word resolved to a
-// module, or a ParseError that names the verb and shows its usage. `mk`
-// builds the variant from the resolved module.
+// A verb that needs a target (audit): the first word resolved to a module, or
+// a ParseError that names the verb and shows its usage. `mk` builds the
+// variant from the resolved module.
 fn req_target(words, mk, msg) = match words {
   [target, ..._] => Invocation(mk(path_to_module(target))),
   [] => ParseError(msg),
+}
+
+// The compile verb takes a path, or the address of a `??` and the answers to
+// try there, each a word of its own.
+fn compile_verb_args(words) = match words {
+  [at, ...answers] => match parse_address(at) {
+    Some((target, line, col)) => Invocation(VAnswers(path_to_module(target), line, col, answers)),
+    None => Invocation(VCompile(path_to_module(at))),
+  },
+  [] => ParseError("compile needs a target: mentl compile <path>, or mentl compile <path>:<line>:<col> [<answer>…] at a `??`"),
 }
 
 // The target-OPTIONAL verbs (check / edit / teach / doc / tighten /
@@ -206,9 +219,9 @@ fn first_of(words) = match words {
 fn verb_specs() = [
   VerbSpec(
     "run",
-    "<path> [args…]",
+    "<path>[:<line>:<col> [<answer>]] [args…]",
     run_verb_args,
-    "compile, prove, execute — the mentl command runs the module (a hole or refuted claim REFUSES)"
+    "compile a program and run it; a hole or a refuted claim refuses, and at the address of a `??` the program runs once with each answer that fits there, or with the one given"
   ),
   VerbSpec(
     "check",
@@ -218,9 +231,9 @@ fn verb_specs() = [
   ),
   VerbSpec(
     "compile",
-    "<path>",
-    req_target(??, VCompile, "compile needs a target: mentl compile <path>"),
-    "emit WAT to stdout"
+    "<path>[:<line>:<col> [<answer>…]]",
+    compile_verb_args,
+    "emit WAT to stdout — at a `??`, one module that runs each answer offered or named there"
   ),
   VerbSpec("asm", "[file.wat]", asm_verb_args, "assemble WAT to wasm bytes on stdout"),
   VerbSpec(

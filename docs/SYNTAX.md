@@ -351,6 +351,33 @@ hole is refused, an open claim is reported, a suspension runs.
 field, and `xs |> map(Box(??))` is the function that makes one. Where neither
 reading is decided the program is refused with that one question.
 
+**The answers to a hole can be run.** `mentl run FILE:L:C` runs a program that
+holds a `??` once for each answer that fits there, and prints each run under
+its answer. The last line of tests/proposals/run-a-stage.mn is `fn main() = 5
+|> ??`, and two of its functions fit:
+
+```
+$ mentl run tests/proposals/run-a-stage.mn:8:18
+?? = double
+exit 10
+?? = inc
+exit 6
+```
+
+`mentl run FILE:L:C ANSWER` runs it with one answer, hands the program the
+words that follow, and exits as the program does. The answer may be any text
+that can stand at the `??`: `mentl run tests/proposals/run-a-stage.mn:8:18
+'{ x => x * 7 }'` exits 35. No program is built with the hole in it. `mentl
+compile FILE:L:C [ANSWER…]` writes a module that has no start of its own and
+exports one function for each answer, named `?? = ANSWER`. Calling one runs
+the program with that answer. The program is judged once, with the body of the
+innermost function, function literal, handler's arm or module value around the
+`??` standing in it once for each answer. An answer the program is refused with
+is left out, under the compiler's error. A claim that an answer leaves open is
+said, and the program still runs, as any program with an open claim does today
+(`PLAN.md §7`). A run needs an answer for every `??` it would reach, so a second
+one is refused (tests/proposals/run-says.transcript).
+
 ### The Stage Law — signatures serve the pipe
 
 Hole completion leads to a convention for signatures: **a stage-shaped fn (any

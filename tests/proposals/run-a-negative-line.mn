@@ -1,0 +1,9 @@
+// run 6:3: 7 with -1
+// A line that starts with `-` carries on the line above it. So where the `??`
+// has a line of its own, `-1` is written there as `(-1)`.
+fn f(a: Int, b: Int) -> Int = {
+  let c = a + b
+  ??
+}
+
+fn main() = f(1, 2) + 8

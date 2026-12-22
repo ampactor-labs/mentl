@@ -669,16 +669,6 @@ fn comment_refs_check(parse_start, parse_end) = {
   }
 }
 
-// The top-level declaration a node stands inside: its ancestor whose parent
-// is the module, read up the parent edge.
-fn top_declaration_of(h) = match graph_parent_of(h) {
-  Some(p) => match graph_node_body(p) {
-    NModule(_) => Some(h),
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => top_declaration_of(p),
-  },
-  None => None,
-}
-
 fn crc_walk(h, n, dollars) = if h >= n {
   dollars
 } else {
@@ -821,13 +811,11 @@ fn crc_judge_dollars(ref dollars, i, ref lvix) = if i >= len(dollars) {
       if hit {
         ()
       } else {
-        // The report is about the module the COMMENT lives in, not whichever
-        // one this whole-weave walk happened to leave in force. Read it from
-        // the commented node's own handle — the same read every judgment does
-        // at its stmt — or the register scopes lib prose into the user's
-        // stderr (measured: eight W_CommentRefUnresolved lines from `last`,
-        // join_loop and `str_contains` reaching a caret projection on one
-        // eight-line file).
+        // The report is about the module the comment stands in, and this walk
+        // over the whole program may have left another module in force. So
+        // the module is read from the commented node, as every judgment reads
+        // it at its own statement. Without this, a comment in the library is
+        // reported to the person whose program imports it.
         graph_module_enter(graph_module_of(h))
         report(WCommentRefUnresolved(comment_owner(h), raw, graph_comment_span_at(h)))
       }
@@ -915,7 +903,7 @@ fn is_surface_word(ref name) =
 // module's header comment before its first import, is named by its line.
 fn comment_owner(h) = match decl_spelling(h) {
   Some(name) => name,
-  None => match top_declaration_of(h) {
+  None => match enclosing_decl(h) {
     Some(top) => match decl_spelling(top) {
       Some(name) => name,
       None => comment_line(h),
@@ -937,7 +925,7 @@ fn comment_line(h) = match graph_comment_span_at(h) {
 // declaration's does.
 fn cited_binder(h, name: String) = match owner_binder(h, name) {
   Some(b) => Some(b),
-  None => match top_declaration_of(h) {
+  None => match enclosing_decl(h) {
     Some(top) => if top != h { owner_binder(top, name) } else { None },
     None => None,
   },
@@ -993,7 +981,7 @@ fn binds_name(c, name: String) = match graph_node_body(c) {
 
 // A field of a constructor's record payload: a name a comment may cite that
 // no node declares.
-fn cites_field(h, name: String) = owner_fields(h, name) || match top_declaration_of(h) {
+fn cites_field(h, name: String) = owner_fields(h, name) || match enclosing_decl(h) {
   Some(top) => top != h && owner_fields(top, name),
   None => false,
 }
@@ -4539,20 +4527,30 @@ fn entry_at(eff, h, seen) = match graph_node_body(h) {
   NExpr(CallExpr(f, args)) => enters(eff, h, callee_entry(eff, f, args, seen)),
   NExpr(PipeExpr(PForward, l, stage)) => enters(eff, h, stage_entry(eff, stage, [l], seen)),
   NExpr(PipeExpr(PTee, _, hnd)) => enters(eff, h, install_entry(eff, hnd, seen)),
-  NExpr(VarRef(name)) => if names_diverge(eff) {
-    Some(EffectEnters(
-      eff_name_str(eff),
+  // A name that is a share's branch is called where it stands, and any other
+  // names a function or a value.
+  NExpr(VarRef(name)) => match graph_product_at(h) {
+    ProductOf(slots, _, CallApplied) | ProductOf(slots, _, CallAppliedFresh) => enters(eff, h, callee_entry(eff, h, slots, seen)),
+    ProductOf(_, _, CallSuspended) | NoProduct => charged_here(
+      eff,
       h,
-      Inferred("`{name}` handed on as a value inside its own cycle of calls, where a call of it may never return")
-    ))
-  } else {
-    Some(EffectEnters(eff_name_str(eff), h, Inferred(charge_word_at(h, NExpr(VarRef(name))))))
+      if names_diverge(eff) {
+        "`{name}` handed on as a value inside its own cycle of calls, where a call of it may never return"
+      } else {
+        charge_word_at(h, NExpr(VarRef(name)))
+      }
+    ),
   },
   body @ (
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_)
-  ) => Some(EffectEnters(eff_name_str(eff), h, Inferred(charge_word_at(h, body)))),
+  ) => match values_handed(h) |> find(value_carries(eff, ??)) {
+    Some(vh) => enters(eff, h, value_entry(eff, vh, seen)),
+    None => charged_here(eff, h, charge_word_at(h, body)),
+  },
 }
+
+fn charged_here(eff, h, words: String) = Some(EffectEnters(eff_name_str(eff), h, Inferred(words)))
 
 // The hop at a site, over the chain beyond it: none where that chain found
 // no site off the path.
@@ -4676,15 +4674,30 @@ fn recursion_words(name: String, dh, seen) = if self_call_on_path(dh, seen) {
 // Whether the declaration called back is the one whose body the walk is in.
 fn self_call_on_path(dh, seen) = seen |> drop(len(seen) - 1) |> any(handle_is(dh, ??))
 
-fn value_carries(eff, vh) = match graph_node_body(vh) {
-  NExpr(LambdaExpr(_, body)) => carries(eff, body),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => match chase_ty(TVar(vh)) {
+fn value_carries(eff, vh) = match lambda_body(vh) {
+  Some(body) => carries(eff, body),
+  None => match chase_ty(TVar(vh)) {
     TFun(_, _, row, _) => row_carries(resolve_row(row), eff),
     TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
     | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
     | TAlias(_, _) | TValue(_) => false,
   },
+}
+
+// The values a node runs itself or hands on: the slots that a call or a stage
+// fills, with the stage where it is a function literal, the branches of a `<|`,
+// the parts of a `><`, the second of them a function where the first is a list,
+// and the step of a `<~`.
+fn values_handed(h) = match graph_node_body(h) {
+  NExpr(FanoutExpr(parts)) => parts,
+  NExpr(PipeExpr(PFanout(_), _, stages)) => share_stages(stages),
+  NExpr(PipeExpr(PFeedback, step, _)) => [step],
+  NExpr(PipeExpr(PForward, _, stage)) => match lambda_body(stage) {
+    Some(_) => [stage] ++ applied_args(h),
+    None => applied_args(h),
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => applied_args(h),
 }
 
 // A value handed in is entered where it runs: a literal's body, a named
@@ -5510,8 +5523,19 @@ fn infer_expr(ref handle) = {
     // than fabricate a type — the no-silent-fallback law over a load-bearing
     // node-kind.
     NExpr(LabeledArg(label, _)) => report(EUnknownArgLabel("labeled argument `{label} = …` is only valid in a call's argument list", span)),
-    // Hazel marked hole — inference leaves NFree
-    NHole(_) => (),
+    // A hole's type is left free for its place to fix. The hole the host hands
+    // in is a parameter of the program that states nothing, and its node says
+    // so.
+    NHole(_) => if host_hands(handle, span) {
+      graph_binder_note(
+        handle,
+        ParamFact({
+          guard: graph_fresh_row(Inferred("what the hole the host hands in guards")),
+          owes: guards_nothing(),
+          pre: Unrefined,
+        })
+      )
+    },
     // statement at expression position — parser
     // should have wrapped in ExprStmt; no-op
     // is the safe fallback
@@ -5536,6 +5560,15 @@ fn infer_expr(ref handle) = {
     // a parameter is judged by the declaration that holds it
     NParam(_) => (),
   }
+}
+
+// Whether this hole is the one the build hands in, by its file and its place.
+fn host_hands(h, span) = match hole_use() {
+  HolesRefused => false,
+  HoleHanded(use) => match use.at {
+    Some(at) => span_eq(at, span) && use.file == module_of(graph_module_of(h)).file,
+    None => false,
+  },
 }
 
 // Factored out of the `FieldExpr` match arm so the qualified-name

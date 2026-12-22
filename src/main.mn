@@ -47,6 +47,8 @@
 // handler receives narrower capability.
 import pipeline
 
+import answers
+
 import asm
 
 import backends/wasm
@@ -96,7 +98,8 @@ import test
 // ─── Entry — the process's host for one command ───────────────────
 //
 // `main` parses the words, runs the verb, and installs what the process
-// provides, each once: its input (`wasi_stdin`); the files the host opened
+// provides, each once: where a compiled module's text goes, stdout
+// (`wat_stdout`); its input (`wasi_stdin`); the files the host opened
 // (`wasi_filesystem`); a failure no route answers nearer, said on stderr
 // with exit 1 (`fail_said`); stdout's writer (`stdout_console`); and
 // stderr's, a live line where fd 2 is a terminal and the full lines alone
@@ -106,7 +109,7 @@ import test
 // stops naming the path. A transcript's replay runs the same verb under a
 // host of its own (`answer_kept`).
 fn main(argv) =
-  argv |> parse_cli_args |> verb_answer ~> wasi_stdin ~> wasi_filesystem ~> fail_said ~> stdout_console ~> progress_stderr(fd_is_tty(2))
+  argv |> parse_cli_args |> verb_answer ~> wat_stdout ~> wasi_stdin ~> wasi_filesystem ~> fail_said ~> stdout_console ~> progress_stderr(fd_is_tty(2))
 
 // What a command answers, said through the writers, and read from and
 // written to the files, its caller installs: what it prints goes to `print`,
@@ -146,6 +149,7 @@ fn dispatch_invocation(verb) = match verb {
   VTighten(target) => tighten_run(target),
   VFmt(mode, targets) => fmt_run(mode, targets),
   VCompile(target) => compile_run(target),
+  VAnswers(target, line, col, named) => answers_run(target, line, col, named),
   VAsm(source) => asm_run(source),
   VResume(img) => resume_run(img),
   // The bare invocation forks on the ONE substrate fact that
@@ -172,7 +176,7 @@ fn dispatch_invocation(verb) = match verb {
   VNew(name) => new_project(name),
   VWith(hname, target) => with_run(hname, target),
   VWelcome => welcome_run(),
-} ~> judgment_ledgers ~> env_handler(env_root()) ~> no_state_walked ~> graph_handler(root_version()) ~> diagnostics_handler ~> proofs(ProofsTrusted)
+} ~> judgment_ledgers ~> env_handler(env_root()) ~> no_state_walked ~> graph_handler(root_version()) ~> diagnostics_handler ~> proofs(ProofsTrusted) ~> holes(HolesRefused)
 
 // ─── edit_run — the cursor session at the terminal
 //
@@ -1195,10 +1199,33 @@ fn doc_lede_line(line: String) = "    {trim(line)}\n"
 // wires) — its handler body crosses out of the medium into the host
 // process boundary, named Hβ.cli.process-exec-wire.
 fn compile_run(target) = {
-  compile(target) ~> wat_stdout ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
+  compile(target) ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
   // The dispatch exit-code contract: main's value IS the process exit.
   // Refusal paths already exit nonzero through the gate; success is 0.
   0
+}
+
+// `mentl compile FILE:L:C [ANSWER…]`: the module that runs each answer at the
+// `??` there, written out whole, or exit 1 where none was built.
+fn answers_run(target, line, col, named) = match answers_asked(target, line, col, named) |> answered_module {
+  None => 1,
+  Some(module) => {
+    wat_emit(module)
+    0
+  },
+}
+
+// The hole at an address, read from the program as its author wrote it, and the
+// answers to build there. The judgment prints nothing here: `answers_at` says
+// its errors where no answer mends them.
+fn answers_asked(target, line, col, named) =
+  answers_at(target, line, col, named) ~> cursor_default ~> synth_default ~> mentl_default ~> quiet_context
+
+// The text of the module that runs them, judged and emitted in a graph of its
+// own, or None where stderr has said why nothing was built.
+fn answered_module(asked) = match asked {
+  None => None,
+  Some((open, trials)) => answers_built(open, trials),
 }
 
 // `mentl asm [file.wat]` projects the emitter's text to wasm bytes. The file
@@ -1230,7 +1257,7 @@ fn asm_write(wat) = match assemble(wat) {
 // `mentl resume <image>` — the compile projection re-entered from a
 // persisted image (pipeline.mn resume_image); same outer belt as compile.
 fn resume_run(img) = {
-  resume_image(img) ~> wat_stdout ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
+  resume_image(img) ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
   0
 }
 
@@ -1375,9 +1402,9 @@ fn session_answer(line, manifest) = match parse_cli_args(session_argv(line)) {
   Invocation(verb) => match verb {
     VAccept(target, l, c, named) => session_accept(target, l, c, named, manifest),
     VEdit(_) | VDoc(_) | VMap(_) | VServe | VSpace(_) | VTighten(_) | VFmt(_, _) | VCompile(_)
-    | VAsm(_) | VResume(_) | VCompileStdin | VRun(_, _) | VLand | VCheck(_) | VAt(_, _, _)
-    | VRename(_, _, _, _) | VTest(_, _) | VAudit(_) | VQuery(_, _) | VTeach(_) | VRepl | VMarch
-    | VVerify(_) | VMcp(_) | VSession(_) | VNew(_) | VWith(_, _) | VWelcome => (session_read(verb), manifest),
+    | VAnswers(_, _, _, _) | VAsm(_) | VResume(_) | VCompileStdin | VRun(_, _) | VLand | VCheck(_)
+    | VAt(_, _, _) | VRename(_, _, _, _) | VTest(_, _) | VAudit(_) | VQuery(_, _) | VTeach(_) | VRepl
+    | VMarch | VVerify(_) | VMcp(_) | VSession(_) | VNew(_) | VWith(_, _) | VWelcome => (session_read(verb), manifest),
   },
 }
 
@@ -1398,10 +1425,10 @@ fn session_read(verb) = match verb {
     None => teach_project(link_entry_decls()),
   },
   // The cold-only verbs answer MISS, so they take the cold path.
-  VEdit(_) | VDoc(_) | VMap(_) | VServe | VTighten(_) | VFmt(_, _) | VCompile(_) | VAsm(_)
-  | VResume(_) | VCompileStdin | VRun(_, _) | VLand | VCheck(_) | VAccept(_, _, _, _)
-  | VRename(_, _, _, _) | VTest(_, _) | VRepl | VMarch | VVerify(_) | VMcp(_) | VSession(_) | VNew(_)
-  | VWith(_, _) | VWelcome => session_miss(),
+  VEdit(_) | VDoc(_) | VMap(_) | VServe | VTighten(_) | VFmt(_, _) | VCompile(_)
+  | VAnswers(_, _, _, _) | VAsm(_) | VResume(_) | VCompileStdin | VRun(_, _) | VLand | VCheck(_)
+  | VAccept(_, _, _, _) | VRename(_, _, _, _) | VTest(_, _) | VRepl | VMarch | VVerify(_) | VMcp(_)
+  | VSession(_) | VNew(_) | VWith(_, _) | VWelcome => session_miss(),
 }
 
 // An accept in a session writes the file as the command's accept does
@@ -1549,6 +1576,8 @@ fn test_check_run(entry_module) =
 // fixture the medium reads itself. `// declared L:C at L2:C2` is the
 // reference edge's: the name at L:C reads the declaration that stands at
 // L2:C2, a column no command prints yet.
+// `// run L:C: N with ANSWER` says the program run with that answer at the
+// `??` at L:C exits N.
 // `// memory: P M` is the planned module's memory: the pages it begins with
 // and the pages it may grow to, read off the start the plan settled.
 // `// transcript` says the fixture's contract is what the commands in the
@@ -1561,6 +1590,9 @@ type Expect
   // the same two, over a build that keeps every check the judgment proved
   // away (`proofs`)
   | ExpectWitness(Int, String)
+  // a hole's line and column, the exit, and the answer the run is given, over
+  // the one module that holds every answer offered there
+  | ExpectAnswer(Int, Int, Int, String)
   | ExpectMemory(Int, Int)
   | ExpectRefuse(String)
   | ExpectCheckRefuse(String)
@@ -1587,9 +1619,9 @@ type TeachWant = WantAdd(String) | WantAskOf(String) | WantNeed | WantLift(Strin
 type ProposeWant = WantFill(String) | WantAsk(String) | WantNone
 
 // The micro's own expectation: first line `// expect: N`,
-// `// expect: refuse E_Class`, `// check: refuse E_Class`, `// check:
-// clean`, `// check: accepted`, `// check: pending L:C`, or
-// `// propose L:C: fill <text>` | `// propose L:C: ask <arm>` |
+// `// expect: refuse E_Class`, `// run L:C: N with ANSWER`, `// check: refuse
+// E_Class`, `// check: clean`, `// check: accepted`, `// check: pending L:C`,
+// or `// propose L:C: fill <text>` | `// propose L:C: ask <arm>` |
 // `// propose L:C: none`. `// check: clean` says the judgment reports
 // nothing and leaves no claim of the program's own open. `// check:
 // accepted` says the judgment reports no error, so the program builds; a
@@ -1598,51 +1630,60 @@ type ProposeWant = WantFill(String) | WantAsk(String) | WantNone
 // error and leaves open a claim of the program's own whose site starts at
 // line L, column C of the fixture. None = not a battery member, said loudly
 // by the battery.
-fn battery_expect(src) = {
-  let prefix = "// expect: "
-  if byte_len(src) >= 17 && str_eq(str_slice(src, 0, 17), "// check: refuse ") {
-    Some(ExpectCheckRefuse(battery_expect_word(src, 17, 17)))
-  } else if byte_len(src) >= 15 && str_eq(str_slice(src, 0, 15), "// check: clean") {
-    Some(ExpectCheckClean)
-  } else if byte_len(src) >= 18 && str_eq(str_slice(src, 0, 18), "// check: accepted") {
-    Some(ExpectCheckAccepted)
-  } else if byte_len(src) >= 18 && str_eq(str_slice(src, 0, 18), "// check: pending ") {
-    Some(ExpectCheckPending(
-      battery_expect_digits(src, 18, 0),
-      battery_expect_digits(src, battery_skip_digits(src, 18) + 1, 0)
-    ))
-  } else if byte_len(src) >= 11 && str_eq(str_slice(src, 0, 11), "// propose ") {
-    battery_propose_expect(src)
-  } else if byte_len(src) >= 9 && str_eq(str_slice(src, 0, 9), "// teach ") {
-    battery_teach_expect(src)
-  } else if byte_len(src) >= 12 && str_eq(str_slice(src, 0, 12), "// declared ") {
-    battery_declared_expect(src)
-  } else if byte_len(src) >= 13 && str_eq(str_slice(src, 0, 13), "// transcript") {
-    Some(ExpectTranscript)
-  } else if byte_len(src) >= 11 && str_eq(str_slice(src, 0, 11), "// memory: ") {
-    Some(ExpectMemory(
-      battery_expect_digits(src, 11, 0),
-      battery_expect_digits(src, battery_skip_digits(src, 11) + 1, 0)
-    ))
-  } else if byte_len(src) >= 12 && str_slice(src, 0, 12) == "// witness: " {
-    Some(ExpectWitness(
-      battery_expect_digits(src, 12, 0),
-      battery_expect_said(src, 12 + byte_len(battery_expect_word(src, 12, 12)))
-    ))
-  } else if byte_len(src) < 12 {
-    None
-  } else if !str_eq(str_slice(src, 0, 11), prefix) {
-    None
-  } else {
-    if byte_len(src) >= 18 && str_eq(str_slice(src, 11, 18), "refuse ") {
-      Some(ExpectRefuse(battery_expect_word(src, 18, 18)))
-    } else {
-      Some(ExpectRun(
-        battery_expect_digits(src, 11, 0),
-        battery_expect_said(src, 11 + byte_len(battery_expect_word(src, 11, 11)))
-      ))
-    }
-  }
+fn battery_expect(src) = if starts_with(src, "// check: refuse ") {
+  Some(ExpectCheckRefuse(battery_expect_word(src, 17, 17)))
+} else if starts_with(src, "// check: clean") {
+  Some(ExpectCheckClean)
+} else if starts_with(src, "// check: accepted") {
+  Some(ExpectCheckAccepted)
+} else if starts_with(src, "// check: pending ") {
+  Some(ExpectCheckPending(
+    battery_expect_digits(src, 18, 0),
+    battery_expect_digits(src, battery_skip_digits(src, 18) + 1, 0)
+  ))
+} else if starts_with(src, "// propose ") {
+  battery_propose_expect(src)
+} else if starts_with(src, "// teach ") {
+  battery_teach_expect(src)
+} else if starts_with(src, "// declared ") {
+  battery_declared_expect(src)
+} else if starts_with(src, "// run ") {
+  battery_answer_expect(src)
+} else if starts_with(src, "// transcript") {
+  Some(ExpectTranscript)
+} else if starts_with(src, "// memory: ") {
+  Some(ExpectMemory(
+    battery_expect_digits(src, 11, 0),
+    battery_expect_digits(src, battery_skip_digits(src, 11) + 1, 0)
+  ))
+} else if starts_with(src, "// witness: ") {
+  Some(ExpectWitness(
+    battery_expect_digits(src, 12, 0),
+    battery_expect_said(src, 12 + byte_len(battery_expect_word(src, 12, 12)))
+  ))
+} else if starts_with(src, "// expect: refuse ") {
+  Some(ExpectRefuse(battery_expect_word(src, 18, 18)))
+} else if starts_with(src, "// expect: ") {
+  Some(ExpectRun(
+    battery_expect_digits(src, 11, 0),
+    battery_expect_said(src, 11 + byte_len(battery_expect_word(src, 11, 11)))
+  ))
+} else {
+  None
+}
+
+// `// run L:C: N with ANSWER`: the address, the exit, and the answer, which
+// takes the rest of the line.
+fn battery_answer_expect(src) = {
+  let col_start = battery_skip_digits(src, 7) + 1
+  let want_start = battery_skip_digits(src, col_start) + 2
+  let answer_start = battery_skip_digits(src, want_start) + 6
+  Some(ExpectAnswer(
+    battery_expect_digits(src, 7, 0),
+    battery_expect_digits(src, col_start, 0),
+    battery_expect_digits(src, want_start, 0),
+    battery_line_rest(src, answer_start, answer_start)
+  ))
 }
 
 // The class name: bytes from `start` to the first whitespace/newline.
@@ -2002,6 +2043,32 @@ fn battery_run_verdict(stem, wat: String, want, said, compiled) = match compiled
   },
 }
 
+// A fixture run with an answer at its `??`. The host calls the start its
+// module has for that answer, whose name takes the rest of the RUN line.
+fn battery_answer_step(stem: String, module: String, wat: String, line, col, want, answer: String) = match answers_holding(module, line, col, answer) |> answered_module {
+  None => {
+    print("FAILC {stem}\n")
+    1
+  },
+  Some(text) => {
+    fs_write_file(wat, text)
+    print("RUN {stem} {wat} {int_to_str(want)} 0 ?? = {answer}\n")
+    0
+  },
+}
+
+// Every answer offered at a hole, as `mentl compile FILE:L:C` builds them, where
+// this one is among them, and this one alone where it is not.
+fn answers_holding(module, line, col, answer: String) = {
+  let offered = answers_asked(module, line, col, [])
+  if offered |> holds_answer(answer) { offered } else { answers_asked(module, line, col, [answer]) }
+}
+
+fn holds_answer(answer: String, asked) = match asked {
+  None => false,
+  Some((_, trials)) => trials |> any({ trial => trial.answer == answer }),
+}
+
 fn battery_step(path: String) = {
   let stem = path_stem(path)
   let src = fs_read_file(path)
@@ -2024,6 +2091,7 @@ fn battery_step(path: String) = {
       // The same contract over a build that keeps every check the judgment
       // proved away, so a wrong proof stops the run where its claim fails.
       ExpectWitness(want, said) => (battery_compile(module, wat) ~> proofs(ProofsWitnessed)) |> battery_run_verdict(stem, wat, want, said),
+      ExpectAnswer(line, col, want, answer) => battery_answer_step(stem, module, wat, line, col, want, answer),
       // The plan's verdict alone: the pages the written module's memory
       // begins with and may grow to, as the plan settled them.
       ExpectMemory(pages, max) => match battery_compile(module, wat) {
@@ -2166,7 +2234,8 @@ fn heard_span(scope, claim: ClaimAt) =
 // line of input it read follows `< `, each where the command printed, said
 // or read it; an empty line is empty on stdout, `!` on stderr and `<` on
 // input, and a last line that ended without a newline is followed by `[no
-// newline]`. A file that changed between two of the command's reads is a
+// newline]`. A module it writes to stdout is the one line `[module]`. A file
+// that changed between two of the command's reads is a
 // line `[changed PATH]` where the command's read met the change, followed by
 // the file's new text, each line after `> `. Then the input it never read
 // follows a line `[unread]`, each change and each line as the transcript
@@ -2187,11 +2256,11 @@ type TranscriptCommand = TranscriptCommand(String, [String])
 // A command run with its text kept, or why a transcript cannot run it.
 type Replay = Answered([String]) | Unreplayable(String)
 
-// The streams of what a replayed verb meets: what it prints on stdout, what
-// it says on stderr, what it reads from its input, and the files that change
-// between two of its reads, each a `[changed PATH]` block as the transcript
-// shows it.
-type Stream = Printed | SaidBeside | Taken | Laid
+// The streams of what a replayed verb meets: what it prints on stdout, a
+// module it writes there, what it says on stderr, what it reads from its
+// input, and the files that change between two of its reads, each a `[changed
+// PATH]` block as the transcript shows it.
+type Stream = Printed | Emitted | SaidBeside | Taken | Laid
 
 // What a verb printed, said or read while a transcript ran it, in order.
 type SaidPiece = SaidPiece(Stream, String)
@@ -2211,6 +2280,7 @@ effect TranscriptBank {
 // transcript's memory, then answers from that line.
 handler transcript_bank(given: String) with pieces = [], left = "", ahead = given {
   print(text) => resume() with pieces = push(pieces, SaidPiece(Printed, text)),
+  wat_emit(_) => resume() with pieces = push(pieces, SaidPiece(Emitted, "[module]\n")),
   said(text) => resume() with pieces = push(pieces, SaidPiece(SaidBeside, text)),
   linked(_) => resume(),
   parsing(_) => resume(),
@@ -2424,6 +2494,7 @@ fn verb_refusal(verb) = match verb {
   VRepl => None,
   VMcp(_) => None,
   VSession(_) => None,
+  VAnswers(_, _, _, _) => None,
   VCompile(_) => Some("compile's answer is a module, not text"),
   VAsm(_) => Some("asm's answer is a module's bytes, not text"),
   VResume(_) => Some("resume's answer is a module, not text"),
@@ -2480,13 +2551,13 @@ fn run_lines(run) = match run {
   SaidPiece(stream, text) => (text |> ended_lines |> map(stream_line(stream, ??))) ++ unended_mark(text),
 }
 
-// A line as the transcript shows it on its stream; a block's lines are kept
-// as the transcript gave them.
+// A line as the transcript shows it on its stream; a module's line and a
+// block's lines stand as they are.
 fn stream_line(stream, line: String) = match stream {
   Printed => printed_line(line),
   SaidBeside => beside_line(line),
   Taken => taken_line(line),
-  Laid => line,
+  Emitted | Laid => line,
 }
 
 // A run's lines, each with its newline taken off.

@@ -1075,8 +1075,7 @@ fn jv_letter(j) = match jv_act(j) {
   ALost(_, _) => "l",
 }
 
-fn key_carries(key: String) =
-  str_contains(key, "a") || str_contains(key, "l") || str_contains(key, "f")
+fn key_carries(key: String) = contains(key, "a") || contains(key, "l") || contains(key, "f")
 
 // The number of active Float parameters a key spells — the adjoint twin's
 // registers.
@@ -3263,7 +3262,7 @@ fn twin_rec_refs(names, tw) = match tw.rec {
 fn twin_refs_in_stmt(names, e) = fold(names, twin_ref_add, flat_map(subtree, [e]))
 
 fn twin_ref_add(names, e) = match e {
-  LDirectCall(_, _, Synthesized(name), _, _) => if (str_contains(name, "$vjp") || str_contains(name, "$jvp")) && !any(field_name_eq(name, ??), names) {
+  LDirectCall(_, _, Synthesized(name), _, _) => if (contains(name, "$vjp") || contains(name, "$jvp")) && !any(field_name_eq(name, ??), names) {
     push(names, name)
   } else {
     names

@@ -1,0 +1,29 @@
+$ mentl session tests/proposals/run-a-negative-line.mn
+! mentl session: graph resident on stdin — each line is a verb's argv, tab-joined; the answer is written before the next line is read
+< accept	tests/proposals/run-a-negative-line.mn:6:3	-1
+! session: tree moved — re-judged 2 declaration(s) in 1 module(s); the graph is current
+  Query: { : Int
+  Effects: Pure
+  Why: block result, at tests/proposals/run-a-negative-line:4
+       its type: int literal, at tests/proposals/run-a-negative-line:6
+! session: the answer cost 79392 bytes of image
+< tests/proposals/run-a-negative-line.mn:6:4
+  Query: -1 : Int
+  Effects: Pure
+  Why: accepted `-1` — proposed: inferred from the type's integer inhabitants, at tests/proposals/run-a-negative-line:6
+       the operator Neg
+       negate
+       operand
+       its type: int literal, at tests/proposals/run-a-negative-line:6
+! session: the answer cost 2400 bytes of image
+[wrote tests/proposals/run-a-negative-line.mn]
+> // run 6:3: 7 with -1
+> // A line that starts with `-` carries on the line above it. So where the `??`
+> // has a line of its own, `-1` is written there as `(-1)`.
+> fn f(a: Int, b: Int) -> Int = {
+>   let c = a + b
+>   (-1)
+> }
+>
+> fn main() = f(1, 2) + 8
+$ mentl check tests/proposals/run-a-negative-line.mn

@@ -270,7 +270,9 @@ wt_battery "$PWD/.build/probe/m2.wasm" tests/micros   # compiled, run and judged
   refuse it (`// check: refuse E_EffectMismatch`), and its sound twin's says
   it must be accepted (`// check: accepted`). `tests/proposals`, `tests/teach` and
   `tests/frontier` state their contract on the first line, where
-  `// propose L:C:` and `// teach N:` refer to lines of the fixture itself.
+  `// propose L:C:` and `// teach N:` refer to lines of the fixture itself, and
+  `// run L:C: N with ANSWER` says that the program exits N when it runs with
+  ANSWER at its `??`.
 - What a command prints is a transcript's contract: `<name>.transcript`
   beside a battery's fixtures holds each command as typed at the
   repository's root and what it printed, `mentl test` replays it, and
@@ -293,7 +295,9 @@ wt_battery "$PWD/.build/probe/m2.wasm" tests/micros   # compiled, run and judged
   what the medium keeps for itself: a transcript keeps what its commands
   write there without showing it, and never reads one from the
   repository's directory, so it answers the same on every machine.
-  A verb that emits a module is refused, and so is `serve`, whose frames go
+  `mentl compile FILE:L:C`, which builds the answers to a `??`, runs in a
+  transcript and shows its module as the one line `[module]`. Every other
+  verb that emits a module is refused, and so is `serve`, whose frames go
   to stdout past the transcript's writers. A program's run is its battery's
   contract, by its first line; a run whose contract is what it prints, a
   program a verb writes, and an LSP exchange are still checked by a leg of

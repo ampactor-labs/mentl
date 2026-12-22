@@ -1,0 +1,32 @@
+// expect: 16
+// A line that starts with `-` carries on the line above it, so a statement that
+// opens with a minus keeps its parentheses. Pin 699's `mentl fmt` took them
+// off, and `let c = a + b` with `(-1)` below it became `let c = a + b - 1`.
+fn alone(a: Int, b: Int) -> Int = {
+  let c = a + b
+  (-1)
+}
+
+fn first_operand(a: Int, b: Int) -> Int = {
+  let c = a + b
+  (-a) + b
+}
+
+fn grouped(a: Int, b: Int) -> Int = {
+  let c = a + b
+  (-a + b) * 2
+}
+
+fn below_a_comment(x: Int) -> Int = {
+  let c = x
+  // Twice the negative.
+  (-x) * 2
+}
+
+fn on_a_line_with_more(x: Int) -> Int = {
+  let c = -x
+  c
+}
+
+fn main() =
+  alone(1, 2) + first_operand(1, 2) + grouped(1, 2) + below_a_comment(3) + on_a_line_with_more(-20)

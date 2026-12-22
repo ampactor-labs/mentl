@@ -224,36 +224,35 @@ fail_exit ~> compile_context
 // battery_compile (batch: count and continue), and the mcp judge (serve:
 // verdict as data, the server outlives every refusal). The reports land
 // before the error count is read — the teaching precedes the tally it feeds.
-fn gate_reads(lowered) = {
+fn gate_reads() = {
   report_verify_debt(owed_claims())
-  let holes = graph_holes_at()
-  // The count binds BEFORE the hole report, so a hole is never counted
-  // twice: report_holes raises E_UnresolvedHole, an error, and len(holes)
-  // is the hole half of the verdict.
   let refused = diag_errors()
-  let nholes = len(holes)
-  let verdict = (nholes, refused)
-  if nholes > 0 { report_holes(holes, 0) }
-  verdict
+  graph_holes_at() |> each(open_hole_reported)
+  refused
 }
 
+// A hole a run would read, unless the host hands it in. The place is the
+// hole's own span: the span of its reason is replaced when its type unifies.
+fn open_hole_reported(h) = if !handed_in(h) { report_at(h, EUnresolvedHole(h, graph_span_of(h))) }
+
 // The gate's verdict: the plan a module is written from, or the module
-// withheld with the holes and the errors that stopped it — the holes apart,
-// since each is its own report and the tally never counts one twice.
-type Emission = Planned(p) | Withheld(Int, Int)
+// withheld with the count of the errors beside its open holes, each of which
+// is a report of its own.
+type Emission = Planned(p) | Withheld(Int)
 
 // The gate whole, for every route: the judgment's reads first, and the plan
 // only over a judgment they left clean, since planning a refused program
 // would narrate floors the refusal already explains. The plan's own reports
 // are then the only errors the ledger can have gained.
-fn gated_plan(lowered) = match gate_reads(lowered) {
-  (nholes, refused) => if nholes > 0 || refused > 0 {
-    Withheld(nholes, refused)
+fn gated_plan(lowered) = {
+  let refused = gate_reads()
+  if diag_errors() > 0 {
+    Withheld(refused)
   } else {
     let plan = emit_plan(lowered)
     let settled = diag_errors()
-    if settled > 0 { Withheld(0, settled) } else { Planned(plan) }
-  },
+    if settled > 0 { Withheld(settled) } else { Planned(plan) }
+  }
 }
 
 // What a gated compile left at its artifact's path: the gate withheld the
@@ -267,7 +266,7 @@ type Artifact = ArtifactRefused | ArtifactWritten(m)
 // its text is never held whole, and each segment is written through the
 // Filesystem capability.
 fn gated_write(lowered, path) = match gated_plan(lowered) {
-  Withheld(_, _) => ArtifactRefused,
+  Withheld(_) => ArtifactRefused,
   Planned(plan) => {
     let stream = fs_create(path)
     {
@@ -283,17 +282,25 @@ fn gated_write(lowered, path) = match gated_plan(lowered) {
 // and the gate's law applied, with the artifact streamed to `wat_path` only
 // when every claim is proven. The audience sets what the register narrates:
 // the battery hears every module, the gate the proposal's own layer. The
-// answer is one record of facts, what the compile left, how many errors it
-// reported, the reports the judgment banked, the scope they were heard in
-// and the open obligations that scope hears (the ones the pending summary
-// counts), each rendered here as check prints it, since an obligation names
-// its module by a node only this judgment's graph holds. The lines a verdict prints (`heard_lines`) and the classes a
-// contract compares (`report_classes`) are projections of that record, so a
-// caller renders only what it reads, and the battery and the MCP gate are
-// two readers of one law. Every file the gate reads and writes goes through
-// the Filesystem capability, so a filesystem that keeps files in memory
-// answers all of them.
-fn gated_compile(module: String, wat_path, audience) = {
+// answer is one record of facts: what the compile left, how many errors it
+// reported, the reports the judgment banked, the scope they were heard in, and
+// the program's own open claims, whoever hears them. Each claim is rendered
+// here as `mentl check` prints it, since a claim names its module by a node
+// only this judgment's graph holds. The lines a verdict prints (`heard_lines`)
+// and the classes a contract compares (`report_classes`) are projections of
+// that record, so a caller renders only what it reads, and the battery and the
+// MCP gate are two readers of one law. Every file the gate reads and writes
+// goes through the Filesystem capability, so a filesystem that keeps files in
+// memory answers all of them.
+fn gated_compile(module: String, wat_path, audience) =
+  gated_record(module, wat_path, audience) ~> compile_context
+
+// The same compile for a reader that says everything itself: the reports and
+// the open claims are kept in the record, and none is printed as it is made.
+fn gated_quietly(module: String, wat_path) =
+  gated_record(module, wat_path, Unheard) ~> emit_context ~> quiet_context
+
+fn gated_record(module: String, wat_path, audience) = {
   driver_link_scoped(module, audience)
   // What the root holds is read where the judgment ends, before the
   // lowering reports anything, so a battery counts what `mentl query`
@@ -301,33 +308,28 @@ fn gated_compile(module: String, wat_path, audience) = {
   let root = root_read()
   let left =
     link_program() |> saturate_pass |> lower_program |> reachable_from_main |> gated_write(??, wat_path)
-  let scope = diag_scope_of()
   {
     errors: diag_errors(),
     left,
-    pending: debt_heard(owed_claims(), scope) |> map(debt_text),
+    pending: debt_heard(owed_claims(), own_scope()) |> map(debt_text),
     reports: diag_banked(),
     root,
-    scope,
+    scope: diag_scope_of(),
     traps: trap_lines(),
   }
-} ~> compile_context
+}
+
+// The scope of the program's own modules: the layer its link was entered for.
+fn own_scope() = match graph_link() {
+  Some(link) => ScopeProject(module_layer_of_handle(link)),
+  None => ScopeNone,
+}
 
 // The CLI's refusal: say the count when there are errors, and exit 1 with
 // nothing on stdout.
 fn refuse_to_emit(refused) = {
   if refused > 0 { said("mentl: {int_to_str(refused)} error(s), so nothing was built\n") }
   proc_exit(1)
-}
-
-fn report_holes(holes, i) = if i >= len(holes) {
-  ()
-} else {
-  let h = list_index(holes, i)
-  // The weave span — the parse truth authored_hole itself proved; the
-  // reason-chain span is clobbered by the binder's unification.
-  report_at(h, EUnresolvedHole(h, graph_span_of(h)))
-  report_holes(holes, i + 1)
 }
 
 // The compile's projection half — everything after the analyzed graph.
@@ -366,7 +368,7 @@ fn compile_remainder() = {
       heap_line("when the module is written")
       arena_line()
     },
-    Withheld(_, refused) => {
+    Withheld(refused) => {
       arena_line()
       refuse_to_emit(refused)
     },
@@ -487,7 +489,7 @@ fn resume_image(img_path) = {
   said("warm: restoring the persisted image\n")
   image_resume(img_path)
   compile_remainder()
-} ~> wat_stdout ~> persist_to_disk ~> fail_exit ~> compile_context
+} ~> persist_to_disk ~> fail_exit ~> compile_context
 
 // The program on stdin is an entry: its import lines draw the DAG the walk
 // follows, as a file's do (`driver_text_scoped`), and every module of the
@@ -495,7 +497,7 @@ fn resume_image(img_path) = {
 fn compile_stdin() = {
   driver_text_scoped(read_stdin(), Census)
   compile_remainder()
-} ~> wat_stdout ~> compile_context
+} ~> compile_context
 
 // pipeline_check returns its own ERROR COUNT, because it owns the handler that
 // does the counting (the diagnostics_handler at the foot of this chain).
@@ -785,7 +787,9 @@ handler diag_bank with banked = [] {
     diag_report(diag, msg, dmod, dlayer)
     resume() with banked = push(banked, (diag, msg, dmod, dlayer))
   },
-  diag_errors() => resume(diag_errors()),
+  diag_errors() => // The errors are the ones kept here, so a gate reads the same count whether
+  // the register beneath prints the reports or not.
+  resume(banked |> count(report_is_error, ??)),
   diag_narrations() => resume(diag_narrations()),
   diag_banked() => resume(banked),
   diag_forget(gone) => resume() with banked = filter(diag_outside(gone, ??), banked),

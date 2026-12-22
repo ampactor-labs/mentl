@@ -4198,7 +4198,7 @@ fn value_flow_at(ctx, h) = match node_const_at(h, NoSelf) {
     NExpr(e) => expr_flow(ctx, h, e),
     NStmt(LetStmt(_, value, _)) => value_flow(ctx, value),
     NStmt(ExprStmt(x)) => value_flow(ctx, x),
-    NHole(_) => [FaOpen(h)],
+    NHole(_) => if handed_in(h) { [] } else { [FaOpen(h)] },
     NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
   },
 }

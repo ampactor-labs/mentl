@@ -722,7 +722,7 @@ fn value_sig(a) = match a {
 fn bytes_hex(s) = fold("", byte_hex, s)
 
 fn byte_hex(acc, b) =
-  "{acc}{str_of_single_byte(hex_nibble(b / 16))}{str_of_single_byte(hex_nibble(b % 16))}"
+  "{acc}{str_of_single_byte(hex_nibble(b / 16))}{str_of_single_byte(hex_nibble(b))}"
 
 fn sig_list(elems, var_sig: String) = fold("", sig_elem(var_sig, ??, ??), elems)
 
@@ -3039,11 +3039,16 @@ fn count_lines_from(ref s, n, i, acc) = if i >= n {
   count_lines_from(s, n, i + 1, acc + step)
 }
 
-// The byte each line of `s` starts at, line 1 first: one walk of the text, so
-// a reader finding many lines of one text finds each in one step.
-fn line_starts(s) = list_to_flat(fold([0], line_start_step(s, ??, ??), range(0, byte_len(s))))
+// The byte each line of `s` starts at, line 1 first: each starts one past the
+// end of the line before it. A reader finding many lines of one text finds each
+// in one step.
+fn line_starts(s) = match lines(s) |> fold((0, []), line_started) {
+  (_, starts) => list_to_flat(starts),
+}
 
-fn line_start_step(s, acc, i) = if byte_at(s, i) == 10 { push(acc, i + 1) } else { acc }
+fn line_started(seen, line) = match seen {
+  (at, starts) => (at + len(line) + 1, starts ++ [at]),
+}
 
 // The byte where line `line` (1-based, as the lexer counts) starts in `s`,
 // or its length when the text has fewer lines.
@@ -4246,10 +4251,12 @@ effect GraphRead {
 // in-edges.
 fn enclosing_decl(h) with !Mutate = match graph_parent_of(h) {
   None => None,
-  Some(p) => match graph_node_body(p) {
-    NModule(_) => Some(h),
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => enclosing_decl(p),
-  },
+  Some(p) => if is_module(p) { Some(h) } else { enclosing_decl(p) },
+}
+
+fn is_module(h) = match graph_node_body(h) {
+  NModule(_) => true,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => false,
 }
 
 // THE ROW WRITES ARE THEIR OWN EFFECT because they have two handlers with
@@ -5544,16 +5551,17 @@ fn diag_message(d) with !Mutate = match d {
   EHandlerChainShape(why, _) => why,
 }
 
-// A hole (`??`) the program still carries, said with the two commands that
+// A hole (`??`) the program still carries, said with the three commands that
 // answer it at its own file, line and column: the caret there shows what the
-// compiler proved could fill it, and accept writes one of those in. Compile
-// refuses the program with this sentence, and check prints it as a note.
+// compiler proved could fill it, run runs the program with each of those, and
+// accept writes one in. Compile refuses the program with this sentence, and
+// check prints it as a note.
 // The file is the module's name with its extension, which is the path the
 // person typed for a module of their own.
 fn hole_text(h) with !Mutate = match graph_span_of(h) {
   Span(sl, sc, _, _) => {
     let at = "{module_name_of_handle(graph_module_of(h))}.mn:{int_to_str(sl)}:{int_to_str(sc)}"
-    "this program has a hole (??) at {int_to_str(sl)}:{int_to_str(sc)}; `mentl {at}` shows the proposals the compiler proved, and `mentl accept {at}` takes one"
+    "this program has a hole (??) at {int_to_str(sl)}:{int_to_str(sc)}; `mentl {at}` shows the answers that fit it, `mentl run {at}` runs the program with each, and `mentl accept {at}` writes one in"
   },
 }
 

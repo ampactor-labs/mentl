@@ -1,0 +1,19 @@
+$ mentl query tests/micros/mn-traps-follow-a-pipe.mn traps
+  → 6 place(s) where the program can stop with a trap
+    tests/micros/mn-traps-follow-a-pipe:8:28-8:34: its claim is pending
+    tests/micros/mn-traps-follow-a-pipe:10:28-10:34: its claim is pending
+    tests/micros/mn-traps-follow-a-pipe:12:28-12:34: its claim is pending
+    tests/micros/mn-traps-follow-a-pipe:14:30-14:36: its claim is pending
+    tests/micros/mn-traps-follow-a-pipe:16:49-16:55: its claim is pending
+    tests/micros/mn-traps-follow-a-pipe:18:35-18:44: its claim is pending
+  6 place(s) can trap: 0 proven by their operands, 0 proven only through the program's calls, 6 pending, 0 refused, 0 with no claim
+$ mentl why tests/micros/mn-traps-follow-a-pipe.mn literal Trap
+  literal uses Trap: literal calls `map` in a pipe at tests/micros/mn-traps-follow-a-pipe:16:32 → map calls the function value at tests/micros/mn-traps-follow-a-pipe:16:42 → at tests/micros/mn-traps-follow-a-pipe:16:49, the operator /
+$ mentl why tests/micros/mn-traps-follow-a-pipe.mn fed Trap
+  fed uses Trap: fed uses it at tests/micros/mn-traps-follow-a-pipe:18:25 → that code calls the function value at tests/micros/mn-traps-follow-a-pipe:18:25 → at tests/micros/mn-traps-follow-a-pipe:18:35, the operator /
+$ mentl why tests/micros/mn-traps-follow-a-pipe.mn parted Trap
+  parted uses Trap: parted calls `shared` at tests/micros/mn-traps-follow-a-pipe:20:41 → at tests/micros/mn-traps-follow-a-pipe:12:28, the operator /
+$ mentl why tests/micros/mn-traps-follow-a-pipe.mn spread Trap
+  spread uses Trap: spread uses it at tests/micros/mn-traps-follow-a-pipe:22:32 → that code calls `branched` at tests/micros/mn-traps-follow-a-pipe:22:38 → at tests/micros/mn-traps-follow-a-pipe:14:30, the operator /
+$ mentl why tests/micros/mn-traps-follow-a-pipe.mn safe Trap
+  safe never uses Trap: nothing in safe, and nothing it calls, performs an operation of Trap

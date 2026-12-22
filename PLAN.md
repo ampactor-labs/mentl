@@ -30,10 +30,10 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `25b1787540f3` (pin 699, F11c: a list stage has nothing in it that
-  can stop a program, and a join of two lists keeps every value), on
-  wasmtime 36.0.17. `mentl land --quick` says where the tree stands against
-  it.
+- The pin is `9d9ebbfc5aa2` (pin 700, L5c: one module runs any answer to a `??`,
+  and the list of places that can stop a program follows the functions the
+  pipe operators run), on wasmtime 36.0.17. `mentl land --quick` says where
+  the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
   and it checks what an author states: a negation (`with !Network`), a range
@@ -49,9 +49,10 @@ Every landing's commit keeps this screen current.
   the others read.
 - What is being built now: a program that holds `??` runs once for each
   answer that fits, and the person chooses by what each run does (§4㊲).
-  L5a (pin 697) refuses an answer that breaks a limit the program states,
-  and L5b (pin 698) lets a person keep any answer that is offered. L5c is in
-  flight, and H4, the page's part, follows it.
+  The compiler's part is built, L5a to L5c: `mentl run FILE:L:C` runs the
+  program with each answer in turn, and `mentl run FILE:L:C ANSWER` with
+  any text a person types. H4, where the page plays, draws and prints each
+  answer, is next.
 - Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
@@ -1026,7 +1027,8 @@ chooses between answers by what each run does** (Morgan, 2026-12-21, after
 he was told what a yes means: a program that holds `??` can run while it is
 being written, and can never be built or shipped that way; the form is the
 builder's of 2026-12-22, after Morgan's "carried truth" and "everything as
-close as possible to O(1)"; built in part, L5a and L5b). A hole is a
+close as possible to O(1)"; the compiler's part is built, L5a to L5c, and
+the page is H4). A hole is a
 parameter of the program, and to run the program is to call it with an
 answer. So:
 - What a place demands of its answer is written at the `??` once, when the
@@ -1248,7 +1250,8 @@ readings) · `lower`, `backends/wasm` (the projection to WAT) · `asm` (WAT to
 bytes) · `driver` (the module DAG and layers) · `pipeline` (handler stacks,
 diagnostics) · `format` · `query`, `cursor`, `cursor_transport`, `space`,
 `mentl` (the reads: the facets, the eight aspects, the View, the gradient) ·
-`synth_proposer` (the ??-fan) · `rename` (a rename, one write at a
+`synth_proposer` (the ??-fan) · `answers` (a program with
+each answer written at its `??`) · `rename` (a rename, one write at a
 declaration) · `board` (the standing bounds) · `sections` (the map that reads
 the documents by part) · `cli`, `main` (the verbs) · `lsp`, `mcp`
 (transports) · `canon`. The runtime library is `lib/`, which never imports
@@ -1784,17 +1787,15 @@ the landing that closes it.
   a product of parameters whose declared ranges bound it are proven. The
   form that proves today gives the guarded value a name with a range of its
   own, `let early: Half = t` under `t < 15` (§11.3).
-- Many of the compiler's unproven trap places still end in the library.
-  Since F11c (pin 699) no list stage can trap, and `mentl query src/main.mn
-  "census silent-trap"` counts 958 places, where pin 698 counted 2,095. The
-  places left in three modules (format, cursor and pipeline, 69 of them) were
-  read, and those that end in the library end at a cut of a string (`split`,
-  `ends_with`), a byte read by an index (the string hash, which every map
-  keyed by text runs, `hex_nibble`, `after_last_slash`), a call of
-  `make_list` (`range`, and through it `str_contains`), the byte check in
-  `push`, or `head`, `rest` and `last` of a list that may be empty. Most of
-  the walks among them know their bounds and do not state them (§11.B, T1c
-  with R1b).
+- Some of the compiler's unproven trap places still end in the library. No
+  list stage can trap since F11c (pin 699), and since L5c (pin 700) neither
+  can the walks that compare, split, search, sort and hash strings, nor
+  `range`. What is left: the byte check in `push` and `list_set`; `head`,
+  `rest` and `last` of a list that may be empty; a cut (`slice`, `str_slice`)
+  whose bounds nothing states; and `trim`, `parse_int` and `smap_get`, which
+  read by an index that no guard proves (§11.B, T1c with R1b). `mentl query
+  src/main.mn "census silent-trap"` counts 702 places, where pin 699
+  counted 958.
 - No census shape counts a list walk written by hand in place of a stage,
   nor a let-chain, so a landing can lower one of the board's counts by
   leaving the five operators. Between pins 674 and 679 the `|>` sites fell
@@ -1886,15 +1887,9 @@ the landing that closes it.
   refuses the module the compiler writes for `fn high(n: i64) = n /
   65536`: "type mismatch: expected i64, found i32" (a scratch program,
   2026-11-12; §11.2).
-- The judgment charges `Trap` at a call of `str_eq` and none at `==` on two
-  strings, which runs the same function. `mentl why FILE F Trap` says a
-  function that compares with `==` never uses `Trap`, and the module it
-  compiles to calls `str_eq` (a scratch program, 2026-11-10). The
-  comparison cannot stop a run, since `str_eq` reads only below the two
-  lengths it found equal, but the judgment has not proven that, so one of
-  its two answers is unproven. The compiler's own source still calls
-  `str_eq` by name where SYNTAX says a developer writes `==` (`mentl query
-  src/main.mn "refs of str_eq"`; §11.13).
+- The compiler's own source calls `str_eq` by name where SYNTAX says a
+  developer writes `==` (`mentl query src/main.mn "refs of str_eq"`;
+  §11.13).
 - The traps facet does not follow the arms of a handler a function
   installs. Where a handler's arm reads a list by an index nothing bounds,
   `mentl query FILE traps` calls the place `main`'s own, with no claim and
@@ -1907,59 +1902,6 @@ the landing that closes it.
   `back_counts` directly, their 24 places left the compiler's count,
   while `mentl query FILE unreachable` and `written-back` still reach them
   through the query handler's arms (a candidate compiler, 2026-11-15).
-- The list of places that can trap does not follow a function that a
-  pipe's stage hands on, so every count read from it is too low: the
-  board's, the one `mentl check` prints and `mentl query FILE traps`
-  itself. It was seen on 2026-11-13 and 2026-12-18, when a walk written
-  with `fold` or `all` took places out of the compiler's count though none
-  had gained a claim, and its cause was found on 2026-12-22 on pin 696.
-  With `fn risky(n: Int) -> Int = 100 / n`, the pipe `[1, 2, 0] |>
-  map(risky) |> sum` lists one place, the `map` stage with no claim, and
-  not the division that stops the program, while `sum(map(risky, [1, 2,
-  0]))` lists the division. `trap_call` (src/query.mn)
-  reads what a call hands on from the node's children. A `|>`'s children
-  are its two sides, so the arguments of its stage are never read, and a
-  function literal as a stage, the step of a `<~` and the function a `><`
-  runs are missed the same way. `mentl why` does read them (`stage_entry`,
-  src/infer.mn), so the two answers disagree about one pipe. The fix was
-  built, measured and taken out again, because it raises the board's count
-  on the compiler's own source from 2,095 to 2,320: the bound has been
-  missing 225 places. That was measured before F11c took the check in
-  `make_list` out of the stages, which was behind most of them, so it is
-  measured again before it lands (§11.B). It reads
-  the slots the call's judgment wrote, and follows an operator to the
-  function it runs. In `trap_call`, `let handed = applied_args(h) |>
-  filter(value_carries(trap_effect(), ??))` takes the place of the read of
-  the children, `hands_trap` leaves, and two functions change:
-
-  ```
-  fn trap_place(acc, h) = match graph_node_body(h) {
-    NExpr(PipeExpr(PFanout(_), _, runs)) | NExpr(PipeExpr(PFeedback, runs, _)) => trap_handed(acc, runs),
-    NExpr(PipeExpr(PForward, _, stage)) => match called_decl(stage) {
-      Some(d) => trap_call(acc, h, d),
-      None => trap_handed(acc, stage),
-    },
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => match called_decl(h) {
-      Some(d) => trap_call(acc, h, d),
-      None => trap_found(acc, h, None),
-    },
-  }
-
-  fn trap_handed(acc, v) = match called_decl(v) {
-    Some(d) => trap_call(acc, v, d),
-    None => match graph_node_body(v) {
-      NExpr(LambdaExpr(_, _)) => node_children(v) |> fold(acc, trap_walk),
-      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-      | NRow(_) | NParam(_) => trap_found(acc, v, None),
-    },
-  }
-  ```
-
-  One route is left with it: `ns >< third` still lists the `><`, since
-  after the judgment the node calls the operation the operator lowers to,
-  which has no body, so `trap_call`'s arm for such a callee must follow
-  what is handed on too (§11.1).
 - A `??` anywhere in a function's body hides every place in that body that
   can trap, and `mentl why` then says something false about it. Measured on
   2026-12-22 on pin 698, the whole program:
@@ -2047,13 +1989,6 @@ the landing that closes it.
     `helper(cell: [Int], x)` whose body is `list_set(cell, 0, 1)` and then
     `if cell[0] == 0 { x } else { x |> ?? }`, and `fn power(n: Int) ->
     Percent = helper([0], 50)`, the hole offers `loose`.
-- The caret offers answers at a slot that a pipe already fills. In `fn
-  main() = 9 |> less(??, 2) |> ??` over `fn less(a: Int, b: Int) -> Int = a
-  - b`, the first `??` is where 9 goes, and `mentl FILE:L:C` there says "3
-  proven survivors — a tie: 0, 1, -1", though each of the three written in
-  is refused, since the pipe then has no slot to fill. `hole_is_open_slot`
-  (src/graph.mn) tells such a slot from a hole, and the proposer does not
-  ask it (2026-12-22, pin 698; §11.B, L5c).
 - Where the verifier cannot decide a claim even with the right answer
   written in, an answer is offered beside the claim it leaves open
   (2026-12-22, pin 697). The routes: a limit on the elements of `ns |>
@@ -2317,6 +2252,10 @@ the landing that closes it.
   two: 1224 instead of 1222. This is why a choice in an audio chain cannot
   be made by resuming twice today: the second answer would play through
   the first answer's filter memory (§11.12, §11.16).
+- A list built one element at a time costs 36 bytes an element, where a
+  buffer filled at a known count costs 4 to 14: a stage's answer since F11c
+  (pin 699), `range` and `sort` since L5c (pin 700). M8 writes the list in
+  place (§4㉟, `[...out, x]`).
 - Without a footprint claim on `main`, the arena journal (2 MB), the grow
   step (256 pages) and the ceiling (4 GB) are the compiler's own constants.
   A program that opens an arena starts in 34 pages for that reason; `mentl
@@ -2639,13 +2578,11 @@ the landing that closes it.
   with E_TypeMismatch, `([Int], (Int) -> Int with Pure) vs [a]`, naming
   neither the rule nor the literal (2026-12-21, pin 696; `fanned_list`,
   src/infer.mn; §11.3).
-- `mentl fmt` can change what a program means. In a block whose line `let c
-  = a + b` is followed by `(-1)` on a line of its own, `mentl check` prints
-  nothing, and `mentl fmt` writes `let c = a + b - 1`: it drops the
-  parentheses, and a line that begins with `-` continues the line above. So
-  `mentl accept tests/proposals/scope-binder-tie.mn:7:3 -1` writes a program
-  that does not check (2026-12-22, pin 698; §11.B, L5c, which writes the
-  parentheses).
+- A refusal of a program with an answer in it (`mentl run FILE:L:C`, `mentl
+  compile FILE:L:C`) names each place as it stands once the answer is
+  written, so on the `??`'s own line a column after it is off by the letters
+  the answer adds. With `mentl accept` the file holds the answer and the
+  places are exact (2026-12-22, pin 700; §11.5).
 - `mentl where` marks an op `->*` when an arm resumes more than once and
   also when an arm resumes once and keeps its continuation as a record:
   a resume with code after it, or an arm that gives its install a value
@@ -2967,81 +2904,12 @@ its title outside it.
 no other order. Each reads only facts that earlier landings carry. A false
 proof that a real program reaches goes first, and nothing moves ahead
 because it arrives sooner. A program that gets past a check is a failing
-test of the mechanism that owns it, and no landing of its own (§4㉞). Three
-entries are written as complete boxes: L5c, K7b and P8. The others say what
+test of the mechanism that owns it, and no landing of its own (§4㉞). Two
+entries are written as complete boxes: K7b and P8. The others say what
 is measured, and what must be measured before their box is exact.
 
 #### Stage 1 · A program with a hole runs once for each answer
 
-- L5c. One module runs any answer (§4㊲). The answers stand in the program
-  as one choice, and the program is judged, lowered and assembled once. The
-  module has no start: it exports one function for each answer, named by
-  the answer's text, and calling that function runs the program with that
-  answer.
-  - What a person sees. `mentl run FILE:L:C` runs a program that holds `??`
-    once for each answer that fits there, and prints each run under its
-    answer. `mentl run FILE:L:C ANSWER [words]` runs it with one, which may
-    be any text a person types, and exits as that run does. `mentl compile
-    FILE:L:C [ANSWER…]` writes the one module, whose starts are named `?? =
-    ANSWER`.
-  - What fails today. Pin 699 reads the address as a file's name: `mentl
-    compile tests/proposals/run-a-stage.mn:8:18` answers "module source not
-    found: tests/proposals/run-a-stage.mn:8:18". Without the address it
-    refuses the program for its hole.
-  - What it buys. Asked at every expression, a hole ends in a question at
-    164 of the 250 expressions of src/board.mn, 599 of the lessons' 717 and
-    436 of the grid controller's 475 (pin 697). At each of those the proofs
-    leave several answers standing, and what the program does is what tells
-    them apart. One module for the four answers of an audio chain takes
-    0.77 seconds to compile and is 207,474 bytes of text. Four modules take
-    3.0 seconds and are 698,238 bytes.
-  - Where the choice stands. Over the body of the innermost function,
-    function literal, handler's arm or module value that holds the hole,
-    each arm of the choice being that body with one answer written in. In
-    the 30 programs of tests/proposals/limit-*.mn a choice at the stage
-    itself loses the right answer's proof in 18, a choice at the expression
-    around it in 3, and this one in 1 (limit-by-calls.mn, whose claim rests
-    on what its callers pass). All 29 wrong answers are caught there.
-  - What the choice reads. The hole at its head, which the host hands the
-    number of the answer. A hole is a parameter of the program, so no name
-    is invented for it (`handed_in`, src/graph.mn).
-  - Files and functions. src/answers.mn, new: the hole at an address, the
-    text with its answers in it, and what is said of an answer the program
-    is refused with. src/pipeline.mn: one gate judges, plans and writes a
-    program for `mentl compile`, for a battery and for these answers
-    (`gated_record`). src/backends/wasm.mn: `emit_trials` writes the starts.
-    src/cli.mn and src/main.mn: the address and the answers of `mentl
-    compile`, and a fixture's first line `// run L:C: N with ANSWER`.
-    tools/install.sh: `mentl run`'s two forms.
-  - Edge cases. One answer needs no choice. An answer `main` never reaches
-    is said, and every start runs the same program. A second `??` that a
-    run would read refuses the whole. An answer that is a negative number on
-    a line of its own keeps its parentheses. Where every answer together is
-    refused, each is judged alone, the ones the program is refused with are
-    left out under that refusal, and the rest are built: N + 1 judgments,
-    only then. A place named after the hole on its line counts the answer's
-    letters, since the program that is refused holds the answer.
-  - What it refuses. `mentl compile` and `mentl run` of a program with a
-    `??` still refuse, and the refusal names the command that runs its
-    answers. An address with no `??`, or one a pipe already fills.
-  - What it leaves alone. A claim an answer leaves open is said and still
-    builds, until T1. The saved analysis of the last compile is neither read
-    nor written. The search that finds the answers is L5d's.
-  - What it reads. A hole that a pipe fills, from the product of its call
-    (`mentl FILE:L:C` at `9 |> less(??, 2)` offers three answers on pin 699,
-    each of which is refused). The answers, as data (`mentl accept
-    FILE:L:C`, L5b). The body around a hole, by parent edges. The claims
-    left open, by the verdicts at their nodes.
-  - What leaves. The constant 0 that stood for a hole in the emitted module,
-    four of the five places that installed the writer of standard output, a
-    second search for a declaration's top (`top_declaration_of`), and the
-    index loops of the library's string walks.
-  - What pays for it. The library's walks over strings state their bounds
-    and are proven never to stop a program, and the list of places that can
-    follows the function that `|>`, `<|`, `><` and `<~` run (§7). On a test
-    compiler the places that can trap with no claim fall from 958 to 702.
-  - Its tests. tests/proposals/run-*.mn, tests/micros/mn-negative-line.mn,
-    mn-string-walks-cannot-trap.mn and mn-traps-follow-a-pipe.mn.
 - H4, a host box. The page plays, draws or prints what each answer does,
   switches between them while a sound plays, and writes the one that is
   kept.
@@ -3455,13 +3323,6 @@ F11. A list's facts are stated once, where they are formed, so the
      lib/prelude.mn map Trap` answers that `map` never uses `Trap`. With
      `++` and `push` checking their sums as a `Trap` instead, 4,941. The
      link holds 102 explicit calls of `make_list` and 123 of `list_set`.
-   - F11c landed on 2026-12-22 (pin 699 · 25b1787540f3). A list stage adds to
-     one list with `++`, which checks nothing, and a join of two lists of
-     different widths is a list of words. Its old text, which made
-     `make_list`'s count and `list_set`'s index claims at an explicit call,
-     is T1c's. A `map` over 200,000 elements allocates 36 bytes an element
-     where it allocated 14, until M8 writes the list in place (§4㉟, `[...out,
-     x]`).
    - F11d. A byte is an `Int` between 0 and 255 (§4㊱): its range is
      proven where a value is stored as a byte, `Byte` meets `Int` as a
      range meets its base, and a store into a list checks nothing a type
@@ -4405,7 +4266,8 @@ class is tested: its fixture is refused, and its fix, applied in a fork,
 passes. Accepting a proposal rewrites the hole's node in place
 (`Hβ.graph.positions-are-cells`), and the position-keyed accept column
 (`Hβ.synth.accepted-edge-keyed-by-position`) is deleted.
-An accept should take any text. Since L5b, `mentl accept FILE:L:C TEXT`
+An accept should take any text, as `mentl run FILE:L:C TEXT` does since L5c.
+Since L5b, `mentl accept FILE:L:C TEXT`
 writes an answer the search offers there and refuses any other text,
 though the search is bounded and never offers an effect's operation
 (§7). The form to build judges the module with the text standing at the

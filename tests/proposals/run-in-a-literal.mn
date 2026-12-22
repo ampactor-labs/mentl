@@ -1,0 +1,8 @@
+// run 8:42: 12 with twice
+// The `??` stands in a function literal that `map` calls three times. The
+// answer is chosen once, so all three calls run it.
+fn twice(n: Int) -> Int = n + n
+
+fn next(n: Int) -> Int = n + 1
+
+fn main() = [1, 2, 3] |> map({ n => n |> ?? }) |> sum

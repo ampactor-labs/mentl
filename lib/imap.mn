@@ -486,34 +486,29 @@ fn sp_entries_keys(ref keys: [Int]) = {
 fn sp_cap_for(cap: Int, need: Int) -> Int =
   if need * 2 <= cap { cap } else { sp_cap_for(cap * 2, need) }
 
-fn sp_copy(fkeys: [Int], fvals, gkeys: [Int], gvals, gcap: Int, idxs: [Int], added: Int) = match idxs {
-  [] => if added > 0 && 0 <= gcap && gcap < len(gkeys) {
-    list_set(gkeys, gcap, gkeys[gcap] + added)
-    ()
-  } else {
-    ()
-  },
-  [i, ...more] => {
-    let inc = if 0 <= i && i < len(fkeys) && i < len(fvals) {
-      let tag = fkeys[i]
-      if tag != 0 {
-        let slot = sp_find_slot(gkeys, tag, i32_and(sp_hash(tag - 1), gcap - 1), gcap - 1)
-        let fresh = if 0 <= slot && slot < len(gkeys) && gkeys[slot] == 0 {
-          list_set(gkeys, slot, tag)
-          1
-        } else {
-          0
-        }
-        list_set(gvals, slot, fvals[i])
-        fresh
-      } else {
-        0
-      }
+// One table's entries from slot `i` on, written into another. Its last key slot
+// holds its count, which grows by the entries that were new to it.
+fn sp_copy(fkeys: [Int], fvals, gkeys: [Int], gvals, gcap: Int, i: WalkAt, added: Int) = if i < len(fkeys) && i < len(fvals) {
+  let tag = fkeys[i]
+  let inc = if tag != 0 {
+    let slot = sp_find_slot(gkeys, tag, i32_and(sp_hash(tag - 1), gcap - 1), gcap - 1)
+    let fresh = if 0 <= slot && slot < len(gkeys) && gkeys[slot] == 0 {
+      list_set(gkeys, slot, tag)
+      1
     } else {
       0
     }
-    sp_copy(fkeys, fvals, gkeys, gvals, gcap, more, added + inc)
-  },
+    list_set(gvals, slot, fvals[i])
+    fresh
+  } else {
+    0
+  }
+  sp_copy(fkeys, fvals, gkeys, gvals, gcap, i + 1, added + inc)
+} else if added > 0 && 0 <= gcap && gcap < len(gkeys) {
+  list_set(gkeys, gcap, gkeys[gcap] + added)
+  ()
+} else {
+  ()
 }
 
 fn sp_set(col, k: Int, v) = match col {
@@ -540,7 +535,7 @@ fn sp_set(col, k: Int, v) = match col {
         let next_cap = cap * 2
         let nkeys = make_list(next_cap + 1)
         let nvals = make_list(next_cap)
-        sp_copy(keys, vals, nkeys, nvals, next_cap, range(0, cap), 0)
+        sp_copy(keys, vals, nkeys, nvals, next_cap, 0, 0)
         let nslot = sp_find_slot(nkeys, tag, i32_and(sp_hash(k), next_cap - 1), next_cap - 1)
         list_set(nkeys, nslot, tag)
         list_set(nvals, nslot, v)
@@ -568,19 +563,19 @@ fn sp_merge(into, from) = match from {
         SparseEmpty => {
           let nkeys = make_list(target + 1)
           let nvals = make_list(target)
-          sp_copy(fkeys, fvals, nkeys, nvals, target, range(0, len(fvals)), 0)
+          sp_copy(fkeys, fvals, nkeys, nvals, target, 0, 0)
           SparseMap(nkeys, nvals)
         },
         SparseMap(ikeys, ivals) => {
           let icap = len(ivals)
           if icap >= target {
-            sp_copy(fkeys, fvals, ikeys, ivals, icap, range(0, len(fvals)), 0)
+            sp_copy(fkeys, fvals, ikeys, ivals, icap, 0, 0)
             into
           } else {
             let nkeys = make_list(target + 1)
             let nvals = make_list(target)
-            sp_copy(ikeys, ivals, nkeys, nvals, target, range(0, icap), 0)
-            sp_copy(fkeys, fvals, nkeys, nvals, target, range(0, len(fvals)), 0)
+            sp_copy(ikeys, ivals, nkeys, nvals, target, 0, 0)
+            sp_copy(fkeys, fvals, nkeys, nvals, target, 0, 0)
             SparseMap(nkeys, nvals)
           }
         },
@@ -589,17 +584,9 @@ fn sp_merge(into, from) = match from {
   },
 }
 
+// The keys below `below` that a column holds, ascending. Its last key slot is
+// its count.
 fn sp_keys_below(ref col, below: Int) -> [Int] = match col {
   SparseEmpty => [],
-  SparseMap(keys, _) => sort(sp_keys_scan(keys, below, range(0, len(keys) - 1), [])),
-}
-
-fn sp_keys_scan(ref keys: [Int], below: Int, idxs: [Int], acc: [Int]) -> [Int] = match idxs {
-  [] => acc,
-  [i, ...more] => if 0 <= i && i < len(keys) {
-    let tag = keys[i]
-    sp_keys_scan(keys, below, more, if tag != 0 && tag - 1 < below { push(acc, tag - 1) } else { acc })
-  } else {
-    sp_keys_scan(keys, below, more, acc)
-  },
+  SparseMap(keys, _) => keys |> drop_last |> filter({ tag => tag != 0 && tag - 1 < below }) |> map({ tag => tag - 1 }) |> sort,
 }

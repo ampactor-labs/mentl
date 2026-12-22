@@ -1,0 +1,43 @@
+What `mentl compile FILE:L:C [ANSWER...]` says beside the module it writes:
+two answers that both run; one that the program is refused with, left out; one
+that leaves a claim open, alone and beside another; a program whose `main`
+never reaches its `??`; an address where no `??` stands; a program that holds a
+second `??`; a program that two answers are refused in for one error, said once;
+and one that is refused only while the `??` stands in it.
+
+$ mentl compile tests/proposals/run-a-stage.mn:8:18
+[module]
+$ mentl compile tests/proposals/run-a-stage.mn:8:18 double nope
+! mentl compile: the program is refused with `nope` at the `??`:
+! infer: E_MissingVariable error: nope at tests/proposals/run-a-stage:8:18-8:22
+[module]
+$ mentl compile tests/proposals/run-a-stage.mn:8:18 nope
+! mentl compile: the program is refused with `nope` at the `??`:
+! infer: E_MissingVariable error: nope at tests/proposals/run-a-stage:8:18-8:22
+[exit 1]
+$ mentl compile tests/proposals/limit-let.mn:10:25 loose
+! verify: pending conjunction 0 <= self && self <= 100 at tests/proposals/limit-let:10:10-10:17
+[module]
+$ mentl compile tests/proposals/limit-let.mn:10:25 kept loose
+! mentl compile: with these answers in it the program holds a claim that is not proven; name one answer to see which
+[module]
+$ mentl compile tests/proposals/lambda-behavior-tie.mn:11:26
+! mentl compile: `main` never reaches the `??`, so every answer runs the same program
+[module]
+$ mentl compile tests/proposals/run-a-stage.mn:8:3
+! mentl compile: no `??` waits for an answer at tests/proposals/run-a-stage:8:3
+[exit 1]
+$ mentl compile tests/proposals/two-holes-answer-each-other.mn:9:26 1
+! mentl compile: a run needs an answer for each `??`:
+! verify: E_UnresolvedHole error: this program has a hole (??) at 11:22; `mentl tests/proposals/two-holes-answer-each-other.mn:11:22` shows the answers that fit it, `mentl run tests/proposals/two-holes-answer-each-other.mn:11:22` runs the program with each, and `mentl accept tests/proposals/two-holes-answer-each-other.mn:11:22` writes one in at tests/proposals/two-holes-answer-each-other:11:22-11:24
+[exit 1]
+$ mentl compile tests/proposals/run-says.mn:8:18 twice
+! mentl compile: the program is refused with `twice` at the `??`:
+! infer: E_TypeMismatch error: [Byte] vs Int — return of wrong → inferred from body at tests/proposals/run-says:6:1-6:27
+[exit 1]
+$ mentl compile tests/proposals/run-says.mn:8:18
+! mentl compile: the program is refused with `twice`, `less` at the `??`:
+! infer: E_TypeMismatch error: [Byte] vs Int — return of wrong → inferred from body at tests/proposals/run-says:6:1-6:27
+[exit 1]
+$ mentl compile tests/proposals/limit-handed-function.mn:11:35 kept
+[module]

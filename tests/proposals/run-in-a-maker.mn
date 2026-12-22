@@ -1,0 +1,13 @@
+// run 9:50: 14 with twice
+// The `??` stands in a function that `made` makes. Each answer has a copy of
+// that function's body, and each copy reads the `k` the function was made with.
+fn twice(n: Int) -> Int with !Alloc = n + n
+
+fn next(n: Int) -> Int with !Alloc = n + 1
+
+fn made(k: Int) = {
+  fn stage(n: Int) -> Int with !Alloc = n + k |> ??
+  stage
+}
+
+fn main() = 5 |> made(2)

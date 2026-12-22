@@ -1,0 +1,16 @@
+// run 13:32: 62 with twice
+// The `??` stands in a handler's arm, beside the state the arm reads and
+// replaces, so the second `ask` sees the state the first one left.
+effect Ask {
+  ask(Int) -> Int
+}
+
+fn twice(n: Int) -> Int = n + n
+
+fn next(n: Int) -> Int = n + 1
+
+handler answers_it with seen = 0 {
+  ask(n) => resume(n + seen |> ??) with seen = seen + 1,
+}
+
+fn main() = ask(10) + ask(20) ~> answers_it

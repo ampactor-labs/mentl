@@ -1069,18 +1069,11 @@ for i in "${!compilers[@]}"; do
   else
     fail "user link nest (exit=$ulnrc: $(grep -v '^verify:' "$dir/user-link-nest.err" | head -1 | cut -c1-140))"
   fi
-  # ── the installed command keeps a path under the cwd as written ──────
-  # The shim hands a path OUTSIDE the cwd to the guest absolute (a `..`
-  # above the cwd preopen is refused), and a path under the cwd as the
-  # developer spelled it, because the spelling is the module's identity:
-  # `src/main.mn` is the compiler's own main, whose imports reach `src/`;
-  # the same file spelled absolute is a user module whose imports probe its
-  # own folder and the library, so src/backends/wasm.mn never reaches
-  # src/types.mn. RED on the Landing 1 shim (2026-10-13): its test read "the
-  # directory IS the cwd, or /tmp itself", every path in a subdirectory went
-  # absolute, and `mentl check src/main.mn` from the repo root refused with
-  # E_MissingModule for types.
-  # The shim under test is installed from THIS tree into a bin of its own.
+  # The installed command hands the compiler a path under the cwd as it was
+  # typed, since the spelling is the module's identity: `src/main.mn` is the
+  # compiler's own main, and the same file by its whole path is a person's
+  # module, whose imports are looked for beside it and in the library.
+  # The command under test is installed from this tree into a folder of its own.
   shim_dir="$dir/shim-bin"
   rm -rf "$shim_dir"
   if MENTL_BIN_DIR="$shim_dir" bash "$ROOT/tools/install.sh" > "$dir/shim-install.out" 2>&1 \
@@ -1089,6 +1082,12 @@ for i in "${!compilers[@]}"; do
     pass "shim-path-under-cwd (the installed command checks src/main.mn from the repo root through the compiler's own layer)"
   else
     fail "shim-path-under-cwd ($(printf '%s' "$shim_out" | head -1 | cut -c1-160))"
+  fi
+  shim_out=$(cd "$ROOT" && for words in "" "{ x => x * 7 }"; do MENTL_BOOT="$compiler" "$shim_dir/mentl" run tests/proposals/run-a-stage.mn:8:18 ${words:+"$words"} 2>&1; echo "status $?"; done)
+  if [ "$shim_out" = $'?? = double\nexit 10\n?? = inc\nexit 6\nstatus 0\nstatus 35' ]; then
+    pass "shim-runs-answers (\`mentl run FILE:L:C\` runs the program once for each answer at its \`??\`, and with a text typed after it runs that one alone)"
+  else
+    fail "shim-runs-answers ($(printf '%s' "$shim_out" | tr '\n' ' ' | cut -c1-300))"
   fi
   # `mentl space` is the page — static files the mentl command stages and
   # serves (tools/space-stage.sh, tools/space-serve.py) — and its gate is

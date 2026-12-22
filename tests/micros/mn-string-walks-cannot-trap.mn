@@ -1,0 +1,34 @@
+// expect: 23
+// Each function below splits, searches, compares, hashes, counts up or sorts,
+// and each can promise `!Trap`: the library reads a byte only at a position it
+// has just compared with the text's length. Pin 699 refused all but `place` and
+// `holds`, since the other walks read at positions nobody had compared.
+fn parts(s: String) -> Int with !Trap = len(split(",", s))
+
+fn whole(s: String) -> Int with !Trap = len(split("", s))
+
+fn place(s: String, sub: String) -> Int with !Trap = index_of(s, sub)
+
+fn holds(s: String, sub: String) -> Bool with !Trap = contains(s, sub)
+
+fn framed(s: String) -> Bool with !Trap = starts_with(s, "ab") && ends_with(s, "yz")
+
+fn before(a: String, b: String) -> Bool with !Trap = str_compare(a, b) < 0
+
+fn same_hash(a: String, b: String) -> Bool with !Trap = str_hash(a) == str_hash(b)
+
+fn upto(n: Int) -> Int with !Trap = range(0, n) |> sum
+
+fn least(xs: [Int]) -> Int with !Trap = xs |> sort |> take(1) |> sum
+
+fn one(b: Bool) -> Int = if b { 1 } else { 0 }
+
+fn main() = {
+  let cut = parts("a,b,,c") + parts("") + whole("abc")
+  let found = place("hello", "lo") + place("hello", "zz") + place("hello", "")
+  let held = one(holds("abcabd", "abd")) + one(holds("abc", "abcd"))
+  let ends = one(framed("ab-yz")) + one(framed("a"))
+  let order = one(before("ab", "abc")) + one(before("b", "abc")) + one(before("a", "a"))
+  let hashes = one(same_hash("key", "k" ++ "ey")) + one(same_hash("", "a"))
+  cut + found + held + ends + order + hashes + upto(5) + upto(0) + upto(-3) + least([3, 1, 2]) + least([])
+}

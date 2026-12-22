@@ -1,0 +1,8 @@
+// run 8:18: 35 with { x => x * 7 }
+// Any text can be tried at a `??`. This one is not among the answers offered,
+// so its module holds it alone.
+fn double(n: Int) -> Int = n * 2
+
+fn inc(n: Int) -> Int = n + 1
+
+fn main() = 5 |> ??

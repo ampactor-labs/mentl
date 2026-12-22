@@ -105,7 +105,7 @@ $ mentl doc lib/prelude.mn
   enumerate(own xs: [a]) -> [(Int, a)] with Alloc + Address + Memory + MemoryWrite + Diverge
   unique(own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
   partition(ref pred: (a) -> Bool with e, ref xs: [a]) -> ([a], [a]) with Alloc + Address + Memory + MemoryWrite + Diverge + e
-  range_inclusive(own start: Int, own end: Int) -> [Int] with Trap + Alloc + MemoryWrite + Address + Memory + Diverge
+  range_inclusive(ref start: Int, own end: Int) -> [Int] with Alloc + Address + Memory + MemoryWrite + Diverge
   intersperse(own sep: a, own xs: [a]) -> [a] with Address + Memory + Alloc + MemoryWrite
   scanl(ref xs: [a], own init: b, ref f: (b, a) -> b with e) -> [b] with Address + Memory + Alloc + MemoryWrite + e
   repeat(own n: Int, own x: a) -> [a] with Alloc + Memory + Address + MemoryWrite + Diverge
@@ -135,31 +135,33 @@ $ mentl doc lib/prelude.mn
     with Pure (declared)
       Float-typed by its own literals; an integer magnitude reads
       `if n < 0 { 0 - n } else { n }` at its own width.
-  merge(ref xs: [a], ref ys: [a]) -> [a] with Memory + Trap + Alloc + MemoryWrite + Address + Diverge
+  merge(ref xs: [a], ref ys: [a]) -> [a] with Alloc + Memory + Address + Diverge + MemoryWrite
       Two sorted lists as one, stably: a loop over a read position in each that
-      writes the lesser head into one flat buffer, the left on a tie.
-  merge_into(own out: [a], ref xs: [a], own i: Int, ref ys: [a], own j: Int, ref k: Int) -> [a] with Memory + Address + Diverge + Trap + MemoryWrite + Mutate + e
-  sort(own xs: [a]) -> [a] with Address + Memory + Alloc + MemoryWrite + Diverge + Trap
-      A merge sort over one flat list: each half is a slice of it read in
-      constant time, and each merge writes a flat buffer the next level reads
-      the same way, so the sort costs n log n and recurses only log n deep.
-  sort_flat(own xs: [a]) -> [a] with Memory + Trap + Address + Alloc + MemoryWrite + Diverge
-  words(own s: String) -> [String] with Memory + Alloc + Address + MemoryWrite + Diverge + Trap
+      adds the lesser head to one list, the left on a tie.
+  merge_onto(own out: [a], ref xs: [a], own i: WalkAt, ref ys: [a], own j: WalkAt) -> [a] with Memory + Address + Diverge + Alloc + MemoryWrite
+  sort(own xs: [a]) -> [a] with Address + Memory + Alloc + MemoryWrite + Diverge
+      A merge sort over one flat list: each half is copied flat and each merge
+      answers a flat list, so the sort costs n log n and recurses only log n
+      deep.
+  sort_flat(own xs: [a]) -> [a] with Memory + Alloc + Address + MemoryWrite + Diverge
+  words(own s: String) -> [String] with Memory + Alloc + Address + MemoryWrite + Diverge
   unwords(ref ws: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite
-  lines(own s: String) -> [String] with Memory + Alloc + Address + MemoryWrite + Diverge + Trap
+  lines(own s: String) -> [String] with Memory + Alloc + Address + MemoryWrite + Diverge
   unlines(ref ls: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite
-  starts_with(ref s: String, ref prefix: String) -> Bool with Memory + Address + Alloc + MemoryWrite + Diverge
-      A string is read here through its byte-level view, `str_slice`, and
-      compared byte by byte, `str_eq`.
-  ends_with(ref s: String, ref suffix: String) -> Bool with Memory + Trap + Address + Alloc + MemoryWrite + Diverge
-  contains(ref s: String, ref sub: String) -> Bool with Memory + Alloc + Address + MemoryWrite + Diverge
-  index_of(ref s: String, ref sub: String) -> Int with Memory + Alloc + Address + MemoryWrite + Diverge
-  replace(own s: String, ref old: String, own new: String) -> String with Memory + Alloc + Address + MemoryWrite + Diverge + Trap
+  starts_with(ref s: String, ref prefix: String) -> Bool with Memory + Address + Diverge
+      A string's start and end are compared where they stand (`str_eq_at`).
+  ends_with(ref s: String, ref suffix: String) -> Bool with Memory + Address + Diverge
+  contains(own s: String, ref sub: String) -> Bool with Address + Memory + Alloc + MemoryWrite + Diverge
+  index_of(own s: String, ref sub: String) -> Int with Address + Memory + Alloc + MemoryWrite + Diverge
+      Where `sub` first starts in `s`, or -1. An empty `sub` starts at 0. `s` is
+      flattened once, so each byte of it is read in one step.
+  index_from(ref sub: String, ref i: Int, own s: String) -> Int with Memory + Address + Diverge
+  replace(own s: String, ref old: String, own new: String) -> String with Memory + Alloc + Address + MemoryWrite + Diverge
       Each `old` in `s` replaced by `new`: the text between them, joined with
       `new` between each two pieces into one flat string.
   trim(ref s: String) -> String with Memory + Trap + Address + Diverge + Alloc + MemoryWrite
   parse_int(ref s: String) -> Int with Memory + Alloc + Address + Diverge + Trap
-  type FeedbackSpec  at prelude:445
+  type FeedbackSpec  at prelude:433
     Delay(Int)
     Accumulate(a)
     FilterSpec(Int, [Float])

@@ -527,8 +527,8 @@ fn json_escape_emit(b) = {
     emit_byte(117)
     emit_byte(48)
     emit_byte(48)
-    emit_byte(hex_nibble(i32_and(b / 16, 15)))
-    emit_byte(hex_nibble(i32_and(b, 15)))
+    emit_byte(hex_nibble(b / 16))
+    emit_byte(hex_nibble(b))
   }
 }
 

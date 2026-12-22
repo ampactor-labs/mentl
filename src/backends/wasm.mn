@@ -2476,7 +2476,7 @@ fn plan_reached(lowered, fn_records, twin_bases, all_records, spec_demands, twin
       // here, before the gate, so a claim the start already exceeds withholds
       // the module, and what allocates after the start decides whether the
       // memory can grow.
-      let value_lets = collect_top_value_lets(lowered)
+      let value_lets = handed_value() ++ collect_top_value_lets(lowered)
       let line_owners = static_line_owners(top_fn_names, fn_lines, spec_recs, init_lets_lines(value_lets))
       // The static closure records, one of 8 bytes for each named function
       // and each twin, stand after the string literals, and the heap starts
@@ -2538,6 +2538,14 @@ fn plan_reached(lowered, fn_records, twin_bases, all_records, spec_demands, twin
       }
     },
   }
+}
+
+// The hole the host hands in, as the module value it is. Its initializer reads
+// the global itself, since the start that plays an answer wrote it before
+// anything ran (`emit_trial`). A program with no such hole has none.
+fn handed_value() = match graph_holes_at() |> find(handed_in) {
+  Some(h) => [(handed_name(), handed_read(h))],
+  None => [],
 }
 
 // The synthesized k helpers the table carries, appended after every named
@@ -3863,8 +3871,13 @@ fn emit_string_data(entries) = each(
 fn segment_text(s) = {
   let n = byte_len(s)
   let out = bytes_buf(3 * (8 + n))
-  let header = escape_word(out, escape_word(out, 0, n), pack_tag(0, 1))
-  store_i32(out, fold(header, escape_into(out, ??, ??), s))
+  escaped_after(out, escape_word(out, escape_word(out, 0, n), pack_tag(0, 1)), s)
+}
+
+// A buffer's text: what it holds up to `at`, then a string's bytes as the WAT
+// writes them.
+fn escaped_after(out, at, s) = {
+  store_i32(out, fold(at, escape_into(out, ??, ??), s))
   str_of_buf(out)
 }
 
@@ -3887,7 +3900,7 @@ fn escape_into(out, pos, b) = if b >= 32 && b < 127 && b != 34 && b != 92 {
 } else {
   store_i8(addr_at(out, 8 + pos), 92)
   store_i8(addr_at(out, 9 + pos), hex_nibble(b / 16))
-  store_i8(addr_at(out, 10 + pos), hex_nibble(b % 16))
+  store_i8(addr_at(out, 10 + pos), hex_nibble(b))
   pos + 3
 }
 
@@ -7440,7 +7453,12 @@ fn emit_start(top_fn_names, value_lets, has_lines, yield_seen, start, arena_on, 
     wat_emit("    (call $proc_exit (i32.const 0))\n")
   }
   wat_emit("  )\n")
-  wat_emit("  (export \"_start\" (func $_start))\n")
+  // The program's one start, or one for each answer of the hole the host hands
+  // in, named by the answer's text.
+  match hole_use() {
+    HolesRefused => wat_emit("  (export \"_start\" (func $_start))\n"),
+    HoleHanded(use) => emit_trials(use.trials),
+  }
   // The thread entry exists only in a spawning module (Law 7 — a
   // thread-free module carries no entry, no import, no spawn substrate).
   if threaded {
@@ -7452,6 +7470,31 @@ fn emit_start(top_fn_names, value_lets, has_lines, yield_seen, start, arena_on, 
     )
   }
 }
+
+// The starts of a module that tries answers. Where the program holds a choice
+// that `main` never reaches, every start runs the same program, and stderr says
+// so.
+fn emit_trials(trials) = {
+  let read = len(handed_value()) > 0
+  if !read && len(trials) > 1 {
+    said("mentl compile: `main` never reaches the `??`, so every answer runs the same program\n")
+  }
+  trials |> each(emit_trial(read, ??))
+}
+
+// The start of the run that plays one answer: the answer's number is written
+// where the program reads it, and the program starts. The name begins with the
+// hole, `?? = warm`, so no answer takes a name the host reads for itself.
+fn emit_trial(read, trial: Trial) = {
+  let hole = handed_name()
+  let name = quoted_text("{hole} = {trial.answer}")
+  let chosen =
+    if read { "    (global.set ${hole} (i32.const {int_to_str(trial.number)}))\n" } else { "" }
+  wat_emit("  (func (export \"{name}\")\n{chosen}    (call $_start))\n")
+}
+
+// A text as the WAT writes it between quotes.
+fn quoted_text(s: String) = escaped_after(bytes_buf(3 * byte_len(s)), 0, s)
 
 // emit_wasi_thread_start — the spawned instance's whole life. The host
 // calls $wasi_thread_start(tid, start_arg) on a fresh instance over the

@@ -1042,10 +1042,7 @@ fn param_handed(b) = match param_position(b) {
 // module node. The decls column holds a block's `let`s and nested fns beside
 // a module's own declarations, and this is the one test that tells them apart.
 fn at_module_level(h) = match graph_parent_of(h) {
-  Some(p) => match graph_node_body(p) {
-    NModule(_) => true,
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => false,
-  },
+  Some(p) => is_module(p),
   None => false,
 }
 
@@ -2330,7 +2327,7 @@ fn row_of_subtree(h) with !Mutate = {
     Some(r) => resolve_row(r),
   }
   match graph_node_body(h) {
-    NHole(_) => if hole_is_open_slot(h) { Some(here) } else { None },
+    NHole(_) => if hole_is_open_slot(h) || handed_in(h) { Some(here) } else { None },
     NExpr(LambdaExpr(_, _)) => Some(here),
     NStmt(FnStmt(_, _, _, _, _)) => Some(here),
     NStmt(HandlerDeclStmt(_, _, _, _, _, _)) => Some(here),
@@ -2343,27 +2340,43 @@ fn row_of_subtree(h) with !Mutate = {
   }
 }
 
-// A hole that stands for no absence at run time, directly or under its
-// label: a slot a partial leaves open, which the closure awaits, or a slot a
-// pipe or a share filled with the value it hands, which the call reads in
-// the hole's place. A hole that a call applies, a pipe's stage among them, is
+// Whether a hole is a parameter of the program, whose value the host hands in
+// at the start of a run (`HoleUse`, src/effects.mn). The judgment wrote it at
+// the hole's node.
+fn handed_in(h) = match graph_binder_of(h) {
+  Some(ParamFact(_)) => true,
+  None | Some(_) => false,
+}
+
+// A hole that stands for no absence at run time: a slot a partial application
+// leaves open, which the closure awaits, or a slot that is filled
+// (`hole_is_filled`). A hole that a call applies, a pipe's stage among them, is
 // the absence itself: running the call runs whatever fills the hole.
-fn hole_is_open_slot(h) = match graph_parent_of(h) {
-  Some(p) => !is_some(applied_around(h)) && (suspended_at(p, h) || labeled_slot(p, h)),
+fn hole_is_open_slot(h) = hole_is_filled(h) || match slot_call(h) {
+  Some(call) => match graph_product_at(call) {
+    ProductOf(_, open, _) => handles_contain(open, h),
+    NoProduct => false,
+  },
   None => false,
 }
 
-// A hole written as a label's value is a slot of the call the label stands
-// in. Any other node around the hole is not a call's argument, so the call
-// above it says nothing of the hole.
-fn labeled_slot(label, h) = unwrap_labeled_arg(label) == h && match graph_parent_of(label) {
-  Some(q) => suspended_at(q, h),
+// Whether a pipe or a share hands its value to the slot this hole marks. The
+// call then reads that value where the `??` stands, so the hole wants no
+// answer.
+fn hole_is_filled(h) = !is_some(applied_around(h)) && match slot_call(h) {
+  Some(call) => match graph_product_at(call) {
+    ProductOf(nodes, _, CallApplied) | ProductOf(nodes, _, CallAppliedFresh) => !handles_contain(nodes, h),
+    ProductOf(_, _, CallSuspended) => false,
+    NoProduct => is_some(completed_by_pipe(call)),
+  },
   None => false,
 }
 
-fn suspended_at(p, h) = match graph_product_at(p) {
-  ProductOf(nodes, open, _) => handles_contain(open, h) || !handles_contain(nodes, h),
-  NoProduct => is_some(completed_by_pipe(p)),
+// The call a hole is an argument of, written in it directly or as a label's
+// value.
+fn slot_call(h) = match graph_parent_of(h) {
+  Some(p) => if unwrap_labeled_arg(p) == h { graph_parent_of(p) } else { Some(p) },
+  None => None,
 }
 
 fn row_of_child(acc, c) = match acc {

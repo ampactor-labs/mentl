@@ -1,0 +1,8 @@
+// propose 8:25: none
+// The `??` marks where the share puts 9 in its first branch, so it wants no
+// answer.
+fn twice(n: Int) -> Int = n + n
+
+fn less(a: Int, b: Int) -> Int = a - b
+
+fn main() = (9 <| (less(??, 2), twice)) |> less

@@ -242,7 +242,7 @@ fn render_tokens_for(node) with !Mutate = {
   let lead = if c == "" { "" } else { "//{replace(c, "\n", "\n//")}\n" }
   match let_born(node) {
     Some((scrut, pat, rest)) => "{lead}\{\n{indent_block(render_let_chain(scrut, pat, rest))}\n\}",
-    None => "{lead}{render_installed_tokens(node)}",
+    None => "{lead}{line_text(node, render_installed_tokens(node))}",
   }
 }
 
@@ -453,7 +453,7 @@ fn render_stmt_tokens(s) with !Mutate = match s {
   LetStmt(pat, value, ann) => {
     let lhead = "let {render_pat_tokens(pat)}{render_let_ann(ann)} ="
     let lv = render_tokens_for(value)
-    if str_contains(lv, "\n") || fits_inline("{lhead} {lv}") {
+    if contains(lv, "\n") || fits_inline("{lhead} {lv}") {
       "{lhead} {lv}"
     } else {
       "{lhead}\n{indent_block(lv)}"
@@ -673,7 +673,7 @@ fn render_param_typed(p, ann: String) with !Mutate = {
 fn render_fn_decl(name, params, retty, effs, body) with !Mutate = {
   let head = fn_head_text(name, render_param_list(params), graph_node_body(retty), effs)
   let b = render_grouped_body(body)
-  if str_contains(b, "\n") || fits_inline("{head} {b}") {
+  if contains(b, "\n") || fits_inline("{head} {b}") {
     "{head} {b}"
   } else {
     "{head}\n{indent_block(b)}"
@@ -725,28 +725,29 @@ fn lifts_return(l) = match l {
 // replaced head held a comment or any name or literal the new head does
 // not and the annotation does not state — the conservation census the fmt
 // verb answers to.
-fn splice_decl_head(source, decl_sp, body_sp, head: String, stated: [String]) = {
-  let n = byte_len(source)
-  match decl_sp {
-    Span(dl, dc, _, _) => match body_sp {
-      Span(bl, bc, _, _) => {
-        let start = line_start(source, dl) + (dc - 1)
-        let body_at = line_start(source, bl) + (bc - 1)
-        let head_end = fold(
-          body_at,
-          (e, i) => if is_space_byte(byte_at(source, i)) && i + 1 == e { i } else { e },
-          reverse(range(start, body_at))
-        )
-        let old_toks = lex(str_slice(source, start, head_end))
-        if count_comment_tokens(old_toks, 0, 0) > 0 || len(lost_atoms_beside(old_toks, lex(head), stated)) > 0 {
-          None
-        } else {
-          Some("{str_slice(source, 0, start)}{head}{str_slice(source, head_end, n)}")
-        }
-      },
+fn splice_decl_head(source, decl_sp, body_sp, head: String, stated: [String]) = match decl_sp {
+  Span(dl, dc, _, _) => match body_sp {
+    Span(bl, bc, _, _) => {
+      let start = line_start(source, dl) + (dc - 1)
+      let body_at = line_start(source, bl) + (bc - 1)
+      let head_end = fold(
+        body_at,
+        (e, i) => if is_space_byte(byte_at(source, i)) && i + 1 == e { i } else { e },
+        reverse(range(start, body_at))
+      )
+      let old_toks = lex(str_slice(source, start, head_end))
+      if count_comment_tokens(old_toks, 0, 0) > 0 || len(lost_atoms_beside(old_toks, lex(head), stated)) > 0 {
+        None
+      } else {
+        Some(spliced(source, start, head_end, head))
+      }
     },
-  }
+  },
 }
+
+// A text with `piece` in place of its bytes from `start` up to `end`.
+fn spliced(source, start, end, piece: String) =
+  "{str_slice(source, 0, start)}{piece}{str_slice(source, end, byte_len(source))}"
 
 fn is_space_byte(b) with Pure = b == 32 || b == 10 || b == 9 || b == 13
 
@@ -767,7 +768,7 @@ fn module_arm_list(params, body) = if len(params) == 1 && is_al_name(param_binde
 // page.
 fn render_arm_literal(arms) with !Mutate = {
   let one_line = "\{ {render_arm_list_inline(arms, 0)} \}"
-  if !str_contains(one_line, "\n") && fits_inline(one_line) {
+  if fits_inline(one_line) {
     one_line
   } else {
     "\{\n{indent_block(strip_trailing_nl(render_match_arms(arms, 0)))}\n\}"
@@ -993,7 +994,7 @@ fn indent_block(s) = "  {replace(s, "\n", "\n  ")}"
 // budget measures at depth zero (reindent-on-compose means a render never
 // knows its depth) — deep code runs a few columns wider, the honest
 // approximation until the layout engine threads exact width.
-fn fits_inline(s) -> Bool = byte_len(s) <= 100 && !str_contains(s, "\n")
+fn fits_inline(s) -> Bool = byte_len(s) <= 100 && !contains(s, "\n")
 
 fn strip_trailing_nl(s) = {
   let n = byte_len(s)
@@ -1621,6 +1622,31 @@ fn canonical_indent_depth(kind) with Pure = match kind {
 fn unary_op_glyph(op) with Pure = match op {
   UNeg => "-",
   UNot => "!",
+}
+
+// A text as it is written at a node. A line that begins with `-` goes on with
+// the line above it, so where the node opens a line after another statement, a
+// text that begins with a minus stands in parentheses.
+fn line_text(node, text: String) with !Mutate =
+  if starts_with(text, "-") && opens_a_line(node) { "({text})" } else { text }
+
+// Whether a node's text opens the line after another statement: the node is
+// that statement, or the left side of the operators it is written with and not
+// in parentheses there.
+fn opens_a_line(h) with !Mutate = match graph_parent_of(h) {
+  None => false,
+  Some(p) => match graph_node_body(p) {
+    NExpr(BlockExpr([first, ..._], _)) => first != h || opens_a_line(p),
+    NExpr(BlockExpr([], _)) | NStmt(ExprStmt(_)) => opens_a_line(p),
+    NExpr(BinOpExpr(op, left, _)) => left == h && expr_prec_of(h) >= binop_prec(op) && opens_a_line(p),
+    NExpr(PipeExpr(kind, left, _)) => left == h && expr_prec_of(h) >= pipe_prec(kind) && opens_a_line(p),
+    NExpr(MatchExpr(_, _)) => match let_born(p) {
+      Some((_, _, rest)) => rest == h,
+      None => false,
+    },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => false,
+  },
 }
 
 // ─── The conservation census — what a render may never lose ─────────

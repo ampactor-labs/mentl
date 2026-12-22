@@ -266,9 +266,9 @@ fn kept_name_in(dir: String, file) = match file {
 }
 
 // Where a path's last part starts: just past its last slash, or 0.
-fn after_last_slash(path: String, i, at) = if i >= byte_len(path) {
+fn after_last_slash(path: String, i: WalkAt, at) = if i >= len(path) {
   at
-} else if byte_at(path, i) == 47 {
+} else if path[i] == 47 {
   after_last_slash(path, i + 1, i + 1)
 } else {
   after_last_slash(path, i + 1, at)

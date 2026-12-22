@@ -280,8 +280,9 @@ fn accept_fill(handle, text: String, proof) with !Mutate = {
   let module = module_name_of_handle(graph_module_of(handle))
   match driver_module_path(module) {
     Some(path) => {
-      graph_accept_note(module, accepted_extent(span, text), text, proof)
-      write_module(module, splice_span(fs_read_file(path), span, text))
+      let piece = line_text(handle, text)
+      graph_accept_note(module, accepted_extent(span, piece, text), text, proof)
+      write_module(module, splice_span(fs_read_file(path), span, piece))
       true
     },
     None => unwritten("mentl accept: `{module}` resolves to no file — nothing written\n"),
@@ -398,11 +399,15 @@ fn written_base(pname: String, contract, p) = match param_ann(p) {
   None => [],
 }
 
-// The extent the accepted text occupies after the splice: the hole's own
-// start, and the text's width past it. Every candidate renders on one line,
-// so the end line is the start line.
-fn accepted_extent(span, text: String) = match span {
-  Span(sl, sc, _, _) => Span(sl, sc, sl, sc + byte_len(text)),
+// The extent the accepted text occupies after the splice: where it stands in
+// the piece written at the hole, which may open with a parenthesis, and the
+// text's width past that. Every candidate renders on one line, so the end line
+// is the start line.
+fn accepted_extent(span, piece: String, text: String) = match span {
+  Span(sl, sc, _, _) => {
+    let start = sc + index_of(piece, text)
+    Span(sl, start, sl, start + byte_len(text))
+  },
 }
 
 // A candidate as source: the formatter's own render of its node, which is
@@ -511,12 +516,13 @@ handler patch_written {
   },
 }
 
-// Replace the byte range a source span covers. Lines and columns are
-// 1-based (the lexer's token spans); the end column is exclusive.
-fn splice_span(ref source, ref span, ref text: String) = match span {
-  Span(sl, sc, el, ec) => {
-    let start = line_start(source, sl) + (sc - 1)
-    let end = line_start(source, el) + (ec - 1)
-    "{str_slice(source, 0, start)}{text}{str_slice(source, end, byte_len(source))}"
-  },
+// Replace the byte range a source span covers.
+fn splice_span(source, span, text: String) = match span_bytes(source, span) {
+  (start, end) => spliced(source, start, end, text),
+}
+
+// The bytes a source span covers, the end past the last one. Lines and columns
+// are 1-based (the lexer's token spans); the end column is exclusive.
+fn span_bytes(source, span) = match span {
+  Span(sl, sc, el, ec) => (line_start(source, sl) + (sc - 1), line_start(source, el) + (ec - 1)),
 }

@@ -1669,6 +1669,25 @@ handler proofs(use) {
   proof_use() => resume(use),
 }
 
+// What a build does with a `??`. A program with a hole is not whole, so an
+// ordinary build refuses it. A build that tries answers exports one start for
+// each of `trials`, and hands one hole in: the hole at `at` in `file` reads the
+// number of the answer the run was asked for. A program that holds one answer
+// needs no hole to choose it, so its `at` is None.
+type HoleUse = HolesRefused | HoleHanded({at: Option(Span), file: String, trials: [Trial]})
+
+// An answer a module can run: the text a person names it by, its number, and
+// the text written at the hole.
+type Trial = {answer: String, number: Int, written: String}
+
+effect Holes {
+  hole_use() -> HoleUse
+}
+
+handler holes(use) {
+  hole_use() => resume(use),
+}
+
 // Whether the form that checks a site's claim is written there: where the
 // claim stayed open, and at every claim where the build witnesses its proofs.
 fn check_kept_at(h) = match proof_use() {

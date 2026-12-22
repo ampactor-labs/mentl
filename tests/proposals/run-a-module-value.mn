@@ -1,0 +1,10 @@
+// run 8:17: 41 with large()
+// The `??` is a module value, which is set before `main` runs. The host hands
+// the hole its answer before any module value is set.
+fn small() -> Int = 3
+
+fn large() -> Int = 40
+
+let size: Int = ??
+
+fn main() = size + 1

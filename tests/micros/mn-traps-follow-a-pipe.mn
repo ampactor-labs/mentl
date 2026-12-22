@@ -1,0 +1,34 @@
+// transcript
+// Six divisions, each by a number nothing bounds, and each reached another way:
+// a function handed on by a pipe's stage, one handed as an argument, a branch
+// of a `<|`, the function a `><` runs over a list, and a literal at a stage and
+// at a `<~`. The list of places that can stop the program names all six, and
+// nothing for the pipe in `safe`, which cannot stop. `mentl why` ends at the
+// division whichever operator runs the function.
+fn staged(n: Int) -> Int = 10 / n
+
+fn handed(n: Int) -> Int = 20 / n
+
+fn shared(n: Int) -> Int = 30 / n
+
+fn branched(n: Int) -> Int = 40 / n
+
+fn literal(ns: [Int]) -> Int = ns |> map({ n => 50 / n }) |> sum
+
+fn fed(x: Int) -> Int = { prev => 60 / prev + x } <~ delay(1)
+
+fn parted(n: Int) -> (Int, Int) = n <| (shared, next)
+
+fn spread(ns: [Int]) -> Int = (ns >< branched) |> sum
+
+fn next(n: Int) -> Int = n + 1
+
+fn safe(ns: [Int]) -> Int = ns |> map(next) |> sum
+
+fn main() = {
+  let ns = [1, 2]
+  let a = ns |> map(staged) |> sum
+  let b = sum(map(handed, ns))
+  let (c, d) = parted(3)
+  a + b + c + d + spread(ns) + literal(ns) + fed(1) + safe(ns)
+}

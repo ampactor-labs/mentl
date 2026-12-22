@@ -224,8 +224,10 @@ fn board_bounds() = [
   // its rows. 120 -> 117 (2026-12-12): the join of the rows of the
   // configuration functions an install passes into its handler's residual
   // left with its three lambdas, since each install reads the residual off
-  // its own copy of the handler's type.
-  Bound({ceiling: 117, question: QCensus(CsEffectfulLambda)}),
+  // its own copy of the handler's type. 117 -> 116 (2026-12-22): the library
+  // searched for one string inside another in two functions, and the one
+  // whose lambda compared each window left.
+  Bound({ceiling: 116, question: QCensus(CsEffectfulLambda)}),
   // Drift mode 10 — a wildcard answering zero. A catch-all over a sum
   // refuses (E_CatchAllOverSum), so a zero answers by meaning: a roster for
   // an honest total, a demand where a name is required, an invariant's
@@ -402,9 +404,10 @@ fn board_bounds() = [
   // `str_eq_loop` and `handed_walk` guard their index reads and read through
   // index syntax, removing three explicit calls of `list_index`. 639 -> 636
   // (2026-12-08): `replace` splits its string at each match and joins the
-  // pieces, so its two cuts around each match left, and `str_contains`
-  // compares each window in place with `str_eq_at`, so its cut of each
-  // window left. These are code removed, and no claim was proven. 636 -> 635
+  // pieces, so its two cuts around each match left, and the search for one
+  // string inside another compares each window in place with `str_eq_at`, so
+  // its cut of each window left. These are code removed, and no claim was
+  // proven. 636 -> 635
   // (2026-12-09): a hole's admitted row reads the clause its declaration
   // states, so the read of the declaration's inferred row, by index along
   // the path, left the cursor. 635 -> 634 (2026-12-12): the read of an
@@ -414,8 +417,11 @@ fn board_bounds() = [
   // (2026-12-22): five list stages and `split` cut their result out of a
   // buffer at a count nothing proved inside it. Each now adds to one list and
   // cuts nothing at its end, so six cuts left. Code removed; no claim was
-  // proven.
-  Bound({ceiling: 628, question: QCensus(CsCallClaim)}),
+  // proven. 628 -> 606 the same day: the library's walks that compare, split,
+  // search, sort and hash strings test each position against the string they
+  // read, so their reads and cuts are proven or gone, and an edit's first and
+  // last changed byte are found by reading the two texts.
+  Bound({ceiling: 606, question: QCensus(CsCallClaim)}),
   // THE PLACES THAT CAN TRAP WITH NO CLAIM CHECKED THERE (`mentl query
   // src/main.mn "census silent-trap"`): a place in the program's own modules
   // whose `Trap` reaches main's row while no claim stands at it, most of them
@@ -536,8 +542,14 @@ fn board_bounds() = [
   // `store_strided`. So `map`, `filter`, `enumerate`, `zip`, `take`, `drop`,
   // `unique`, `flat_map` and `partition` never use `Trap`, and the 1,137
   // places that called one of them left the count. None gained a claim: the
-  // checks they were charged for are gone.
-  Bound({ceiling: 958, question: QCensus(CsSilentTrap)}),
+  // checks they were charged for are gone. 958 -> 702 the same day, in two
+  // parts, each read on the same source. The library's walks over strings
+  // state their positions and are proven, so 133 places that called one of
+  // them left. And the list follows the function that `|>`, `<|`, `><` and
+  // `<~` run: it named each operator with no path and missed what stood
+  // inside the function, and now each place inside is listed once, however
+  // many operators lead to it, which is 123 fewer.
+  Bound({ceiling: 702, question: QCensus(CsSilentTrap)}),
   // THE ARENAS WHOSE ROOTS THE JUDGMENT CANNOT PLACE (`ArenaRoots`, PLAN
   // §4⑨): an install whose body applies a function nothing names (a field
   // of a parameter, a value out of sight), writes memory nothing names, or
@@ -687,8 +699,12 @@ fn board_bounds() = [
   // fold, so its two index walks left. 365 -> 362 (2026-12-12): the
   // install's two index walks over its handler's instance and the body's
   // fragments, and the walk that minted one variable per position by
-  // index, became walks over the lists themselves.
-  Bound({ceiling: 362, question: QCensus(CsIterationCostume)}),
+  // index, became walks over the lists themselves. 362 -> 361 (2026-12-22):
+  // two of the library's walks over strings and the walk that reported each
+  // hole of a refused program left, and two walks came that read a position
+  // where a list of every position was built: a sparse table's copy and an
+  // edit's first changed byte.
+  Bound({ceiling: 361, question: QCensus(CsIterationCostume)}),
   // The match arms that list three or more constructors with only `_` for
   // their arguments (`mentl query src/main.mn "census wildcard-roster"`).
   // Each such arm names the cases of a sum it does not take apart, so a

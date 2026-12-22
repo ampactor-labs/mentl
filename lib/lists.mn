@@ -394,14 +394,10 @@ fn list_pop(list) = {
 
 // range — the numbers from `start` up to and not including `end`, in order,
 // as one flat list. It is empty where `end` is not past `start`.
-fn range(start, end) = {
-  let n = if end > start { end - start } else { 0 }
-  let buf = make_list(n)
-  range_fill(buf, start, end, 0)
-}
+fn range(start, end) = range_onto([], start, end)
 
-fn range_fill(buf, cur, end, idx) =
-  if cur >= end { buf } else { range_fill(list_set(buf, idx, cur), cur + 1, end, idx + 1) }
+fn range_onto(out, cur, end) =
+  if cur >= end { list_to_flat(out) } else { range_onto(out ++ [cur], cur + 1, end) }
 
 // Concatenation — O(1) concat node
 //

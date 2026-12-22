@@ -2294,7 +2294,9 @@ fn lower_expr(handle) = match graph_node_body(handle) {
     // condition (authored id + real span), exactly the old walk's
     // collect test.
     if executable_hole(handle) { graph_hole_note(handle) } else { () }
-    LConst(handle, LInt(0))
+    // The hole the host hands in is read where the start wrote it, as a
+    // module value is.
+    if handed_in(handle) { handed_read(handle) } else { LConst(handle, LInt(0)) }
   },
   NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => {
     let canon = egraph_extract(handle)
@@ -2317,6 +2319,12 @@ fn lower_expr(handle) = match graph_node_body(handle) {
     }
   },
 }
+
+// The global the hole the host hands in is read from, named as its author
+// wrote it. Every other global carries its module's name, so none is named so.
+fn handed_name() = "??"
+
+fn handed_read(h) = LGlobal(h, Synthesized(handed_name()))
 
 // The read of a name the lowering's scope resolved — a value reference and a
 // call's callee take the same read, so the name is resolved once per site.

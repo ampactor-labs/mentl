@@ -1,0 +1,8 @@
+// run 8:18: 6 with inc
+// Two functions fit the `??`, so the one module holds a start for each. This
+// run calls the one named `inc`; the one named `double` answers 10.
+fn double(n: Int) -> Int = n * 2
+
+fn inc(n: Int) -> Int = n + 1
+
+fn main() = 5 |> ??

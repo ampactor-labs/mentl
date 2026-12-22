@@ -63,94 +63,53 @@ fn str_eq(a: String, b: String) -> Bool = {
   if la != lb { false } else { str_eq_loop(a, b, 0) }
 }
 
-// str_eq_at — a[0..len(a)) == src[s..e) without minting the slice: the
-// intern probe's compare (a canonical instance against a source range).
-// Same byte walk as str_eq; the range spelling is what lets a repeat
-// identifier occurrence resolve with zero allocation.
-fn str_eq_at(a, src, s, e) -> Bool = {
-  let n = byte_len(a)
-  if n != e - s { false } else { str_eq_at_loop(a, src, s, 0, n) }
-}
+// Whether `a` is the bytes of `src` from `s` up to `e`, compared where they
+// stand: a word met again in a source is found with no copy and no view made
+// of it. Where the range leaves `src`, no text stands there and the answer is
+// no.
+fn str_eq_at(a: String, src: String, s, e) -> Bool =
+  if len(a) != e - s { false } else { str_eq_at_loop(a, src, 0, s) }
 
-fn str_eq_at_loop(a, src, s, i, n) -> Bool = if i >= n {
+fn str_eq_at_loop(a: String, src: String, i: WalkAt, at) -> Bool = if i >= len(a) {
   true
-} else if byte_at(a, i) != byte_at(src, s + i) {
+} else if at < 0 || at >= len(src) || a[i] != src[at] {
   false
 } else {
-  str_eq_at_loop(a, src, s, i + 1, n)
+  str_eq_at_loop(a, src, i + 1, at + 1)
 }
 
-fn str_lt_loop(a, b, la, lb, i) -> Bool = if i >= la && i >= lb {
-  false
-} else if i >= la {
-  true
-} else if i >= lb {
-  false
-} else {
-  let ca = byte_at(a, i)
-  let cb = byte_at(b, i)
-  if ca < cb { true } else if ca > cb { false } else { str_lt_loop(a, b, la, lb, i + 1) }
-}
+// Whether `a` comes before `b` in the order of `str_compare`.
+fn str_lt(a: String, b: String) -> Bool = str_compare(a, b) < 0
 
-// str_lt — lexicographic less-than. Returns Bool.
-fn str_lt(a, b) -> Bool = {
-  let la = byte_len(a)
-  let lb = byte_len(b)
-  str_lt_loop(a, b, la, lb, 0)
-}
+// The order of two strings: -1, 0 or 1. The first byte that differs decides,
+// and where one string is the start of the other, the shorter comes first.
+// A generated comparison of a type with a string in it calls this and goes on
+// to the next part at 0.
+fn str_compare(a: String, b: String) -> Int = str_compare_loop(a, b, 0)
 
-// str_compare — the 3-way lexicographic ordering: the [Byte] instance of the
-// ONE compare leaf (SYNTAX.md §Equality's ordering sibling). Returns -1 / 0 / 1
-// so a generated $compare_<sig> fold can short-circuit on the first non-equal
-// element (a Bool str_lt cannot — it loses the "equal so far, keep going"
-// signal). Byte-exact, walking via byte_at so view/flat dispatch is
-// transparent; the first differing byte decides, else the shorter string is
-// less (the [a]/[Byte] instance of length-then-element ordering).
-fn str_compare_loop(a, b, la, lb, i) -> Int = if i >= la && i >= lb {
-  0
-} else if i >= la {
-  -1
-} else if i >= lb {
+fn str_compare_loop(a: String, b: String, i: WalkAt) -> Int = if i >= len(a) {
+  if i >= len(b) { 0 } else { -1 }
+} else if i >= len(b) {
   1
+} else if a[i] == b[i] {
+  str_compare_loop(a, b, i + 1)
+} else if a[i] < b[i] {
+  -1
 } else {
-  let ca = byte_at(a, i)
-  let cb = byte_at(b, i)
-  if ca < cb { -1 } else if ca > cb { 1 } else { str_compare_loop(a, b, la, lb, i + 1) }
+  1
 }
 
-fn str_compare(a, b) -> Int = {
-  let la = byte_len(a)
-  let lb = byte_len(b)
-  str_compare_loop(a, b, la, lb, 0)
+// The hash of a string's bytes (FNV-1a), so equal strings hash alike. A
+// generated hash of a type with a string in it calls this.
+fn str_hash(s: String) -> Int = str_hash_loop(s, 0, byte_len(s), -2128831035)
+
+// `h` with the bytes of `s` from `i` up to `n` mixed in. A range that leaves
+// the string ends where the string does.
+fn str_hash_loop(s: String, i, n, h) -> Int = if 0 <= i && i < n && i < len(s) {
+  str_hash_loop(s, i + 1, n, i32_xor(h, s[i]) * 16777619)
+} else {
+  h
 }
-
-// str_contains — is `needle` a byte-substring of `haystack`? The haystack
-// is flattened once, so each byte is read in one step, and each window where
-// the needle still fits is compared in place by `str_eq_at`, with no view
-// made for it. An empty needle is contained; a needle longer than the
-// haystack is not.
-fn str_contains(haystack: String, needle: String) -> Bool = {
-  let hlen = byte_len(haystack)
-  let nlen = byte_len(needle)
-  if nlen == 0 {
-    true
-  } else if nlen > hlen {
-    false
-  } else {
-    let flat = list_to_flat(haystack)
-    range(0, hlen - nlen + 1) |> any((i) => str_eq_at(needle, flat, i, i + nlen))
-  }
-}
-
-// str_hash — FNV-1a over the bytes: the [Byte] instance of the ONE hash leaf.
-// Structural-equal strings (byte-equal) hash equal by construction (str_eq ⇒
-// str_hash equal — the eq/hash agreement the whole fold enforces). The SAME
-// FNV mix cache.mn's hash_source uses (offset basis 2166136261, prime 16777619);
-// the generated $hash_<sig> fold mixes a string field by calling this.
-fn str_hash_loop(s, i, n, h) -> Int =
-  if i >= n { h } else { str_hash_loop(s, i + 1, n, i32_xor(h, byte_at(s, i)) * 16777619) }
-
-fn str_hash(s) -> Int = str_hash_loop(s, 0, byte_len(s), -2128831035)
 
 // Concatenation and slicing — a String IS [byte] (§4①), so these ARE the
 // sequence ops: concat IS ++ (list_concat, an O(1) lazy concat node — strictly
@@ -248,26 +207,20 @@ fn str_repack_loop(flat, dest, stride, i, n) = if i >= n {
 //
 // Separator first, datum last — the Stage Law: both arguments are String,
 // so the order is the contract `"a,b,c" |> split(",")` stands on.
-fn split(sep: String, s: String) = {
-  let n = byte_len(s)
-  let seplen = byte_len(sep)
-  if seplen == 0 { [s] } else { split_walk(list_to_flat(s), sep, n, seplen, 0, 0, []) }
-}
+fn split(sep: String, s: String) =
+  if len(sep) == 0 { [s] } else { split_walk(list_to_flat(s), sep, 0, []) }
 
-fn split_walk(s, sep, n, seplen, i, start, out) = if i + seplen > n {
-  list_to_flat(out ++ [str_slice(s, start, n)])
-} else if sep_at(s, sep, i, seplen, 0) {
-  split_walk(s, sep, n, seplen, i + seplen, i + seplen, out ++ [str_slice(s, start, i)])
+// `rest` is the text no token holds yet, and no separator starts in its first
+// `i` bytes.
+fn split_walk(rest: String, sep: String, i: WalkAt, out) = if i >= len(rest) {
+  list_to_flat(out ++ [rest])
 } else {
-  split_walk(s, sep, n, seplen, i + 1, start, out)
-}
-
-fn sep_at(s, sep, i, seplen, j) = if j >= seplen {
-  true
-} else if byte_at(s, i + j) == byte_at(sep, j) {
-  sep_at(s, sep, i, seplen, j + 1)
-} else {
-  false
+  let after = i + len(sep)
+  if 0 <= after && after <= len(rest) && str_eq_at(sep, rest, i, after) {
+    split_walk(str_slice(rest, after, len(rest)), sep, 0, out ++ [str_slice(rest, 0, i)])
+  } else {
+    split_walk(rest, sep, i + 1, out)
+  }
 }
 
 // str_unescape — resolve the SYNTAX.md Strings escape codes in a string
@@ -379,8 +332,8 @@ fn escape_emit(b) = {
   } else {
     emit_byte(92)
     emit_byte(120)
-    emit_byte(hex_nibble(i32_and(b / 16, 15)))
-    emit_byte(hex_nibble(i32_and(b, 15)))
+    emit_byte(hex_nibble(b / 16))
+    emit_byte(hex_nibble(b))
   }
 }
 
@@ -399,11 +352,11 @@ fn escape_len(b) with Pure = if b == 92 || b == 34 || b == 123 || b == 125 || b 
 fn escape_tail(b) with Pure =
   if b == 10 { 110 } else if b == 13 { 114 } else if b == 9 { 116 } else if b == 0 { 48 } else { b }
 
-// The sixteen hex glyphs, one home: the formatter's `\xHH` reads one byte
-// of it, the emitter's `\HH` data escapes read a one-glyph slice.
-fn hex_glyphs() with Pure = "0123456789abcdef"
-
-fn hex_nibble(v) = byte_at(hex_glyphs(), v)
+// The hex digit of a number's last four bits, 0 to 9 and then a to f.
+fn hex_nibble(v) with Pure = {
+  let digit = i32_and(v, 15)
+  if digit < 10 { 48 + digit } else { 87 + digit }
+}
 
 // Integer conversion
 //

@@ -929,15 +929,14 @@ fn kept_now(e) = kept_edit(edit_node(e), module_of(edit_node(e)).decls, edit_of(
 // last; the lines between are read again.
 fn diff_edit(mh, old, old_text, text) = {
   let spans = stmt_extents(old)
-  let p = common_prefix(old_text, text)
-  let first = line_of(old_text, p)
-  let through = line_of(old_text, max(p, byte_len(old_text) - common_suffix(old_text, text, p) - 1))
+  let p = first_changed(old_text, text, 0)
+  let last = last_changed(old_text, text, p, byte_len(old_text) - 1, byte_len(text) - 1)
   let same = count_lines(old_text) == count_lines(text)
   ModuleEdit{
     imports: None,
     node: mh,
     old,
-    segments: diff_segments(line_groups(old, spans), first, through, same, text),
+    segments: diff_segments(line_groups(old, spans), line_of(old_text, p), line_of(old_text, last), same, text),
     spans,
     text,
   }
@@ -1012,29 +1011,17 @@ fn group_kept(g) = match g {
   (members, _) => map(KeptStmt, members),
 }
 
-// The bytes two texts share from their start.
-fn common_prefix(a, b) = match fold((0, false), prefix_step(a, b, ??, ??), range(0, min(byte_len(a), byte_len(b)))) {
-  (p, _) => p,
-}
+// The first byte, from `i` on, where two texts differ or the shorter ends.
+fn first_changed(a: String, b: String, i: WalkAt) -> WalkAt =
+  if i < len(a) && i < len(b) && a[i] == b[i] { first_changed(a, b, i + 1) } else { i }
 
-fn prefix_step(a, b, acc, i) = match acc {
-  (p, true) => (p, true),
-  (p, false) => if byte_at(a, i) == byte_at(b, i) { (p + 1, false) } else { (p, true) },
-}
-
-// The bytes two texts share at their end, short of the `p` they share at
-// their start.
-fn common_suffix(a, b, p) = match fold((0, false), suffix_step(a, b, ??, ??), range(0, min(byte_len(a), byte_len(b)) - p)) {
-  (s, _) => s,
-}
-
-fn suffix_step(a, b, acc, k) = match acc {
-  (s, true) => (s, true),
-  (s, false) => if byte_at(a, byte_len(a) - 1 - k) == byte_at(b, byte_len(b) - 1 - k) {
-    (s + 1, false)
-  } else {
-    (s, true)
-  },
+// The last byte of `a` where it differs from `b`, both read back from their
+// ends: `i` and `j` are the next bytes to compare. It is no earlier than `p`,
+// the first byte where they differ.
+fn last_changed(a: String, b: String, p: WalkAt, i, j) -> Int = if p <= i && i < len(a) && p <= j && j < len(b) && a[i] == b[j] {
+  last_changed(a, b, p, i - 1, j - 1)
+} else {
+  max(p, i)
 }
 
 // The line the byte at `q` stands on.

@@ -2,7 +2,7 @@
 
 Mentl closes the gap between what a person means and what they are forced to write. You usually know what a piece of code must never do: the frame that renders each block of audio must never allocate memory, and the decision a grid controller makes must never wait on the network. Most languages give you no way to write that down, and make you write everything else instead: types, borrows, lifetimes and error plumbing that a compiler could work out for itself. In Mentl you write three things: the shape of each flow, with five operators named for what they do (pipe, share, split, install and feedback); the rules each part keeps, such as `with !Alloc` or the range a number stays in; and the handlers that say what each effect does. The compiler works out the rest, every type, effect, ownership and width. It checks each rule through every function the code calls, on every build, and a version that breaks a rule does not build. So nobody reviews the code for that rule again, whoever or whatever edits it next.
 
-The programs in this repository show it working today: a course of twelve audio lessons that build one signal chain, two complete pieces rendered from code, a controller for a model flywheel and battery on the power grid, and the compiler itself, which is written in Mentl and compiles itself to the same bytes. Every output on this page is what the pinned compiler, `boot/mentl.wasm` (pin 674 · `8a201af57d54`, recorded in `boot/PROVENANCE.md`), printed when each command was run again on 2026-11-21.
+The programs in this repository show it working today: a course of twelve audio lessons that build one signal chain, two complete pieces rendered from code, a controller for a model flywheel and battery on the power grid, and the compiler itself, which is written in Mentl and compiles itself to the same bytes. Every output on this page is what the pinned compiler, `boot/mentl.wasm` (pin 700 · `9d9ebbfc5aa2`, recorded in `boot/PROVENANCE.md`), printed when each command was run again on 2026-12-22.
 
 ## Start with nothing
 
@@ -52,6 +52,18 @@ Why: returned from pick, at bit:8
      body
      its type: declared pick, at bit:8
 ```
+
+Some choices are easier to make by hearing, seeing or reading what each one does. `mentl run` takes the address of a `??` and runs the program once with each answer that fits there. The last line of `tests/proposals/run-a-stage.mn` is `fn main() = 5 |> ??`, and two of its functions fit:
+
+```
+$ mentl run tests/proposals/run-a-stage.mn:8:18
+?? = double
+exit 10
+?? = inc
+exit 6
+```
+
+Give one answer and the program runs with that one: `mentl run FILE:LINE:COL warm > warm.wav` writes the sound that `warm` makes. The answer may be any code you type, such as `'{ x => x * 7 }'`. Every answer runs from one module that is checked and compiled once. An answer the program is refused with is left out, under the compiler's error, and the program itself does not build while it holds a `??`.
 
 ## A rule you write is checked, never reviewed
 
@@ -157,7 +169,7 @@ The compiler keeps one graph of facts about the program. Type inference is the o
 ```
 $ mentl query examples/pulse/course/07-bounds.mn traps
 → 4 place(s) where the program can stop with a trap
-  examples/pulse/course/07-bounds:76:15-76:60: no claim is checked here; inside the library, wav_header uses Trap: wav_header calls `store_tag` at audio/wav:39:3 → store_tag calls `byte_at` at audio/wav:57:15 → byte_at calls `list_index` at strings:44:20 → list_index calls `trap` at lists:234:37 → `trap` is an operation of Trap, declared at memory:235:1
+  examples/pulse/course/07-bounds:76:15-76:60: no claim is checked here; inside the library, wav_header uses Trap: wav_header calls `store_tag` at audio/wav:39:3 → store_tag calls `byte_at` at audio/wav:57:15 → byte_at calls `list_index` at strings:44:20 → list_index calls `trap` at lists:234:37 → `trap` is an operation of Trap, declared at memory:241:1
   examples/pulse/course/07-bounds:48:24-48:52: its claim is pending
   examples/pulse/course/07-bounds:64:11-64:23: its claim is pending
   examples/pulse/course/07-bounds:68:3-68:26: no claim is checked here; inside the library, wav_frame uses Trap: wav_frame calls `pcm16` at audio/wav:88:18 → at audio/wav:75:30, `float_to_int`'s precondition, open at its argument
@@ -168,11 +180,11 @@ The two pending claims are the two divisions `teach` offered to settle above. A 
 
 ## Memory you never manage
 
-A Mentl program has nothing to allocate, free, count or collect. A computation runs in an extent: `(body) ~> arena` gives the body a region of memory, and at the body's exit what its result still reaches moves out and the rest is reclaimed at once. The controller runs each reading in one (`fn step() = if reading() ~> arena { step() }`). Compiled, assembled and run directly under the pinned wasmtime on four hand-written readings repeated, the whole process peaked at 18,848 KB of resident memory over 1,000 readings and at 18,864 KB over 300,000 readings, which took 8.3 s. Lesson 11 of the course reports its own memory when it ends:
+A Mentl program has nothing to allocate, free, count or collect. A computation runs in an extent: `(body) ~> arena` gives the body a region of memory, and at the body's exit what its result still reaches moves out and the rest is reclaimed at once. The controller runs each reading in one (`fn step() = if reading() ~> arena { step() }`). Compiled, assembled and run directly under the pinned wasmtime on four hand-written readings repeated, the whole process peaked at 19,168 KB of resident memory over 1,000 readings and at 19,112 KB over 300,000 readings, which took 13.5 s. Lesson 11 of the course reports its own memory when it ends:
 
 ```
 $ mentl run examples/pulse/course/11-footprint.mn > 11.wav
-11-footprint: 290 pages of 64 KiB held; heap line 2933872 bytes before the first section, 2933872 after the last extent ended; 5 extents ended, 0 kept their memory, 0 KB reclaimed, 0 KB moved
+11-footprint: 290 pages of 64 KiB held; heap line 2934920 bytes before the first section, 2934920 after the last extent ended; 5 extents ended, 0 kept their memory, 0 KB reclaimed, 0 KB moved
 ```
 
 Where the compiler cannot see what an extent's result reaches, the extent keeps its memory instead of checking references at run time, and the count of kept extents is printed, as above. Placing each value in the extent where it will live, so that nothing moves at an exit, is open work (PLAN §11, "Forks on every core").
@@ -188,7 +200,7 @@ warm: reusing the analysis saved by the last run
 $ cmp 11.wav 12.wav
 ```
 
-`cmp` prints nothing: the two-process render is byte for byte the one-process render, both 768,044 bytes with sha256 `a2499211…`. The saved image was 2,934,832 bytes. An open file or a position in an input stream belongs to the host and does not travel, and a program is saved between two of its statements, never in the middle of a call, because a running call's frames live in the engine (PLAN §11, "The keystone: lowering is a column, and the graph gains its evaluator").
+`cmp` prints nothing: the two-process render is byte for byte the one-process render, both 768,044 bytes with sha256 `a2499211…`. The saved image was 2,936,176 bytes. An open file or a position in an input stream belongs to the host and does not travel, and a program is saved between two of its statements, never in the middle of a call, because a running call's frames live in the engine (PLAN §11, "The keystone: lowering is a column, and the graph gains its evaluator").
 
 ## A program that learns
 
@@ -205,7 +217,7 @@ fn slope(a, x, yprev, want) = {
 
 ## The compiler is the first Mentl program
 
-The compiler is written in Mentl, in `src/` and `lib/`. The pinned binary compiles that source into a second compiler, which compiles the same source again, and the two outputs must be identical byte for byte. For the current pin that self-compile took 18.92 s of wall time at a peak of 269 MB of resident memory (`boot/PROVENANCE.md`). The hand-written seed that first built the compiler was deleted on 2026-07-10, so the pinned binary is the only way to build it, and `boot/PROVENANCE.md` records every pin with the sha256 read from the file. `mentl verify` holds the counts the compiler keeps about its own source as ceilings that only fall. On this pin 37 of them hold, among them the places in the compiler that can stop with an error and no rule guarding them (3,106) and the values whose memory the verifier cannot place yet (32,016).
+The compiler is written in Mentl, in `src/` and `lib/`. The pinned binary compiles that source into a second compiler, which compiles the same source again, and the two outputs must be identical byte for byte. For the current pin that self-compile took 17.85 s of wall time at a peak of 269 MB of resident memory (`boot/PROVENANCE.md`). The hand-written seed that first built the compiler was deleted on 2026-07-10, so the pinned binary is the only way to build it, and `boot/PROVENANCE.md` records every pin with the sha256 read from the file. `mentl verify` holds the counts the compiler keeps about its own source as ceilings that only fall. On this pin 44 of them hold, among them the places in the compiler that can stop with an error and no rule guarding them (702). The values whose memory the verifier cannot place yet (30,803) are held to what the pin before counts on the same source.
 
 ## What is not proven
 
@@ -215,6 +227,7 @@ Never claimed: that a program does what its author meant. What the compiler cann
 - A function that says `!Trap` can still run out of stack when it recurses deeply enough, because no effect row shows running out of stack yet. `fn depth(n) with !Trap = if n == 0 { 0 } else { 1 + depth(n - 1) }` checks clean and stops with "call stack exhausted" a million calls deep ("The keystone: lowering is a column, and the graph gains its evaluator").
 - An effect can slip past a negation through a function of the caller's own recursive group when that function is first used where its row meets a pure one: such a program checks clean while the effect runs ("The soundness core: the crown modal, the row whole, the reach one walk").
 - A program's own handler of `trap` takes `Trap` out of its row while a failed check still stops the machine, so `main with !Trap` is accepted and the run stops ("An extent can end early, and leaves older memory as it found it").
+- A stage of a list pipeline can answer an empty list, with no message, where its function performs an operation and some handler of that operation keeps the rest of the program as a value ("The keystone: lowering is a column, and the graph gains its evaluator").
 - No program can reach a network or read the host's clock or randomness yet ("The WASI 0.3 component target, and a real network"; "The host's clock, randomness and sleep are real").
 - A program shares one namespace with everything it links, so it cannot declare a name the library declares: `fn count(x) = x + 1` is refused with `E_DuplicateFnName` ("A module is a scope, and a package carries its judgment").
 - The browser page plays a lesson's sound only after the run has ended, and it cannot run lesson 12's second process; the compile runs on one core, and there is no native backend ("Edits cost what they change, and the page plays the course"; "Forks on every core"; "`!Outside` closes").
@@ -242,6 +255,7 @@ The commands, in brief (`mentl help` lists them all):
 - `mentl FILE:LINE:COL` puts the cursor there: the type, the topology, the effects, the ownership and the chain of reasons.
 - `mentl where FILE NAME` and `mentl why FILE NAME [EFFECT]` give a declaration's derived head and where each effect of its row comes from.
 - `mentl teach FILE` names the next annotation worth writing, and `mentl audit FILE` says what each function never does.
+- `mentl run FILE:LINE:COL` runs a program that holds `??` there once with each answer that fits, and `mentl run FILE:LINE:COL ANSWER` with the one you give.
 - `mentl accept FILE:LINE:COL` writes the one answer that fits a hole. Where several fit it lists them, and `mentl accept FILE:LINE:COL ANSWER` writes the one you name.
 - `mentl rename FILE:LINE:COL NAME` renames a declaration and every use.
 - `mentl query FILE QUESTION` answers the rest, such as `traps`, `"refs of NAME"` or `"census unplaced"`.
@@ -253,14 +267,14 @@ For the engineer: Mentl is a programming language with algebraic effects, compil
 
 ## Documents
 
-- [MENTL_MEMORY.md](MENTL_MEMORY.md): the project's north star, which no commit may change.
+- [MENTL_MEMORY.md](MENTL_MEMORY.md): the north star for memory, which no commit may change.
 - [CLAUDE.md](CLAUDE.md): the method for changing the compiler.
 - [PLAN.md](PLAN.md): the thesis, the design decisions, what the code has not reached (§7) and the one list of open work (§11).
 - [docs/SYNTAX.md](docs/SYNTAX.md): how Mentl is written.
 - [boot/PROVENANCE.md](boot/PROVENANCE.md): every pin of the compiler, with its hash and cost.
 - [lib/dsp/README.md](lib/dsp/README.md), [lib/ml/README.md](lib/ml/README.md) and [ide/README.md](ide/README.md): the feedback operator on audio, the derivative reading, and the browser editor.
 
-PLAN and SYNTAX are read one part at a time: `mentl map` lists their headings with line numbers and sizes, and `mentl map §11.1` prints one part. History is `git log`.
+`mentl map` lists the headings of PLAN and SYNTAX with line numbers and sizes, and `mentl map §11.1` prints one part. History is `git log`.
 
 ## License
 

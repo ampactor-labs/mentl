@@ -1,7 +1,7 @@
 // expect: 15
 fn main() = {
-  let a = if str_contains("hello world", "wor") { 10 } else { 0 }
-  let b = if str_contains("hello", "xyz") { 100 } else { 0 }
-  let c = if str_contains("abc", "abc") { 5 } else { 0 }
+  let a = if contains("hello world", "wor") { 10 } else { 0 }
+  let b = if contains("hello", "xyz") { 100 } else { 0 }
+  let c = if contains("abc", "abc") { 5 } else { 0 }
   a + b + c
 }

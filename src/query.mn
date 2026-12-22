@@ -1227,12 +1227,13 @@ fn ur_site(row) = match row {
 // ratchet stayed at zero through every one of them.
 fn orphan_claim_report(cells) with !Mutate = fold([], orphan_rows_join, cells)
 
-// An AUTHORED hole: a `??` the parser minted with a fresh nonzero id and its
-// token's span (a syntax-error recovery hole is one too — an absence to fix
-// either way). The weave's absent-default NHole(0) and the driver's span-zero
-// scaffolding are not positions: there is nothing at 0:0 to render or patch.
+// A `??` that wants an answer: a hole the parser minted with a fresh nonzero id
+// and its token's span. The hole a syntax error leaves is one too, something to
+// fix either way. A `??` that marks where a pipe puts its value wants none
+// (`hole_is_filled`). A default no call gave is NHole(0), and the driver's own
+// holes stand at 0:0, where there is nothing to render or write.
 fn authored_hole(handle) with !Mutate = match graph_node_body(handle) {
-  NHole(id) => id != 0 && !span_eq(graph_span_of(handle), span_zero()),
+  NHole(id) => id != 0 && !span_eq(graph_span_of(handle), span_zero()) && !hole_is_filled(handle),
   NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => false,
 }
 
@@ -2435,7 +2436,7 @@ fn census_matches(memo, shape: CensusShape, h, body: NodeBody) = match shape {
     | NRow(_) | NParam(_) => false,
   },
   CsText(needle) => match body {
-    NExpr(LitString(s)) => str_contains(s, needle),
+    NExpr(LitString(s)) => contains(s, needle),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => false,
   },
@@ -2514,7 +2515,7 @@ fn prose_class_holds(c, t: String) = byte_len(t) > 0 && match c {
   PcLifecycle => any(holds_token(t), ["no longer", "previously", "legacy"]) || holds_followed_by_digit(t, "Until 20"),
   PcArchaeology => any(holds_token(t), ["walkthrough", "walkthroughs", "seed's", "DELETED"]),
   PcBanner => decoration_run(t) >= 3,
-  PcSilencer => str_contains(t, "drift-audit: ignore"),
+  PcSilencer => contains(t, "drift-audit: ignore"),
 }
 
 // An occurrence, start-bounded, that a digit follows: a coordinate's line, a
@@ -2558,7 +2559,7 @@ fn is_hex_letter(b) with Pure = b >= 97 && b <= 102
 fn names_no_file(w: String) =
   repo_rooted(w) && has_extension(w) && !names_a_pattern(w) && !fs_exists(w)
 
-fn names_a_pattern(w: String) = any(str_contains(w), ["*", "\{", "<", ">"])
+fn names_a_pattern(w: String) = any(contains(w), ["*", "\{", "<", ">"])
 
 fn repo_rooted(w: String) =
   any(starts_with(w), ["src/", "lib/", "tools/", "tests/", "docs/", "ide/", "examples/", "boot/"])
@@ -4203,12 +4204,15 @@ fn trap_walk(acc, h) = {
 
 fn note_traps(r) = row_carries(resolve_row(r), trap_effect())
 
-// A node whose own notes carry `Trap`: a call is followed to what it calls,
-// and any other node is the place itself.
+// A node whose own notes carry `Trap`: a call and a stage that calls are
+// followed to what they call, and any other node to the functions it runs. A
+// node that runs none is the place itself.
 fn trap_place(acc, h) = match called_decl(h) {
   Some(d) => trap_call(acc, h, d),
-  None => trap_found(acc, h, None),
+  None => places_handed(acc, h, trapping_values(h)),
 }
+
+fn trapping_values(h) = values_handed(h) |> filter(value_carries(trap_effect(), ??))
 
 fn trap_found(acc, h, path) = match acc {
   (seen, sites) => (seen, push(sites, TrapSite({node: h, path}))),
@@ -4216,26 +4220,27 @@ fn trap_found(acc, h, path) = match acc {
 
 // A call reaches what its callee does and what the function values it hands
 // on do. A function of the program is entered. A function of the library is
-// one place, the call, with the path into the library beside it. A callee
-// with no body of its own (an operation, a parameter, a primitive of the
-// substrate) leaves the call as the place, and so does a callee whose body
-// charges nothing and that is handed no function value carrying `Trap`: the
-// call pays a guard its callee's precondition hands to it.
+// one place, the call, with the path into the library beside it. The function
+// values are read from the slots the call fills, so a pipe's stage hands on
+// what the same call written with parentheses does.
 fn trap_call(acc, h, d) = {
-  let handed = node_children(h) |> filter(hands_trap(d, ??))
+  let handed = trapping_values(h)
   match decl_body(Some(d)) {
-    [] => trap_found(acc, h, None),
     [body, ..._] => if any(carries(trap_effect(), ??), entry_nodes(d)) {
       handed |> fold(trap_callee(acc, h, d, body), trap_handed)
-    } else if len(handed) > 0 {
-      handed |> fold(acc, trap_handed)
     } else {
-      trap_found(acc, h, None)
+      places_handed(acc, h, handed)
     },
+    [] => places_handed(acc, h, handed),
   }
 }
 
-fn hands_trap(d, c) = called_decl(c) != Some(d) && value_carries(trap_effect(), c)
+// The places of a call whose callee charges nothing in a body of its own, or
+// has none (an operation, a parameter, a primitive of the substrate): those of
+// the functions it is handed, or the call itself where it is handed none, since
+// it then pays the guard its callee asks for.
+fn places_handed(acc, h, handed) =
+  if len(handed) == 0 { trap_found(acc, h, None) } else { handed |> fold(acc, trap_handed) }
 
 fn trap_callee(acc, h, d, body) = if in_library(d) {
   trap_found(acc, h, Some(EffectEnters("Trap", d, body_entry(trap_effect(), body, [d]))))
@@ -4243,12 +4248,15 @@ fn trap_callee(acc, h, d, body) = if in_library(d) {
   trap_walk_decl(acc, d)
 }
 
-// A function value handed to a call runs where the callee applies it: a
-// named function or a partial application is followed to what it calls,
-// and a function literal's body is walked where it stands.
+// A function value handed on runs where it is applied: a named function or a
+// partial application is followed to what it calls, a function literal is
+// walked where it stands, and any other value is the place itself.
 fn trap_handed(acc, v) = match called_decl(v) {
   Some(d) => trap_call(acc, v, d),
-  None => node_children(v) |> fold(acc, trap_walk),
+  None => match lambda_body(v) {
+    Some(_) => node_children(v) |> fold(acc, trap_walk),
+    None => trap_found(acc, v, None),
+  },
 }
 
 fn with_trap_claim(s) = (s, trap_claim(s))

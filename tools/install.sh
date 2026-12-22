@@ -34,10 +34,8 @@ cat > "$BIN_DIR/mentl" <<SHIM
 MENTL_HOME="$MENTL_HOME"
 source "\$MENTL_HOME/tools/wt-env.sh"
 # A path argument OUTSIDE the standing mounts (cwd, /tmp, the repo at
-# /mentl-home) has no guest route — the read fails and, before the
-# driver's refusal landed, every verb answered EMPTY at exit 0. The shim
-# owns the mount seam, so it derives one more preopen from the first
-# path-shaped argument (address forms path:L and path:L:C included).
+# /mentl-home) has no guest route, so its read fails. The shim derives one
+# more preopen from the first path-shaped argument (path:L and path:L:C too).
 mentl_arg_dir() {
   local p="\$1"
   [ -e "\$p" ] || p="\${p%:*}"
@@ -46,12 +44,11 @@ mentl_arg_dir() {
   ( cd "\$(dirname "\$p")" 2>/dev/null && pwd )
 }
 # Two questions of a path argument's directory, answered apart. UNDER THE
-# CWD: the cwd or anything beneath it — a path there keeps the spelling the
-# developer wrote, since a relative path resolves against the cwd preopen
-# and never climbs above it. MOUNTED: under the cwd or under /tmp — a path
-# there needs no preopen of its own. A path under /tmp but outside the cwd
-# is mounted and still goes to the guest absolute (../x.mn from a cwd under
-# /tmp cannot climb through the cwd preopen; it opens through /tmp's).
+# CWD: the cwd or anything beneath it, where a path keeps the spelling the
+# developer wrote, since it resolves against the cwd preopen and never climbs
+# above it. MOUNTED: under the cwd or under /tmp, where a path needs no
+# preopen of its own. A path under /tmp but outside the cwd is mounted and
+# still goes to the guest absolute, since it cannot climb through the cwd's.
 mentl_dir_under_cwd() {
   case "\$1" in
     "\$PWD"|"\$PWD"/*) return 0 ;;
@@ -65,20 +62,14 @@ mentl_dir_mounted() {
   esac
 }
 # A path argument outside the cwd is handed to the guest as its ABSOLUTE
-# form, because the guest resolves a relative path against the cwd preopen
-# and WASI refuses a .. above it: mentl run ../x.mn read E_MissingModule
-# for a file that existed (measured 2026-10-12). The directory is preopened
-# as itself, so the absolute spelling opens there; a :L or :L:C address
-# suffix rides along; a path inside the cwd stays as written, so its module
-# name stays what the spelling says — src/main.mn is the compiler's main,
-# and an absolute spelling of the same file is a user module, whose imports
-# probe its own folder and the library, so src/backends/wasm.mn, found
-# beside it, never reaches src/types.mn (measured 2026-10-13: the test read
-# "the directory IS the cwd, or /tmp itself", so every path in a
-# subdirectory went absolute and mentl check src/main.mn refused with
-# E_MissingModule for types). No unescaped backticks in this heredoc: it is
-# unquoted, and an unescaped backticked word would run as a command at
-# install time.
+# form: the guest resolves a relative path against the cwd preopen, and WASI
+# refuses a .. above it. Its directory is preopened as itself, and a :L or
+# :L:C address suffix rides along. A path inside the cwd stays as written,
+# so its module keeps the name the spelling gives it: src/main.mn is the
+# compiler's main, and an absolute spelling of the same file is a user
+# module, which finds its imports in its own folder and the library alone.
+# No unescaped backticks in this heredoc: it is unquoted, and an unescaped
+# backticked word would run as a command at install time.
 mentl_arg_path() {
   local a="\$1" p="\$1" suffix=""
   while [ ! -e "\$p" ] && [ "\${p%:*}" != "\$p" ]; do suffix="\${p##*:}:\$suffix"; p="\${p%:*}"; done
@@ -107,18 +98,19 @@ mentl_wasm() {
     "\${MENTL_BOOT:-\$MENTL_HOME/boot/mentl.wasm}" "\${args[@]}"
 }
 if [ "\${1:-}" = "run" ] && [ -n "\${2:-}" ]; then
-  # mentl run <module> [args…] — compile, assemble, execute, since a WASI
-  # module has no process to hand its emission to. The compile and the
-  # assembly are the wheel's (\`mentl compile\`, its warm image making a second
-  # run of an unchanged program cheap, then \`mentl asm\` through wt_asm); the
-  # run alone is the engine's, over the caller's cwd, with the program's own
-  # args and its own exit. A hole or a refuted claim refuses at the compile
-  # and nothing runs (the proof-exactness contract,
-  # tools/proof-exactness-gate.sh).
-  module="\$2"; shift 2
+  # mentl run <module> [args…] compiles a program, assembles it and runs it.
+  # The first two are the compiler's; the run is the engine's, over the
+  # caller's folder, with the program's own args and its own exit. What the
+  # compile refuses does not run. mentl run <module>:<line>:<col> <answer>
+  # [args…] runs the program with that answer at the ?? there, and with no
+  # answer named it runs each one that fits, in turn, under its name.
+  module="\$2" source="\$2" answer=""; shift 2
+  if [[ "\$module" =~ ^(.*):[0-9]+:[0-9]+\$ ]]; then
+    source="\${BASH_REMATCH[1]}" answer="\${1:-}"; shift \$((\$# > 0))
+  fi
   stage="\$(mktemp -d "\${TMPDIR:-/tmp}/mentl-run.XXXXXX")"
   trap 'rm -rf "\$stage"' EXIT
-  mentl_wasm compile "\$module" > "\$stage/module.wat" || exit \$?
+  mentl_wasm compile "\$module" \${answer:+"\$answer"} > "\$stage/module.wat" || exit \$?
   wt_asm "\$stage/module.wat" "\$stage/module.wasm" || exit \$?
   # Host access follows the medium's read-site roster. Required and optional
   # literal names are passed only when present in the shell or project .env.
@@ -137,7 +129,7 @@ if [ "\${1:-}" = "run" ] && [ -n "\${2:-}" ]; then
     env_keys+=("\$add_name")
     envs+=(--env "\$add_name=\$add_value")
   }
-  dotenv="\$(mentl_arg_dir "\$module.mn" 2>/dev/null || mentl_arg_dir "\$module" 2>/dev/null || pwd)/.env"
+  dotenv="\$(mentl_arg_dir "\$source.mn" 2>/dev/null || mentl_arg_dir "\$source" 2>/dev/null || pwd)/.env"
   while IFS=\$'\t' read -r name mode; do
     [ -n "\$name" ] || continue
     if [ "\$mode" = "all optional" ]; then
@@ -170,9 +162,17 @@ if [ "\${1:-}" = "run" ] && [ -n "\${2:-}" ]; then
         done < "\$dotenv"
       fi
     fi
-  done < <(mentl_wasm query "\$module" env 2>/dev/null | sed -n 's/^ *\\([^ ]*\\) \\[\\([^]]*\\)\\] read at .*/\\1\t\\2/p' | sort -u)
-  "\$WT" run "\${WT_RUN_FLAGS[@]}" \${envs[@]+"\${envs[@]}"} --dir "\$PWD" --dir /tmp "\$stage/module.wasm" "\$@"
-  exit \$?
+  done < <(mentl_wasm query "\$source" env 2>/dev/null | sed -n 's/^ *\\([^ ]*\\) \\[\\([^]]*\\)\\] read at .*/\\1\t\\2/p' | sort -u)
+  program() { "\$WT" run "\${WT_RUN_FLAGS[@]}" \${envs[@]+"\${envs[@]}"} --dir "\$PWD" --dir /tmp "\$@"; }
+  mapfile -t starts < <(sed -n 's/^  (func (export "\\(?? = .*\\)")\$/\\1/p' "\$stage/module.wat")
+  if [ -n "\$answer" ] || [ \${#starts[@]} -eq 0 ]; then
+    program \${answer:+--invoke "?? = \$answer"} "\$stage/module.wasm" "\$@"; exit \$?
+  fi
+  for start in "\${starts[@]}"; do  # the module writes a byte of a name as a backslash and two hex digits
+    printf -v start '%b' "\${start//\\\\/\\\\x}"
+    echo "\$start"; program --invoke "\$start" "\$stage/module.wasm"; echo "exit \$?"
+  done
+  exit 0
 fi
 if [ "\${1:-}" = "space" ]; then
   # mentl space — the page: stage what ide/space.manifest names and serve the

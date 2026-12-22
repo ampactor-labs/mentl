@@ -173,13 +173,12 @@ wt_rooted() { "$WT" run "${WT_RUN_FLAGS[@]}" --dir . "$@"; }
 wt_battery_run_one() {  # wt_battery_run_one <stem> <wat> <want> <nerr> [said] — one RUN line's verdict
   local stem="$1" path="$2" want="$3" nerr="$4" said="${5:-}" base exit
   base="${path%.wat}"
-  # A program's exit is what the WASI host reports, and the stock engine
-  # reports [0..126) — `proc_exit(200)` is "exit with invalid exit status
-  # outside of [0..126)" at exit 1, which reads as a trap. A want the host
-  # cannot report is a contract that cannot be judged, refused by name here
-  # (measured 2026-10-05: one micro answered 200 through the Rust runner,
-  # which passed any status through, and went red the day the stock engine
-  # became the host). 134 is the trap's own exit and stays observable.
+  local -a start=()  # a run given an answer at its `??` calls the start named for it, as `mentl run FILE:L:C ANSWER` does
+  if [[ "$said" == "?? = "* ]]; then start=(--invoke "$said"); said=""; fi
+  # A program's exit is what the WASI host reports, and the engine reports 0
+  # to 125: `proc_exit(200)` ends as "exit with invalid exit status outside of
+  # [0..126)" at exit 1, which reads as a trap. A contract that wants a number
+  # the host cannot report is refused by name. 134 is a trap's own exit.
   if [ "$want" -ge 126 ] && [ "$want" -ne 134 ]; then
     echo "FAIL(contract) $stem: wants exit $want, which the WASI host cannot report (a program's exit is [0..126); a trap is 134) — answer below 126"
     return 0
@@ -189,7 +188,7 @@ wt_battery_run_one() {  # wt_battery_run_one <stem> <wat> <want> <nerr> [said] �
     return 0
   fi
   # The mounts `mentl run` gives a program (the cwd and a /tmp), the /tmp a private directory per fixture: the persist handler checkpoints under /tmp by name, and the runs go nproc-wide.
-  mkdir -p "$base.tmp" && timeout 300 "$WT" run "${WT_RUN_FLAGS[@]}" --dir . --dir "$base.tmp::/tmp" "$base.wasm" < /dev/null > "$base.out" 2> "$base.run.err"
+  mkdir -p "$base.tmp" && timeout 300 "$WT" run "${WT_RUN_FLAGS[@]}" --dir . --dir "$base.tmp::/tmp" "${start[@]}" "$base.wasm" < /dev/null > "$base.out" 2> "$base.run.err"
   exit=$?
   if [ "$exit" -eq "$want" ] && [[ "$(head -1 "$base.run.err")" == "$said"* ]]; then  # a stop says its line first
     echo "PASS $stem: exit=$exit (expected $want) diags=$nerr"

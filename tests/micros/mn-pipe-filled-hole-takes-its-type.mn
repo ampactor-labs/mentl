@@ -1,9 +1,8 @@
 // transcript
-// The `??` marks the slot the pipe fills, where the value the pipe hands,
-// x, stands, so the hole takes that value's type, Int, the declared type
-// of minus's first parameter. Pin 47767c1238b2 left the hole's type free and
-// offered `x` alone at it, which `mentl accept` wrote, and the program then
-// failed to build.
+// The `??` marks where the pipe puts its value, x, so the hole has that value's
+// type, Int, the declared type of minus's first parameter, and wants no answer.
+// Pin 699 offered five answers there. With any of them written in, the pipe has
+// no slot left to fill, and the program is refused.
 fn minus(a: Int, b: Int) -> Int = a - b
 
 fn seven(x: Int) -> Int = x |> minus(??, 3)

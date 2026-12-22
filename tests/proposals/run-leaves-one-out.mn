@@ -1,0 +1,13 @@
+// run 11:20: 10 with plain
+// `takes` is offered at the `??`, though the only caller hands 300 and `takes`
+// asks for at most 100. The program is refused with `takes` in it, so the
+// module is built without it and holds the start named `plain`.
+type Percent = Int where 0 <= self && self <= 100
+
+fn takes(p: Percent) -> Int = p
+
+fn plain(n: Int) -> Int = n
+
+fn power(n) = n |> ??
+
+fn main() = power(300) - 290
