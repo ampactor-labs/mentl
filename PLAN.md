@@ -3764,12 +3764,71 @@ yourself").
   as one choice, and the program is judged, lowered and assembled once. The
   module has no start: it exports one function for each answer, named by
   the answer's text, and calling that function runs the program with that
-  answer. Wasmtime calls an export by such a name today (`--invoke
-  'clip(0.5)'` and `--invoke '{ x => x + 1 }'`, a module written by hand on
-  2026-12-22) and refuses a name the module lacks. Because the program is
-  judged with every answer in it, an answer that was offered wrongly is
-  caught there and left out, whichever of the programs in §7 ("Claims and
-  proof") let it through. So the page does not wait for L5e to L5i.
+  answer.
+  - What a person sees. `mentl run FILE:L:C` runs a program that holds `??`
+    once for each answer that fits there, and prints each run under its
+    answer. `mentl run FILE:L:C ANSWER [words]` runs it with one, which may
+    be any text a person types, and exits as that run does. `mentl compile
+    FILE:L:C [ANSWER…]` writes the one module, whose starts are named `?? =
+    ANSWER`.
+  - What fails today. Pin 699 reads the address as a file's name: `mentl
+    compile tests/proposals/run-a-stage.mn:8:18` answers "module source not
+    found: tests/proposals/run-a-stage.mn:8:18". Without the address it
+    refuses the program for its hole.
+  - What it buys. Asked at every expression, a hole ends in a question at
+    164 of the 250 expressions of src/board.mn, 599 of the lessons' 717 and
+    436 of the grid controller's 475 (pin 697). At each of those the proofs
+    leave several answers standing, and what the program does is what tells
+    them apart. One module for the four answers of an audio chain takes
+    0.77 seconds to compile and is 207,474 bytes of text. Four modules take
+    3.0 seconds and are 698,238 bytes.
+  - Where the choice stands. Over the body of the innermost function,
+    function literal, handler's arm or module value that holds the hole,
+    each arm of the choice being that body with one answer written in. In
+    the 30 programs of tests/proposals/limit-*.mn a choice at the stage
+    itself loses the right answer's proof in 18, a choice at the expression
+    around it in 3, and this one in 1 (limit-by-calls.mn, whose claim rests
+    on what its callers pass). All 29 wrong answers are caught there.
+  - What the choice reads. The hole at its head, which the host hands the
+    number of the answer. A hole is a parameter of the program, so no name
+    is invented for it (`handed_in`, src/graph.mn).
+  - Files and functions. src/answers.mn, new: the hole at an address, the
+    text with its answers in it, and what is said of an answer the program
+    is refused with. src/pipeline.mn: one gate judges, plans and writes a
+    program for `mentl compile`, for a battery and for these answers
+    (`gated_record`). src/backends/wasm.mn: `emit_trials` writes the starts.
+    src/cli.mn and src/main.mn: the address and the answers of `mentl
+    compile`, and a fixture's first line `// run L:C: N with ANSWER`.
+    tools/install.sh: `mentl run`'s two forms.
+  - Edge cases. One answer needs no choice. An answer `main` never reaches
+    is said, and every start runs the same program. A second `??` that a
+    run would read refuses the whole. An answer that is a negative number on
+    a line of its own keeps its parentheses. Where every answer together is
+    refused, each is judged alone, the ones the program is refused with are
+    left out under that refusal, and the rest are built: N + 1 judgments,
+    only then. A place named after the hole on its line counts the answer's
+    letters, since the program that is refused holds the answer.
+  - What it refuses. `mentl compile` and `mentl run` of a program with a
+    `??` still refuse, and the refusal names the command that runs its
+    answers. An address with no `??`, or one a pipe already fills.
+  - What it leaves alone. A claim an answer leaves open is said and still
+    builds, until T1. The saved analysis of the last compile is neither read
+    nor written. The search that finds the answers is L5d's.
+  - What it reads. A hole that a pipe fills, from the product of its call
+    (`mentl FILE:L:C` at `9 |> less(??, 2)` offers three answers on pin 699,
+    each of which is refused). The answers, as data (`mentl accept
+    FILE:L:C`, L5b). The body around a hole, by parent edges. The claims
+    left open, by the verdicts at their nodes.
+  - What leaves. The constant 0 that stood for a hole in the emitted module,
+    four of the five places that installed the writer of standard output, a
+    second search for a declaration's top (`top_declaration_of`), and the
+    index loops of the library's string walks.
+  - What pays for it. The library's walks over strings state their bounds
+    and are proven never to stop a program, and the list of places that can
+    follows the function that `|>`, `<|`, `><` and `<~` run (§7). On a test
+    compiler the places that can trap with no claim fall from 958 to 702.
+  - Its tests. tests/proposals/run-*.mn, tests/micros/mn-negative-line.mn,
+    mn-string-walks-cannot-trap.mn and mn-traps-follow-a-pipe.mn.
 - H4, a host box. The page plays, draws or prints what each answer does,
   switches between them while a sound plays, and writes the one that is
   kept.
