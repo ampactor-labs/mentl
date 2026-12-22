@@ -29,7 +29,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `read from th` (pin 697, L5a: an answer offered at a `??` is
+- The pin is `d123159b83bc` (pin 697, L5a: an answer offered at a `??` is
   called proven only when every claim that waits for it holds with it
   there), on wasmtime 36.0.17. `mentl land --quick` says where the tree
   stands against it.
@@ -441,7 +441,7 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   published work. MENTL_MEMORY.md's law stands, and it lacks three
   sentences, each found by a program (§11.16). The programs are in §7,
   "Memory".
-- L5a landed on 2026-12-22 (pin 697 · read from th): an answer the compiler
+- L5a landed on 2026-12-22 (pin 697 · d123159b83bc): an answer the compiler
   offers at a `??` is called proven only when every claim that waited for
   the answer, and every claim the answer raises itself, holds with it
   there. In `let power: Percent = gap |> ??`, a rule that can answer 2000
@@ -3582,7 +3582,7 @@ and go before K7b. Every landing below keeps its place after them. Since
 starts no agent (Morgan: "please no more sub agents, do the work
 yourself").
 
-- L5a landed on 2026-12-22 (pin 697 · read from th). A claim that cannot be decided
+- L5a landed on 2026-12-22 (pin 697 · d123159b83bc). A claim that cannot be decided
   while a hole is open is written at that hole, as an in-edge of the hole's
   node (`AwaitedBy`, src/types.mn), by the reading that met the hole. An
   answer is judged at the `??` itself, in a fork, and is called proven when

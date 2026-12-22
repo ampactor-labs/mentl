@@ -25,15 +25,15 @@ if [ "$have" != "$claimed" ]; then
   fail=1
 fi
 
-# The march writes the pin's mechanical facts itself (sha/verdict/lines/
-# census read from the artifact) and leaves the NARRATIVE as a literal
-# placeholder — so "the pin is not blessed until the entry is written"
-# stops being a printed reminder and becomes a refusal. An unwritten
-# narrative fails here, at every verify.
-# Anchored to the ENTRY form (`- source: ‹…`), never the bare phrase: the
-# file's own recipe names the placeholder in prose, and an unanchored
-# grep convicted it on this check's first run — the string-literal
-# blindness class the drift audit already paid for, one layer up.
+# PLAN names the pin by its hash on its opening screen, and other pins beside
+# their numbers. The first must be this artifact's, and each must be a hash.
+if ! grep -q "^- The pin is \`${have:0:12}\` " PLAN.md || grep -oE 'pin [0-9]+ · .{12}' PLAN.md | grep -qvE 'pin [0-9]+ · (<hash>|[0-9a-f]{12}$)'; then
+  echo "doc-truth: PLAN's opening screen does not name the pin ${have:0:12}, or PLAN names a pin by something that is no hash"; fail=1
+fi
+
+# The march writes a pin's measured facts itself and leaves the sentence that
+# says what changed as a placeholder, so a pin nobody described is refused.
+# The test looks for the entry's own line, since the file's recipe names it too.
 if grep -q '^- source: ‹NARRATIVE UNWRITTEN' boot/PROVENANCE.md; then
   echo "doc-truth: the head PROVENANCE entry's narrative is unwritten (the march's placeholder stands)"
   echo "  the pin is not blessed until it says what landed and why — replace the ‹…› line"
