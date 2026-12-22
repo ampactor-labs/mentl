@@ -992,7 +992,9 @@ list built at all where the value is only walked. `++`'s node, and the run-time 
 and `push` keep in every list's header (§7), leave with it. Developers
 know the spread from JavaScript, TypeScript and Dart, and Python writes
 it `[*a, *b]`. The landing that builds it reads each value's place, so it
-follows K7.
+follows K7. Where a spread rebuilds a list inside a loop and the list is
+not owned once, every step copies it, and the medium says so at the
+literal (the review of 2026-12-21).
 
 **㊱ A byte is an `Int` that stays between 0 and 255, and how it is
 stored follows from that range** (the builder, 2026-12-17, at Morgan's
@@ -1014,7 +1016,10 @@ a list is read as a list of `Int`, the lowering widens it once or reads
 it at its own width, never the author. No conversion function, no
 wrapping arithmetic and no run-time byte check exists. The byte check
 that every `push` and `list_set` makes today leaves with it: 146 of the
-2,095 places that can trap with no claim (pin 691). F11d builds it.
+2,095 places that can trap with no claim (pin 691). A `String`, and a
+buffer the host reads, keep one byte for each element by a pin, so their
+layout never changes behind the author's back (the review of 2026-12-21).
+F11d builds it.
 
 **㊲ A program with a hole is a function of the hole's answer, and a person
 chooses between answers by what each run does** (Morgan, 2026-12-21, after
@@ -3066,11 +3071,23 @@ is measured, and what must be measured before their box is exact.
   function performs such an op answers an empty list, in silence (§7,
   `map [] []`). First measurement: what the check costs the compiler's own
   module, since F11b's like change took it from 840,622 lines to 965,131.
-- L6. The medium does not stop on common code. `mentl check` runs out of
-  stack on a slot stored from itself, `list_set(cells, 0, cells[0] + 1)`;
-  one caret on a function much of the compiler calls runs out of memory
-  (`standing_clauses`, src/mentl.mn); and a compile that finds a saved image
-  builds whatever program the image holds (§7 has each program).
+- L6. The medium does not stop, or answer about another program, on common
+  code (§7 has each program). Four parts, each complete alone:
+  - `mentl check` runs out of stack on a slot stored from itself,
+    `list_set(cells, 0, cells[0] + 1)` (§11.3).
+  - One caret on a function much of the compiler calls runs out of memory.
+    `standing_clauses` (src/mentl.mn) walks every path of calls. What a
+    caller's clauses say is a fact of that caller alone, and only the test
+    of what is masked reads the call, so each caller is visited once.
+  - A compile that finds a saved image builds whatever program the image
+    holds. The restore leaves the process's own arguments alone, so the
+    entry asked for is read again after it and compared with the image's,
+    and an image of another entry is not used.
+  - The e-graph's pass reads each of 534,608 handles up to six times, once
+    for each rule. It reads a node's body once and picks the rule by the
+    operator (`apply_rules_at`, src/egraph.mn), about 2.7 million reads
+    fewer in a compile of the compiler.
+
 #### Stage 2 · Every value's memory has a place, and a list states its facts
 
 The law, in one sentence: every value's memory has a place, which is
@@ -3645,6 +3662,11 @@ F11. A list's facts are stated once, where they are formed, so the
   `put_parents`, `distinct_handles`, `product_filled`, `handed_at` and the
   path-proof, binder-bound and store-contents helpers. One landing for each
   module group, its receipt carrying the module's census on both compilers.
+- R5. `xs >< f` runs `f` on each element whatever holds the function. Today
+  only a declared function is read as a stage (`declared_arrow`,
+  src/infer.mn), and a constructor, an operation, a parameter, a `let` or a
+  field is paired with the list as a value (§7). The form reads the type of
+  what stands there, judged once. Fixtures in tests/syntax, one for each.
 - F5. A module is a scope (§11.4's first part).
 - R4. `main` is decided whole. The board counts 97 fixtures whose `main`
   takes a parameter of a type nothing decides and 8 whose result is a
@@ -3849,6 +3871,11 @@ These share no reads with the chain, so each lands when its box is exact.
 
   Proves it. tests/frontier/mcp.transcript gains the three requests above,
   each red on the pin, and `mentl land`.
+
+- H6, a host box, in progress since 2026-12-22. SYNTAX states the surface and
+  §7 the state. SYNTAX is brought into agreement with §4 ⑩, ⑪, ㉙, ㉜, ㉟
+  and ㊱: each rule that is decided and not built names its landing here,
+  and each sentence about what today's compiler does moves to §7.
 
 #### Stage 6 · The memory landings, the evaluator and the world
 
