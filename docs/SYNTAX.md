@@ -3,43 +3,30 @@
 > *The written form of Mentl, chosen as the one that best translates intent
 > into computation.*
 
-> **One of the three documents (the contract).** Mentl's read path is exactly
-> three documents. `CLAUDE.md` (*method*) is read whole. `PLAN.md` (*substance*)
-> and this one, `SYNTAX.md` (*surface*), are read by part through `mentl map`,
-> where each `##` and `###` heading is one part. This file is the authority on
-> syntax and overrides any claim about syntax in the other two. For what Mentl
-> is, the kernel and the resolved design decisions, see `PLAN.md`; for how to
-> work, see `CLAUDE.md`. The former `docs/**` documents (DESIGN.md,
-> SUBSTRATE.md, the per-module specs) exist only in git history and are no
-> longer read; what mattered in them now lives in the three documents.
-> **Interrogate, don't absorb** (CLAUDE.md): every form below is the current
-> best answer and stays open to re-checking against the question "what does
-> the ultimate medium do here." Re-check a form in two directions.
-> Reductively: is this the smallest form that corresponds to the graph?
-> Generatively: how do multi-shot, threading, WASM memory and the frontier make
-> the surface better (`PLAN.md §2`)? Like the source, the surface is invariant
-> to the current parser. It is never lowered to "what parses now" (the parser
-> is adjusted to match SYNTAX.md, as the next paragraph says), and settling for
-> the "form reachable now" is the same drift at the surface: the goal lowered
-> without saying so.
+> **One of the four documents (the contract).** `MENTL_MEMORY.md` is the
+> north star for memory. `CLAUDE.md` says how the work is done. `PLAN.md`
+> says what Mentl is, what is decided, what falls short and what comes next.
+> This file is the authority on syntax, and overrides any claim about syntax
+> in the others but MENTL_MEMORY.md. A session reads all four whole.
 
-This document is the authoritative syntax specification for Mentl. The parser is bound by it and implements exactly what it says. It is written under dream-code discipline: every decision below is the ideal form and does not describe the current parser. Where the current parser deviates, the parser is wrong, and the parser is what gets changed to match this document.
+This document says how Mentl code is written. The parser is bound by it:
+where the two disagree, the parser is wrong and is changed.
 
-> **Resolved-design note (`PLAN.md §4`).** The surface already realizes the
-> value ontology (`§4①`); it is not deferred. There is one sequence node-kind,
-> so `String` is `[Byte]` plus a parse-time text/interpolation view, `++` is
-> one `seq_concat`, `==` is one derived structural equality, and
-> `Int`/`Float` are `Word` plus a representation gradient (`Bool` is already
-> derived, as `False | True`). The surface is invariant to the substrate, and
-> the byte-sequence ontology is that invariant form, so it is the form written
-> on the page. The lowering is scheduled to close the gap to the surface
-> (`PLAN.md §5`); the surface is never lowered to match the current lowering.
-> The one genuinely post-real forward-pointer is the effect system (`§4③`).
-> `!E` is present and relied on now, and so is information flow (`§4⑥`,
-> §«Refinement types»). The modal synthesis that closes the higher-order leak
-> is scheduled after first-light. Where it would land, this document names its
-> absence in positive form and never hedges that the present forms are
-> "pragmatic, not final."
+**How it speaks of what is not built.** It states the language, and `PLAN.md`
+§7 says where the pinned compiler falls short of it. A rule that is decided
+and not built says so where it stands, "decided, not built", with the name of
+its landing in PLAN §11.B. An `Hβ.*` label names the design in PLAN §11 that a
+form waits for.
+
+**Every form stays open to question.** Is it the smallest form that
+corresponds to the graph? Would multi-shot resumption, threads, the memory
+design or the frontier make it better (`PLAN.md` §2)? A form is never lowered
+to what the parser accepts today.
+
+**One value ontology (`PLAN.md` §4①).** There is one sequence node-kind, so
+`String` is `[Byte]` with a view for text and interpolation. `==` is one
+derived structural equality. `Int` and `Float` are words whose width the
+representation gradient chooses, and `Bool` is `False | True`.
 
 ---
 
@@ -56,7 +43,7 @@ Every form below exists to make one primitive of the kernel (`PLAN.md §2`) reac
 | 5 | Ownership as an effect                              | Trace      | `own` / `ref` parameter markers; inferred from usage count by default (0/1/2+ → Inferred/Own/Ref) |
 | 6 | Refinement types                                    | Verify     | `type Name = Base where predicate`; per-program-point narrowing inferred from `if`/`match`/`assert` sites |
 | 7 | Continuous gradient                                 | Teach      | The gradient is continuous and derived (gates_unlocked × proximity); annotations are inputs that unlock gradient ascent at a position. The gradient itself is never written by hand: it is what the cursor reads from the kernel's facts at position P. |
-| 8 | HM inference with Reasons                           | Why        | No turbofish; generic params declared, inferred at call; wildcard `_` holes admit productive-under-error continuation |
+| 8 | HM inference with Reasons                           | Why        | No turbofish; generic params declared, inferred at call; an error does not stop the judgment, which goes on and reports the rest |
 
 **Rule:** before adding a syntactic form, ask which kernel primitive it surfaces, and therefore which tentacle reports on it. If none, the form does not belong. If several, they were missing a shared form, so merge them into one.
 
@@ -78,7 +65,7 @@ Every syntactic decision below follows six rules:
 
 5. **Diagnostics carry coordinates and Quick Fixes.** Every rejection produces a Located reason chain and, where the fix is mechanically apparent, a MachineApplicable patch. Each error message is written to show how to fix the problem.
 
-6. **A claim is decidable where it is written.** A claim the surface lets an author state is one the medium can decide against the facts stated at the binders around it. A predicate outside that is refused at the type's declaration, as `E_ComputedDelayDepth` refuses a depth the medium cannot read, and a claim that lacks a fact is refused naming the binder whose stated fact would settle it. So a built program holds no undecided claim and runs no check on a claim's behalf (`PLAN.md §4`, a stated claim is proven or the program does not build). The pinned compiler is short of this, and `PLAN.md §7` says where.
+6. **A claim is decidable where it is written.** A claim the surface lets an author state is one the medium can decide against the facts stated at the binders around it. A predicate outside that is refused at the type's declaration, as `E_ComputedDelayDepth` refuses a depth the medium cannot read, and a claim that lacks a fact is refused naming the binder whose stated fact would settle it. So a built program holds no undecided claim and runs no check on a claim's behalf (`PLAN.md §4`, a stated claim is proven or the program does not build; decided, not built: T1).
 
 ---
 
@@ -116,7 +103,7 @@ fn chase_node(ref nodes, handle, depth) with !Mutate =
     let GNode(kind, reason) = graph_node_at(nodes, handle)
     match kind {
       NBound(ty) => ...,
-      _          => GNode(kind, reason),
+      NFree(_) | NErrorHole(_) => GNode(kind, reason),
     }
   }
 
@@ -146,7 +133,7 @@ Do not write `fn name(a: Int)` when the graph can infer it. Do write `fn name(po
 
 A type annotation that the judgment would derive anyway is an inventory: the projected type, written out by hand. It is the type counterpart of a row inventory, and the medium reports it instead of refusing it. At a declaration whose body alone determines the parameter's type, `mentl teach` answers `lift n: Int` and the caret's Teach facet shows the same. `mentl accept` rewrites the declaration's head without the annotation, and `mentl tighten` removes every such annotation in a project. Each removal is proven, never read off the cells. The medium reads the declaration again from its lines without the annotation, judges it in a fork of the judgment, and removes the annotation only where the face that version publishes is the live one. A refinement, an ownership marker or a width is never removed, even when a callee would imply it, because each is a decision this rule reserves the annotation for.
 
-**An ownership marker has one position: before the parameter's name**, as in `ref nodes` and `own ast: Node`. It is the only spelling that reads the same with a type and without one, which is why the parser reads the marker there (`parse_one_param`). A marker after the colon (`ast: own Node`) is a redundant spelling of the same parameter, so it is format-liftable: the formatter can move it to the name's side. Today the parser refuses it in type position (`P_UnexpectedToken`); after the formatter landing, the parser accepts it and the formatter moves it.
+**An ownership marker has one position: before the parameter's name**, as in `ref nodes` and `own ast: Node`. It is the only spelling that reads the same with a type and without one, which is why the parser reads the marker there (`parse_one_param`). A marker after the colon (`ast: own Node`) is a redundant spelling of the same parameter, so it is format-liftable: the formatter can move it to the name's side.
 
 ### Redundant braces — braces wrapping a non-BlockExpr
 
@@ -191,7 +178,7 @@ so there is no declaration list to write or keep in sync. Type
 parameters are inferred at call sites. **No turbofish, and no angle
 brackets anywhere.** Call:
 ```
-map(double, [1, 2, 3])   // correct — A=Int, B=Int inferred
+map(double, [1, 2, 3])   // a and b are Int, inferred
 ```
 
 ```
@@ -266,7 +253,7 @@ mn-effect-name-nested-fn-type.mn).
 ### Return type omission
 
 ```
-fn id(x: A) = x   // return type inferred
+fn id(x) = x   // return type inferred
 ```
 
 The `-> RetTy` clause is optional; when it is absent, the return type is inferred. Most user code does not annotate return types. Mentl's gradient may suggest an annotation when a capability depends on the return type being explicit. It removes a written base return type that the body alone determines (`lift -> Float`), just as it removes a parameter's annotation (§«The Intent Boundary Rule for Parameters»). A return contract such as `-> Hz` is a claim and stays.
@@ -300,7 +287,7 @@ queue_task(priority = 5, config = current, timeout_ms = 5000)   // all labeled
 
 **Defaults and labeled arguments are not separate features: both follow from the parameter list being a product node-kind.** A parameter list is a positional product (`PLAN.md §2`, L1). Like every product, it may be constructed positionally (`f(a, b)`), by field (`f(x = a, y = b)`), or mixed (`f(a, y = b)`), using the same machinery as the record literals `{a, b}` / `{x: a, y: b}` (punning and field naming). A default is a product field's fallback construction, the same machinery as a record-field default. There is no separate call-site feature: the product node-kind requires all four forms. Labels resolve against the declared parameter names, and an unknown label is `E_UnknownArgLabel`. (Under threading or multi-shot, a labeled call does not depend on order at the product level: the cursor may fill fields in any order.)
 
-**A field is keyed by its name, not its position; the order is a projection.** A parameter product is not the position-keyed drift that CLAUDE.md warns against (`CLAUDE.md` drift-8, evidence-by-row-slot, `mode == 0/1/2`, parallel arrays). Those patterns use position as a fragile stand-in for an identity. A product's fields have an identity, their names, exactly as record fields do (sorted by name at parse, so source order does not matter). `queue_task(priority = 5, config = c)` resolves by name. The positional `queue_task(5, c)` is a convenience that fills fields in declaration order and resolves to the names immediately. Position is a deterministic layout over a set keyed by identity, never the key itself. A label is the name of the field its slot fills: the page writes it as that parameter's name, read through the call's product and its callee's edge, so renaming the parameter rewrites every label that names it (tests/micros/mn-rename-label.mn).
+**A field is keyed by its name, not its position; the order is a projection.** A parameter product is not the position-keyed drift that CLAUDE.md warns against (several parallel lists, a flag stored as an integer). Those patterns use position as a fragile stand-in for an identity. A product's fields have an identity, their names, exactly as record fields do (sorted by name at parse, so source order does not matter). `queue_task(priority = 5, config = c)` resolves by name. The positional `queue_task(5, c)` is a convenience that fills fields in declaration order and resolves to the names immediately. Position is a deterministic layout over a set keyed by identity, never the key itself. A label is the name of the field its slot fills: the page writes it as that parameter's name, read through the call's product and its callee's edge, so renaming the parameter rewrites every label that names it (tests/micros/mn-rename-label.mn).
 
 ### Partial application — the product with a hole
 
@@ -351,22 +338,18 @@ tree still carries an authored value-position hole is refused
 gate runs between reachability and emit, so a hole in pruned dead code never
 causes a false refusal. A `??` inside a parameter product stays executable,
 because it is the suspension waiting for its field (`add3(10, ??, 30)` is a
-value that runs). An undecided claim is a hole of the same kind (`PLAN.md §4`, a
-stated claim is proven or the program does not build): the executable is
-refused, the refusal names the binder whose stated fact would settle the
-claim, and nothing is checked on the claim's behalf when the program runs.
-The pinned compiler is short of this. It reports an undecided claim
-(`V_Pending`, one ledger projection on stderr) and still compiles, and a
-parameter's refinement is assumed inside its function while a caller's
-claim on it stays undecided, so a read the refinement proves can read
-outside its list (`PLAN.md §7`; §11, the soundness core). The wheel's own
-source still carries undecided claims, nearly all of them the bounds of an
-index read or a cut, and the refusal lands when their count is zero. A
-claim that is decidably false is refused at the claim site
-(`E_RefinementRejected`).
-tools/proof-exactness-gate.sh is the executable contract for all three legs (a
-hole is refused, debt is reported, a suspension runs), and it passes on the
-pinned boot.
+value that runs). An undecided claim is a hole of the same kind: the program
+does not build, the refusal names the binder whose stated fact would settle
+the claim, and nothing is checked on the claim's behalf when the program runs
+(`PLAN.md §4`; decided, not built: T1. Until then the claim is printed and the
+program builds). A claim that is decidably false is refused at the claim site
+(`E_RefinementRejected`). tools/proof-exactness-gate.sh checks all three: a
+hole is refused, an open claim is reported, a suspension runs.
+
+**A call that holds `??` is read by the type its place wants** (`PLAN.md`
+§4㉔; decided, not built: L1c). `unbox(Box(??))` is a `Box` with a missing
+field, and `xs |> map(Box(??))` is the function that makes one. Where neither
+reading is decided the program is refused with that one question.
 
 ### The Stage Law — signatures serve the pipe
 
@@ -392,14 +375,7 @@ The standard vocabulary follows the law: `map(f, xs)` · `filter(p, xs)` ·
 **The stage of `each` answers `()`.** An iteration for effect drops its
 stage's value by definition, so a stage that answers anything else is a value
 the program silently loses, and `each({ x => x + 1 }, xs)` is
-`E_TypeMismatch` at the call. A value dropped in any other position is still
-silent (`Hβ.infer.statement-value-is-dropped-silently`). Four prelude
-signatures still take the datum first: `reduce(xs, f)`, `scanl(xs, init, f)`,
-`nth(xs, n, default)` and `clamp(x, lo, hi)`. So `x |> clamp(0, 255)` states
-the law, and the prelude is brought into line with it by a reorder that the
-medium writes. The reorder reads every call off its product, permutes the
-positional calls, leaves labeled calls untouched, and judges the program again
-before it writes.
+`E_TypeMismatch` at the call.
 
 ### Vocabulary — names are read as intent, never as ceremony
 
@@ -478,7 +454,7 @@ The braces are the literal. There is no head, because a head would add nothing t
 ```
 xs |> map({ Some(v) => v, None => 0 })
 weights |> filter({ (name, w) => w > 0 })
-{ Leaf => 3, Node(n) => n * 2, _ => 7 }
+{ Leaf => 3, Node(n) => n * 2 }
 ```
 
 **`match` is the arm list, applied.** `match scrut { arms }` and `{ arms }(scrut)` are the same graph and the same value: one form names its argument at the site, and the other leaves it to the caller. This is why the medium needs no separate lambda. Pattern dispatch was always the way to mint a function, and a binder around it only added a wrapper.
@@ -491,7 +467,7 @@ weights |> filter({ (name, w) => w > 0 })
 
 ### The residue — `(params) => body`
 
-The binder form still parses. It is the last form left in the series of retirements that removed `perform`, `handle`, `capability`, the turbofish and `|x|`. A sole-parameter lambda is an arm list, so the binder is a redundant spelling of an arm list. `mentl fmt` writes the arms wherever the lambda's body is a `match` on its parameter (`arm_list_of`). Every arm list reads back that way, and so does the destructure in parameter position, `((a, b)) => e`. A sole-parameter lambda with any other body keeps its binder today (`(x) => x + 1`), because the parser builds `{ x => x + 1 }` as a `match` on a minted parameter, not as the single `LambdaExpr` that the binder form builds. The formatter landing makes them one node, and every sole-parameter mint then renders as its arms. After that, two cases remain on the page:
+The binder form still parses. A sole-parameter lambda is an arm list, so the binder is a redundant spelling of it, and `mentl fmt` writes the arms: `{ x => x + 1 }` for `(x) => x + 1`, and `{ (a, b) => e }` for the destructure in parameter position, `((a, b)) => e`. Two cases remain on the page:
 
 - **Multi-parameter lambdas** (`(a, b) => a * b`). The arm list takes one parameter, so these retire by becoming references (`fold(0, add, xs)`), which is rule 1 and needs no new form. `Hβ.syntax.multi-param-lambda-is-a-reference`.
 - **The zero-argument thunk** (`() => e`) that handed a body to a handler stack. That use is retired in favor of the named handler chain (§«Handler chains»). A thunk that defers a computation for a function to run keeps the binder form, as the two-parameter case does.
@@ -561,7 +537,7 @@ fn id(x) with Pure = x
 
 ### Match arms ARE the literal
 
-An arm list is a function, `match` is that function applied, and one `parse_match_arms` parses both, because they are the same node. (Before this mechanism existed, 197 of the wheel's 515 lambda sites were `(x) => match x { … }`, a wrapper written only to reach a form the language already had.)
+An arm list is a function, `match` is that function applied, and one `parse_match_arms` parses both, because they are the same node.
 
 ### Rejected forms
 
@@ -673,17 +649,9 @@ independent inputs (each use-count 1 → consumed). Both fan out and tuple the
 results. Whether the input is shared or distributed is inferred from the branch
 input use-count, by the same inference that drives `own`/`ref`.
 
-**The kernel merges them into one node.** At the substrate there is one
-`PFanout` node carrying an arity and an ownership aspect. The duplicate
-`PDiverge`/`PCompose` nodes and their parallel infer and lower paths collapse
-into it (Carried-Truth: the share-vs-distribute fact is read from use-count,
-never re-derived as a second node kind). **The surface keeps both glyphs** as
-the author wrote them, to record intent. Ownership checks that the glyph is
-coherent and never silently overwrites it. An `own` value through `<|` is
-`E_OwnershipViolation`, and the error reports the violation. A genuinely shared
-input under `><` is canonicalized to `<|` by the formatter, which fixes
-incoherent source. A coherent glyph that its author wrote is never silently
-rewritten.
+**The surface keeps both glyphs** as the author wrote them, to record intent.
+Ownership checks that the glyph is coherent and never overwrites it: an `own`
+value through `<|` is `E_OwnershipViolation`, and the error says so.
 
 **Independence is the topology; concurrent execution is a `~>` handler choice.**
 `><` declares the branches independent. Whether they run sequentially,
@@ -715,9 +683,10 @@ its caller installs `parallel_compose` or nothing.
 
 **With no `Schedule` installed, the schedule is `Seq`**: branches are evaluated
 inline in source order, which is deterministic and easy to debug, and the
-default does not appear on the page. `~> Thread` runs the branches on parallel
-threads. `~> Simd` maps a `[f32; 4]` branch tuple onto a v128 lane, so the
-representation gradient and the topology axis combine in one read. Because
+default does not appear on the page. `~> parallel_compose` runs the branches on
+parallel threads and `~> persist_to_disk` checkpoints each. A SIMD schedule
+maps a `[f32; 4]` branch tuple onto a v128 lane, so the representation gradient
+and the topology axis combine in one read. Because
 `<|` borrows read-only and `><` shares nothing, the schedule is provably
 race-free. A real-time region can declare `with !Thread`, and the medium
 proves, transitively, that no spawn occurs (provable like `!Alloc`; Rayon and
@@ -818,8 +787,9 @@ the caret read. `fn main() = ([1, 2, 3] >< { x => x * 2 }) |> sum` answers 12
 (tests/micros/mn-fanout-seq-literal.mn), and the caret at its `><` says "the ><
 applies one stage to every element of the list on its left, each element a branch
 of its own". `|>` binds tighter than `><`, so a fanout piped onward is
-parenthesized. A function held in a parameter is not a declared function, so it
-is written as a literal: `xs >< { x => f(x) }`. It is typed exactly as `map` is,
+parenthesized. Until R5 (PLAN §11.B) reads the type of what stands on the
+right, a function held by a parameter, a `let` or a constructor is written as a
+literal: `xs >< { x => f(x) }`. It is typed exactly as `map` is,
 and with no schedule installed it is `map`. Under a Thread-class install every
 element's branch is spawned and joined in source order (`fanout_threaded`,
 lib/threading); under a Persist-class install each is checkpointed and joined
@@ -952,11 +922,11 @@ with the same scope.
 
 **`~>` governs the topology to its left, including a `><` / `<|` fanout.** Because
 `~>` is the loosest operator, a `Schedule` handler at the foot of a chain governs
-every fanout in the body: `(a |> f) >< (b |> g) ~> Thread` runs both branches
+every fanout in the body: `(a |> f) >< (b |> g) ~> parallel_compose` runs both branches
 threaded. The branch bodies do not change, so there is no second version to keep
 in sync. The fanout verb stays pure topology, and the cursor reads the execution
-strategy live from this install edge (§`><`). Adding `~> Thread`, swapping it for
-`~> Simd`, or installing `~> persist(...)` over a multi-shot branch is the entire
+strategy live from this install edge (§`><`). Adding `~> parallel_compose`, swapping it for a
+SIMD schedule, or installing `~> persist_to_disk` over a multi-shot branch is the entire
 diff between sequential, parallel, lane-packed and crash-surviving execution. The
 schedule is a fact in the `~>` edge and is never built into the verb.
 
@@ -1109,7 +1079,7 @@ signal
 
 **Type rule:** `<~`'s RHS is a **state-element**: `delay(N)`, `accumulate(init)`, `filter_spec(N, coeffs)`, or any user-defined register of that shape. The verb checks it as one (`FeedbackSpec`), and a non-spec RHS fails that unification with a Reason pointing to its own site.
 
-**The causality rule:** a cycle with no delay has no computable value, because the prior would be the very output being computed. So `x <~ delay(0)` is **`E_ZeroDelayFeedback`**, an armed refusal at the `<~` site (nonzero exit, zero WAT). Faust makes this impossible to write by inserting its delay implicitly. Mentl names the depth, so the depth can be wrong, and the medium refuses a wrong one. The refusal is one arm of the depth read described below: the same read that sizes the line also judges whether that size can be expressed. Both `delay(0)` and `Delay(0)` are refused, since they are the two spellings of one FeedbackSpec variant.
+**The causality rule:** a cycle with no delay has no computable value, because the prior would be the very output being computed. So `x <~ delay(0)` is **`E_ZeroDelayFeedback`**, a refusal at the `<~` site. Faust makes this impossible to write by inserting its delay implicitly. Mentl names the depth, so the depth can be wrong, and the medium refuses a wrong one. The refusal is one arm of the depth read described below: the same read that sizes the line also judges whether that size can be expressed. Both `delay(0)` and `Delay(0)` are refused, since they are the two spellings of one FeedbackSpec variant.
 
 **The iterative context is the clock, and the clock is inferred, not required.** A `<~` site is a per-site state register whose previous iteration is the enclosing function's next call. That is why the stage that `bandpass_stage` mints (`lib/dsp/signal.mn`, four `<~` sites) carries no clock in its row and is still correct. Requiring an ambient effect would refuse correct code, including every `<~` site in the wheel's own link. So no error class refuses a `<~` for a missing context. The correct refusal belongs to the inferred clock (`Hβ.dataflow.clock-calculus-sample-rate`, Lustre's clock calculus): once the medium proves what advances a cycle, "nothing advances this one" becomes a measurement, and the refusal reports that measurement. `Sample`/`Tick`/`Clock` then become instances of the class by what they do, never by a list of allowed names.
 
@@ -1119,7 +1089,7 @@ The ring is allocated once, where its owner is built, and never per tick. Its ow
 
 **The `!Alloc` row still holds across the cycle.** The RHS is checked as a `FeedbackSpec` value, since its type is what the site reads, but its construction never executes. Emit discards the lowered spec and the prior is a register read off the ring, so the site judges the spec in a frame whose row is dropped (tests/frontier/mn-feedback-transport.mn tests this). The surface question behind this stays open and is the smaller artifact: whether the RHS should stop being an expression and become a static depth annotation, which is how the emit already treats it (`Hβ.effects.feedback-row-substitutes`, branch B).
 
-**The depth must be a literal.** The literal is compiled into the line twice. It sizes the ring where its owner allocates it (`line_ring_bytes`, src/backends/wasm.mn: a two-word header, then the slots), and it is the modulus the head wraps at on every tick, an immediate in the emitted code. Today's line cannot hold a depth that the medium can only read at runtime, and giving such a site one slot would be exactly the silent error the depth read is there to prevent. So `delay(n - 1)` is **`E_ComputedDelayDepth`**, armed at the `<~` site. A runtime depth is the same ring with a cap word: the depth stored beside the head in the header's second word (padding today), the ring allocated at the size the value names, and the tick's modulus read from the ring instead of the immediate. That is `Hβ.dataflow.delay-line-runtime-depth`. It depends on no other landing, only on a program that needs it.
+**The depth must be a literal.** The literal is compiled into the line twice. It sizes the ring where its owner allocates it (`line_ring_bytes`, src/backends/wasm.mn: a two-word header, then the slots), and it is the modulus the head wraps at on every tick, an immediate in the emitted code. Today's line cannot hold a depth that the medium can only read at runtime, and giving such a site one slot would be exactly the silent error the depth read is there to prevent. So `delay(n - 1)` is **`E_ComputedDelayDepth`**, refused at the `<~` site. A runtime depth is the same ring with a cap word: the depth stored beside the head in the header's second word (padding today), the ring allocated at the size the value names, and the tick's modulus read from the ring instead of the immediate. That is `Hβ.dataflow.delay-line-runtime-depth`. It depends on no other landing, only on a program that needs it.
 
 **Binding the prior: the recurrence form.** The LHS may be a one-parameter function literal `{ prev => body }`, where `prev` binds the prior iteration's output, read live. This expresses a genuine IIR recurrence `y[n] = f(x[n], y[n-1])` instead of approximating it with a bare feed-forward LHS:
 
@@ -1136,16 +1106,16 @@ This section is written from the ultimate form PLAN §0 and §5 describe, and to
 
 **The thesis in syntax.** A Mentl program is written in three layers and nothing else. The shape of every flow is written with the five operators, so the shape on the page is the shape the compiler holds. The claims are written on the stages: what a stage must never do (`with !Alloc`, `!Trap`, `!Network`) and what range its values keep (`Hz`, `SpinW`). What the effects do is written at the right edge, as handlers installed with `~>`, and no body ever says how an effect is handled. The compiler derives everything else: each stage's row, the ownership of every value, the schedule of every fanout, the clock and the memory of every cycle, the width of every number, and the proof that every claim holds through every call. At any position the cursor says what is true there and why, back to the decision that made it so. Where the author leaves `??`, the compiler forks the candidates, proves each, shows only the survivors and asks only when two proven meanings differ. The same program runs against a model, a recording or real hardware by swapping one handler.
 
-**One shape per operator.** Each operator's name says what it does to the value and its memory: pipe (`|>`), share (`<|`), split (`><`), install (`~>`) and feedback (`<~`). The third column is what the compiler derives when the shape is written; where it cites a PLAN §11 step, that part of the derivation is open work, and the citation is replaced by the command's output when the step lands.
+**One shape per operator.** Each operator's name says what it does to the value and its memory: pipe (`|>`), share (`<|`), split (`><`), install (`~>`) and feedback (`<~`). The third column is what the compiler derives when the shape is written; where it cites a design of PLAN §11, that part of the derivation is open work.
 
 | The shape you mean | Write | The compiler derives | Shown in | Where its memory lives |
 |---|---|---|---|---|
-| stages in sequence | `x \|> f \|> g` | the chain's row; a stage is applied in place, never minted, so a chain allocates nothing; a chain over a sequence yields its results outward in one pass, and deforestation is a rewrite the rows license (PLAN §11.7) | every lesson; `frame` in lesson 2 | the stage's result only; the chain itself owns no record |
-| one value to several places | `dry <\| (rig.echo, rig.room)` | the input is borrowed by every branch, so the fanout cannot race; the result is the branches' product; a join aligns branches of known latency or refuses the misaligned merge (PLAN §11.7) | lesson 3, line 49 | one record, the input, read by every branch; a branch's result is its own |
-| independent flows side by side | `(echoed) >< (dry)`, `notes() >< render_voice(sr, frames)` | each branch owns its input; the schedule comes from the handler at the foot, never from the verb, and runs on every core deterministically (PLAN §11.8) | lesson 3, line 50; lesson 10, line 65 | the branches allocate in the extent that encloses the fanout; a spawned instance allocates in a run of its own |
+| stages in sequence | `x \|> f \|> g` | the chain's row; a stage is applied in place, never minted, so a chain allocates nothing; a chain over a sequence yields its results outward in one pass, and deforestation is a rewrite the rows license (PLAN §11, the verbs are whole) | every lesson; `frame` in lesson 2 | the stage's result only; the chain itself owns no record |
+| one value to several places | `dry <\| (rig.echo, rig.room)` | the input is borrowed by every branch, so the fanout cannot race; the result is the branches' product; a join aligns branches of known latency or refuses the misaligned merge (PLAN §11, the verbs are whole) | lesson 3, line 49 | one record, the input, read by every branch; a branch's result is its own |
+| independent flows side by side | `(echoed) >< (dry)`, `notes() >< render_voice(sr, frames)` | each branch owns its input; the schedule comes from the handler at the foot, never from the verb, and runs on every core deterministically (PLAN §11, forks on every core) | lesson 3, line 50; lesson 10, line 65 | the branches allocate in the extent that encloses the fanout; a spawned instance allocates in a run of its own |
 | the branches rejoin | `((a) >< (b)) \|> mix(0.35)` | the product fills the stage's open slots; no tuple is built | lesson 3, lines 50 and 51 | the stage's slots; no tuple record |
-| a flow that needs its own past | `{ prev => … } <~ delay(N)` | a line of depth N owned by the stage's record, allocated once, so `!Alloc` holds across the cycle; the cycle's clock is inferred, the depth may be a value read at run time, and the line is read at any tap (PLAN §11.7) | lesson 2, line 44; the controller's seven recurrences in `decide` | the line's N slots, allocated once with the stage's record |
-| what the effects do | `body ~> inner ~> outer` | the row loses what each handler absorbs and gains what its arms perform; the install edge carries the schedule, the derivative reading or persistence; a negation holds through every handler a caller installs (PLAN §11.1) | lesson 4, `rack`; lesson 9, `~> grad`; lesson 10, `~> parallel_compose`; lesson 11, `~> arena`; the controller's `~> station` and `~> arena` | the handler's state record, which outlives every resume; an arena's body is an extent, reclaimed at its exit except what its result reaches, and the caret says whether anything can root it (PLAN §4⑨) |
+| a flow that needs its own past | `{ prev => … } <~ delay(N)` | a line of depth N owned by the stage's record, allocated once, so `!Alloc` holds across the cycle; the cycle's clock is inferred, the depth may be a value read at run time, and the line is read at any tap (PLAN §11, the verbs are whole) | lesson 2, line 44; the controller's seven recurrences in `decide` | the line's N slots, allocated once with the stage's record |
+| what the effects do | `body ~> inner ~> outer` | the row loses what each handler absorbs and gains what its arms perform; the install edge carries the schedule, the derivative reading or persistence; a negation holds through every handler a caller installs (PLAN §11, the soundness core) | lesson 4, `rack`; lesson 9, `~> grad`; lesson 10, `~> parallel_compose`; lesson 11, `~> arena`; the controller's `~> station` and `~> arena` | the handler's state record, which outlives every resume; an arena's body is an extent, reclaimed at its exit except what its result reaches, and the caret says whether anything can root it (PLAN §4⑨) |
 
 **Twelve rules for using them well.** Each is checked by the compiler, so breaking one is a refusal or a worse row, never a matter of taste.
 
@@ -1160,7 +1130,7 @@ This section is written from the ultimate form PLAN §0 and §5 describe, and to
 9. Say what a stage must never do, and what range its values keep: `with !Alloc`, `with !Trap`, `cutoff: Hz`, `-> SpinW`. The proof follows the shape through every call, so a claim on `decide` covers the whole decision.
 10. Where you are unsure, leave `??`. The compiler proposes what it can prove, and asks when two proven candidates mean different things.
 11. Layout is projection. Sequential verbs at the left edge, convergent verbs at the indented center (§«Canonical layout»). `mentl fmt` writes it, so nobody argues about it.
-12. Read the shape back from the compiler before you trust it: the caret on the operator, `mentl why` on an effect, `mentl where` on a declaration. If the compiler cannot say the shape in one plain sentence, either the shape is wrong or the caret is, and the second is the open work named at the end of this section.
+12. Read the shape back from the compiler before you trust it: the caret on the operator, `mentl why` on an effect, `mentl where` on a declaration. If the compiler cannot say the shape in one plain sentence, either the shape is wrong or the caret is, and the second belongs in `PLAN.md` §7.
 
 The signs that a flow has gone wrong are the drift list in CLAUDE.md: an index loop where a pipeline over a sequence belongs, a flag where a handler belongs, a closure used as a table of functions, several parallel lists where one record belongs, a cycle written as mutable state instead of `<~`.
 
@@ -1226,7 +1196,7 @@ Mentl records are **structural**: a record type is `{name: T1, age: T2}`, and no
 {name: "Morgan", age: 30}
 ```
 
-Fields are separated by commas. Each field is `name: value`. A literal that fits the line renders inline. One wider than the line, or one whose field carries a comment, renders one field per line, each closed by its comma, so adding a field at the end is a one-line diff. This is the call-argument law applied to records (`mentl fmt` wrote a fourteen-field literal on one 300-column line until 2026-09-28):
+Fields are separated by commas. Each field is `name: value`. A literal that fits the line renders inline. One wider than the line, or one whose field carries a comment, renders one field per line, each closed by its comma, so adding a field at the end is a one-line diff. This is the call-argument law applied to records:
 ```
 {
   name: "Morgan",
@@ -1262,7 +1232,7 @@ The type is written inline and is structural. It is used in fn parameter types, 
 An open record type accepts any record with at least these fields:
 ```
 fn greet(u: {name: String, ...}) -> String =
-  "Hello, " ++ u.name
+  "Hello, {u.name}"
 ```
 
 `...` is anonymous rest; `...r` binds the rest to a row variable `r`, lowercase by the case rule, and every `...r` of one signature is that one variable, so `fn sum_x(a: {x: Int, ...r}, b: {x: Int, ...r})` takes two records with one remainder:
@@ -1378,7 +1348,7 @@ matrix[i][j]                 // chained indexing
 - `[a]` → `list_index(xs, i)`.
 - Tuple → compile-time position extraction.
 
-Lists are bounds-checked at run time (an out-of-range index traps). Tuples are bounds-checked at compile time (H6 exhaustiveness).
+A tuple's index is checked when the program is compiled. A list's index is a claim (§«Partiality»): proven, the read checks nothing; open, the read stops the run at an index outside the list, and the function's row says `Trap`.
 
 **A sugar calls the language's primitive, even where the primitive's name is bound to something else at the sugar's location.** `xs[i]` calls the prelude's `list_index`, `++` calls the sequence concat `list_concat`, the joins in an interpolation call `str_concat`, and a rest pattern cuts with `slice`. The node that holds the sugar is linked to the primitive it calls, in the same way a call is linked to its callee. So `refs of slice` lists a rest pattern next to the calls that name the primitive, the lowering calls the declaration the link reaches, and the sugar charges the row that the primitive's declaration states. A parameter named `list_index` therefore never replaces the row that indexing charges (`tests/micros/mn-sugar-callee-is-the-vocabulary.mn`). A call of a parameter that has a primitive's name calls the parameter. A substrate primitive's face (what its declaration publishes) belongs to that declaration and is read by following a reference's edge to it. In `fn apply(len) = len(5)` the call's edge leads to the parameter, so the call is judged against the callback that the caller passes (`tests/micros/mn-param-named-like-a-primitive.mn`).
 
@@ -1413,16 +1383,15 @@ parameters (`None : Option(a)` too). A type is applied with parentheses,
 the same application syntax used at every level: values `f(x)`, effects
 `Sample(44100)`, types `Option(Int)` / `Tree(a)`.
 
-**When a function field's type names no row, the field uses one row for the
-whole declaration.** A field such as `Holds(() -> Int)` has one row for the
-whole type, held in a cell of the declaration that no scheme quantifies.
-Every construction writes into that cell the row of the function it stores,
-and every match reads the row back. So a function taken out of the field
-performs whatever any function put into it performs, and
-`fn bad() with !E = match make() { Holds(f) => f(), Empty => 0 }` is rejected
-where `make` stores a closure that performs E. A field that must carry a
-different row at each use declares it with a type parameter (`Holds(a)`)
-(tests/crown/leak-field-row-unwritten.mn).
+**The row a function field leaves unwritten is a parameter of its type**
+(`PLAN.md` §4㉜; decided, not built: F9d). `Holds(() -> Int)` is `Holds(() ->
+Int with e)`, with `e` instantiated where the type is used as a type parameter
+is, so a function taken out of a value performs what the function put into it
+performs. `fn bad() with !E = match make() { Holds(f) => f(), Empty => 0 }` is
+refused where `make` stores a closure that performs E
+(tests/crown/leak-field-row-unwritten.mn). Until F9d the field has one row for
+the whole declaration, which every construction writes and every match reads,
+so what one value stores is charged to the readers of all.
 
 ### Constructor calls (value construction)
 
@@ -1510,6 +1479,10 @@ legal: a `_` inside a payload, which ignores a part the arm does not read; a
 `_` over a word, a text or a list, whose remaining values no roster could
 name; and a match's only arm, which is a binding
 (`{ x => body }`, `match v { x => … }`), never a dispatch.
+A default arm whose value is the empty value of the match's type (`[]`,
+`None`, `false`, `()` or `""`) invents nothing, so it will stand, and `mentl
+tighten` will write that default where the arms leave one (`PLAN.md` §4⑪;
+decided, not built: R1).
 
 **A match of several arms dispatches; a match of one arm asserts.** `let [a,
 b] = xs`, `let Some(v) = o`, a one-arm literal (`{ [h, ...t] => h }`) and
@@ -1546,7 +1519,7 @@ A `type` declaration has three forms, told apart by the shape of the right-hand 
 ```
 type Port = Int
 type Frequency = Float
-type Bytes = [Int]
+type Samples = [Float]
 ```
 
 Creates `TAlias("X", Y)`. The alias and the underlying type unify transparently: `Port` and `Int` are interchangeable for type checking. The name is kept in Reason chains and in Mentl's voice.
@@ -1577,9 +1550,8 @@ and `repr_of`'s own arm is the only reader of the width. Both spellings parse
 to the same pin, so the formatter picks the spelling by position: a pin on a
 type declaration's right-hand side is printed with its suffix
 (`type Coeff = Float repr f64`), and a pin in an annotation is printed bare
-(`s: f64`). The i64/f32/v128 pins have full vocabulary support; generating
-code for them is part of the named wide-producer residue (the RF64 path is
-fully live).
+(`s: f64`). The compiler writes code for the f64 width. The other three are
+accepted, and `PLAN.md` §7 says what falls short.
 
 `repr <width>` is an input to the gradient: a pin, not a constructor. It is
 the counterpart of `own`/`ref` at the level of representation, and it is the
@@ -1667,10 +1639,8 @@ install that answers it.** In
 reads the installed `Sample(48000)`, the bound depends on the installed clock.
 The predicate's row is carried with the claim and judged where the claim is
 made, under the installs in effect there. The medium decides such a claim
-only where the perform's answer is visible to it. Today it leaves the claim
-pending, as an open obligation that the board counts
-(examples/pulse/course/06-rate.mn). The proof engine's reading of an
-install's answer inside a predicate is §11's verification whole.
+only where the perform's answer is visible to it. Lesson 6 of the course waits
+for that reading (`PLAN.md` §7).
 
 **Bounds are joined with `&&`. There is no comparison chaining.** A chained
 `-1.0 <= self <= 1.0` parses left-associatively as `(-1.0 <= self) <= 1.0`,
@@ -1954,7 +1924,7 @@ effect State {
 
 Each operation declares its parameters and, if the return is not unit, its return type. **Resume cardinality is inferred from each arm body when the handler is declared**, and is never declared on the effect op. The infer pass counts resume call sites and their control-flow ancestors. The inferred cardinality is attached to the op's `TCont` continuation type and decides which tier the lowering selects (Tier 1 direct call or Tier 3 heap continuation).
 
-**An op's parameters are a parameter product, named as a function's parameters are**: `print(msg: String)`, `fail(msg: String) -> a`, `effect Sample(rate: Int)`. They are named because the field's name is the key (§«Labeled call arguments»): a perform may use labels, an arm binds by name, and every projection reads the name. The positional spelling (`fs_write_file(String, String)`, a bare type per parameter) still parses, and nearly every op in the medium's own source is written that way, with its names given only in the arms that bind them or in a comment above the op. The naming sweep closes that gap: the medium proposes each name from what its providers' arms bind, and asks the developer where they disagree. Once no op is left unnamed, the bare form is rejected.
+**An op's parameters are a parameter product, named as a function's parameters are**: `print(msg: String)`, `fail(msg: String) -> a`, `effect Sample(rate: Int)`. They are named because the field's name is the key (§«Labeled call arguments»): a perform may use labels, an arm binds by name, and every projection reads the name. The positional spelling, a bare type for each parameter (`fs_write_file(String, String)`), is the redundant form: the medium proposes each name from what its handlers' arms bind, and the bare form is then refused (`Hβ.syntax.parameter-product-has-identity`; decided, not built).
 
 The graph type is `TCont(R, S, ResumeDiscipline, World)`: `R` is the value
 accepted by `resume`, `S` is the answer produced by the captured remainder,
@@ -2020,7 +1990,7 @@ An effect op that returns unit `()` declares no return:
 effect Console { print(msg: String) }       // returns ()
 ```
 
-`-> ()` builds the same graph as leaving it out, so it is a redundant form (Governing principle 2) that the formatter lifts out: `mentl fmt` writes an op's head without it (`render_effect_ops`). A function's written `-> ()`, which the printer still writes back today, will be lifted out the same way by the formatter landing. No projection should print it either: `mentl where` still prints `-> ()` on a unit op, and the single head renderer that every surface reads through will end that. A non-unit return must be written, because an op has no body to infer it from: `read() -> String`.
+`-> ()` builds the same graph as leaving it out, so it is a redundant form (Governing principle 2), and `mentl fmt` lifts it out. A non-unit return must be written, because an op has no body to infer it from: `read() -> String`.
 
 **Never-returning ops** declare `-> !`, the never type. Such an op never
 returns to its performer, so its arm never resumes. Examples are
@@ -2082,7 +2052,7 @@ It answers 18, and `mentl compile` declares the module's memory as `(memory (exp
 ### Installation in `with` clauses
 
 ```
-fn audio_loop() with Sample(44100) + IO + !Alloc =
+fn audio_loop() with Sample(44100) + !Alloc =
   ...
 ```
 
@@ -2113,7 +2083,7 @@ Both type checking and lowering depend on the cardinality. It is why Mentl can e
 ### Negation in `with` clauses
 
 ```
-fn pure_op(x: Int) -> Int with !Alloc + !IO =
+fn quiet_op(x) with !Alloc + !IO =
   ...
 ```
 
@@ -2171,9 +2141,14 @@ arm's own, and the install answers for it by the age of what it reaches.
 
 A negation leaves every other effect to the body, whatever else its clause states: `with !Mutate` means "anything except this effect" (universe-minus), a **negative capability stance**. This is how Mentl expresses region freezes and borrows (`ref`) in the row algebra, without a separate borrow checker.
 
+**A negation reads an effect instance's arguments** (`PLAN.md` §4㉚; decided,
+not built: K4). `with !E` does not hold over a row that carries `Run(E)`, an
+instance whose argument is a function that performs `E`, since the handler that
+answers `Run` can apply that function while the claiming function runs.
+
 **`Mutate` is a store into memory older than the frame that makes the store**: a parameter's memory, a capture, a module value, a part of another value, or the feedback line that a function's record owns. So `!Mutate` proves that a function leaves every memory that existed before it ran as it found it, and `fn poke(ref xs) with !Mutate = list_set(xs, 0, 5)` is rejected. A store into memory the frame allocated builds a value and performs nothing. A store into a parameter's memory performs `Mutate` in the function that makes it, and a caller is charged with it only where the argument it passes is older than its own frame. With `fn fill(buf, v) = list_set(buf, 0, v)`, `fn make() with !Mutate = make_list(1) |> fill(??, 4)` holds, and a caller that passes `fill` its own parameter passes the write on to its own callers. An install is charged for its arms the same way: a state that its init built belongs to the install, and a write the arms make to a config is charged by the age of what the install passes them. A `<~` tick writes its line, which every call shares, so `fn step(x) with !Mutate = ({ prev => prev + x }) <~ delay(1)` is rejected. The members of a cycle record what they write when the cycle's judgment ends, and are read again until no claim grows. A function value carries its claim as it carries its contract (a lambda's claim and a nested fn's claim are written where their judgment ends), so a call through it is charged `Mutate` only where the memory it reaches is older than the caller's frame. A parameter it writes is judged by the argument passed, a capture it writes by the binder's age in the frame that holds the value, its own feedback line by the value's age (a closure's line lives in its record), and the functions it applies by what the callee passes them, including a fold's accumulator where the stage passes it back. So `fn run() with !Mutate = { let c = counter(); c(1) }` holds over a counter whose tick is charged by the closure's own row, and `fn k(buf) with !Mutate = { let g = { x => list_set(buf, 0, x) }; g(7) }` is rejected, because the capture is `k`'s parameter (tests/micros/mn-mutate-negation-refuses.mn, mn-mutate-tick-refuses.mn, mn-mutate-fresh-is-construction.mn, mn-mutate-closure-line-is-the-value.mn, mn-mutate-capture-fresh.mn, mn-mutate-capture-param-refuses.mn, mn-mutate-through-callback-param.mn).
 
-**Modal effects need no new mechanism (`PLAN.md §4③`, a pointer to later work).** The modal effect synthesis (unifying rows and capabilities, which closes the higher-order leak) passes effects as *lexical capabilities* through the existing `~>` binding: `~> h` lexically scopes the effect that `h` absorbs, and that scoping is the capability mechanism. So the modal form adds only a typing rule (a row variable becomes a lexical capability handle at `~>`) and no new surface form: rows give `!E`, `~>` gives the lexical capability, and the modal form unifies the two on forms that already exist. It is sequenced after REAL (§5).
+**Modal effects need no new mechanism (`PLAN.md §4③`; decided, not built: K4).** The modal effect synthesis (unifying rows and capabilities, which closes the higher-order leak) passes effects as *lexical capabilities* through the existing `~>` binding: `~> h` lexically scopes the effect that `h` absorbs, and that scoping is the capability mechanism. So the modal form adds only a typing rule (a row variable becomes a lexical capability handle at `~>`) and no new surface form: rows give `!E`, `~>` gives the lexical capability, and the modal form unifies the two on forms that already exist.
 
 `Pure` is shorthand for "the body's row must be the empty row" (no present names and a closed tail, which is `EfRow([], [], EtClosed)` in the kernel's canonical triple):
 ```
@@ -2226,6 +2201,8 @@ handler name(cfg_p1: T1, cfg_p2: T2) with state_a = init_a, state_b = init_b {
 }
 ```
 
+**A handler is declared at module level**, never inside a function's body and never anonymously at an install (`PLAN.md` §4㉙; its refusal is R2). One that needs a function's locals takes them as configuration: `handler asking(run) { … }`, installed as `~> asking(run)`. So every arm is graded once, before any body is judged.
+
 A handler has three parts:
 1. **Config parameters** in `(...)`, captured by the closure at the install site.
 2. **State** after `with`: internal state that changes across arms. The same slot, read by position, may instead hold the handler's own effect row (`handler h with !F { … }`; see §«Negation guards on handlers»). A `!`, or a name not followed by `=`, opens a row; a name followed by `=` opens the state inits.
@@ -2261,7 +2238,7 @@ handler bounded_log(prefix: String) with count = 0, max = 100 {
   log(msg) => {
     if count >= max { resume() }
     else {
-      write_stderr(prefix ++ ": " ++ msg)
+      write_stderr("{prefix}: {msg}")
       resume() with count = count + 1
     }
   },
@@ -2400,9 +2377,7 @@ type must meet `Handler(P, A, R)` there; a configured handler named without its
 arguments meets it with its scheme's result. So `ask() + 1 ~> r.zero` over a
 record whose `zero` is an Int is rejected with `E_TypeMismatch` at the
 install (`tests/micros/mn-install-of-a-non-handler.mn`). A handler held by a
-value (`let h = one`, then `~> h`) passes type checking, but its emitted code
-names a global that nothing defines, so the module does not assemble: a
-handler named as a value has no record yet
+value (`let h = one`, then `~> h`) has no record yet and does not build
 (`Hβ.effects.handler-value-is-its-record`).
 
 ### State updates via `with` on resume
@@ -2509,11 +2484,8 @@ this collision, `PLAN.md §11`).
 
 ### A SIGNATURE IS NOT AN INVENTORY — name the capability, author the negation
 
-A measurement of the wheel makes this a rule rather than a preference. Among
-the wheel's declared rows, 132 signatures name four effects and 155 name
-five, and a tail of signatures names 13, 14, 16, 17 (four of them), 18 and
-nineteen. A `with` clause of nineteen names breaks three of this document's
-own rules at once:
+A `with` clause that lists effects breaks three of this document's own rules at
+once:
 
 1. **It is a re-derivation.** §«With-clauses for effects» says the declared row
    is *a CONSTRAINT verified against the row inferred from the body*, so every
@@ -2525,7 +2497,7 @@ own rules at once:
    `with Alloc` on a body that obviously allocates only copies down a fact
    the compiler already has.
 3. **It hides the negation.** `!E` is the most important part of a signature.
-   In a row of nineteen names, the one negation worth reading is hard to find
+   In a row of many names, the one negation worth reading is hard to find
    among the names the author typed.
 
 **The fix needs no new syntax: the signature leaves the positive clause out.**
@@ -2547,10 +2519,7 @@ mechanisms support it:
   with only negations is never "over-declared" (it used to report `!Mutate +
   Any` against a Pure body).
 - **`mentl tighten`** writes each reported clause's residue (its negations
-  and instance pins, or no clause at all) and never the proven row. The
-  medium's own source was migrated this way: 1,490 clauses, after which the
-  wheel judged clean through the inferred rows with zero `E_EffectMismatch`,
-  so its negations had been true all along.
+  and instance pins, or no clause at all) and never the proven row.
 - **`mentl verify` bounds the shape** (`CsAuthoredPositiveRow`, `src/board.mn`)
   at zero on the wheel: a capability nobody writes needs no name.
 
@@ -2560,35 +2529,14 @@ edge, and the error names `run`'s declaration
 (tests/crown/leak-negation-callback.mn). A `~>` mask inside the body
 answers what it absorbs before the negation is read, so `fn run2(f) with !F
 = ((f()) ~> hf) + op_e()` accepts that callback, because `hf` answers its F
-(tests/crown/sound-negation-callback-masked.mn). A negation binds what the
-function and its callbacks perform. It does not yet bind a handler outside
-the function that answers one of the function's own operations by doing
-what the negation forbids, which is the open step the crown made modal
-names (PLAN, the soundness core).
+(tests/crown/sound-negation-callback-masked.mn). It binds the handlers that
+answer the function's own operations as well (§«Negation in `with` clauses»).
 
 There is no `capability` keyword: `capability X = <row>` would be structurally the same as `type X = <row>`. A row is a type-level value, so naming one is a type alias, and a second keyword for it would be the redundant form that Governing Principle 2 rejects. Nominal row identity would be record-style branding, but capabilities require structural composition, so the transparent alias is the right form.
 
 ---
 
 ## Pipeline + handler installation in code
-
-### Installing a handler in code
-
-```
-let result = computation() ~> state_handler
-```
-
-A sub-scope is a brace block installed the same way, and config arguments go
-on the handler:
-
-```
-let result = { let x = setup(); work(x) } ~> state_handler
-let log    = { work() } ~> bounded_log("INFO")
-```
-
-(There is no keyword spelling for an install, because `handle` is not a
-keyword (§«Installation»). Handler state and arms belong to the handler
-*declaration*, never to the install site.)
 
 ### Multi-handler chain (capability stack)
 
@@ -2629,34 +2577,32 @@ handler arm arguments.
 ```
 match value {
   Some(0)            => "zero",
-  Some(n)            => "got " ++ int_to_str(n),
+  Some(n)            => "got {n}",
   None               => "nothing",
 }
 
 match list {
   []                 => "empty",
-  [single]           => "one element: " ++ show(single),
-  [head, ...rest]    => "head + " ++ int_to_str(len(rest)),
-  [_, ..._]          => "non-empty",
+  [single]           => "one element: {single}",
+  [head, ...rest]    => "head and {len(rest)} more",
 }
 
 match user {
   {name: "Morgan", ..._} => "found Morgan",
-  {name: n}             => "user " ++ n,
+  {name: n}              => "user {n}",
 }
 
 // Pattern alternation — multiple patterns, one arm body
 match event {
   Click(_) | Key(_) | Scroll(_) => "user input",
   Resize | Paint                => "render event",
-  _                              => "other",
 }
 
 // As-patterns — bind whole value AND destructure
 match event {
-  e @ Click({x, y}) => process_click_with_coords(e, x, y),
-  e @ Key(k)        => log_and_dispatch(e, k),
-  _                 => ignore(),
+  e @ Click({x, y})                => process_click_with_coords(e, x, y),
+  e @ Key(k)                       => log_and_dispatch(e, k),
+  Scroll(_) | Resize | Paint       => (),
 }
 
 let (x, y) = point
@@ -2793,8 +2739,6 @@ spelling: `b @ C(_) | b @ D`, where every branch has the same binder, is the
 graph that the formatter writes back as `b @ (C(_) |
 D)`, filled past the width (tests/micros/mn-grouped-as-pattern.mn).
 
-`@` is TAt (reserved for handler annotations more generally). Effect ops currently have no user-facing `@`-form that anything depends on, because `@resume=` was removed once resume cardinality was inferred from the arm body. Context will disambiguate if later kernel additions introduce other `@`-forms.
-
 ---
 
 ## Imports
@@ -2846,7 +2790,7 @@ that module is `lists`.
 import path/to/module {name_a, name_b, name_c}
 ```
 
-Only the listed names are brought into scope. Today the parser reads the path and stops (`ImportStmt` carries the path alone), so the selective set, and the collision refusal below that depends on it, are not built yet. They come with the next step, which makes each module a scope (`Hβ.driver.per-module-env-overlay`). Today a link is one namespace, so a program's `fn count` beside the library's is refused across the whole link (`E_DuplicateFnName`, tests/micros/mn-link-name-collision-refuses.mn).
+Only the listed names are brought into scope, and a name that two imports bring is settled at the import edge (decided, not built: F5, `Hβ.driver.per-module-env-overlay`). Until then a link is one namespace, so a program's `fn count` beside the library's is refused across the whole link (`E_DuplicateFnName`, tests/micros/mn-link-name-collision-refuses.mn).
 
 ### No rename / alias
 
@@ -2871,7 +2815,7 @@ import vendor/json with !Network + !Filesystem
 
 **An import performs `resolve(path)`, and the handler installed over the link answers it.** Today two handlers answer it, the project's folder and the library; a content-addressed store or a registry is one more handler beside them. So a version is that handler's configuration, the lock is the set of hashes that the link's import edges resolved to, and there is no package manager apart from the medium. **Compatibility is computed, never declared**: every declaration publishes a face, which is its type, its row and its contract. An upgrade whose exported faces are unchanged, or only widen what callers may rely on, is accepted. An upgrade that breaks a caller's use is refused at that call. A package carries what the judgment decided about it, and the kernel checks its faces wherever it does not trust them.
 
-Today the parser reads `import path` alone (`ImportStmt` carries the path), so the negation, the selective set and the resolve handler are not built yet. They come next (`PLAN.md` §11, a module is a scope).
+The negation at an import, the selective set and the resolve handler are decided and not built: F5 (`PLAN.md` §11, a module is a scope).
 
 ---
 
@@ -2922,11 +2866,7 @@ scaffolds are absorbed into verbs (`CLAUDE.md`). As the voice is completed,
 what remains in `//` comments is the developer's own prose: intent, taste,
 scratch notes, reminders and fun. That prose is the one input that genuinely
 comes from outside the medium (`PLAN.md §0`: intent), and the medium carries
-it without loss but never requires it. The wheel shows how much remains:
-today ~38% of its lines carry prose, and nearly all of that prose describes
-mechanism the voice cannot project yet. Each such line is `mentl why`
-content waiting to be absorbed, not the end state
-(`Hβ.voice.comment-mass-absorbs-into-projections`).
+it without loss but never requires it.
 
 ### What a comment is NOT
 
@@ -2935,8 +2875,6 @@ content waiting to be absorbed, not the end state
 - **Not a gate.** A comment adds information and never silences anything: a declaration with no comment still shows the tentacles Mentl derives from the substrate (the silence predicate).
 - **Not a blessing.** Prose cannot make a compensation canonical. The comment on a residue names the condition for retiring it (the peer, or the count that must reach zero), never a claim that it is permanent. When the builder writes "deliberate" over a standing cost, the word hides the cost and states no fact.
 - **Not the only source of explanation.** Mentl's substrate voice (one part per tentacle, derived from the graph) is the second source. Each declaration has these two and no third, editorial one.
-
-**Dissolved:** the `//`-vs-`///` split. Under it, `//` meant "the medium deliberately does not read this": a category of prose that the medium ignored, although the medium is designed to explain the program and its explanations cannot be switched off. That contradicted `PLAN.md §0`. Now there is one form, all of it is graph content, and how much of it is shown is projected.
 
 ### No block comments
 
@@ -2949,8 +2887,11 @@ Mentl does not have `/* ... */` block comments. Because the substrate composes, 
 Strings are the syntax of primitive #1 (the sequence node-kind).
 
 A string is a sequence of bytes, `String = [Byte]` (`PLAN.md §4①`), and not a
-separate primitive. There is one string form, `"..."`, and interpolation is
-always active:
+separate primitive. A `Byte` is an `Int` that stays between 0 and 255, `type
+Byte = Int where 0 <= self && self <= 255`, stored by that range, so arithmetic
+on a byte is integer arithmetic and a byte stands wherever an `Int` does
+(`PLAN.md` §4㊱; decided, not built: F11d). There is one string form, `"..."`,
+and interpolation is always active:
 
 ```
 "hello"
@@ -3006,7 +2947,7 @@ is part of the binary-operator precedence levels.
 |------|------------------------------------------|-----------------|--------------------------------|
 | 10   | `*`, `/`, `%`                            | left            |                                |
 | 9    | `+`, `-` (binary)                        | left            |                                |
-| 8    | `++`                                     | left            | one `seq_concat` over the sequence kind; associativity does not matter under the concat-tree representation; see §"Concatenation operator" |
+| 8    | `++`                                     | left            | joins two sequences; see §"Concatenation operator" |
 | 7    | `<`, `>`, `<=`, `>=`                     | left            | comparison                     |
 | 6    | `==`, `!=`                               | left            | looser than comparison: `a < b == c < d` reads as `(a<b) == (c<d)` |
 | 5    | `&&`                                     | left            | short-circuits: `a && b` ≡ `if a { b } else { false }`. The right operand is evaluated only when the left is true, so a guard protects the read after it (`pos < n && set[pos] == x` is sound) |
@@ -3022,39 +2963,34 @@ level, such as `a < b < c`. Inference rejects them with a typed Reason
 chain (`TBool` against the operand type), which locates the error more
 precisely than any associativity rule could.
 
+**One level for the five** (`PLAN.md` §4⑩; decided, not built: R1). `|>`,
+`<|`, `><`, `~>` and `<~` will share one level and associate to the left, so
+each takes the whole flow written before it, and a fanout piped onward needs no
+parentheses. A pair will fill a stage that leaves two slots open, as a merge's
+parts do now. The change writes the parentheses the new table needs, so no
+program changes its meaning.
+
 ### Concatenation operator
 
-`++` is one total `seq_concat` over the sequence node-kind. It works the same
-for every element type, over the unified `[len][bytes]`/view record
-(`PLAN.md §4①`, §6). There is no dispatch between `String` and `List`,
-because they are not separate: `String` is `[Byte]`, so `"ab" ++ "cd"` and
-`[1, 2] ++ [3, 4]` are the same operation on different element types.
+`++` joins two sequences. It is one operation for every element type, since
+`String` is `[Byte]`: `"ab" ++ "cd"` and `[1, 2] ++ [3, 4]` differ only in
+their elements. The two element types must unify, and an operand whose element
+type is not known yet still joins. `[1] ++ [true]` is refused with
+`E_TypeMismatch`, its Reason naming the `++`, and nothing is invented for an
+operand that cannot be typed.
 
-The graph carries the element type only to check that the operands' element
-types unify (ordinary HM unification), and never to choose the operator. So
-an operand whose element type is not resolved yet is an open `[?a]` that
-still concatenates; an unresolved operand is not a failure. An element-type
-mismatch (`[Int] ++ [Bool]`) is reported as an ordinary unification failure
-with a Reason chain back to the `++` site: `E_TypeMismatch`, with its Reason
-naming the `++` (`infer_binop`). It is a type error, not a side effect of
-dispatch.
-
-**Drift-refusal preserved:** `++` never invents a result for an operand that
-cannot be typed. It reports the unification failure with a Located reason
-(the no-silent-fallback law, `PLAN.md §9.2`). **Dissolved:** the
-`list_concat`-vs-`str_concat` dispatch table and `E_ConcatTypeUnresolved`
-(`(unreachable)` when lower could not pick a representation). Both existed
-only to choose between two representations that the unified ontology does
-not have. A representation gradient (packed bytes or boxed values) is
-decided during lowering from the proven element type. It is invisible at the
-surface and never appears as two surface operators.
+**`++` leaves the language for one literal with parts** (`PLAN.md` §4㉟;
+decided, not built: R6). `[...a, x, ...b]` is the list of `a`'s elements, then
+`x`, then `b`'s. It is the dual of the pattern `[head, ...rest]`, and a record
+is already copied the same way, `{...user, age: 31}`. `a ++ b` is `[...a,
+...b]`, and text is built from its parts in a string, `"{a}{b}"`.
 
 ### Equality operator
 
 `==`/`!=` are one structural-equality derivation, directed by the operand's
 element or field type (read from the graph at emit). There is no rule to
 remember and no split by representation: `String` is the `[Byte]` instance
-of the sequence case (what was `str_eq`):
+of the sequence case:
 
 | Operand shape                              | Structural-eq projection                          |
 |--------------------------------------------|---------------------------------------------------|
@@ -3114,24 +3050,11 @@ definition, with no special case per shape. `str_eq` is the byte-sequence
 instance that the surface `==` lowers to, and it is never a primitive the
 developer calls directly.
 
-**That totality had two holes. Both are closed, and they are described here
-because the lesson applies elsewhere.** (1) An operand whose type is still a
-variable where the comparison is emitted has no structure to read, and the
-one-word compare it would fall back to compares addresses, which is wrong
-for anything but a word. It is refused with `E_ShapeUnprovable`, which is
-armed and reported at the comparison before any byte of the module is
-written. A show, a hash and a `++` of such an operand are refused the same
-way. (2) A polymorphic sum compared its payload by address while the
-monomorphic one compared by value, because the generated helper was keyed on
-the nominal name alone. The sig folds its arguments so that each
-instantiation names its own leaf, and the specs ground against them, so the
-payload recursion calls its own type's helper
-(`tests/frontier/mn-eq-polymorphic-sum.mn` holds the contract, with its
-monomorphic control beside it). The lesson that applies elsewhere: (1)'s
-census did not see (2), because the unprovable operand sat inside a
-generated leaf and not at a comparison the author wrote. A census that
-measures one surface does not see the same class of problem one layer
-further in.
+An operand whose type is still a variable where the comparison is emitted has no
+structure to read, and is refused with `E_ShapeUnprovable` at the comparison,
+as a show, a hash and a `++` of such an operand are. A sum's payload is compared
+by the payload's own type at each instantiation of the sum
+(tests/frontier/mn-eq-polymorphic-sum.mn).
 
 ### Arithmetic operators
 
@@ -3265,7 +3188,7 @@ lib/dsp, six divisions by a hop or a grid width are proven by one refinement
 on the parameter (`hop: Positive`, `num_high: Positive`), and each caller
 pays the claim once, at the argument. A literal folds, and a computed value
 leaves an open claim that charges the guarded `Trap` at the call
-(`inv(m + 1)` under `!Trap` is refused; P0, §«Refinement types»). Whether a
+(`inv(m + 1)` under `!Trap` is refused, §«Refinement types»). Whether a
 type excludes a point is asked of the refinement itself, by deciding its
 predicate with `self` bound to that point. So any refinement that the
 fragment can decide at a constant works, and there is no allowlist of
@@ -3356,8 +3279,8 @@ pending partiality 0 <= i && i < len(xs) at
 tests/micros/mn-explicit-read-handed-past-end-pending:5:28-5:45"
 (tests/micros/mn-explicit-read-proven-is-total.mn,
 mn-explicit-cut-proven-is-total.mn,
-mn-explicit-cut-fixed-out-of-range-refuses.mn). `make_list`'s count and
-`list_set`'s index are still checked in their bodies alone. A call that a
+mn-explicit-cut-fixed-out-of-range-refuses.mn). T1c makes `make_list`'s count
+and `list_set`'s index claims of the same kind. A call that a
 pipe completes (`xs |> slice(??, 5, 9)`) is that call, so it owes the same
 claim where the pipe stands: `mentl check` prints "verify: pending
 partiality 0 <= 5 && 5 <= 9 && 9 <= len(xs) at
@@ -3405,10 +3328,9 @@ remainder to the heap and resumes on a fresh stack, as a continuation
 captured the same way as any held perform's. So its depth costs `Alloc`,
 `!Trap` holds over any recursion, and `!Alloc` restricts a real-time stage
 to the recursion that the stage bounds. A derived fold already keeps its
-pending work in memory (§«Equality operator»). A recursion that a person
-writes still runs out of stack today with nothing in the row, so a `!Trap`
-recursion a million calls deep checks clean and then traps (`PLAN.md` §7;
-§11, the keystone).
+pending work in memory (§«Equality operator»). The rest is decided and not
+built: until the keystone (`PLAN.md` §11), a recursion a person writes can run
+out of stack with nothing in its row (`PLAN.md` §7).
 
 ---
 
@@ -3494,9 +3416,8 @@ The parser accepts any whitespace; the precedence table alone determines the tre
 - **A destructuring let renders as a let.** The parser turns `let (a, b) = v` and the rest of its block into one arm of a `match`, the same graph that a hand-written one-arm `match` makes. The match that a let becomes records from the start that it came from a let, so `mentl fmt` writes the let back at the block's indent, and a written `match` stays a match.
 - **A tuple, a list or a `><` fanout past the width breaks** into one element per line, or into §`><`'s vertical layout, as a call's arguments and a record do.
 - The `Format` effect at `src/format.mn` declares one op, `format_program`; `format_default` is the canonical handler.
-- The editing surfaces format as a projection (keystroke → parse → format → render), so the developer never sees badly indented code. The page's canvas re-renders the canonical form when the editor is idle, never in the middle of a keystroke (the canvas landing), and `mentl edit` takes one action per invocation today (`Hβ.felt.edit-session-reads-one-action`).
-- The LSP transport (external editors such as VS Code, vim and Emacs) does not answer formatting requests yet. Its format-on-save will be the same `format_default` read, as one more method on the server's dispatch.
-- Tabs in the file on disk are converted to spaces at the next save. Each developer sets the renderer's indent width in their own editor, but the file on disk stays canonical, for L1 byte identity and deterministic version control.
+- The editing surfaces format as a projection (keystroke → parse → format → render), so the developer never sees badly indented code. The page's canvas re-renders the canonical form when the editor is idle, never in the middle of a keystroke.
+- Tabs in the file on disk are converted to spaces at the next save. Each developer sets the renderer's indent width in their own editor, and the file on disk stays canonical.
 
 **Composition**: the formatter is a `~>` handler in the cursor stack:
 
@@ -3534,13 +3455,15 @@ it says. `fn main() with !Alloc = len(table)` over `let table =
 make_list(4)` is refused at the let, because the initializer allocates
 before `main` runs (tests/micros/mn-main-clause-judges-inits.mn).
 
-A module value let binds every binder its pattern writes, and a discard
-runs its value for its effects. Today the initializer stores only what a
-single binder names, so a module-scope `let _ = e`, `let 5 = e` or
-`let (w, h) = e` is refused where the program is emitted
-(`E_InternalInvariant`) and never runs without the value it was written
-for (tests/micros/mn-module-let-discard-refuses.mn,
-mn-module-let-destructure-refuses.mn; PLAN §11, the keystone).
+A module value let binds every binder its pattern writes, and a discard runs its
+value for its effects (decided, not built: the keystone, `PLAN.md` §11). Until
+then a module-scope pattern other than one binder is refused where the program
+is emitted (tests/micros/mn-module-let-discard-refuses.mn,
+mn-module-let-destructure-refuses.mn).
+
+**`main` owes nothing the judgment has not decided** (`PLAN.md` §4㉛; decided,
+not built: F9d). `main` has no caller, so a row variable left in its row is a
+fact nothing decided, and the program does not build.
 
 ---
 
@@ -3573,23 +3496,9 @@ type TokenKind
   | TImport | TWhere
   | TOwn | TRef | TPure
   | TTrue | TFalse
-  // Note: `loop`, `break`, `continue`, `return`, `for`, `in` are NOT
-  // reserved keywords — Mentl has no imperative control flow constructs.
-  // Iteration is via `|>` + `<~` + `Iterate` effect handlers.
-  // Early exit is an arm that never resumes: its perform unwinds to the
-  // install whose arm answers (§«Resume discipline», `Abandon`).
-  // The gradient teaches the substrate at the friction-point: when a user
-  // types `for x in xs`, `E_NotAKeyword` surfaces a Quick Fix to the
-  // verb form `xs |> each({ x => ... })`.
-  // ITERATION IS TOPOLOGY, stated whole (2026-07-30): structural walks
-  // are derived folds/`each`/`map` over the data's shape, cycles are
-  // `<~`, search is handler resumption. Named recursion stays LEGAL —
-  // but an index-threaded self-call (`f(xs, i + 1, n)`) is the
-  // imperative loop in recursion's costume (`mentl audit`'s
-  // iteration-shape tier names it), and polymorphic recursion infers
-  // within the decidable fragment the judgment's rounds reach, pricing a
-  // signature only past it (`T_PolyRecursionSignature` teaches it there —
-  // inference beyond the fragment is undecidable, the price is real math).
+  // `for`, `in`, `loop`, `break`, `continue` and `return` are not keywords:
+  // iteration is a stage over a sequence, a cycle is `<~`, and an early exit
+  // is an arm that never resumes (§«Resume discipline», `Abandon`).
 
   // ─── Identifiers and literals (carry payload) ─────────────────────
   // Constructors share ONE namespace (env entries). The literal tokens
@@ -3643,7 +3552,7 @@ type TokenKind
 | `THandler`      | `handler`        | none      | start of handler declaration                   |
 | `TWith`         | `with`           | none      | effect clauses, handler state, a resume's state update |
 | `TResume`       | `resume`         | none      | inside handler arm body                        |
-| *(removed)*     | none             | none      | `for`, `in`, `loop`, `break`, `continue`, `return`, and `perform` are not Mentl keywords. Iteration uses the pipe verbs and the Iterate effect; early exit is an arm that never resumes; ops are bare calls (`perform` was dissolved on 2026-08-08). |
+| *(removed)*     | none             | none      | `for`, `in`, `loop`, `break`, `continue`, `return`, and `perform` are not Mentl keywords. Iteration uses the pipe verbs and the Iterate effect; early exit is an arm that never resumes; ops are bare calls. |
 | `TImport`       | `import`         | none      | top-level import statement                     |
 | `TWhere`        | `where`          | none      | refinement type clause                         |
 | `TOwn`          | `own`            | none      | parameter ownership marker                     |
@@ -3701,18 +3610,18 @@ type TokenKind
 | `TNewline`      | `\n`             | none      | statement separator; transparent around binary operators (layout never changes meaning) |
 | `TEof`          | (end of input)   | none      | always the last token; the parser uses it to stop |
 
-**Checksum: 62 variants** (17 keywords + 6 identifiers/literals + 14 two-char operators + 23 single-char operators/punctuation + 2 layout). The count lets a reviewer check that the `TokenKind` declaration and this catalog list the same set. It is a hand-maintained stand-in for `mentl audit` until the cursor projects the count from the graph. Exhaustiveness over the ADT (§Lexer/Parser obligations) is what guarantees the count; the number reflects that guarantee and does not create it. (`TColonColon`, `TCapability`, `TTilde` and `THandle` are absent, because a token with no counterpart in the kernel would be speculative inventory, and `handle` is a noun of the medium's own domain, not a keyword (§«Installation»). `TStringPart`/`TStringSplice` carry every string, and a splice-free string is a single chunk.)
+**Checksum: 62 variants** (17 keywords + 6 identifiers and literals + 14 two-character operators + 23 single-character operators and punctuation + 2 layout). `tools/doc-truth.sh` holds this number to the `TokenKind` the compiler declares, so the catalog and the declaration cannot drift apart.
 
 ### Lexer obligations
 
-- **Every emitted Token must be a variant of the `TokenKind` ADT declared above.** The rule is exhaustiveness, not a magic number: the parser's exhaustive match (§Parser obligations) guarantees completeness. Adding a token kind means updating SYNTAX.md first, then the lexer, then the parser's match, which fails to compile until the new variant is handled (H6 applied at the lexical layer).
+- **Every emitted Token must be a variant of the `TokenKind` ADT declared above.** The rule is exhaustiveness, not a magic number: the parser's exhaustive match (§Parser obligations) guarantees completeness. Adding a token kind means updating SYNTAX.md first, then the lexer, then the parser's match, which fails to compile until the new variant is handled.
 - **Whitespace (other than `\n`) is silently consumed.** The lexer skips spaces and tabs without emitting a token. Only newlines carry meaning.
 - **Comments `// ...` emit `TComment(text)`** (leading `//` stripped, contiguous lines concatenated). A comment is graph content: the parser attaches each one to the following declaration or the enclosing node, and the medium never silently discards prose. There is one comment form.
 - **Block comments do not exist.** See the Comments section of this spec.
 
 ### Parser obligations
 
-- **Match on `Token` must be exhaustive.** There are no wildcard arms over `TokenKind`; every variant is listed explicitly. Under H6's discipline, `_ => …` on a load-bearing ADT is rejected by code review and by substrate convention.
+- **Match on `Token` must be exhaustive.** There are no wildcard arms over `TokenKind`; every variant is listed explicitly. A `_` arm over it is `E_CatchAllOverSum`.
 - **Span propagation.** Every parsed AST node is constructed with the joined span of its constituent tokens. Use `span_join(token_span(first), token_span(last))`.
 - **Angle brackets are retired; `<`/`>` are always comparison.** `<` and `>` are TLt/TGt everywhere. Generic type parameters follow the lowercase-identifier convention (the case rule is the declaration, §«Generic type parameters»); there is no angle-bracket parameter list in any declaration position. The parser has no special `ident<...>(` recognizer, because a separate scanner for each foreign form does not scale, and the parser has one precedence table and keeps producing a tree after an error. A `f<T>(args)` written out of habit from another language parses as the comparison chain that the precedence table builds (`<` is TLt), and the general unexpected-token or type-mismatch diagnostic explains it in context (a `TBool` where a callable was expected, with a Located Reason). The one general diagnostic path does the explaining; there is no Rust-specific lookahead.
 - **Pipe-vs-or disambiguation.** `|` is TPipe (the variant separator in a `type` body and pattern alternation in a match arm); `||` is TOrOr (logical or). There is no `|x|` lambda fence; lambdas use `(params) => body`.
@@ -3736,7 +3645,7 @@ Mentl's diagnostics are written to explain the problem, and a diagnostic is
 a projection of the graph, not an entry in a hand-maintained registry. Each
 is a `DiagKind` constructor
 (`type DiagKind = ERedundantBraces(Span) | EEffectMismatch(EffRow, EffRow, Reason, Span) | …`)
-that carries its **Located Reason edge** (arm 8) and its **Applicability**
+that carries its **Located Reason edge** and its **Applicability**
 (`type Applicability = MachineApplicable | MaybeIncorrect | HasPlaceholders | Unspecified`,
 an ADT, never a string). The live catalog is `mentl diagnostics`, which walks
 those constructors, in the same way that `mentl where`/`mentl audit` project.
@@ -3748,7 +3657,7 @@ Two axes describe every diagnostic: **severity** (error or narration) and
 `MachineApplicable` is applied automatically, `MaybeIncorrect` needs
 confirmation, `HasPlaceholders` needs the developer to fill something in,
 and `Unspecified` is text only). The category is the product of the two
-axes, not a third column (drift-7 avoided). A **Quick Fix draws an edge**:
+axes, not a third column. A **Quick Fix draws an edge**:
 the medium applies it to the shared graph image, and then the IC cursor
 re-projects to show the resolved state and any Reason further downstream
 that now appears. It is the same `<~ accumulate(graph)` loop the formatter
@@ -3784,11 +3693,6 @@ emitted. Re-flowing whitespace emits no token, so it gets no code. That is
 why `E_IndentMismatch` does not exist: no program is badly indented; there
 is only source that the formatter has not normalized yet.
 
-*The silent lift is the intended design. `E_RedundantBraces` is still
-reported as a warning. It will be retired when the formatter's canonical
-projection becomes the save path (`PLAN.md §11`, the project canonical),
-never by muting the reporter.*
-
 | Code                  | Trigger (an emitted token, removed/transformed)         | Canonicalization                                 |
 |-----------------------|---------------------------------------------------------|--------------------------------------------------|
 | `E_RedundantBraces`   | braces wrapping a non-`BlockExpr` (no statements)       | drop the braces; user sees no diagnostic         |
@@ -3806,47 +3710,47 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 
 | Code                  | Trigger                                       | Applicability        | Quick Fix                                      |
 |-----------------------|-----------------------------------------------|----------------------|-------------------------------------------------|
-| `E_PatternInexhaustive` | a value escapes every arm of a match that has two or more arms (a match with one arm, including a destructuring `let`, claims its shape instead, §«Exhaustiveness»). Coverage is read over the whole pattern, column by column, so a variant missing inside a constructor's payload is refused too, and the message names the escaping value as a pattern. An alternation covers its branches, and an as-pattern covers its inner pattern. A list column is `[]` or a head before a rest, a record is its fields, and Bool's literals are its constructors; any other literal column is covered only by a wild row (`0` beside `1` misses `_`). ARMED | `HasPlaceholders`    | insert the arm the witness names |
-| `E_CatchAllOverSum`   | a `_` or bare binder after other arms of a match over a sum. It stands for the constructors those arms leave out, and a constructor declared later would fall into it without being read. The message names the roster as a pattern. A `_` in a payload, over a word, a text or a list, or as a match's only arm is legal (§«Exhaustiveness»). ARMED (tests/micros/mn-catch-all-over-sum-refuses.mn) | `MachineApplicable` | write the roster; `mentl tighten` writes each in its arm's place |
+| `E_PatternInexhaustive` | a value escapes every arm of a match that has two or more arms (a match with one arm, including a destructuring `let`, claims its shape instead, §«Exhaustiveness»). Coverage is read over the whole pattern, column by column, so a variant missing inside a constructor's payload is refused too, and the message names the escaping value as a pattern. An alternation covers its branches, and an as-pattern covers its inner pattern. A list column is `[]` or a head before a rest, a record is its fields, and Bool's literals are its constructors; any other literal column is covered only by a wild row (`0` beside `1` misses `_`) | `HasPlaceholders`    | insert the arm the witness names |
+| `E_CatchAllOverSum`   | a `_` or bare binder after other arms of a match over a sum. It stands for the constructors those arms leave out, and a constructor declared later would fall into it without being read. The message names the roster as a pattern. A `_` in a payload, over a word, a text or a list, or as a match's only arm is legal (§«Exhaustiveness») (tests/micros/mn-catch-all-over-sum-refuses.mn) | `MachineApplicable` | write the roster; `mentl tighten` writes each in its arm's place |
 | `P_ExpectedToken`     | the parser expected one token and found another, including a name the grammar requires, so `fn let(x)` is refused at the keyword (tests/micros/mn-keyword-name-refuses.mn). The parser recovers so that the judgment can continue, but a recovery is a guess at text the parser could not read, so the program is refused | `MaybeIncorrect`     | write the token it expected |
 | `P_UnexpectedToken`   | a token not valid at its position. In pattern position the recovery is a wildcard, so the program is refused instead of running the arms the wildcard swallowed (tests/micros/mn-pattern-token-refuses.mn) | `MaybeIncorrect`     | restructure per the surrounding form |
-| `P_CommentInChain` | a comment between two stages of a `|>` chain, between two branches of a `><`, or among the stages of a `<|` (§Comments). A stage's intent belongs on its own declaration, whose first line the caret shows wherever the stage is used. ARMED (tests/micros/mn-comment-in-chain-refuses.mn) | `MaybeIncorrect` | move the comment above the statement, or make the stage a named function and comment its declaration |
+| `P_CommentInChain` | a comment between two stages of a `|>` chain, between two branches of a `><`, or among the stages of a `<|` (§Comments). A stage's intent belongs on its own declaration, whose first line the caret shows wherever the stage is used (tests/micros/mn-comment-in-chain-refuses.mn) | `MaybeIncorrect` | move the comment above the statement, or make the stage a named function and comment its declaration |
 | `P_UnclosedConstruct` | EOF inside a construct (a block, match arms, effect operations, a type's variants) before its closer. It is reported once, at the end of input, and the rest of the file is never read as the construct's members | `MaybeIncorrect` | close the construct or remove its opening token |
 | `E_RefinementRejected`| a value violates a refinement predicate, a partial primitive's precondition is refuted by constants (`1 / 0`, `INT_MIN / -1`; §«Partiality»), or a destructuring pattern's shape is refuted by how the value was built (`let Some(v) = None`; §«Exhaustiveness») | `Unspecified`        | adjust value or widen refinement               |
 | `E_EffectMismatch`    | the declared row does not subsume the body row. The Reason names the declaration and, for a function, the chain of sites through which the first refused effect enters, up to the op where the chain reaches one. Each site is a `module:line:col` that names what the effect crosses there (a callee, a stage, a handler, a function value entered) or the construct that charges it (`rendering the value`, `building the list`). The span stays the declaration's, since its clause is what the body violates. An install whose arms perform an effect that the installing declaration forbids is in this class: what an arm performs enters the install's row (§«`~>` — tee»; tests/micros/mn-handler-arm-forbidden-refuses.mn) | `MaybeIncorrect`     | widen the declaration, or install an absorbing handler at the site the chain names |
 | `E_PurityViolated`    | `with Pure` body performs non-empty effects   | `MaybeIncorrect`     | remove `with Pure` or absorb the effect        |
-| `E_ZeroDelayFeedback` | `x <~ delay(0)`: a cycle with no delay, where the prior value would be the value being computed. ARMED (refuses the executable); one arm of the depth read, covering both the `delay` and `Delay` spellings | `MaybeIncorrect` | raise the delay to at least 1 |
-| `E_ComputedDelayDepth` | `x <~ delay(n - 1)`: the depth is a runtime value. A feedback line's ring is sized and wrapped by its literal depth, so a depth that cannot be read cannot be held, and the site would silently get one slot. ARMED, the sibling arm of the same read | `MaybeIncorrect` | write the depth as a literal, or hold the history yourself |
+| `E_ZeroDelayFeedback` | `x <~ delay(0)`: a cycle with no delay, where the prior value would be the value being computed; one arm of the depth read, covering both the `delay` and `Delay` spellings | `MaybeIncorrect` | raise the delay to at least 1 |
+| `E_ComputedDelayDepth` | `x <~ delay(n - 1)`: the depth is a runtime value. A feedback line's ring is sized and wrapped by its literal depth, so a depth that cannot be read cannot be held, and the site would silently get one slot | `MaybeIncorrect` | write the depth as a literal, or hold the history yourself |
 | `E_OwnershipViolation`| `own` consumed twice, or escapes its ref scope | `Unspecified`        | restructure to single-consume or use `ref`     |
-| `E_UseAfterMove`      | a borrow read of a name that the affine ledger already moved: the read half of the affine rule, beside `E_OwnershipViolation`'s consume half. ARMED. Today such a read is sound only by accident, because the heap frees memory only where an extent ends (an arena's exit, a reset), never at a `Consume`. It becomes a use-after-free once a `Consume` reclaims memory | `Unspecified` | drop the read, or restructure so the move happens after it; do not patch around it |
-| `E_HandlerInexhaustive` | a handler's arms answer some ops of an effect and not others (§«A handler is exhaustive»). An install absorbs every op of the effects its arms answer, so the missing op would escape the row and reach nothing at run time. ARMED; the shape it refuses was a false proof of absence that trapped | `HasPlaceholders` | add the arm; forward the op outward (`op(…) => resume(op(…))`); or declare the ops this handler answers as their own effect |
-| `E_ResumeOfNever` | a handler arm resumes an op declared `-> !` (§«Never-returning ops»). The never type is quantified per perform, so no value that the arm hands back is one that every performer can receive. ARMED | `MaybeIncorrect` | end the arm with the value the install answers, or declare the op's result type if it does return |
-| `E_EffectUnhandled` | an effect reaches the executable root (`main`'s row, or a module value's initializer, which runs before `main` in the same world) with no install absorbing it, and its ops are not the substrate's own instructions (Memory, WASI and Cast are grounded; a row fact with no ops, such as Mutate or Arena, is grounded vacuously). It is judged at the end of the judgment, so `mentl check` refuses it wherever `mentl compile` does, and the chain names where the effect enters. ARMED (tests/micros/mn-check-root-unhandled.mn, mn-check-root-unhandled-init.mn) | `MaybeIncorrect` | install a handler for it over the performing chain; the message names the handlers in scope that answer it |
-| `E_FootprintExceeded` | main claims a footprint (`with Footprint(bytes)`, §«Parameterized effect (first-class)») smaller than what the module's start already needs: the static data, which starts at 64 KB, and what the start function allocates before main runs. The message names the claim, the need, the byte the heap starts at and each part the start allocates. It is judged where the module is planned, and `mentl check` plans every whole executable as compile does, so check refuses it wherever compile does. A claim too small for the least journal an arena can keep is refused the same way and says so (tests/micros/mn-footprint-too-small-for-an-arena.mn). ARMED (tests/micros/mn-footprint-start-exceeds.mn) | `MaybeIncorrect` | raise the claim to the need the message names |
-| `E_InitPerformsOwnOp` | a handler's state initializer or config default, or an install's own argument, performs an effect that only that handler answers (§«Handler declarations»). Each of these runs before the install exists, so nothing can answer the perform. ARMED (tests/micros/mn-refuse-init-performs-own-op.mn, mn-check-install-config-own-op.mn) | `MaybeIncorrect` | move the perform into an arm, or compute the value under a handler installed around this one |
-| `E_ThreadedBranchEffect` | under a threaded schedule, a branch's row carries an effect whose covering handler writes its state (`resume … with`), lies beyond the frame fence with no demand reaching it, or reaches such a handler through its own arms (§`><`). The covering handler is the one at the fanout's frame or, for a fanout that a caller's schedule demands, the one along the demand's chain of installs, with the callback parameter's row read at the instantiating site. The class also covers a branch that stores into memory older than itself, or reaches code that writes memory older than its own frame (`Mutate`); a sequence fanout's function is read as every branch's function. ARMED | `MaybeIncorrect` | install a handler that writes no state at the fanout's frame, or install the handler inside the branch; give each branch memory it allocates |
-| `E_DerivativeUnreachable` | a `d(v)` under a derivative reading whose argument's tangent was lost: into an aggregate, across a multi-shot perform, off a line ticked by forward code or a line a closure record owns, or through another `d`. The class also covers a mint, an install or a state write under the reading that would store a lost tangent into a record, and a reading whose seed is not a Float variable in scope (§`~>`). The message names the loss site. ARMED: the alternative is a slope of zero that the program never has | `Unspecified` | keep the value out of the aggregate until it is asked for, or seed the reading at a Float variable |
-| `E_EnvNameUngrounded` | a required environment read (`env`, lib/environ.mn) whose name is not a literal at the read. The program's requirement on its host could not be stated before it runs, so its launch gate could not check it (§«Configuration — the environment is an effect»). ARMED | `MaybeIncorrect` | write the variable's name at the read, or ask `env_opt` and decide what an absent value means |
+| `E_UseAfterMove`      | a borrow read of a name that the affine ledger already moved: the read half of the affine rule, beside `E_OwnershipViolation`'s consume half. Today such a read is sound only by accident, because the heap frees memory only where an extent ends (an arena's exit, a reset), never at a `Consume`. It becomes a use-after-free once a `Consume` reclaims memory | `Unspecified` | drop the read, or restructure so the move happens after it; do not patch around it |
+| `E_HandlerInexhaustive` | a handler's arms answer some ops of an effect and not others (§«A handler is exhaustive»). An install absorbs every op of the effects its arms answer, so the missing op would escape the row and reach nothing at run time. | `HasPlaceholders` | add the arm; forward the op outward (`op(…) => resume(op(…))`); or declare the ops this handler answers as their own effect |
+| `E_ResumeOfNever` | a handler arm resumes an op declared `-> !` (§«Never-returning ops»). The never type is quantified per perform, so no value that the arm hands back is one that every performer can receive | `MaybeIncorrect` | end the arm with the value the install answers, or declare the op's result type if it does return |
+| `E_EffectUnhandled` | an effect reaches the executable root (`main`'s row, or a module value's initializer, which runs before `main` in the same world) with no install absorbing it, and its ops are not the substrate's own instructions (Memory, WASI and Cast are grounded; a row fact with no ops, such as Mutate or Arena, is grounded vacuously). It is judged at the end of the judgment, so `mentl check` refuses it wherever `mentl compile` does, and the chain names where the effect enters (tests/micros/mn-check-root-unhandled.mn, mn-check-root-unhandled-init.mn) | `MaybeIncorrect` | install a handler for it over the performing chain; the message names the handlers in scope that answer it |
+| `E_FootprintExceeded` | main claims a footprint (`with Footprint(bytes)`, §«Parameterized effect (first-class)») smaller than what the module's start already needs: the static data, which starts at 64 KB, and what the start function allocates before main runs. The message names the claim, the need, the byte the heap starts at and each part the start allocates. It is judged where the module is planned, and `mentl check` plans every whole executable as compile does, so check refuses it wherever compile does. A claim too small for the least journal an arena can keep is refused the same way and says so (tests/micros/mn-footprint-too-small-for-an-arena.mn) (tests/micros/mn-footprint-start-exceeds.mn) | `MaybeIncorrect` | raise the claim to the need the message names |
+| `E_InitPerformsOwnOp` | a handler's state initializer or config default, or an install's own argument, performs an effect that only that handler answers (§«Handler declarations»). Each of these runs before the install exists, so nothing can answer the perform (tests/micros/mn-refuse-init-performs-own-op.mn, mn-check-install-config-own-op.mn) | `MaybeIncorrect` | move the perform into an arm, or compute the value under a handler installed around this one |
+| `E_ThreadedBranchEffect` | under a threaded schedule, a branch's row carries an effect whose covering handler writes its state (`resume … with`), lies beyond the frame fence with no demand reaching it, or reaches such a handler through its own arms (§`><`). The covering handler is the one at the fanout's frame or, for a fanout that a caller's schedule demands, the one along the demand's chain of installs, with the callback parameter's row read at the instantiating site. The class also covers a branch that stores into memory older than itself, or reaches code that writes memory older than its own frame (`Mutate`); a sequence fanout's function is read as every branch's function | `MaybeIncorrect` | install a handler that writes no state at the fanout's frame, or install the handler inside the branch; give each branch memory it allocates |
+| `E_DerivativeUnreachable` | a `d(v)` under a derivative reading whose argument's tangent was lost: into an aggregate, across a multi-shot perform, off a line ticked by forward code or a line a closure record owns, or through another `d`. The class also covers a mint, an install or a state write under the reading that would store a lost tangent into a record, and a reading whose seed is not a Float variable in scope (§`~>`). The message names the loss site | `Unspecified` | keep the value out of the aggregate until it is asked for, or seed the reading at a Float variable |
+| `E_EnvNameUngrounded` | a required environment read (`env`, lib/environ.mn) whose name is not a literal at the read. The program's requirement on its host could not be stated before it runs, so its launch gate could not check it (§«Configuration — the environment is an effect») | `MaybeIncorrect` | write the variable's name at the read, or ask `env_opt` and decide what an absent value means |
 | `E_MissingVariable`   | name not in scope                             | `MaybeIncorrect`     | check spelling; check imports                  |
-| `E_MissingImport`     | a name resolves only because the whole link carries it: it is declared at module level in a module that the referencing module never imports, directly or transitively (the prelude's closure is always in scope, because the driver links it into every compile). ARMED, naming both modules at the reference | `MaybeIncorrect` | add `import <declaring module>` to the referencing module |
+| `E_MissingImport`     | a name resolves only because the whole link carries it: it is declared at module level in a module that the referencing module never imports, directly or transitively (the prelude's closure is always in scope, because the driver links it into every compile). The message names both modules | `MaybeIncorrect` | add `import <declaring module>` to the referencing module |
 | `E_UnknownArgLabel`   | a labeled arg names no declared parameter     | `MaybeIncorrect`     | check the label against the parameter names    |
 | `E_TypeMismatch`      | unification failed. The message carries the Reason the unification was asked with, beyond the diagnostic's own span (`Int vs [Byte] — ~> pipe → at 15:13-15:27: inferred from the arm bail of handler h`). Three shapes belong to this class, each with its own Reason. A pipe into a stage with no hole (`x \|> f(a, b)` over two parameters) and a pipe into a stage with two holes, neither marked (`x \|> g(a)` over three), are each refused where the stage meets the pipe's one-parameter function. A `++` whose operands' element types do not unify (`[1] ++ [true]`) has a Reason naming the `++` (tests/micros/mn-pipe-into-complete-refuses.mn, mn-pipe-hole-ambiguous-refuses.mn, mn-concat-type-mismatch-refuses.mn) | `Unspecified`        | adjust types; widen / narrow; leave a stage one hole, marking it `??` where it is not the last field |
 | `E_OccursCheck`       | infinite type                                 | `Unspecified`        | restructure to break cycle                     |
 | `E_OrphanHandlerAttach` | `~>` with no preceding chain                | `Unspecified`        | delete `~>` or supply body                     |
 | `E_NotAKeyword`       | the user typed `for`/`while`/`loop`/`break`/`continue`/`return` | `MaybeIncorrect` | rewrite it in the verb form             |
 | `E_PatternAlternationBindingMismatch` | branches in `\|` bind different names or types | `MaybeIncorrect` | adjust patterns to bind same names with unifiable types |
-| `E_DuplicateBinder` | a name bound twice in one head (across its parameters and inside their patterns) or by one pattern (`fn f(x, x)`, `(x, x) => x`). The second binder is refused, and the message names the first. An alternation's branches, which must bind the same names, count as one binder for each name. ARMED | `MaybeIncorrect` | rename one binder |
-| `E_ResumeOutsideArm`  | `resume` where no continuation exists: outside a handler arm and outside every lambda or nested fn created inside one, whose record captures the arm's k. ARMED (tests/micros/mn-resume-outside-arm-refuses.mn) | `Unspecified`        | move the resume into an arm, or declare the fn inside the arm; the continuation only exists there |
-| `E_ResumeWorldMismatch` | two continuations (`TCont(R, S, discipline, world)`) unify with incompatible resume disciplines. OneShot, MultiShot and Abandon are distinct representations (stack frame, heap record, dead continuation), so the mismatch is a hard error. The world half is the row unification in the same TCont arm (`!E` lifted to the time axis, §4③). A continuation resumed under a changed world is checked against that world beyond its own segment, and a negation over the resume or the root refuses a continuation whose world cannot answer its remainder, as `E_EffectMismatch` or `E_EffectUnhandled` (§«A resumed remainder answers to the world it is resumed in») | `MaybeIncorrect` | align the handler arms' resume cardinality; for a world clash, re-install the absorbing handler before the resume or widen the continuation's world |
-| `E_DeclaredRowContradiction` | one authored clause asserts a name both present and absent (`with E + !E`, instance-aware: a bare present name beside an absent instance stays a refinement). It is reported at the signed fold, before the meet drops it; ARMED (refuses the executable). Before this diagnostic, the meet let a performing body check clean under a declared `!E` | `MachineApplicable` | drop one side of the contradiction |
-| `E_ArithOnAggregate`  | `+ - * / %` or unary `-` whose operand is a product, sum, sequence, function, continuation or unit. The operands are addresses, so the arithmetic would operate on where the values live. ARMED: judged at the operator for a bound operand, and at the one writer for a gated cell bound later (a `NumericGate` on the cell, copied at instantiation and reached through the instance column). So the judgment refuses, `mentl check` reports it, and no WAT is streamed | `Unspecified` | give the operand a number (a word) or read the field you meant |
+| `E_DuplicateBinder` | a name bound twice in one head (across its parameters and inside their patterns) or by one pattern (`fn f(x, x)`, `(x, x) => x`). The second binder is refused, and the message names the first. An alternation's branches, which must bind the same names, count as one binder for each name | `MaybeIncorrect` | rename one binder |
+| `E_ResumeOutsideArm`  | `resume` where no continuation exists: outside a handler arm and outside every lambda or nested fn created inside one, whose record captures the arm's k (tests/micros/mn-resume-outside-arm-refuses.mn) | `Unspecified`        | move the resume into an arm, or declare the fn inside the arm; the continuation only exists there |
+| `E_ResumeWorldMismatch` | two continuations (`TCont(R, S, discipline, world)`) unify with incompatible resume disciplines. OneShot, MultiShot and Abandon are distinct representations (stack frame, heap record, dead continuation), so the mismatch is a hard error. The world half is the row unification in the same TCont arm (`!E` lifted to the time axis, §4③). A continuation resumed under a changed world is checked against that world beyond its own segment, and a negation over the resume or the root refuses a continuation whose world cannot answer its remainder, as `E_EffectMismatch` or `E_EffectUnhandled` (§«Resume discipline») | `MaybeIncorrect` | align the handler arms' resume cardinality; for a world clash, re-install the absorbing handler before the resume or widen the continuation's world |
+| `E_DeclaredRowContradiction` | one authored clause asserts a name both present and absent (`with E + !E`, instance-aware: a bare present name beside an absent instance stays a refinement). It is reported at the signed fold, before the meet drops it. Before this diagnostic, the meet let a performing body check clean under a declared `!E` | `MachineApplicable` | drop one side of the contradiction |
+| `E_ArithOnAggregate`  | `+ - * / %` or unary `-` whose operand is a product, sum, sequence, function, continuation or unit. The operands are addresses, so the arithmetic would operate on where the values live. It is judged at the operator for a bound operand, and at the one writer for a gated cell bound later (a `NumericGate` on the cell, copied at instantiation and reached through the instance column). So the judgment refuses, `mentl check` reports it, and no WAT is streamed | `Unspecified` | give the operand a number (a word) or read the field you meant |
 | `E_UnresolvedHole`    | compiling an executable whose reachable emitted tree carries an authored value-position `??` (§«Partial application»: a hole is productive for check and edit, never an executable value; a parameter-product `??` is an executable suspension and runs). Raised by the executable gate between reachability and emit, with a nonzero exit, zero WAT bytes, and the authored weave span on the diagnostic | `HasPlaceholders` | fill the hole (accept a Synth survivor) or suspend it into a parameter product |
-| `E_FieldOffsetUnprovable` | a field read or a record pattern whose receiver's row never closed where the body is emitted: with no field set, there is no slot. Reported at the settle point. The plan's emitted reach asks it of every body under the bracket that body is emitted in, a base at the floor and a twin under its own pairs, before the gate reads the ledger, so the compile exits 1 with zero WAT bytes. ARMED (`tests/micros/mn-payload3.mn`) | `MaybeIncorrect` | close the receiver's row: annotate it at its Intent Boundary, or give the call site a shape its specialization can key on |
-| `E_ShapeUnprovable` | a comparison, a show, a hash or a `++` whose operand is still a type variable where it is emitted. Nothing proves the shape the read needs, and the one-word read it would fall back to compares addresses, which is wrong for anything but a word. Reported at the settle point beside its row sibling, and ARMED with it | `MaybeIncorrect` | prove the operand: give the call site a shape its specialization can key on, or name the type at its Intent Boundary |
-| `E_HandlerChainShape` | a handler chain (`handler NAME = h1 ~> h2`, §«Handler chains») with the wrong shape: a member that is not a handler or a chain, a member whose argument declares anything (a function, a handler, a type, an import), or the chain installed with arguments of its own (a chain carries no config; its members do). All three are judged at the declaration or the install, never at lowering. ARMED (tests/micros/mn-handler-chain-shape-refuses.mn) | `MaybeIncorrect` | name a handler at the member; move the declaration beside the chain; install the chain bare and give the member its config |
-| `E_OpShadowsPrimitive` | an effect op declared with a word primitive's name (`floor`, `float_to_int`, …): the primitive is the judgment's own declaration, and an op of its name would answer some calls of it and not others (§«Partiality»). ARMED (tests/micros/mn-op-shadows-primitive.mn) | `MaybeIncorrect` | name the op for what it answers |
-| `E_InstantiationDepth` | a reference eight instantiations deep in a recursion whose type grows with every call, reaching a callee that reads the growing structure (a comparison, a show, a field, or a number). Monomorphization cannot specialize without bound, and the ninth level would read the structure as a word, so the settle point refuses there. ARMED. A wide value that nothing reads crosses the word protocol boxed and back, and is accepted | `Unspecified` | recurse over a type that keeps its shape, or leave the growing part unread |
-| `E_ModuleValueCycle` | module value initializers that reach each other along reference edges, directly or through functions they call. Every module value initializes before `main` in dependency order, so a cycle has no valid initialization order. The refusal stands at the reference that closes the cycle and names every step of the path (`a -> read_b -> b -> a`). A function that calls itself, and a value whose initializer is a function that names the value, are no cycle. ARMED (tests/micros/mn-module-let-cycle-through-fn.mn, mn-module-let-cycle-refuses.mn, mn-module-let-self-cycle.mn, mn-module-let-two-name-each-other.mn, mn-module-let-names-itself.mn) | `Unspecified` | break the cycle by turning one value into a function or removing the mutual dependency |
+| `E_FieldOffsetUnprovable` | a field read or a record pattern whose receiver's row never closed where the body is emitted: with no field set, there is no slot. Reported at the settle point. The plan's emitted reach asks it of every body under the bracket that body is emitted in, a base at the floor and a twin under its own pairs, before the gate reads the ledger, so the compile exits 1 with zero WAT bytes (`tests/micros/mn-payload3.mn`) | `MaybeIncorrect` | close the receiver's row: annotate it at its Intent Boundary, or give the call site a shape its specialization can key on |
+| `E_ShapeUnprovable` | a comparison, a show, a hash or a `++` whose operand is still a type variable where it is emitted. Nothing proves the shape the read needs, and the one-word read it would fall back to compares addresses, which is wrong for anything but a word. Reported at the settle point beside its row sibling | `MaybeIncorrect` | prove the operand: give the call site a shape its specialization can key on, or name the type at its Intent Boundary |
+| `E_HandlerChainShape` | a handler chain (`handler NAME = h1 ~> h2`, §«Handler chains») with the wrong shape: a member that is not a handler or a chain, a member whose argument declares anything (a function, a handler, a type, an import), or the chain installed with arguments of its own (a chain carries no config; its members do). All three are judged at the declaration or the install, never at lowering (tests/micros/mn-handler-chain-shape-refuses.mn) | `MaybeIncorrect` | name a handler at the member; move the declaration beside the chain; install the chain bare and give the member its config |
+| `E_OpShadowsPrimitive` | an effect op declared with a word primitive's name (`floor`, `float_to_int`, …): the primitive is the judgment's own declaration, and an op of its name would answer some calls of it and not others (§«Partiality») (tests/micros/mn-op-shadows-primitive.mn) | `MaybeIncorrect` | name the op for what it answers |
+| `E_InstantiationDepth` | a reference eight instantiations deep in a recursion whose type grows with every call, reaching a callee that reads the growing structure (a comparison, a show, a field, or a number). Monomorphization cannot specialize without bound, and the ninth level would read the structure as a word, so the settle point refuses there. A wide value that nothing reads crosses the word protocol boxed and back, and is accepted | `Unspecified` | recurse over a type that keeps its shape, or leave the growing part unread |
+| `E_ModuleValueCycle` | module value initializers that reach each other along reference edges, directly or through functions they call. Every module value initializes before `main` in dependency order, so a cycle has no valid initialization order. The refusal stands at the reference that closes the cycle and names every step of the path (`a -> read_b -> b -> a`). A function that calls itself, and a value whose initializer is a function that names the value, are no cycle (tests/micros/mn-module-let-cycle-through-fn.mn, mn-module-let-cycle-refuses.mn, mn-module-let-self-cycle.mn, mn-module-let-two-name-each-other.mn, mn-module-let-names-itself.mn) | `Unspecified` | break the cycle by turning one value into a function or removing the mutual dependency |
 
 ### Gradient narration (teaching surfaces)
 
@@ -3863,8 +3767,7 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 
 - Not a tutorial. The course is `examples/pulse/course`: twelve programs on one audio chain, each a lesson that `mentl run` renders and that the page opens as a project (`docs/MENTL_SPACE.md` §5.5).
 - Not a reference for library functions. See `lib/` and `mentl doc <module>`.
-- Not a description of the current parser. The parser implements this document; where they disagree, the parser is wrong.
-- Not a wishlist. Every form here must be implemented in the parser. Closing the gap between this spec and the parser is a standing obligation, not something for later (the parser is built to match SYNTAX.md; where they disagree, the parser is wrong).
+- Not a description of the current parser, and not a wishlist. The parser is brought to this document, and each form it lacks is named in `PLAN.md` §7 with the landing that brings it.
 
 ---
 
@@ -3882,19 +3785,19 @@ grows without notice.
   constructors, so that the tables in this file stop being a second,
   hand-kept copy.
 
-*(`mentl verify` checks the medium's standing bounds on its own source, and
-each bound and its justification are kept in `src/board.mn`, where
-`mentl why` walks them. It takes over the census half of `tools/verify.sh`.
-The legs that measure the world outside the graph (the micro battery's exec
-seam, the march's peak RSS, the scaffold count) stay in the script, and they
-are listed here by name instead of being left there silently.)*
-
 ## Authority
 
 MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
-This document is the authority on syntax. It overrides any claim about syntax in `CLAUDE.md`/`PLAN.md` (the three live documents) and in the archived `docs/**` files (kept only in git history: DESIGN.md, SUBSTRATE.md, the per-module specs). Where any of them conflicts with SYNTAX.md, SYNTAX.md is correct.
+This document is the authority on syntax. It overrides any claim about syntax in
+`CLAUDE.md` and `PLAN.md`.
 
-Mentl's discipline applies to syntax. Every form in this document was decided by asking the eight interrogations, one per kernel primitive (`PLAN.md §2`; the table lives in `CLAUDE.md`) and one per Mentl tentacle: graph (what AST does it produce?), handler and inferred resume cardinality (what installed handler reads it, and what cardinality does the arm body prove?), verb (which topology?), row (what `+ - & !` constraint do the body's op-call sites prove?), ownership (what `own`/`ref` does the use count infer?), refinement (what predicate does the path narrow?), gradient (what annotation input or body structure unlocks the cursor's projection here?), and Reason (what edge does it leave for the Why Engine?). Forms that failed any of the eight were rejected. **Annotations declare inputs to the cursor, never the emergent property itself.**
+Every form here was decided by asking the kernel's eight questions of it
+(`PLAN.md` §2): graph (what does it produce?), handler (what reads it, and how
+often does the arm resume?), verb (which topology?), row (what `+ - & !` does it
+prove?), ownership (what does the use count infer?), refinement (what does the
+path narrow?), gradient (what does an annotation here unlock?) and Reason (what
+does it leave for `mentl why`?). A form that fails one is not in the language.
+**Annotations declare inputs to the cursor, never the emergent property itself.**
 
 When a question comes up about syntax that this document does not cover yet, resolve it by checking the design against the kernel (`PLAN.md §2`), both reductively (what is the minimal correspondence to the graph?) and generatively (what do multi-shot, threading, unified memory and the frontier make better?). Then update this document. SYNTAX.md is the one place where the surface syntax is defined.

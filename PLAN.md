@@ -2701,6 +2701,18 @@ the landing that closes it.
   = Some(n)` is told `Option(Int) vs MaybeInt`, though SYNTAX's "Type
   aliases" says an alias and what it names are interchangeable (a scratch
   program, 2026-11-15, on pins d95430724348 and 7b55b5ba47c5; §11.3).
+- Forms SYNTAX states that are not built and that no §4 decision holds, each
+  run on pin 699 on 2026-12-22. An ownership marker after the colon, `fn
+  eat(xs: own [Int])`, is refused with seven errors, where the formatter is to
+  move it before the name (§11.5). A selective import, `import io
+  {print_string}`, checks with nothing said and brings in the whole module,
+  and `mentl fmt` deletes the list of names (§11.4). `mentl fmt` keeps the
+  binder of `(x) => x + 1`, since the parser builds the arm list `{ x => x + 1
+  }` as a `match` on a parameter of its own (§11.5). `reduce`, `scanl`, `nth`
+  and `clamp` take their datum first, so none of them stands as a stage with
+  its configuration written (§11.5). `mentl check` warns of redundant braces
+  that the formatter is to lift in silence (§11.5). The language server
+  answers no formatting request.
 - The verbs' own defects, found by running each one, are listed in §11.5.
 - A tuple pattern written as a parameter of a module-level function builds
   and runs, and its head does not print back as one declaration. `mentl
@@ -3872,11 +3884,6 @@ These share no reads with the chain, so each lands when its box is exact.
   Proves it. tests/frontier/mcp.transcript gains the three requests above,
   each red on the pin, and `mentl land`.
 
-- H6, a host box, in progress since 2026-12-22. SYNTAX states the surface and
-  §7 the state. SYNTAX is brought into agreement with §4 ⑩, ⑪, ㉙, ㉜, ㉟
-  and ㊱: each rule that is decided and not built names its landing here,
-  and each sentence about what today's compiler does moves to §7.
-
 #### Stage 6 · The memory landings, the evaluator and the world
 
 - M6. Exits per extent, and a closure carries its type. Then T4: an extent
@@ -3885,6 +3892,10 @@ These share no reads with the chain, so each lands when its box is exact.
   its stores into older memory are undone, and the program goes on (§11.12).
 - M10, the fork reads the arena's exit; M8, a value is allocated where it
   will live and reused in place where it is owned.
+- R6. A sequence is built by one literal with parts, `[...a, x, ...b]`, and
+  `++` leaves (§4㉟). It lands with or after M8, since the literal writes its
+  later parts in place after a first part that is owned once. `push` and the
+  run-time shapes in a list's header leave with it (§7, "Memory").
 - The evaluator (§11.2, its second part). T3 stands on it: a fixture that
   states `// expect: N` is judged once and lowered twice, once trusting the
   proofs and once keeping their checks, and both runs answer its contract,
