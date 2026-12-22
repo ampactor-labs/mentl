@@ -2,486 +2,72 @@
 
 MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
-> **The three documents.** `CLAUDE.md` says how to work on Mentl. This file
-> holds the design and the working plan: the thesis, the kernel, the
-> decisions already made (§4), where the code still falls short of the
-> design (§7) and the one list of open work (§11), which opens with the
-> boxes in the order they run. `docs/SYNTAX.md` is the authority on how
-> Mentl code is written. Each fact is written in one document, and the
-> others point to it. CLAUDE.md is read whole. This file and SYNTAX are read
-> in parts, through the map that `mentl map` builds from their headings.
-> History is `git log`, and the chain of pins is in `boot/PROVENANCE.md`.
-> The board's numbers come from the compiler's own commands (`mentl land`,
-> `mentl verify`) and are never written in this file. When a box lands, the
-> same commit deletes it from §11 and brings §7 up to date.
+> **The four documents.** `MENTL_MEMORY.md` is the north star for memory.
+> `CLAUDE.md` says how to work on Mentl. This file holds the design and the
+> working plan: the thesis, the kernel, the decisions already made (§4),
+> where the code still falls short of the design (§7), and the one list of
+> open work (§11), whose §11.B holds the landings in the order they run.
+> `docs/SYNTAX.md` is the authority on how Mentl code is written. A session
+> reads all four whole when it starts and again when its context has been
+> compacted (Morgan, 2026-12-22). `mentl map` lists their parts, for
+> finding one again.
+>
+> **Each fact is written once.** The other documents point to it. History is
+> `git log`, and the chain of pins is in `boot/PROVENANCE.md`. A number in
+> this file names the pin or the day it was measured on, and the command
+> beside it prints today's. When a landing is made, the same commit deletes
+> its entry from §11.B and brings §7 up to date, so this file says what is
+> decided, what is missing and what comes next, and never how something was
+> built.
 >
 > **The plan lives here and nowhere else** (Morgan, 2026-11-10). No session
 > keeps a plan in a tool's plan file, a scratch directory or a
 > conversation. What is decided goes into §4, what is open into §11, what
 > falls short into §7, and what a session learned about method into
-> CLAUDE.md, in the commit that learned it. MENTL_MEMORY.md is never
-> edited, so its list of landings is read with §7 beside it: of that list,
-> M1 and M3 are built, M2 and M4 in part, and both of its "other open
-> landings" are built.
+> CLAUDE.md, in the commit that learned it.
 
 ## Where the work stands
 
-Every landing's commit keeps this screen current. A session that has lost
-its context reads it first, then the parts CLAUDE.md's "What to read" names.
+Every landing's commit keeps this screen current.
 
 - The pin is `25b1787540f3` (pin 699, F11c: a list stage has nothing in it that
   can stop a program, and a join of two lists keeps every value), on
   wasmtime 36.0.17. `mentl land --quick` says where the tree stands against
   it.
-- The pin was reviewed on 2026-12-05, after five landings another model
-  made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
-  written to break them. F5a and F8 held. Five checks let a program past
-  today (§7): a negation through a recursive pair, information flow
-  through an operation's answer or a handler's state, a list an arena
-  frees while older memory points to it (F3c's own, in six programs), a
-  handler arm's write, and a stated range. The wheel also moved away from
-  the five operators: `|>` sites fell from 1,100 to 1,049 and `match`
-  sites rose from 6,769 to 7,109 between pins 674 and 679, and the board's
-  comments say counts were paid by walking lists by hand. An L1b build
-  the same model left in the working tree is held as a stash and is not
-  landed. §11.B holds the order Morgan approved that day, which closes
-  the wrong proofs first. Its first landing, R1a (the library's walks
-  state their position), was built and measured the same day and held:
-  its landing pass showed a sixth wrong proof, a function with a
-  precondition handed through a handler, which the trap of the library's
-  own walk had hidden since 2026-10-22, and a correct program the row
-  check refuses. T5 closed the first on 2026-12-06 (pin 681). On
-  2026-12-07 six more programs that `mentl check` accepts and the run
-  breaks were found while F9 was measured. Two hand a function whose row
-  is still free to a parameter whose type closes its row, and F9a closed
-  them the same day (pin 682). Four store a function in a field through a
-  function polymorphic in its row. F9b and R1a landed together the same
-  day (pin 683): every function a constructor stores in a field adds its
-  row to the field's row, in any order, so the correct program is
-  accepted, and the first of the four is refused. The other three wait
-  for F9d and F9e. The cells those rows are kept in cost the compiler
-  compiling itself 5 KB at its peak, and the same landing pays for them:
-  the e-graph's saturation pass reclaims its scratch when it ends, so that
-  peak falls by about 8 MB (§7). While F9b was built, four more programs were found,
-  each judged the same way on pin 682: two that build and break when
-  run, and two correct programs that are still refused (§7, §11.B). On
-  2026-12-06
-  Morgan asked for the boxes to be built by agents, at most ten at a
-  time, with the session designing and landing them one at a time (§4㉖),
-  and for the count of values the verifier cannot place to be held
-  against the pin on the same source (§4㉗, built as P9, pin 680). The
-  same day, programs written to break the label check found sixteen that
-  `mentl check` accepts on pin 681 while the run hands the untrusted
-  string to the trusted sink, and fourteen it leaves pending (§7). On
-  2026-12-07 ten of them were measured again with probe lines in the
-  label check, which showed where each loses the untrusted value, and
-  K1b, K1d, K1e, K1f, K4a and T1c own them (§11.B). P10 was measured the
-  same day, and its box holds the design Morgan sees before it is built:
-  a battery judges the library once and each fixture in a fork over it.
-  On 2026-12-08 the oracle was asked for each expression of two of the
-  compiler's own modules as a hole: it writes back 2 of src/board.mn's
-  201 and 48 of lib/lists.mn's 634, and it never offers a call that takes
-  arguments. L1b, which builds those calls, was built side by side with
-  the soundness chain (§11.B). Its first build stopped the same day,
-  since it failed three of the box's own measures, and the box was
-  rewritten with the decisions its first text left open, the one about
-  effects by Morgan (§4㉘). The same
-  day the format check that every landing pass
-  runs fell from 93 seconds to 5 for src, lib and examples (P11, pin
-  684). The library's `join` now packs its parts into one flat string,
-  and `replace`, `split` and `str_contains` read a string built by `++`
-  once. Before, the formatter's own render was a tree as deep as the file
-  had statements, and the lexer descended that tree at every byte it read
-  back. On 2026-12-09 L1b's second build stopped again, at three of its
-  measures, and one of its trial compilers could not start. The cause
-  was the compiler's own size: its per-function records, laid from
-  address 4,096, had 81 places left before the strings at 65,536, and
-  nothing checked that limit. F10 (pin 685) lays the records after the
-  strings and walks a module's declarations in one stack frame, so
-  programs of 7,801, 12,001 and 40,001 functions build and run. L1b's
-  third build landed the same day (pin 686). At a hole the compiler now
-  offers calls and constructions with their arguments. Asked for each
-  expression of lesson 8, src/board.mn and lib/lists.mn, it fills none
-  with something the author did not write, where pin 685 filled 4, 9
-  and 59 wrongly, and tests/proposals/written-back.mn's `speed(d, t)` is
-  written back. A candidate that adds effects to a function that states
-  none says which, and names the clause that would keep them out. On
-  2026-12-10, measuring P10a found one more program that `mentl check`
-  accepts and the run breaks: an arm that calls its own parameter was
-  graded by a module function of the same name, and the program ran to
-  3 where its value is 4. It also showed a session grading an arm from a
-  rewrite it had dropped. P10a landed on 2026-12-11 (pin 687) and closed
-  both: an arm is graded once, and the functions it calls are the ones
-  their names resolve to where it stands, so the program runs to 4 and
-  the session's caret says what a cold compile says. A fork may now mint
-  a module node, which P10c needs. On 2026-12-11 Morgan delegated the
-  direction of the next stretch, and its order stands in §11.B: a root
-  that ends in an unknown variable is held on the board (P12); the
-  carrier the direction found, a function handed to an operation, which
-  loses its effects with a fully known root, is closed (F9h); F9d is
-  built whole, ending with that root as a refusal; then F9f, T2, and F9e
-  with F9g. F3d, R2 and P13 are built beside the chain. Each of the
-  direction's measurements was repeated on pin 687 under wasmtime and
-  holds. P12 landed the same day (pin 688): the board counts the
-  programs the judgment accepts while their `main` holds a variable it
-  never decided, by the place it stands, and each battery holds its own
-  fixtures to a ceiling. Four correct fixtures end in an open tail, the
-  finish line F9d reads; measuring them found a fourth place, a
-  parameter of `main` nothing decides (R3), and the compiler's own
-  collectors of free variables publishing rows that disagree (§7, T2).
-  F9h landed on 2026-12-12 (pin 690): a handler's type carries what its
-  arms perform, `Handler(Run(e), a, () -> () with e)`, and each install
-  reads its own copy, so `fn main() = run_it(() => op()) ~> runner` is
-  refused, naming the install, where pin 689 built it and the run
-  stopped for E. Building it found that `unify` passed over every join
-  with a row cell on its first side, 8,335 of them over the wheel and the
-  batteries, and five routes of the same leak it does not close, each a
-  box of its own (F9i to F9l, §7).
-- An audit on 2026-12-12 measured the work's course on pin 690. The
-  compiler compiling itself peaks at 277,684 KB in 10.6 seconds, where
-  August's pins peaked at a median of 2,292,764 KB, though the module it
-  emits grew from 415,923 lines to 838,971. Its arena line peak rose from
-  270,312 KB at the end of October to 292,162 KB, one small dated
-  allowance at a time. The open work
-  grows faster than landings close it: §11.B held 26 items on 2026-12-05
-  and 41 on 2026-12-12, while 11 pins landed, and §7 held 45 entries
-  on 2026-11-10 and 81 now. Of the 39 pins since 2026-11-06, 13 close a
-  wrong proof, 10 more make what the compiler proves more precise, and
-  none is one of MENTL_MEMORY.md's landings: M1,
-  M3, M4 and part of M2 landed between 2026-10-29 and 2026-11-05, and M5
-  to M11 have not started. The verbs' defects §11.5 recorded on
-  2026-11-09 are still open, and no box owns them (§7 has the profile and
-  the cost of a question).
-- The same day the session measured why the compiler cannot place 30,336
-  of its own values (§7). The judgment never records where a value's
-  memory lives, and a walk after it rebuilds that from the syntax, giving
-  up at a part of a parameter, an operation's answer and what a function
-  argument returns. That covers the library's own stages, such as `fold`.
-  Morgan decided that where a value's memory lives is a fact the judgment
-  writes (§4㉝) and asked for it to be planned and built. Its chain, K7,
-  stands first in §11.B, ahead of F9j, and replaces K1c, K2b, the first
-  half of M2, F3d and the memory half of K1b. Two candidates were built
-  as a pass that runs after the judgment, and both were set aside. A
-  review showed that the first placed values wrongly where its census
-  could not see. The second (2026-12-13) placed every value of the
-  compiler's source with both of its own gates at 0, and on 2026-12-16
-  it was set aside before it was pinned: it was a second copy of what the
-  judgment's unification already does, 1,574 lines added with no walk
-  deleted (§4㉞). K7 is cut again in the judgment's own form (§11.B).
-  On 2026-12-17 its measurements were taken and its box written: a place
-  is a part of each of the eight types whose value is a pointer, carried
-  by the judgment's own unification, in three landings. K7a, the slot for
-  the place, landed the same day (pin 691). K7b, which fills it and
-  deletes the verifier's walk, was built the same day and lands after F11
-  (§11.B): its code calls list stages that are charged for checks the
-  library makes inside its own bodies, where no caller can prove them, and
-  the same library formed a list's length with no check at all. F11a
-  landed the same day (pin 692): the compiler projects `Alloc`'s
-  `exhausted`, the stop a list's length past what memory holds performs.
-  F11b followed (pin 693): a list's length is checked in one place where
-  it is formed, so a list doubled by `++` 28 times stops the run saying
-  memory is exhausted, where pin 692 built it under `!Trap` and wrote past
-  an 8-byte allocation. Its landing made every call that may allocate a
-  place where the run checks whether to unwind, in every program that
-  opens an arena: the compiler's own module grew from 840,622 lines to
-  965,131. The arena answers `exhausted` by forwarding it, an arm that
-  never ends, and the compiler graded such an arm as one that abandons
-  its body. F12 landed the same day (pin 694): an arm each of whose paths
-  calls an op the compiler projects as the machine's stop is graded
-  `Stops` (`->!`) and unwinds nothing, so the compiler's module is 841,209
-  lines again, it executes 5.3% fewer instructions compiling itself than
-  pin 693, and lesson 11, whose only handler of `fail` stops the run,
-  compiles with no unwinding check where pin 693 wrote 70. L4 followed
-  (pin 695): `mentl query FILE unwinds` names each op whose perform may
-  unwind and each handler's arm for it with that arm's own mark, the
-  question F12 had answered by reading the emitted module by hand. On the
-  compiler's own source it names `fail`, `choose` and `asm_refuse`. F12b
-  followed on 2026-12-18 (pin 696): an arm that gives its install a value
-  on one path and resumes on another keeps its continuation as a record,
-  so `(ask(true) + 100)` under `ask(c) => if c { 7 } else { resume(1) }`
-  answers 7 where pins 693 to 695 answered 107; making or naming a
-  function no longer counts as calling it, so the arms pin 694 refused
-  with an internal error run to 42; and a helper called at an arm's tail
-  is read in the scope each of its tails stands in, so a local that
-  shadows its parameter no longer passes for it. Of 228 programs written
-  to break the new grading, pin 696 answers 208 as their first lines
-  state, 66 of them ones pin 695 answers wrongly. It answers the other 20
-  as pin 695 does: 7 state an answer the language does not give or
-  accept a refusal it gives, and 13 meet four older defects that §7 now
-  holds with their programs (a row the F9 family binds too early, a
-  default read in the caller's scope, a handler of `trap` whose arm never
-  runs, and an unwind that crosses a frame which does not check for it).
-- Sessions run in the build container and, since 2026-11-12, on Morgan's
-  own machine, where the Daisy Seed and its probe are on the desk. §11.B's
-  N0 to N4 say what each machine holds.
-- A Mentl-written image runs on Morgan's spare
-  Daisy Seed since 2026-11-12, loaded into its memory by the probe: the
-  first step of N1 (§11.B). The chip's code comes from the native
-  projection, after the keystone and the memory landings (§4⑱); a
-  translator from WebAssembly, built first, was removed on 2026-11-13.
-  Since that day each battery writes its modules under the fixtures' own
-  paths and runs in a lane of its own. The work is T1 (a stated claim is
-  proven or the program does not build). Its first step, the debt
-  measured by kind, was taken on 2026-11-13 and found eight calls in the
-  compiler's own lexer that hand an unproven position to a read with no
-  check. The same day the graph came to hold the only record of a claim
-  (§11.10): each claim's verdict is written at its node, and the caret,
-  the editor, the audit, teach and the gate read it there. That evening
-  the plan's three orders became one (§11.B), in which every landing reads
-  only what earlier landings carry. Its first two landings came on
-  2026-11-14. F4: a sum that can wrap proves nothing. G1: a proof says
-  what it stood on, so the guard a held claim carries goes to each
-  parameter whose precondition the proof needed, and `!Trap` is refused
-  where a caller does not prove one. F6 and F7 followed on 2026-11-15: an
-  alias may name another alias in any order of declaration, and a claim
-  about an `if` or a `match` is decided at each branch for one part of the
-  value and through a `let`. T1a followed the same day: the lexer states
-  its positions where they are made, and eleven of its twelve open
-  position claims are proven; the twelfth closed with F8. The gates came
-  next. P3a landed the same day: a verb says its answer through the two
-  writers its caller installs, so `mentl test` can run a verb and keep
-  its text. P3b followed: what a command prints is a fixture's contract,
-  kept in a transcript that `mentl test` replays and `mentl test --write`
-  writes. P3c moved the frontier gate's 56 legs that read a verb's text
-  on one fixture into 17 transcripts. P3d followed on 2026-11-16: the
-  filesystem is installed once, at `main`, and a transcript keeps what
-  its commands write in memory, so `fmt`, `tighten`, `accept`, `rename`
-  and `new` run in one. P3e followed the same day: a program reads its
-  input through the `Stdin` effect, and a transcript gives a command its
-  input, so `mentl edit` runs in one. P3f followed on 2026-11-17: `mentl
-  session` and `mentl mcp` serve the project a person names, and a
-  transcript changes a file between two of a command's reads, so a
-  session that follows an edit runs in one. P3g followed the same day: a
-  module is written through the `Filesystem` capability, so a transcript
-  keeps the module an mcp proposal proves and never reads the medium's
-  hidden files from the host. P3h followed the same day: every program the
-  frontier gate compiled and ran for its exit is judged by a battery from
-  its own first line, and builds as written. P3i followed the same day:
-  what the gate read off a command's answer on a committed program is a
-  transcript, and no leg is declared failing in advance. P3j followed on
-  2026-11-18: a battery runs over only the files its saved verdict is
-  keyed by, so a change to an example one of its transcripts reads is
-  judged again. P3k followed the same day: three of the gate's checks of
-  the compiler itself are carried by the medium, the march's bound, a test
-  program and a transcript. The rest of P3 waits on what its legs need
-  (§11.B, P3); P4, P7 and P5 follow.
-- Morgan's word of 2026-11-19: the work is led by MENTL_MEMORY.md, the
-  five operators and the thesis, and the instrument, the buyer's evidence,
-  the gate and the Daisy follow from doing those right (§4⑲ to ㉑). That
-  day the board's largest count was read on pin c866711ba72e, and it is
-  one missing fact. `mentl query src/main.mn "census unplaced"` lists
-  31,998 values, which trace to 16,563 distinct places where the walk
-  stops: 12,927 values are parts of a value taken apart (4,653 places),
-  12,763 are answers of calls (7,692 places, 2,107 callees), 2,669 are
-  answers of effect operations, 1,408 are field reads, 1,264 are out of
-  sight and 759 are answers of stages. The calls lead with `list_index`
-  (661 values), `fold` (392) and `flat_map` (376), and `mentl query
-  src/main.mn "claim of list_index"` answers `returns: older` and `holds:
-  older`, as it does for `fold`, `flat_map`, `find`, `drop_last`,
-  `wmap_get` and `pt_get`. A list's element has no place, so everything
-  read out of a list, and every pattern over it, is unplaced. Because that
-  limit may not rise, landings since 2026-11-12 have avoided records,
-  options and pipelines (CLAUDE.md, "Hand words"), and the wheel holds
-  6,755 `match` sites against 1,100 `|>`, 5 `<|`, 5 `><` and 1 `<~`
-  (`census`). So §11.B's F3, in which a list says what it holds, is the
-  next wheel box to make exact, and no reader of stage 5 stands before a
-  memory landing that does not read it. The same day's `mentl march`
-  printed the columns: 74,351 leaves of 64 cells, about 19.6 MB of the
-  286,203 KB line peak, of which the eight sparse columns (verdicts,
-  claims, late, instances, gates, perform_installs, arena_roots, births)
-  hold 2,087 leaves, about 0.55 MB. That is what F2 buys today, so F2
-  comes before F3 only if F3's own column measures over the line-peak
-  limit on a probe compiler. It also printed 56,868 arena exits, 0 kept,
-  302,606 KB moved at exits and a journal high of 13,707 entries.
-- H1, the first host box, landed on 2026-11-19: a lesson plays in the
-  page. Run on lesson 1 compiles, assembles and runs it in the browser,
-  then plays the WAV file it wrote and draws its wave, with play, stop and
-  a saved file. `bash tools/ide-gate.sh` holds it with a sound leg:
-  144,000 frames at 48,000 a second in 2 channels, the left channel
-  crossing zero upward 220.0 times a second. Three testers ran 40 cases
-  against the built page and found five defects, all closed: a run that
-  trapped was called a run that finished; Run pressed during the editor's
-  check did nothing and said nothing; the idle formatter erased a shown
-  refusal; play, stop and save could not be reached by keyboard, so Escape
-  and then Tab now leaves the editor (new behavior, Morgan's to confirm);
-  and ide/README.md quoted timings the page does not show. The documents
-  that said the page cannot run a program, and the three wrong counts of
-  the course's lessons, are corrected.
-- F3a landed on 2026-11-20 (pin 67e006a75b26): the judgment reads soundly
-  what a value may hold inside an arena. Programs written to break F3's
-  first step had shown the pinned compiler's memory proof wrong in nine
-  shapes. In two, a list stored into older memory was freed at the
-  arena's exit and the program ran to a wrong value with no message; in
-  seven, the run stopped at the arena's own check. Ten fixtures in
-  tests/micros now run as they state. The values the verifier's walk
-  cannot place fell from 31,998 to 31,240. Testers ran 313 programs
-  against three probe compilers, and found two older shapes of the same
-  false proof, a handler's arm that writes what its operation is handed
-  and a closure called from a fanout branch, which stand first in §11.B's
-  order now (§7). The sound reading refuses six of their programs that the
-  pin built, each declaring `!Mutate` or a race-free parallel fill over
-  rows its own function built, until F3's column records what a store
-  put there (§7).
-- H3, a host box, landed on 2026-11-21: one convention for versions and
-  names. The medium's version is its pin, `pin 674 · 8a201af57d54`, and the
-  page's header shows it for the compiler it loaded, or `candidate ·
-  <hash>` for one no pin names (`bash tools/ide-gate.sh`, its pin leg). A
-  landing has one name, its letter and number, and the letters are listed
-  at the top of §11.B: Box 1 is T3, Box 2 is L1b, Box 6 is P8, and the
-  module-value fix is F5a. A thread is a projection of the schedule (§4㉒),
-  so P5 moves the gates to the newest engine with lesson 10 unchanged.
-  Every command README quotes was run again on the pin; one answer had
-  gained a line and is updated.
-- F5a landed on 2026-11-27 (pin 676 · 187f32d249fb): module values initialize
-  in dependency order along the shared reference reach walk moved into
-  src/graph.mn (`ur_walk`, K1 step 1), ties kept in source order, and cycles
-  are refused with `E_ModuleValueCycle` naming every step of the path,
-  since L5a at the reference that closes the circle
-  (`tests/micros/mn-module-let-order-*.mn`,
-  `mn-module-let-closure-no-cycle.mn`, `mn-module-let-cycle-*.mn`,
-  `mn-module-let-self-cycle.mn`, and
-  `mn-module-let-cycle-through-fn.transcript`). Rest patterns (`PartRest`)
-  place as their own allocation joined with their whole's memory
-  (`part_roots`), `str_concat_all` proves its index reads through `xs[i]` and
-  stops using `Trap` (upgrading `tests/frontier/mcp.transcript`'s library
-  proposal from `PENDING` to `PROVEN`), and `compute_value_let_order` and
-  `root_settle` reclaim their scratch in root-free arenas (`CsCallClaim`
-  644 -> 642, `CsSilentTrap` 3,088 -> 3,068, `CsUnplaced` 30,392 -> 30,200,
-  line peak 288,494 KB against boot 288,586 KB).
-- F1 landed on 2026-11-27 (pin 675 · 7ce245201fd2): a claim names the node
-  where it is stated (`ClaimAt.said_at`), so no reader compares spans to find
-  a node's claims and a `let` annotation attributes its claim to its
-  annotation node (matching return annotations). `mentl query
-  tests/micros/mn-claim-said-at-let-div.mn traps` reports the division as
-  proven through calls instead of conflating it with the `let` annotation's
-  open claim, and the values the walk cannot place fell from 30,404 to 30,392.
-- F3b landed on 2026-11-21 (pin 8a201af57d54): an element read out of a list
-  is a part of the list. `mentl query src/main.mn "claim of list_index"`
-  answers `returns: part of parameters 0` where it answered `older`, and
-  the values the walk cannot place fell from 31,240 to 30,404. An answer
-  that names one of the first four parameters is a shared value, which
-  keeps the claims' memory under the line ratchet. The testers' 313
-  programs answer as before. `fold`, `flat_map` and `find` still answer
-  `older` on pin `40d32798f19e`, after F3c built the column of what a
-  store puts into a list; a stage's answer is placed when its summary is
-  read with its function argument's (§11.B, K2b). Building F3b also met a
-  false proof, a module value read before it is set, which F5a closed.
-- The fanout branch's fix landed on 2026-11-20 (pin 087e88858d71): a closure called from a `><`
-  or `<|` branch inside an arena roots the arena its write predates. On the
-  pin before it, `mentl check` accepted such a program and `mentl run`
-  stopped at the arena's own check, and a function whose closure wrote its
-  parameter from a branch had a claim saying it wrote nothing. Six
-  fixtures in tests/micros run as they state, and the testers' 313
-  programs judged again on both compilers changed in exactly the seven of
-  this shape, each from wrong to right. The handler arm's shape of the same
-  false proof waits for K4 (§7).
-- H2, a host box, landed on 2026-11-20: a quoted answer opens in the page
-  at its caret. `?at=` and the argument `mentl` takes opens a program in
-  Mentl Space with the caret there, the address bar follows the caret, and
-  a visit with no link opens lesson 1. README and SYNTAX link the eight
-  answers they quote at a caret, and the page serves the grid controller
-  and its refused twin. `bash tools/ide-gate.sh` holds it with a link leg.
-  Building it showed that the page's session had been started on no file,
-  so it served only a main.mn and every lesson was answered by a fresh
-  compile, about 260 ms a caret move; the session is now started on the
-  program in the editor, and a lesson's caret move takes 5 to 11 ms.
-- The two things everything is built toward (Morgan, 2026-11-12): one
+- What works. The compiler compiles itself to a fixed point and assembles
+  its own output. It infers types, effects, ownership and memory's extents,
+  and it checks what an author states: a negation (`with !Network`), a range
+  or a label on a value, `!Trap`, `!Alloc`. Handlers resume once, many times
+  or never. A running program is saved as an image and resumed. Twelve
+  lessons on one audio chain, two scores and a grid controller are written
+  in it, and the page (`mentl space`) edits a lesson, runs it and plays it.
+- What does not. §7 opens with the programs the check accepts and the run
+  breaks. A claim the verifier cannot decide is printed and the program
+  still builds, until T1 (§4⑮).
+- Of MENTL_MEMORY.md's landings, M1 and M3 are built, M2 and M4 in part,
+  and M5 to M11 have not started. K7 (§11.B) finishes M2 and carries what
+  the others read.
+- What is being built now: a program that holds `??` runs once for each
+  answer that fits, and the person chooses by what each run does (§4㊲).
+  L5a (pin 697) refuses an answer that breaks a limit the program states,
+  and L5b (pin 698) lets a person keep any answer that is offered. L5c is in
+  flight, and H4, the page's part, follows it.
+- Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
-- Morgan's word of 2026-11-12: the builder has full permission to shape,
-  design and implement the medium; main follows every green pin; the
-  engine is the newest stable release; work that serves none of the five
-  properties of §4⑭ waits.
-- Decided by Morgan on 2026-11-21: a thread is a projection of the
-  schedule, read from what the target offers (§4㉒), so wasmtime 47's
-  removal of wasi-threads changes no program; and the medium's version is
-  its pin, written `pin 674 · 8a201af57d54` (§4㉓).
-- Decided by Morgan on 2026-12-05, by accepting the builder's
-  recommendation: a call that holds `??` is read by the type the judgment
-  solves for it (§4㉔), which settles `??` in a constructor's field.
-- Decided by Morgan on 2026-12-08, by accepting the builder's
-  recommendation: only what the author states limits a proposal, so a
-  hole in a function that states no row admits any row, and a candidate
-  that adds effects to the function's row says which and names the
-  clause that would keep them out (§4㉘, built as L1b, pin 686).
-- Decided by Morgan on 2026-12-11, by accepting the direction he asked
-  for: a handler is declared at module level, and one written in a
-  function body is refused with the module-level form proposed (§4㉙,
-  R2); a negation reads an effect instance's arguments, so `with !E`
-  does not hold over a row that carries `Run(E)` (§4㉚, F9i); and `main`
-  owes nothing the judgment has not decided (§4㉛, P12 and F9d).
-- Decided by the builder on 2026-12-12, after Morgan said to design the
-  next stretch here rather than in a second session: a function's row is
-  instantiated wherever the function is used (§4㉜). A declared type's
-  function field takes its row as a parameter of the type, which changes
-  a sentence of SYNTAX and folds F9e, F9f and F9g into F9d, and a
-  handler's scheme is instantiated at each install from the performs it
-  answers (its residual's half built as F9h, pin 690). Morgan reverses it
-  by saying so.
-- Decided by Morgan on 2026-12-16 ("yes make them tests, now build K7
-  the right way"): a program that gets past a check is a failing test of
-  the mechanism that owns it, and no box of its own, as §11's rule for a
-  false proof no real program reaches already said (§4㉞). F9i to F9l and
-  K4a are tests of K4, the index of the install that answers each
-  operation. K1b, K1d and K1e are tests of K4 and K7. K1f is a test of
-  the label check's own form. §11.B keeps each entry's programs and
-  builds none of them as a box. K7 is built first, in ㉞'s form.
-- Decided by the builder on 2026-12-17, at Morgan's word that the most
-  elegant and developer-friendly form, and what the ultimate language
-  would do, decide: a sequence is built by one literal with parts,
-  `[...a, x, ...b]`, and `++` leaves the language (§4㉟); a byte is an
-  `Int` that stays between 0 and 255, stored by that range, with no
-  conversion and no run-time check (§4㊱). Morgan reverses either by
-  saying so.
-- Decided by Morgan on 2026-12-21: a program that holds `??` runs while it
-  is being written, once for each answer that fits, and the person chooses
-  by listening, looking or comparing (§4㊲). The compiler's part is L5a to
-  L5c and the page's is H4 (§11.B). The same day he asked for the memory
-  design to be checked against programs written to break it and against
-  published work. MENTL_MEMORY.md's law stands, and it lacks three
-  sentences, each found by a program (§11.16). The programs are in §7,
-  "Memory".
-- L5a landed on 2026-12-22 (pin 697 · d123159b83bc): an answer the compiler
-  offers at a `??` is called proven only when every claim that waited for
-  the answer, and every claim the answer raises itself, holds with it
-  there. In `let power: Percent = gap |> ??`, a rule that can answer 2000
-  is refused, and the refusal names the claim and the line that states it.
-  66 programs were written, one for each way a `??`'s answer can reach a
-  limit, a promise or a type. Pin 696 offers a wrong answer as proven in
-  43 of them where `mentl check` itself can tell that it is wrong; this
-  pin refuses it in 30, and §7 holds the other 13. The same landing closed
-  two older gaps. A value that two branches choose between is asked for
-  its label again where it is used, so a password that picks which of two
-  public texts is logged is refused. And module values that define each
-  other are refused at the reference that closes the circle, where pin 696
-  stopped with a trap of its own on some of them.
-- L5b landed on 2026-12-22 (pin 698 · 0df7e716e1a5): a person can keep any
-  answer the compiler offers. Where several fit a `??`, `mentl accept
-  FILE:L:C` lists every one and `mentl accept FILE:L:C ANSWER` writes the
-  one that is named; where a declaration's next annotation is a choice, the
-  same command takes it. The page shows each answer as a button beside what
-  its function is for. The caret and the page of pin 697 showed at most five
-  of them, as prose, and no command wrote one where several fit. `mentl
-  edit` and `mentl accept` had each decided an accept in code of their own
-  and disagreed at a tie; both now call one function.
-- F11c landed on 2026-12-22 (pin 699 · 25b1787540f3): `map`, `filter`,
-  `enumerate`, `zip`, `take`, `drop`, `unique`, `flat_map` and `partition`
-  never use `Trap`, so a function that pipes a list through them can promise
-  `with !Trap`, which pin 698 refused. Each adds to one list with `++`, where
-  it filled a buffer at a count the library checked. The compiler's own
-  places that can trap with no claim fell from 2,095 to 958. The same
-  landing closes a wrong answer: a list of `Float` that a stage made, joined
-  with a written one, was read at the wrong width by the next stage, so
-  `made() ++ [3.5] |> find({ x => x == 3.5 })` answered `None`.
-- Open decisions of Morgan's: the one-line license statement; the
-  direction's proposal that one rule at the root refuse an unknown row
-  variable, a pending claim and a hole alike, which would make §4㉛ and
-  T1 one check; and whether an alias that names itself, `type Tree =
-  [Tree]`, means a recursive type. Such
-  an alias is refused as an infinite type since 2026-11-15
-  (tests/micros/mn-alias-names-itself.mn), and stays refused until he
-  says. One more since 2026-12-21: what the grid controller's battery
-  should do when the frequency is high (§7, "Claims and proof").
+- Sessions run in the build container and on Morgan's own machine, where
+  the Daisy Seed and its probe are on the desk (§11.B, N0 to N4).
+- Open decisions of Morgan's:
+  - the one-line license statement;
+  - whether one rule at the root refuses an unknown row variable, a pending
+    claim and a hole alike, which would make §4㉛ and T1 one check;
+  - whether an alias that names itself, `type Tree = [Tree]`, means a
+    recursive type. It is refused as an infinite type until he says
+    (tests/micros/mn-alias-names-itself.mn);
+  - what the grid controller's battery should do when the frequency is high
+    (§7, "Claims and proof");
+  - whether Escape and then Tab should leave the page's editor, as it does
+    since 2026-11-19 so that play, stop and save can be reached by keyboard.
 
 ---
 
@@ -524,6 +110,8 @@ Closing the gap means reaching five properties:
    trap-free. The same line says it is not proven to always finish, and
    running out of stack or of memory is outside what `!Trap` covers (§7).
    The copy that reads a price inside the decision does not build.
+   Today a claim the verifier cannot decide is printed and the program still
+   builds. T1 makes such a program refuse to build (§4⑮).
 2. **The negative is provable**: people often mean "this never touches the
    network" or "this never allocates", and no mainstream language lets them
    say it. `!E` says it, and it holds under polymorphism. The absence it
@@ -564,12 +152,9 @@ same proofs and the same refusals. So trustworthy machine-generated code is a
 consequence of building the ultimate language for people. It is never a goal
 beside that one, and never the headline (Morgan, 2026-10-09). The same design
 choices keep coming out of three separate questions: what makes Mentl
-*ultimate*, what *people* need, and what is best for *the makers*. The
-Carried-Truth Law applies at three scales. Mentl's kernel never substitutes a
-made-up or recomputed value for a fact it can read live. Software must never
-act on an intent its author did not state. Claude must report the reasoning
-it actually has, and never claim more confidence than that reasoning
-supports.
+*ultimate*, what *people* need, and what is best for *the makers*. One rule
+answers all three, the Carried-Truth Law (§9): never put a made-up or
+recomputed value in place of a fact that can be read live.
 
 **Origin and purpose.** Everything in the design is generated from the
 kernel: one graph, two operations, and `!Outside`. The purpose of the design
@@ -753,6 +338,9 @@ handler projects this, with what resume cardinality) · **Verb?**
 (`own`/`ref`, `Consume`/`!Alloc`/`!Mutate`) · **Refinement?** (predicate,
 `Verify`) · **Gradient?** (an annotation, given as input, that unlocks a
 capability) · **Reason?** (the edge the Why engine follows).
+CLAUDE.md asks a ninth beside them, **Extent?** (which extent owns the
+value, and what crosses its edge), which is the graph's own answer about
+memory (§4⑨).
 
 ---
 
@@ -942,9 +530,11 @@ program. (5) One evaluator, many domains: a run-time value is a node the
 evaluator writes, as a fact is a column the judgment writes, so `mentl why`
 holds for a running program and the debugger is the cursor.
 
-The author decides four things: what must never allocate (`!Alloc` on a
-stage), the budget the program fits (a claim on main's row), the depth of a
-line (`<~ delay(N)`), and `own`/`ref` where inference fails. The medium
+By the law the author decides four things: what must never allocate
+(`!Alloc` on a stage), the budget the program fits (a claim on main's row),
+the depth of a line (`<~ delay(N)`), and `own`/`ref` where inference fails.
+Today they also write `~> arena` by hand, until the library's loops own a
+loop's extents (§11.16). The medium
 derives every address, lifetime, in-place write, layout, memory kind and
 page. Every mechanism the emitted runtime still carries is a fact the
 judgment does not hold yet: a barrier at every store the walk cannot prove
@@ -1014,9 +604,8 @@ can check that without trusting the compiler. Real programs can be written
 in it. It tells whoever is at the keyboard, a person or a model, the next
 edit it can prove. Memory and time are facts it states (⑨). Frozen until a
 use asks for them: the SIMD and GPU schedules, the e-graph's optimizer,
-further derivative features and further features of the page. Forks on
-every core and a native route stood on this list for a few hours, until
-Morgan asked for both the same day (⑰, ⑱).
+further derivative features and further features of the page (㉑ lifts the
+last of these).
 
 **⑮ A stated claim is proven, or the program does not build** (Morgan,
 2026-11-12; not built). In a built program a claim has two states and no
@@ -1040,6 +629,22 @@ language's answer, and Morgan refused it twice: "I thought that the
 ultimate form of Mentl didn't do runtime checks". SYNTAX and
 MENTL_MEMORY.md had said so all along. A label, whose predicate is an
 effect's operation, stays a claim the flow walk decides (§11.B, T1).
+
+**⑯ The engine is the newest stable release, and a feature is adopted for
+what it lets the host enforce or the compiler delete** (Morgan,
+2026-11-12; not built). The gates run on the newest stable wasmtime,
+pinned again as releases come, and the compiler must compile itself to the
+same bytes under a second, unrelated engine. A feature behind a flag is
+used only as an opt-in for one program, or once a second engine also runs
+it. Exception handling ends an extent early (§11.12). Multiple memories
+hold the image and the heap apart (MENTL_MEMORY.md, "Two memories"). WASI
+0.3 components make a program's row its import list (§11.14), and a module
+imported with a negation may be emitted as a component of its own, so the
+engine enforces what the judgment proved and anyone can read it off the
+import list. Garbage collection by the engine and continuations the engine
+owns stay out (⑨, ⑫). A host that lacks a feature the medium emits gets no
+second, lesser form of the module (Morgan, 2026-12-12): Safari, which has
+not shipped multiple memories, is not served a one-memory page.
 
 **⑰ One exploration serves every place a program lacks something**
 (Morgan, 2026-11-12: "multithreaded multi-cursor multi-shot multi-verse
@@ -1083,45 +688,29 @@ port and its codec are handlers written in Mentl that store into the
 chip's registers, installed over `main` (§11.9), and a model of the board
 answers the same operations on a desk (⑫). The audio path keeps its
 claims on the chip: `!Alloc` holds for every frame, and the footprint the
-compiler states is the memory the board gives it (⑨). The builder first
-chose to translate the emitted WebAssembly into Thumb-2, to reach the
-board before the keystone. Morgan asked on 2026-11-13 whether the work
-stood on something the plan replaces, and it did: WebAssembly keeps an
-instruction and drops the proof, so the translator tested again on the
-chip what the compiler had proved. It was removed (§11.B, N0 to N4, holds
-the measurement).
-
-**⑯ The engine is the newest stable release, and a feature is adopted for
-what it lets the host enforce or the compiler delete** (Morgan,
-2026-11-12; not built). The gates run on the newest stable wasmtime,
-pinned again as releases come, and the compiler must compile itself to the
-same bytes under a second, unrelated engine. A feature behind a flag is
-used only as an opt-in for one program, or once a second engine also runs
-it. Exception handling ends an extent early (§11.12). Multiple memories
-hold the image and the heap apart (MENTL_MEMORY.md, "Two memories"). WASI
-0.3 components make a program's row its import list (§11.14), and a module
-imported with a negation may be emitted as a component of its own, so the
-engine enforces what the judgment proved and anyone can read it off the
-import list. Garbage collection by the engine and continuations the engine
-owns stay out (⑨, ⑫). A host that lacks a feature the medium emits gets no
-second, lesser form of the module (Morgan, 2026-12-12): Safari, which has
-not shipped multiple memories, is not served a one-memory page.
+compiler states is the memory the board gives it (⑨). A translator from
+the emitted WebAssembly was built first and removed on 2026-11-13: it kept
+each instruction and dropped the proof, so it tested again on the chip what
+the compiler had proved (§11.B, N0).
 
 **⑲ MENTL_MEMORY.md's landings lead, and a foundation is ordered by the
 memory landing that reads it** (Morgan, 2026-11-19: the work is
 "realizing MENTL_MEMORY.md and exemplifying the 5 topological operators
 and Mentl's thesis overall", and the instrument, the buyer's evidence, the
 gate for agents and the Daisy "all fall out of doing Mentl the right
-way"; not built). §11.B's rule stays: a landing reads only what earlier
-landings carry. A reader of stage 5 no longer stands before a memory
-landing that does not read it.
+way"). A landing reads only what earlier landings carry, and a landing no
+memory landing reads does not stand before one.
 
 **⑳ A count that makes new code avoid the language's own forms is paid at
-its root before other work** (the builder, 2026-11-19, under ⑲; not
-built). The first such count is the values the judgment cannot place:
-while a list's element has no place, a record, an option, a pattern and a
-pipeline each raise a limit that may not rise. The opening screen holds
-the measurement.
+its root before other work** (the builder, 2026-11-19, under ⑲). The first
+such count was the values the judgment cannot place. ㉗ stopped its ceiling
+from pushing code away from records, options and pipelines, and K7 pays it
+at its root (§11.B).
+
+**㉑ Boxes that change no compiler source take turns with the wheel's
+boxes** (Morgan, 2026-11-19). A host box changes `ide/`, `examples/`,
+documents or pictures, needs no pin and reads only what the pin carries.
+This lifts ⑭'s freeze on the page.
 
 **㉒ A thread is a projection of the schedule** (Morgan, 2026-11-21). A
 program says which work is independent with `><` and which schedule runs
@@ -1143,12 +732,6 @@ to the command line, and both servers, and nothing is bumped by hand. A compiler
 0.1 (preview 1), 0.2 and 0.3, wasmtime 36.0.17, and the Model Context
 Protocol by its revision date. `first-light` names the bootstrap tag, never
 a version.
-
-**㉑ Boxes that change no compiler source take turns with the wheel's
-boxes** (Morgan, 2026-11-19). A host box changes `ide/`, `examples/`,
-documents or pictures, needs no pin and reads only what the pin carries.
-One landing is in flight at a time; since 2026-12-06 several boxes are
-built side by side (㉖). This lifts ⑭'s freeze on the page.
 
 **㉔ A call that holds `??` is read by the type the judgment solves for
 it** (Morgan, 2026-12-05, accepting the builder's recommendation; not
@@ -1180,20 +763,12 @@ every list the value can be, or answers "any memory". A landing that
 places a class of values commits programs written to break the
 placement, and the count is reported with the places that moved read.
 
-**㉖ Boxes are built side by side and landed one at a time** (Morgan,
-2026-12-06, asking for implementation by agents, "no more than 10 agents
-at a time"). The session writes every box, decides every design question,
-lands every change and writes every receipt. An agent builds one box
-exactly as written in a worktree of its own and hands back a patch,
-measures what makes a box exact, or writes programs meant to break a claim
-and runs them on the pin and the candidate. One landing is in flight at a
-time, because each pin is built by the one before it, and a patch whose
-base moved is built again on the new pin. A landing pass has the machine
-to itself, and agents' compiler runs share two slots outside it
-(CLAUDE.md, Conventions). This replaces ㉑'s one box in flight. Since
-2026-12-22 the session builds, measures and lands every box itself and
-starts no agent (Morgan: "please no more sub agents, do the work
-yourself").
+**㉖ The session builds and lands every box itself, one at a time**
+(Morgan, 2026-12-22: "please no more sub agents, do the work yourself").
+It writes the box, measures what makes it exact, builds it, writes the
+programs meant to break it, lands it and writes its receipt. It starts no
+agent, no workflow and no fork of itself. One landing is in flight at a
+time, because each pin is built by the one before it.
 
 **㉗ A count that grows with the source it reads is held against the pin
 compiling the same source** (Morgan, 2026-12-06: "make it meet its own
@@ -1229,7 +804,7 @@ shapes `[]` and `[??]`, which allocate too, pass at both, since the
 enumerator's shapes read no row.
 
 **㉙ A handler is declared at module level** (Morgan, 2026-12-11,
-accepting the direction he asked for; built as R2). A function body
+accepting the direction he asked for; not built, §11.B, R2). A function body
 declares no handler, and no handler is written anonymously at an
 install. A handler that needs a function's locals takes them as
 configuration parameters and is installed with them (`handler
@@ -1245,8 +820,8 @@ caller chooses one, waits for F9d and F9l: it is one more carrier of a
 function's row.
 
 **㉚ A negation reads an effect instance's arguments** (Morgan,
-2026-12-11, accepting the direction's recommendation; to be built as
-F9i).
+2026-12-11, accepting the direction's recommendation; not built, a test
+of K4, §11.B).
 `with !E` does not hold over a row that carries `Run(E)`, an instance
 whose argument is a function that performs `E`, since the function can
 be applied while the claiming function runs: on pin 687, `fn quiet()
@@ -1267,6 +842,41 @@ becomes a refusal at the end of F9d, whose finish line is that the
 refusal fires on no sound program. It does not stand in for the edges:
 a function stored through a generic wrapper also leaks with a fully
 known root.
+
+**㉜ A function's row is instantiated wherever the function is used**
+(the builder's decision, 2026-12-12, after Morgan took the design back
+from a second session: "do it yourself"). The open F9 boxes are one law:
+a row variable a declaration leaves free is instantiated at each use, and
+no cell keeps a function's row for every use to share. Two places keep
+one today, and every measured leak goes through one of them:
+- A declared type that holds a function keeps one row for the whole
+  declaration (SYNTAX's "Type declaration", F9b's close), so a store
+  through a function generic in its row leaves a variable no use joins
+  (F9d), a nominal record and a constructor used as a value bind that
+  cell early, and an alias keeps a row of its own.
+  Written with a type parameter, `type Holds = Holds(a)`, F9d's first
+  program is refused on pin 689 by ordinary instantiation. So the row a
+  function field leaves unfixed, written as nothing or as a row variable,
+  is a parameter of its type, instantiated where the type is used, and an
+  alias's the same; F9b's close and cell leave, `DemandFeeds` is not
+  built, and a head shows the row (`Holds(() -> Int with E)`).
+- A handler's scheme keeps the row its arms perform through an
+  operation's function parameter, and the world its arms resume into, as
+  the declaration's own variables, so no install binds them (F9h, and the
+  continuation a handler stores in F9d's third program). So a handler's
+  scheme is generic in the arguments of each effect instance it absorbs
+  and in its world, and each install instantiates it from the instances
+  the performs it answers carry, read through the edge from perform to
+  install (§11.1(a)), and from the body's row. F9h built the residual's
+  half on 2026-12-12 (pin 690): a handler's type is `Handler(P, A, () ->
+  () with R)`, each install reads R off its own copy, and a row argument
+  of the instance is joined, at each install, with the union of the rows
+  the body's performs hand it. The world's half waits for F9d's third
+  program.
+A recursive group publishes one row for all its members in any order of
+declaration (T2). The first point changes a sentence SYNTAX states; it is
+decided because the kernel's instantiation decides it, and Morgan
+reverses it by saying so.
 
 **㉝ Where a value's memory lives is a fact the judgment writes** (Morgan,
 2026-12-12, after §7's measurement of why 30,336 values cannot be placed:
@@ -1295,71 +905,13 @@ on all of them, and the board's counts of journal entries, barriers and
 arena roots show what that costs. An address made from a word
 (`word_addr`) or read out of memory (`load_addr`) is any memory, as it is
 today. The chain is K7 (§11.B).
-Amended the same day by the builder, after a second session reviewed the
-first candidate with a probe that prints each value's owners and the
-session measured the same places again (§11.B, K7):
-- The judgment's pass reads `stops_of`, the one step of where a value's
-  memory comes from that the walk reads today, and gives every stop a
-  rule. A value it cannot place is "any memory". It is never left in a
-  class with no owner, which would take on the owners of whatever it
-  meets.
-- A function's fresh owner is a variable that every call binds to the
-  extent the call runs in, a call inside its group as much as one
-  outside. A lambda and a nested function have their own.
-- A class a module value can reach is joined at a call, never copied, as
-  Hindley-Milner leaves a type variable of a `let` in the environment
-  free.
-- A function value's class carries a signature: a class for each
-  parameter, one for the answer and a fresh owner. A call through a value
-  relates its arguments as a call of a declaration does, and needs no
-  row of the use, so it waits for no F9 box. A partial application and a
-  lambda are records that hold what they were given and what they
-  captured.
-- An arena's answer is placed in the enclosing extent, since its exit
-  leaves there everything that survives.
-- Places stay per value and do not move into types. MENTL_MEMORY.md's
-  handle names the memory a load reads, so a place decides only where
-  the emitter can name the memory directly.
-- The walk's readers move to places one landing at a time, each behind a
-  gate that compares the two answers (§11.1(c)). `stops_of` stays as the
-  step the pass reads; the walks over it leave with their last reader.
-㉞ sets this amendment's form aside (2026-12-16): the place is carried by
-the judgment's own unification, and no pass runs beside it.
-
-**㉜ A function's row is instantiated wherever the function is used**
-(the builder's decision, 2026-12-12, after Morgan took the design back
-from a second session: "do it yourself"). The open F9 boxes are one law:
-a row variable a declaration leaves free is instantiated at each use, and
-no cell keeps a function's row for every use to share. Two places keep
-one today, and every measured leak goes through one of them:
-- A declared type that holds a function keeps one row for the whole
-  declaration (SYNTAX's "Type declaration", F9b's close), so a store
-  through a function generic in its row leaves a variable no use joins
-  (F9d), a nominal record and a constructor used as a value bind that
-  cell early (F9e, F9g), and an alias keeps a row of its own (F9f).
-  Written with a type parameter, `type Holds = Holds(a)`, F9d's first
-  program is refused on pin 689 by ordinary instantiation. So the row a
-  function field leaves unfixed, written as nothing or as a row variable,
-  is a parameter of its type, instantiated where the type is used, and an
-  alias's the same; F9b's close and cell leave, `DemandFeeds` is not
-  built, and a head shows the row (`Holds(() -> Int with E)`).
-- A handler's scheme keeps the row its arms perform through an
-  operation's function parameter, and the world its arms resume into, as
-  the declaration's own variables, so no install binds them (F9h, and the
-  continuation a handler stores in F9d's third program). So a handler's
-  scheme is generic in the arguments of each effect instance it absorbs
-  and in its world, and each install instantiates it from the instances
-  the performs it answers carry, read through the edge from perform to
-  install (§11.1(a)), and from the body's row. F9h built the residual's
-  half on 2026-12-12 (pin 690): a handler's type is `Handler(P, A, () ->
-  () with R)`, each install reads R off its own copy, and a row argument
-  of the instance is joined, at each install, with the union of the rows
-  the body's performs hand it. The world's half waits for F9d's third
-  program.
-A recursive group publishes one row for all its members in any order of
-declaration (T2). The first point changes a sentence SYNTAX states; it is
-decided because the kernel's instantiation decides it, and Morgan
-reverses it by saying so.
+The form is ㉞'s: the place is a part of the value's type, carried by the
+judgment's own unification, and no pass runs beside it. Four rules hold in
+that form. A function's fresh owner is a variable that every call binds to
+the extent the call runs in. A module value's place is joined at a call and
+never copied. A call through a function value relates its arguments as a
+call of a declaration does. And an arena's answer is placed in the
+enclosing extent, since its exit leaves there everything that survives.
 
 **㉞ A fact that travels with a value is carried by the judgment's own
 unification, and no walk beside the judgment computes it** (the builder,
@@ -1495,13 +1047,11 @@ back only as an example a person can keep, never as a proof. Which answer
 was meant, the person knows, and says by keeping one. A difference the runs
 show is certain, and finding none proves nothing.
 
-Four decisions of 2026-11-05 to 2026-11-10 are about method and are
-written in CLAUDE.md: the work runs as boxes (2026-11-10), a change that
-measures wrong is fixed forward, a cost ceiling bends only by a dated
-allowance, and work kept only on a session's machine is not kept. Three
-more of 2026-11-12 are there too: main follows every green pin, what a
-session reads after it loses its context, and the five operators checked
-at every landing.
+Decisions about method are written in CLAUDE.md and not here: the work runs
+as boxes, a change that measures wrong is fixed forward, a cost ceiling
+bends only by a dated allowance, work kept only on a session's machine is
+not kept, main follows every green pin, what a session reads, and the five
+operators checked at every landing.
 
 ---
 
@@ -1709,43 +1259,15 @@ section is correct. Each entry says what is missing or false, the command or
 program that shows it, and the §11 design that closes it. An entry leaves
 when its design lands. What was built, and when, is `git log` and
 `boot/PROVENANCE.md`; the accounts of landings that stood here until
-2026-11-10 are in this file's history, at commit eefdcaaa. A count is read
-from the command that prints it and is not written here. A gate that did
-not run counts as unknown, never as passing.
+2026-11-10 are in this file's history, at commit eefdcaaa. A count written
+here names the pin it was read on, and the command beside it prints
+today's. A gate that did not run counts as unknown, never as passing.
 
-**Programs the check accepts and the run breaks.** Four false proofs were
-open on 2026-11-10, each run again that day on pin b46b71133838, and a
-fifth was found on 2026-11-20. Two more were measured on 2026-12-05 on
-pin `40d32798f19e`: a list an arena frees while older memory points to
-it, and an untrusted value that reaches a trusted input. A third found
-that day, a function with a precondition handed through a handler to a
-callback that breaks it, was closed by T5 on 2026-12-06 (pin 681), and
-its programs are fixtures (tests/micros/mn-handon-*.mn). Six more were
-measured on 2026-12-07 on pin 681. F9a closed two of them the same day
-(pin 682), and they are fixtures (tests/crown/leak-cap-*.mn). The other
-four are below. One more was found on 2026-12-10 on pin 686: an arm that
-calls its own parameter was graded by a module function of the same
-name. P10a closed it on 2026-12-11 (pin 687), and its programs are
-fixtures (tests/micros/mn-arm-callee-*.mn). Eight more were measured
-on 2026-12-11 on pin 687, each a function handed to an operation
-(below). One more, a list longer than any memory holds, was measured
-on 2026-12-17 on pin 691 and closed by F11b the same day (pin 693), and
-its programs are fixtures (tests/micros/mn-list-concat-past-memory-stops.mn,
-mn-list-length-never-wraps.mn). Two more were measured that day: a list
-and a string of different element widths joined (below). One more was
-found the same day on pin 693, an arm that gives its install a value on
-one path and resumes on another, and F12b closed it on 2026-12-18 (pin
-696), with the arms F12 had graded wrongly and the helpers whose
-parameters a local shadows; their programs are fixtures
-(tests/micros/mn-arm-value-or-resume.mn, mn-arm-makes-stopping-fn.mn,
-mn-tail-helper-*.mn and arm-grades.transcript). Programs written to break
-it found two older ones the same day (below): an unwind that crosses a
-frame which does not check for it, and a default read in the caller's
-scope.
-`mentl check` accepts each program below and `mentl run` shows the break. The
-programs of 2026-12-05 were not kept, so each entry describes its
-program well enough to write it again as the failing test of the
-landing that closes it (§11.B).
+**Programs the check accepts and the run breaks.** `mentl check` accepts
+each program below and `mentl run` shows the break. An entry names the pin
+it was last run on and what closes it. Where a program was not kept, the
+entry describes it well enough to write it again as the failing test of
+the landing that closes it.
 
 - A `!Trap` recursion a million calls deep stops with "call stack
   exhausted": running out of stack is a trap that no row shows (§11.2).
@@ -1756,38 +1278,24 @@ landing that closes it (§11.B).
   trap` answers `->0`, and the run stops where 7 is the install's value
   (2026-12-18, pins 695 and 696).
 - A function that picks a member of its own recursive group in an `if`
-  publishes none of that member's effects, so `fn quiet() with !Name =
-  r(5)` is accepted and the run performs `ask` (§11.1). Measured again on
-  2026-12-05: a 20-line program in which `quiet() with !Ask` calls `r`,
-  and `r` picks between a pure function and one that calls `ask` and then
-  `r`, builds with no message. The test that keeps a use from binding a
-  member's row, `row_kept_by_exit` (src/infer.mn), covers two open rows
-  and not a member's row meeting a closed one (§11.B, T2). Written again
-  on 2026-12-11 and run on pin 687 under wasmtime: with `fn r(n) = { let
-  pick = if n > 0 { asking } else { pure_one }`, then `pick(n) }`, and
-  `fn asking(n) = ask() + r(n - 1)`, `mentl where` prints `quiet() ->
-  Int with Diverge` under `with !Ask`, and the run performs `ask`. The
-  verdict depends on source order: of the four orderings of the two
-  declarations and the two branches, three build and run, and only
-  `asking` declared first and named in the first branch is refused,
-  naming the function value `pick`. `main`'s row is known whole in all
-  four (`Alloc + Diverge`). The compiler's own source holds the same
-  disagreement (2026-12-11, pin 687): `mentl why src/main.mn free_in_ty
-  Mutate` follows `free_in_ty` through `free_in_row` to the store
-  `cell_seen` makes, while `mentl why src/main.mn free_in_params Mutate`
-  and `… row_carried_by Mutate` answer that each never uses Mutate,
-  though `free_in_params` calls `free_in_ty` from the function it hands
-  `map` and `row_carried_by` calls `free_in_row`. Members of one group
-  publish different rows, so one of the two answers is wrong. The query
-  layer's `with !Mutate` over `value_where` rests on those rows through
-  `judgment_ty`, and the root census P12 adds rests on them through
-  `free_in_params` and `free_in_eff_names`.
+  publishes none of that member's effects. With `fn r(n) = { let pick = if n
+  > 0 { asking } else { pure_one }`, then `pick(n) }`, and `fn asking(n) =
+  ask() + r(n - 1)`, `quiet() with !Ask = r(5)` is accepted, `mentl where`
+  prints `quiet() -> Int with Diverge`, and the run performs `ask` (pin
+  687, 2026-12-11). The verdict depends on source order: of the four
+  orderings of the two declarations and the two branches, only `asking`
+  declared first and named in the first branch is refused. The compiler's
+  own source holds the same disagreement: `mentl why src/main.mn free_in_ty
+  Mutate` follows `free_in_ty` to the store `cell_seen` makes, while
+  `mentl why src/main.mn free_in_params Mutate` answers that it never uses
+  Mutate, though `free_in_params` calls `free_in_ty`. `row_kept_by_exit`
+  (src/infer.mn), the test that keeps a use from binding a member's row,
+  covers two open rows and not a member's row meeting a closed one (§11.B,
+  T2).
 - A refinement claim left pending is assumed by its callee and checked
   nowhere when the program runs, so a read it proves can read outside its
   list; Morgan decided on 2026-11-12 that a program holding such a claim
-  does not build (§4⑮), which is not built (§11.B, T1). The compiler's
-  own lexer closed its last open position claim with F8 (pin 38ff3ab2de5f,
-  2026-12-04). A sum that can
+  does not build (§4⑮), which is not built (§11.B, T1). A sum that can
   wrap is such a claim since 2026-11-14:
   tests/micros/mn-sum-that-wraps-stays-open.mn prints its claim as
   pending, builds, and `mentl run` exits 4 after reading its list at the
@@ -1830,12 +1338,9 @@ landing that closes it (§11.B).
   whose target is a named fresh list or a parameter, and for the six other
   kinds of target it records nothing and marks no list as changed. The
   compiler's own module is the same under both pins, so the compiler is
-  not exposed. F3c did not change what a stage answers: `mentl query
-  src/main.mn "claim of fold"` still says `returns: older` (§11.B, F3d).
-  The first of the six, written again on 2026-12-11 (a closure that
-  returns the list, `let get = () => fresh`, then `list_set(get(), 0,
-  old)` inside the arena), builds on pin 687 and runs to 0 where 7 is
-  right.
+  not exposed. The first of the six (`let get = () => fresh`, then
+  `list_set(get(), 0, old)` inside the arena) builds on pin 687 and runs to
+  0 where 7 is right (§11.B, K7).
 - An untrusted value reaches a trusted input through a handler, on pins
   `8a201af57d54` and `40d32798f19e` (2026-12-05). A list is handed to an
   operation whose handler answers it back, an untrusted string is stored
@@ -1852,7 +1357,7 @@ landing that closes it (§11.B).
   showed why: the store's target, the operation's answer, is placed at
   the install, and the arm's parameter `xs` at itself, never at the list
   the perform handed the arm, so the store meets no read and is dropped
-  (§11.B, K1b). Both still build on pin 683 and run to 8.
+  (§11.B, K1b, a test of K4 and K7). Both still build on pin 683 and run to 8.
 - The label check misses routes through patterns, handlers and stored
   data (2026-12-06). Agents wrote programs to break it on pin 679, and
   the session ran each again on pin 681. All share five lines: `effect
@@ -1958,7 +1463,7 @@ landing that closes it (§11.B).
   has ended, builds, and the run stops naming `Get` (pins 682 and 683).
   The row variable of the polymorphic function stays in the field's row
   as an open edge, and the copy each caller makes of it joins nothing
-  (§11.B: F9d and F9e).
+  (§11.B, F9d).
 - A field typed through an alias of a function type is read as pure
   (2026-12-07, pins 682 and 683). With `type Thunk = () -> Int` and
   `type Holds = Holds(Thunk)`, `fn call(h) = match h { Holds(f) => f()
@@ -1966,7 +1471,7 @@ landing that closes it (§11.B).
   handler of `E`, and the run stops with "a perform found no handler",
   naming `E`. Written `Holds(() -> Int)`, the program is refused with
   E_EffectUnhandled, which names the reader's call of `f`. No program in
-  src/, lib/ or examples/ declares such an alias (§11.B, F9f).
+  src/, lib/ or examples/ declares such an alias (§11.B, F9d).
 - A function handed to an operation can still lose its effects on five
   routes, each judged on pin 690 (§11.B). Since F9h (pin 690) an arm
   that applies the function, a function the arm calls to apply it, and
@@ -2215,7 +1720,7 @@ landing that closes it (§11.B).
   The probes: the compile in `battery_step`'s `ExpectRun` arm, then the one
   in `compile_run`, each put under `~> proofs(ProofsWitnessed)`. The count
   is zero for the proofs a witness build checks, and it says nothing of the
-  four false proofs above, which a witness build does not check (§11.B).
+  false proofs above, which a witness build does not check (§11.B, T3).
 
 **Claims and proof.**
 
@@ -2285,14 +1790,11 @@ landing that closes it (§11.B).
   `push`, or `head`, `rest` and `last` of a list that may be empty. Most of
   the walks among them know their bounds and do not state them (§11.B, T1c
   with R1b).
-- The wheel moved away from the five operators between pins
-  `8a201af57d54` and `40d32798f19e`: `|>` sites 1,100 to 1,049, `match`
-  sites 6,769 to 7,109 (`census`). The board's comments of 2026-11-27 to
-  2026-12-04 say counts were lowered by walking lists "by pattern rather
-  than through the library's trapping list stages", and `str_eq_loop`
-  (lib/strings.mn) gained three tests it runs on every byte and an answer
-  of `true` on a branch that cannot run. No census shape counts a list
-  walk written by hand in place of a stage, or a let-chain (§11.B, P7).
+- No census shape counts a list walk written by hand in place of a stage,
+  nor a let-chain, so a landing can lower one of the board's counts by
+  leaving the five operators. Between pins 674 and 679 the `|>` sites fell
+  from 1,100 to 1,049 and the `match` sites rose from 6,769 to 7,109
+  (`census`; §11.B, P7).
 - Two functions stored in one field are accepted in either order since
   F9b (pin 683), when each is stored by a construction.
   tests/frontier/mn-stored-fn-effect-poly.mn, whose two functions' rows
@@ -2302,18 +1804,18 @@ landing that closes it (§11.B).
   and its twin). Three routes still refuse a correct program by binding
   a field's row too early. A nominal record's field refuses the pure-first
   program, naming the two rows the wrong way round, "the declaration
-  says `with E`, and the code here uses Pure" (§11.B, F9e). A
+  says `with E`, and the code here uses Pure" (§11.B, F9d). A
   constructor used as a value, `[() => 1] |> map(Holds)`, or applied
   with a hole, `Cmd("pure", ??)`, before a direct construction of an
   effectful function is refused with "the declaration says `with Pure`,
   and the code here uses E", though no declaration says `with Pure`
-  (§11.B, F9g). And a function value joined in an `if` with a pure
+  (§11.B, F9d). And a function value joined in an `if` with a pure
   function literal takes the literal's empty row: `fn pick(f, b) = if b
   { f } else { () => 1 }` refuses `pick(() => op(), true)` (§11.B, F9c).
   An arm that answers a function it makes is refused the same way:
   with `handler giver { give() => resume(() => op()) }`, `give()()`
   under handlers of `Give` and `E` is told "the declaration says `with
-  E`, and the code here uses Pure" (2026-12-11, pin 687; §11.B, F9e).
+  E`, and the code here uses Pure" (2026-12-11, pin 687; §11.B, F9d).
   A recursive helper that calls itself with a pure function binds its
   function parameter's row at Pure: with `fn rec(f, n) = if n == 0 {
   f() } else { rec(() => 5, n - 1) }`, the arm `ask() => rec(() =>
@@ -2884,8 +2386,8 @@ landing that closes it (§11.B).
   read (§11.3).
 - An arena opened inside a spawned branch sometimes keeps its region, in 10
   of 200 runs on 2026-11-11, when the other branch takes a chunk of the
-  shared line between two of its own (§11.B, "Three checks that failed at
-  random").
+  shared line between two of its own (`$seg_refill` and `$arena_sweep`).
+  Keeping is sound, and costs the branch's memory until the instance ends.
   The program, tests/frontier/arena/spawning-module-runs-the-body.mn,
   asserts only what holds on every run, and the landing that gives each
   instance a memory of its own closes it (MENTL_MEMORY.md, "Two
@@ -3219,14 +2721,10 @@ landing that closes it (§11.B).
 - A Mentl program runs only as WebAssembly, under an engine with tail
   calls. The landing pass, the march and the batteries' host loop are shell
   scripts under tools/ (§11.9). 8 lines of the frontier gate pipe a
-  captured answer into `grep -q` (144 before P3c moved 56 legs into
-  transcripts, 2026-11-15, 38 before P3d moved 20 more, 36 before P3e
-  moved 31 more, 2026-11-16, 24 before P3f moved 6 more, 19 before P3g
-  moved 6 more, 16 before P3i moved 13 more, 2026-11-17, and 10 before
-  P3k moved 2 more, 2026-11-18),
-  which can read a present answer as absent at
-  random (§11.B, "Three checks that failed at random"); P3's later
-  batches move them.
+  captured answer into `grep -q`, which exits at its first match. Under
+  `set -o pipefail` an answer written in several chunks then reads as
+  absent at random: 88 of 2,000 runs on one 19,583-byte answer (2026-11-13).
+  They leave with the gate's legs (§11.B, P3).
 - A program compiled from stdin can be refused where the same file
   builds. The frontier battery builds tests/frontier/mn-census-verbs.mn
   from its file and runs it to 0, and the same text given to a bare
@@ -3257,9 +2755,6 @@ landing that closes it (§11.B).
   count. Nothing checks a number or a "today" sentence in a document
   against the compiler, which is how ten of this file's statements were
   found false on 2026-11-10, each by running the command it named (§11.5).
-- SYNTAX describes the present state beside the language's surface, in
-  sentences that say "today" and "not yet", although this section is the
-  authority on the state (§11.5).
 
 ---
 
@@ -3363,16 +2858,14 @@ consumes, without checking, sibling items that have no comma between them.
 
 ## §10 · How to resume
 
-1. Read `MENTL_MEMORY.md` and `CLAUDE.md` whole and the map the session
-   starts with (`mentl map`), then PLAN §0, the first box of §11.B and every
-   part of PLAN and SYNTAX that box names (`mentl map <id>`). That is the
-   entire required context.
+1. Read the four documents whole: MENTL_MEMORY.md, CLAUDE.md, this file and
+   docs/SYNTAX.md.
 2. Run `mentl land --quick`. Where the code and the prose here disagree,
    trust the code and fix the prose.
-3. Take the first box of §11.B. If Morgan has not gated it, the work is to
-   get it gated: run its failing measurement again, sharpen what is
-   unclear, and ask. Before any edit, ask the medium about every structure
-   the box touches (`mentl query`, `where`, `why`, `<file:line>`).
+3. Take the first landing of §11.B. Before any edit, make its box exact:
+   run its failing measurement again and ask the medium about every
+   structure the box touches (`mentl query`, `where`, `why`,
+   `<file:line>`).
 4. Build the box exactly as written, prove and pin it with `mentl land`,
    commit and push as CLAUDE.md's working loop says, and delete the box from
    §11.B in that commit.
@@ -3384,26 +2877,11 @@ consumes, without checking, sibling items that have no comma between them.
 
 ## §11 · The program — the one list of open work
 
-This section is the plan. §11.B says what is done next, as boxes in the
-order they run. §11.1 to §11.15 are the designs that later work builds.
-Each design keeps its number wherever it stands, and it is cut into boxes
-when its turn comes.
-
-**How the list works** (Morgan's method, 2026-11-10). A box is one bounded
-piece of work, fully specified in text before anyone builds it: what a
-person will see, the measurement that fails today, every fact it reads,
-the files and functions it touches with their signatures, the edge cases,
-what it refuses and how, what it leaves alone, and the command that proves
-it. Beside each fact it reads, a box names the mechanism that carries the
-fact and a command whose answer on the pin shows it carried; a fact no
-command shows is not carried, and the box that carries it comes first
-(§11.B). Since 2026-11-12 the builder gates each box, under Morgan's word.
-A box is built exactly as written. A box that turns out unclear or wrong
-is a stop: the builder reports it and rewrites the box before building
-again. One box is in flight at a time. When a box lands, its commit
-deletes it from §11.B, brings §7 up to date, and carries the receipt in
-its message: the files changed, the output of the command that proves it,
-and anything that was unclear.
+This section is the plan. §11.B holds the landings that are open, in the
+one order they run. §11.1 to §11.16 are the designs that later landings
+build. Each design keeps its number wherever it stands, and it is cut into
+boxes when its turn comes. What a box is, what it must say before anyone
+builds it and what its landing deletes are CLAUDE.md's ("Boxes").
 
 **What comes before any order.** A false proof that a user can hit (§0's
 property 2 failing on code that a real program contains) is fixed before
@@ -3457,15 +2935,8 @@ the last three.
 
 ### §11.B · The boxes, in the order they run
 
-On 2026-11-12 Morgan gave the builder full permission to shape, design and
-implement the medium from the bottom up, and asked for a faster process
-and the newest engine (§4⑭ to ⑯). Each landing's receipt is his to
-review, and a landing he did not mean is reverted on his word. Four
-boxes are written out below the order.
-
 **How a landing is named.** A landing has one name, its letter and
-number, and a lowercase letter names one part of it (F3a, F3b). A box is a
-landing written out below, so it carries the landing's name. The letters:
+number, and a lowercase letter names one part of it (F3a, F3b). The letters:
 P, the gates, the pass and the agent gate; T, what is called proven is
 true; F, the foundations the mechanisms stand on; K, the five mechanisms of
 §4⑧; M, MENTL_MEMORY.md's landings, by its numbers; R, the language's
@@ -3475,291 +2946,16 @@ projection; H, host boxes, which change no compiler source. A pin is named
 `pin N · <hash>` (§4㉓), and a design by its §11 number inside PLAN and by
 its title outside it.
 
-**The order from 2026-11-13.** This is the only order. Every landing in it
-reads only facts that earlier landings carry, so no landing is built to
-make up for a foundation that does not exist yet. It replaces three lists
-that disagreed: the order of 2026-11-12, its "first stretch", and a list of
-what came next. All three ran readers before the mechanisms they read.
-The verdict-column landing showed the cost on 2026-11-13: its whole-program read of claims walks
-every cell the verdict column wrote and filters out the stale ones
-(`current_at`, then a set of the link's modules), with an arena at each
-caller, because neither the reach (§11.1(c)) nor the face's contract part
-(§11.3) was built. A reading of the commits since 2026-10-26 traced
-nearly every compensation to the same cause: a reader built before its
-foundation.
+**One order.** The landings run in the order they stand here, and there is
+no other order. Each reads only facts that earlier landings carry. A false
+proof that a real program reaches goes first, and nothing moves ahead
+because it arrives sooner. A program that gets past a check is a failing
+test of the mechanism that owns it, and no landing of its own (§4㉞). Three
+entries are written as complete boxes: L5c, K7b and P8. The others say what
+is measured, and what must be measured before their box is exact.
 
-A box lists every fact it reads. Beside each it names the mechanism that
-carries the fact, one of §4⑧'s five or a foundation this order has
-already built, and a command whose answer on the pin shows it carried. A
-read with no such command means the box is not ready, and the box that
-carries the fact is written and built first. A read through none of the
-five is refused at the box stage: walking a whole store and filtering it is
-the shape that fails. A box names the compensations its landing lets
-leave, and the landing deletes them.
+#### Stage 1 · A program with a hole runs once for each answer
 
-1. Before any order, by §11's rule. F4 landed on 2026-11-14 (pin
-   2fef21d48743): a sum, a difference and a product are bounded at both
-   ends, and a result that can wrap is a word nothing bounds. G1 landed
-   the same day (pin d95430724348): a proof says what it stood on at the
-   step that reads it, and the row a held claim guards goes to each
-   parameter whose precondition the proof does not hold without, which
-   closed the false proof that stood first in §7. F6 landed on
-   2026-11-15 (pin 7b55b5ba47c5): an alias may name another alias in any
-   order of declaration, and a refinement inside it keeps its bound where
-   a signature reads it. F7 landed the same day (pin f23b73575a76): a
-   claim about a value that is an `if` or a `match` is decided at each of
-   its branches when the claim is about one part of the value, and when it
-   reaches the value through a `let`. T1a landed the same day (pin
-   acd7790de7bd): the lexer states its positions where they are made, as
-   declared returns (`type LexAt = (ValidOffset, Int, Int, [Token], Int)`
-   on the seven scanners that answer five parts) and on `scan_number`'s
-   constructors, and `mentl check src/lexer.mn` prints one open position
-   claim where it printed twelve. The one left needs the bound a `let` has
-   by its value inside the path's proof, which F8 brings.
-   F5a landed on 2026-11-27 (pin 676 · 187f32d249fb): module values initialize
-   in dependency order along the shared reference reach walk moved into
-   src/graph.mn (K1 step 1), and cycles are refused with `E_ModuleValueCycle`
-   naming every step of the path, since L5a at the reference that closes
-   the circle.
-   Two false proofs were found on 2026-11-20 (§7). The fanout branch's
-   landed the same day (pin 087e88858d71): a closure called from a `><`
-   or `<|` branch inside an arena roots the arena its write predates, since
-   one step of the ages walk no longer writes back a copy of its scope that
-   is out of date. The handler arm's waits for K4: a perform can be charged with what its arm writes only once the
-   judgment knows which install answers it, and a charge built before K4
-   would be a compensation K4 deletes. Its seven programs are K4's failing
-   tests.
-2. The gates tell the truth, because every receipt is judged by them. P3:
-   what a command prints is a fixture's contract, and the frontier gate's
-   legs move into fixtures with their 144 lines that pipe into `grep -q`.
-   Its first part, P3a, landed on 2026-11-15 (pin 5328358b48d8): a verb
-   says its answer through the writers its caller installs. P3b landed the
-   same day (pin 1818fc1554e0): what a command prints is a fixture's
-   contract, kept in a transcript. P3c landed the same day: the gate's 56
-   legs that read a verb's text on one fixture are 17 transcripts. P3d
-   landed on 2026-11-16 (pin 6546ad532797): the filesystem is installed once,
-   at `main`, and a transcript keeps what its commands write in memory.
-   P3e landed the same day (pin f370f81f024b): a program reads its input
-   through the `Stdin` effect, and a transcript gives a command its input,
-   so `mentl edit` runs in one. P3f landed on 2026-11-17 (pin
-   5c6e47d47ec2): `mentl session` and `mentl mcp` serve the project a
-   person names, and a transcript changes a file between two of a
-   command's reads. P3g landed the same day (pin c866711ba72e): a module
-   is written through the `Filesystem` capability, so a transcript keeps
-   the module an mcp proposal proves and never reads the medium's hidden
-   files from the host. P3h landed the same day: every program the frontier
-   gate compiled and ran for its exit is judged by a battery from its own
-   first line, and builds as written. P3i landed the same day: what the
-   gate read off a command's answer on a committed program is a
-   transcript, and no leg is declared failing in advance. P3j landed on
-   2026-11-18: a battery runs over only the files its saved verdict is
-   keyed by. P3k landed the same day: three of the gate's checks of the
-   compiler itself are carried by the medium.
-   P3's later batches are cut into boxes as their groundwork comes. Then P4, P7
-   and P5, the newest engine, which T4 needs for exception handling. M5 does
-   not need it: the pinned engine already runs two memories (the M5 entry
-   below).
-3. Leaves that read only carried facts. F1 landed on 2026-11-27 (pin 675 ·
-   7ce245201fd2): a claim names the node where it is stated (`ClaimAt.said_at`),
-   so `col_put_verdict` and `trap_claim` compare handles instead of spans and
-   `let` annotations attribute claims to their annotation node (§11.10). F2
-   landed on 2026-11-27 (pin 677 · 9cc38a0aca32): fourteen sparse graph
-   columns (`arena_roots`, `births`, `boundaries`, `canon`, `claims`,
-   `comments`, `demands`, `gates`, `instances`, `late`, `perform_installs`,
-   `store_claims`, `superseded`, `verdicts`) live on open-addressed
-   `SparseCol` (`lib/imap.mn`) sized by written entries rather than 64-word
-   trie pages (the column part of MENTL_MEMORY's M9), dropping the
-   self-compile line peak from 288,416 KB to 286,324 KB (0 kept arenas) and
-   shrinking resident session image edits; `F8` and `F3c` can now add their
-   sparse columns on `SparseCol`. F3
-   starts from the count of unplaced values by what stopped the walk,
-   which no verb gives yet and which F3 grows as a census facet. Tallied
-   by hand from `census unplaced` on pin 476f3912620b, of 32,055 values:
-   12,947 are parts of a value taken apart, 12,803 are answers of calls
-   (`list_index` 668, `fold` 393, `flat_map` 370), 2,675 are answers of
-   effect operations, 1,407 are field reads, 1,233 are out of sight and
-   783 are answers of stages. F3 is the column of what
-   each store puts into an allocation (§11.8), so the memory walk can place
-   what later boxes add. Its first box, F3a, landed on 2026-11-20 (pin
-   67e006a75b26): memory the extent allocated is named among a value's
-   targets, a claim says which parameters a function writes through their
-   parts and whether its answer may also be fresh, a `let` an arena does
-   not own is also its value's memory, and a closure's write into a
-   capture roots the arenas the capture predates. F3b landed on
-   2026-11-21 (pin 8a201af57d54): a load answers a part of the memory its address
-   names, so `list_index` answers a part of its list, and a perform of an
-   operation that never returns adds no answer; the unplaced values fell
-   from 31,240 to 30,404. F3c landed on 2026-12-04 (pin `40d32798f19e`):
-   `alloc_contents` on `SparseCol` (`1,402` entries), `StoreClaim.puts`,
-   `ReturnsMix`, `Freshness` / `ReturnsDeepFresh`, typed `seq_face` holds and
-   puts, and the `unplaced-causes` query facet place stores into fresh
-   allocations across calls while retiring `col_push` on `Version.rows` with
-   a pure-row identity guard (`CsUnplaced` 30,188 -> 30,014, `CsSilentTrap`
-   3,015 -> 3,005, `CsWildcardRoster` 1,346 -> 1,316, `CsEffectfulLambda`
-   122 -> 121, line peak 291,107 KB vs boot 291,110 KB on the same wheel, and
-   13 `tests/micros/mn-alloc-contents-*.mn` fixtures covering fresh grids,
-   parallel rows, arena escape, and sound `!Mutate` refusals). F5:
-   a module is a scope (§11.4's first part).
-   F8 landed on 2026-12-04 (pin 678 · 38ff3ab2de5f): integer bounds of a `let`
-   or destructured pattern binder sit in the sparse `binder_bounds` column
-   (`SparseCol`) with parameter/owed provenance (`admit_owed` keeping owed
-   postconditions out of `!Trap` row proofs) and cycle-guarded `term_of`,
-   closing T1a's twelfth and last open claim in `src/lexer.mn`; the same
-   landing retires `col_newest` and the unread history-list wrappers on
-   `binders` and `published`, dropping the self-compile line peak to 281,755 KB
-   (peak RSS 267 MB). L1b, the second half of L1, landed on
-   2026-12-09 (pin 686).
-4. The mechanisms. Each lands first with the answers that today's separate
-   walks give, then deletes those walks. K1: the reach (§11.1(c)). K2: the
-   face's contract part, in which each declaration publishes the claim
-   nodes its body raised, beside its parameters' guard rows, which are
-   already carried; the verdict-column landing's walk over the column, its two filters
-   and its read arenas leave with K2. K3: the lowering column (§11.2, its
-   first part). K4: the index of the install that answers each operation
-   (§11.1(a)), whose failing tests are §7's seven programs in which a
-   handler's arm writes what its operation is handed or its configuration.
-   K5: the face's row and the primitives' faces (§11.3). K6:
-   the whole-truth row (§11.1(b)). P2: the march is the compiler's own
-   verb, and cost is counted, never timed. It also prints how far the
-   line peak has risen since the end of October, when it was 270,312 KB,
-   so a rise made one dated allowance at a time shows at every landing.
-5. Readers of the mechanisms. T1b: a call that leaves open a claim its
-   callee's body leans on is refused (reads K1, K2 and F1). T1c: an
-   undecided stated claim refuses the build. T1d: a predicate the verifier
-   cannot decide is refused where its type is declared. Then T2, R1, L1,
-   L2, L3, C1, C2, O1 and O2.
-6. The memory landings and the evaluator. M2, M6, T4 as the early form of
-   an extent's own exit, and M10; M8; the evaluator (§11.2, its second
-   part), with T3 as the agreement between the evaluator and the WAT emit;
-   the DSP arc (§11.7), before the fork's last pins, as §11's opening
-   requires; M5, M7, O3 and O4; R3; a seeded world (§11.15).
-7. The native projection, last: the chip part of M9, N0 to N4, and
-   MENTL_MEMORY's M11.
-
-**The order from 2026-12-05** (Morgan approved it that day). The review
-of pin `40d32798f19e` found five checks a program gets past (§7) and a
-wheel that had moved away from the five operators. This order takes those
-first. It replaces the sequence of stages 2 to 5 above for the landings it
-names, and every landing it does not name keeps its place. No landing is
-moved because it arrives sooner: each move is a wrong proof taken first,
-or a landing whose reads are already carried. Each entry says what is not
-yet known, and its box is made exact from that before it is built.
-
-Two things changed the same day, when R1a was built. It was taken before
-P7: P7 adds code to the compiler, and until the stages lose their trap,
-that code could use none without adding to a count that cannot rise. And
-R1a was held. With the library's walk proven, three fixtures broke their
-contracts in its landing pass. They showed a sixth wrong proof and the
-refusal of a correct program (§7). Both are older than R1a, and the walk's
-own trap had hidden them. T5 closed the first (pin 681), and F9b the
-second, in one landing with R1a (pin 683).
-
-Two more changed on 2026-12-06, with Morgan's word. The count of values the
-verifier cannot place is held against the pin compiling the same source
-rather than against a stored number (P9, §4㉗), since its ceiling refused
-T5 for being new code. And boxes are built side by side by agents and
-landed one at a time (§4㉖), so a box that shares no reads with the
-soundness chain lands whenever its patch is ready. P10 moved up for the
-same reason: every later landing runs the batteries it speeds. P9 landed
-that day (pin 680), and T5 after it (pin 681).
-
-On 2026-12-07 the session measured what F9 left unknown, on pin 681, and
-found six programs that `mentl check` accepts and the run breaks (§7).
-F9 became five landings. F9a holds a function handed to a parameter
-whose type states its effects to that row. F9b joins every function a
-constructor stores into the field's row, F9d adds the rows a function
-polymorphic in its row stores through its callers, and F9e does for a
-nominal record's field what F9b does for a constructor's. F9c holds a
-correct program that a branch join refuses. F9a landed the same day (pin
-682). A session that judges a construction an edit moved meets the row
-the first judgment bound, and refuses what `mentl check` accepts; K2c
-makes the session judge the type's readers again when that row moves.
-F9b landed with R1a the same day (pin 683). Programs written to break it
-found a handler installed inside a function polymorphic in its row, which
-joins F9d, and two forms of construction that still fix the field's row
-at the first store, which became F9g. A field typed through an alias of a
-function type, found the same day, became F9f. K1b was measured again
-the same day, with probe lines in the label check, and split by where
-each of its programs loses the untrusted value: K1b, K1d, K1e and K1f.
-On 2026-12-08 the oracle was measured on the compiler's own source and
-L1b's box made exact against pin 683. L1b changed the proposer, the row a
-hole admits and one query's answer, and read nothing the soundness chain
-carries, so it was built side by side with it (§4㉖). Two builds stopped
-at the box's own measures, each cause a decision the box had left open;
-Morgan decided the row a hole admits (§4㉘), and the third build landed
-on 2026-12-09 (pin 686). L1c, the judgment's reading of a call that
-holds `??`, keeps L1b's old place, and L1d, a call of a function whose
-return is a type variable, joins it. P10a, the first of P10's three
-boxes, was measured on 2026-12-10 and found a program that `mentl
-check` accepted and the run broke, an arm graded by a function of its
-parameter's name; it landed on 2026-12-11 (pin 687).
-
-F9d, F9e, F9f and F9g were put to the compiler together on 2026-12-11 on
-pin 687: each box's programs, with the caret at the reader's call of
-the stored function and `mentl where` on the reader and on `main`, in
-15 seconds for all ten. They are one law with three missing edges. The
-law: a field's row is the join of every function stored in it, and
-every reader reads that row. First, a store through a function
-polymorphic in its row leaves the reader a free row variable: the caret
-says `f : () -> Int with e`, "whatever `f` performs when called", and
-`main` keeps it, `main() -> Int with Alloc + e`, in F9d's three
-programs, in F9e's store through `wrap`, and in their correct twin that
-stores `() => 5` and runs to 5. Second, a store that is not a direct
-construction binds the field's cell at the first store, so a correct
-program is refused with "the declaration says `with Pure`" or "`with
-E`": F9e's record literal and F9g's constructor used as a value and
-with `??`. Third, a read through an alias reads the alias's own row:
-the caret at F9f's reader says `f : Thunk`, "Effects: Pure", where the
-field written `() -> Int` gives `f : () -> Int with E`. No real
-program's `main` ends in a free row variable: the twelve lessons, both
-scores, the grid controller and the compiler each print a closed row
-(`mentl where FILE main`). The mark holds one way only: every root
-that ends in a variable stores a function in a field, but the first edge
-also leaks with a closed root (F9d below), so refusing such a root
-would not close the edge, and it would refuse four sound fixtures (P12
-below).
-
-On 2026-12-11 Morgan delegated the direction of the next stretch, and
-the order below is that direction's; each of its measurements was
-repeated on pin 687 under wasmtime the same day. It found a carrier the
-F9 boxes did not name: a function handed to an operation and applied by
-the answering arm lost its effects, with a fully known root. F9h closed
-it on 2026-12-12 (pin 690) for an arm that applies the function, a
-function the arm calls, and the library's `fanout_persisted` and
-`fanout_threaded`; F9i to F9l are the routes it left. So a
-root that ends in an unknown variable is held on the board first, which
-P12 built the same day, and refused only at the end of F9d, when no
-sound program has one. F9f
-goes before F9e and F9g, since it lets a wrong program run where they
-refuse right ones. T2 moves up, since its verdict depends on the order
-two declarations and two branches are written in. F3d, a silent wrong
-value since F3c, R2, the refusal §4㉙ decided, and P13, which keeps a
-false proof as a red fixture from the day it is found, are built beside
-the chain, as P10b and P10c are. K1b to K1f are measured again, now
-that F9h has landed, before any of them is built.
-
-**The order from 2026-12-21** (Morgan, §4㊲). A person who leaves `??` in a
-program hears, sees or reads what each answer does. L5 and H4 build that
-and go before K7b. Every landing below keeps its place after them. Since
-2026-12-22 the session builds each box itself, one after another, and
-starts no agent (Morgan: "please no more sub agents, do the work
-yourself").
-
-- L5a landed on 2026-12-22 (pin 697 · d123159b83bc). A claim that cannot be decided
-  while a hole is open is written at that hole, as an in-edge of the hole's
-  node (`AwaitedBy`, src/types.mn), by the reading that met the hole. An
-  answer is judged at the `??` itself, in a fork, and is called proven when
-  the claims that waited there and the claims it raised are proven. The
-  refusal of an answer names the claim, its place and, where another hole
-  stands in the way, that hole. tests/proposals/limit-*.mn hold one program
-  for each way found so far in which a hole's answer reaches a limit.
-- L5b landed on 2026-12-22 (pin 698 · 0df7e716e1a5). Every answer at a `??` is
-  data: its source text, why it is offered, and the first sentence of the
-  comment above the function it names. An answer is named by its own text,
-  in `mentl accept FILE:L:C ANSWER`, in the page and in the module L5c
-  builds, so nothing keeps numbers in step.
-- F11c landed on 2026-12-22 (pin 699 · 25b1787540f3), ahead of L5c: a list stage
-  cannot stop a program, so L5c's own code fits the board.
 - L5c. One module runs any answer (§4㊲). The answers stand in the program
   as one choice, and the program is judged, lowered and assembled once. The
   module has no start: it exports one function for each answer, named by
@@ -3860,17 +3056,22 @@ yourself").
   undecided. It replaces the noting effect and the questions L5a asks part
   by part (`asked_by_part`, `values_under`, src/verify.mn), and the caret
   can say from it what a claim waits for (§11.3).
-
-**K7 first** (Morgan, 2026-12-12; cut again on 2026-12-16, §4㉞). After
-§7's measurement of why the compiler cannot place 30,336 of its own
-values, Morgan asked for the design to be planned and built. K7 builds
-§4㉝ in the form ㉞ gives it and goes ahead of the F9 entries below. It
-replaces three directions written below: K1c (one reader of where memory
-can be), K2b (one summary per declaration) and the first half of M2 (a
-store's row names extents). It also replaces two
-repairs of the walk, F3d and the memory half of K1b. Their programs
-become K7's tests, since a repair that extends a form the design deletes
-is not made (CLAUDE.md, "What the work has taught").
+- H5, a host box, after H4. A number becomes a dial: the same lanes play
+  the program at a half, at one and at two times a literal, then closer
+  steps, and a program is heard before and after an edit. A `??` written as
+  an argument of a piped stage marks the pipe's slot, so the number needs a
+  name of its own first (`let amount = ??`).
+- F13. A call asks what a perform asks: whether any handler of an effect its
+  callee's row names has an arm that may yield. Today a list stage whose
+  function performs such an op answers an empty list, in silence (§7,
+  `map [] []`). First measurement: what the check costs the compiler's own
+  module, since F11b's like change took it from 840,622 lines to 965,131.
+- L6. The medium does not stop on common code. `mentl check` runs out of
+  stack on a slot stored from itself, `list_set(cells, 0, cells[0] + 1)`;
+  one caret on a function much of the compiler calls runs out of memory
+  (`standing_clauses`, src/mentl.mn); and a compile that finds a saved image
+  builds whatever program the image holds (§7 has each program).
+#### Stage 2 · Every value's memory has a place, and a list states its facts
 
 The law, in one sentence: every value's memory has a place, which is
 either the extent that owns it or a variable that whoever hands the value
@@ -3893,36 +3094,10 @@ unplaced in MODULE"` on a scratch program (2026-12-12).
   - a value a closure captured;
   - a module value.
 
-The first candidate and its review (2026-12-12). A first build held the
-place columns and a pass at the end of `trial_judge_group` that placed
-each group's values; its patch, 552 lines over four modules, was set
-aside. It placed the part of a parameter, the lambda's capture and the
-module value, and its census counted 48,952 unplaced values on the
-compiler's source where the pin counts 30,336, 33,737 of them operations'
-answers. A second session reviewed it with a probe that prints, for every
-value that holds memory, the owners of its class and of its contents
-(`mentl query FILE "census unplaced in MODULE"` on a build whose census
-lists every such value). The session ran the probe again on wasmtime, and
-every place printed below is the same.
-- The census cannot show a wrong place. It says only whether a value is
-  placed, and a wrong owner reads as placed. The first candidate places
-  values wrongly in seven ways, each shown by a program below.
-- On its own source the first candidate raises four of the board's limits
-  (`mentl verify`): 2,096 places that can trap (limit 2,095), 363
-  iteration costumes (362), 1,320 roster arms (1,304) and 252 decoration
-  comments (250). Its roster arms repeat the node kinds that `stops_of`
-  (src/graph.mn) already sorts into fourteen kinds of stop, the one step
-  of where a value's memory comes from. `stops_of` gives every node a
-  stop, and a node it cannot place is `StopBeyond`, memory out of sight.
-- A second candidate (2026-12-13) read `stops_of`, gave each stop a
-  rule, and placed every value of the compiler's source with two gates
-  of its own at 0. It was set aside on 2026-12-16 (§4㉞): a pass after
-  the judgment with a union-find, an instantiation and a list of
-  carriers of its own, built to avoid changing the type. §7 keeps what
-  it measured.
-
-The seven programs, each with what the first candidate printed. Each
-passes `mentl check` on pin 690. Line 1 is the program's first line.
+Seven programs, each a failing test of K7. Each passes `mentl check` on pin
+690, and a candidate of 2026-12-12 placed each wrongly while its census
+said nothing, since a census shows only whether a value is placed. Line 1 is
+the program's first line.
 - S1, a handler's arm and its configuration: `effect Pick { pick(x: [Int])
   -> [Int] }`, `handler keeper(prev) { pick(x) => prev, }`, `fn f(p) = {
   let _ = pick([1]) [2] } ~> keeper(p)` (lines 9 to 12) and `fn main() =
@@ -3973,113 +3148,9 @@ passes `mentl check` on pin 690. Line 1 is the program's first line.
   shares a class with `p`, so the store into `xs` reads as a store into
   memory a caller may own. In the carrier program `make_list(1)` is its
   own contents: the substrate rules join a list's elements with the list.
-
-F11. A list's facts are stated once, where they are formed, so the
-   judgment decides them and no caller is charged for a check it cannot
-   fail. Found on 2026-12-17 while K7b was measured.
-   - Why. SYNTAX («Partiality») says a primitive's precondition is a claim.
-     `list_index`, `byte_at`, `slice` and `str_slice` raise theirs at an
-     explicit call, and a proven call uses the form beneath the check.
-     `make_list`'s count and `list_set`'s index are still checked inside
-     their bodies, and `store_strided` checks a byte's range on every
-     store into any list, so no caller can prove them and every caller is
-     charged. `++` and `push` formed counts with no check at all until
-     F11b (pin 693) checked every count in one place.
-   - Measured on 2026-12-17 on pin 691 over the committed source, with
-     the checks removed in a scratch copy, so each number bounds what
-     deciding the checks can gain: 2,095 places can trap with no claim
-     checked there; 2,042 without `make_list`'s check; 1,875 without
-     those of `make_list`, `list_set`, `list_index` and `slice`; 509
-     without `store_strided`'s byte check as well, and then `mentl why
-     lib/prelude.mn map Trap` answers that `map` never uses `Trap`. With
-     `++` and `push` checking their sums as a `Trap` instead, 4,941. The
-     link holds 102 explicit calls of `make_list` and 123 of `list_set`.
-   - F11c landed on 2026-12-22 (pin 699 · 25b1787540f3). A list stage adds to
-     one list with `++`, which checks nothing, and a join of two lists of
-     different widths is a list of words. Its old text, which made
-     `make_list`'s count and `list_set`'s index claims at an explicit call,
-     is T1c's. A `map` over 200,000 elements allocates 36 bytes an element
-     where it allocated 14, until M8 writes the list in place (§4㉟, `[...out,
-     x]`).
-   - F11d. A byte is an `Int` between 0 and 255 (§4㊱): its range is
-     proven where a value is stored as a byte, `Byte` meets `Int` as a
-     range meets its base, and a store into a list checks nothing a type
-     already says (`Hβ.infer.byte-narrowing-ground-discharge`). Measured
-     on 2026-12-18 on pin 696, with programs and with a probe compiler
-     that reported each place `same_ground` (src/infer.mn) lets a byte and
-     an `Int` meet:
-     - Only the check inside `store_strided` (lib/lists.mn) stops a value
-       outside 0 to 255 from entering a byte list: `list_set("ab", 0,
-       300)`, `push("ab", 300)` and a String handed to a parameter typed
-       `[Int]` that stores 300 each stop the run there. `same_ground` lets
-       the two meet either way and binds nothing, so the type that reaches
-       a variable first stays: `s[0] + 200` is typed `Byte` though its
-       value is 297, and `"ab" ++ [300]` is a list of `Byte`. A list's
-       width is read from its header while the program runs
-       (`decode_stride`), and a join takes its left operand's
-       (`list_concat`).
-     - On the compiler's own source the two meet at 30 places, each a
-       whole String meeting a list, a function or a handler typed over
-       `Int`, and none an `Int` stored into a byte slot. In 27 a String
-       goes where `[Int]` is read: 9 parameters inference typed `[Int]`
-       (`str_escape`'s among them), 13 prelude stages whose element a
-       function argument bound to `Int`, and 5 handlers typed `Iterate(Int,
-       …)` over a String. In 3 a list of `Int` goes where a String is
-       wanted: `map(ascii_lower_byte, s)` in `ascii_lowered`, and the text
-       `assemble` and `asm_write` read from a file, inferred `[Int]`. The
-       course has none. The grid controller has one each way, an `if`
-       typed `Byte` whose other branch is -1 (examples/grid/station.mn:327).
-     - The name `Byte` resolves to no declaration, so `fn f(b: Byte) -> Int
-       = b + 1` is refused with "`+` on Byte". A store into a list of a
-       range type raises no claim: with `type Small = Int where 0 <= self
-       && self <= 255` and `xs: [Small]`, `list_set(xs, 0, 300)` is
-       accepted, and a later `pick(xs[0]) - 200` over `fn pick(s: Small)`
-       leaves its claim pending and exits 100, so `pick` was handed 300
-       (T1).
-     - What it needs. The check leaves only when every store's list width
-       is known before the program runs and every stored value is proven
-       to fit it, so that a list of `Int` is never a list of bytes
-       underneath. Unification has no direction (the probe's order flips
-       where a type variable stands between the two), so where a byte and
-       an `Int` meet, a byte read as an `Int` and an `Int` stored as a byte
-       cannot be told apart. ㊱'s form is one type whose range is a fact of
-       each value, with a list's width a projection of the range of what is
-       stored into it (MENTL_MEMORY.md's M9), so `TByte` and its 357
-       references leave. That projection reads every store into an
-       allocation by its place, which is K7c, so F11d follows K7c, and K7b
-       is paid as the last item here says.
-   - F11e. A handler's state is read in its own arms with the invariant
-     every write to it keeps (`Hβ.verify.state-reads-its-invariant`).
-     Measured on 2026-12-17: a collector's index into its own buffer needs
-     four facts beside the invariant (its count is at most its buffer's
-     length, `list_extend_to` answers a list of the length asked,
-     `list_set` answers the list it was handed, and a list's length is
-     bounded), and the graph's mint `0 <= next` needs an upper bound as
-     well, since `next + 1` can wrap. A collector that held one list,
-     written in place where it is owned once (MENTL_MEMORY.md's M8),
-     would have no index and no relation to prove.
-   - Measured before F11c to F11e are written exact: how many of the 225
-     explicit calls each claim proves, and how an open one moves from the
-     count of silent traps to the count of open call claims.
-   - K7b's landing reads F11. Measured on 2026-12-18 on a K7b candidate
-     built on pin 691's source: K7b adds 24 places that can trap with no
-     claim and removes 4. Of the 24, 21 reach `make_list`'s count check
-     first, 1 `store_strided`'s byte check (through `unique`), and 2 a trap
-     in the wheel through a closure. With every `make_list` count and
-     `list_set` index proven, all 24 still trap, through `list_index` in
-     `list_copy_into`, `slice`, `list_set`'s tag stop and `store_strided`'s
-     byte check. 20 leave only when that byte check leaves, and 2 also need
-     `zip_with_fill`'s index bounded. So no part of F11 before F11d takes
-     K7b's places away one by one, and K7b is paid in the board's total.
-     F11c (pin 699) took the check of `make_list` out of the stages, so
-     the 24 are measured again before K7b lands. What a claim at each
-     explicit call of `make_list` would prove was measured on pin 696: 81 of
-     102 calls. Of the other 21, 3 are parameters with no precondition, 8
-     are counts formed by arithmetic that can wrap, which need the verifier
-     to read a list's length as at most what one list can hold
-     (`count_most`), 5 are increments of a local, 3 are answers of
-     `sp_cap_for`, and 3 are not yet read. The same claim on `list_set` left
-     120 of its 123 calls open on pin 691 (T1c).
+K1c, K2b, F3d and the first half of M2 were directions of their own until
+K7 took them in. F3d's programs are §7's six second names, and its first is
+K7's test with its twin.
 
 K7. A value's place is a part of its type, and the walks that guess it
    leave. Three landings: K7a landed on 2026-12-17 (pin 691), and K7b
@@ -4335,1077 +3406,488 @@ K7. A value's place is a part of its type, and the walks that guess it
    MENTL_MEMORY.md's: the self-compile's journal count falls and the line
    peak does not rise. Tests: F3d's program and its twin.
 
-**The order from 2026-12-16** (Morgan). K7 is built first, in the form
-§4㉞ gives it, and since 2026-12-17 F11 stands between K7a and K7b,
-whose landing reads it. Since 2026-12-21 L5 and H4 (above) stand before
-K7b. Nine entries below name a program that gets past a check:
-F9j, F9i, F9k, F9l, K1b, K1d, K1e, K1f and K4a. Each is kept for its
-measured programs, as a failing test of the mechanism its first line now
-names, and none is built as a box. F9d stays a box, since it is §4㉜'s law
-for a type that holds a function, built whole, and so does T2, which the
-compiler's own collectors of free variables hit (§7).
+F11. A list's facts are stated once, where they are formed, so the
+   judgment decides them and no caller is charged for a check it cannot
+   fail. Found on 2026-12-17 while K7b was measured.
+   - Why. SYNTAX («Partiality») says a primitive's precondition is a claim.
+     `list_index`, `byte_at`, `slice` and `str_slice` raise theirs at an
+     explicit call, and a proven call uses the form beneath the check.
+     `make_list`'s count and `list_set`'s index are still checked inside
+     their bodies, and `store_strided` checks a byte's range on every
+     store into any list, so no caller can prove them and every caller is
+     charged. `++` and `push` formed counts with no check at all until
+     F11b (pin 693) checked every count in one place.
+   - Measured on 2026-12-17 on pin 691 over the committed source, with
+     the checks removed in a scratch copy, so each number bounds what
+     deciding the checks can gain: 2,095 places can trap with no claim
+     checked there; 2,042 without `make_list`'s check; 1,875 without
+     those of `make_list`, `list_set`, `list_index` and `slice`; 509
+     without `store_strided`'s byte check as well, and then `mentl why
+     lib/prelude.mn map Trap` answers that `map` never uses `Trap`. With
+     `++` and `push` checking their sums as a `Trap` instead, 4,941. The
+     link holds 102 explicit calls of `make_list` and 123 of `list_set`.
+   - F11c landed on 2026-12-22 (pin 699 · 25b1787540f3). A list stage adds to
+     one list with `++`, which checks nothing, and a join of two lists of
+     different widths is a list of words. Its old text, which made
+     `make_list`'s count and `list_set`'s index claims at an explicit call,
+     is T1c's. A `map` over 200,000 elements allocates 36 bytes an element
+     where it allocated 14, until M8 writes the list in place (§4㉟, `[...out,
+     x]`).
+   - F11d. A byte is an `Int` between 0 and 255 (§4㊱): its range is
+     proven where a value is stored as a byte, `Byte` meets `Int` as a
+     range meets its base, and a store into a list checks nothing a type
+     already says (`Hβ.infer.byte-narrowing-ground-discharge`). Measured
+     on 2026-12-18 on pin 696, with programs and with a probe compiler
+     that reported each place `same_ground` (src/infer.mn) lets a byte and
+     an `Int` meet:
+     - Only the check inside `store_strided` (lib/lists.mn) stops a value
+       outside 0 to 255 from entering a byte list: `list_set("ab", 0,
+       300)`, `push("ab", 300)` and a String handed to a parameter typed
+       `[Int]` that stores 300 each stop the run there. `same_ground` lets
+       the two meet either way and binds nothing, so the type that reaches
+       a variable first stays: `s[0] + 200` is typed `Byte` though its
+       value is 297, and `"ab" ++ [300]` is a list of `Byte`. A list's
+       width is read from its header while the program runs
+       (`decode_stride`), and a join takes its left operand's
+       (`list_concat`).
+     - On the compiler's own source the two meet at 30 places, each a
+       whole String meeting a list, a function or a handler typed over
+       `Int`, and none an `Int` stored into a byte slot. In 27 a String
+       goes where `[Int]` is read: 9 parameters inference typed `[Int]`
+       (`str_escape`'s among them), 13 prelude stages whose element a
+       function argument bound to `Int`, and 5 handlers typed `Iterate(Int,
+       …)` over a String. In 3 a list of `Int` goes where a String is
+       wanted: `map(ascii_lower_byte, s)` in `ascii_lowered`, and the text
+       `assemble` and `asm_write` read from a file, inferred `[Int]`. The
+       course has none. The grid controller has one each way, an `if`
+       typed `Byte` whose other branch is -1 (examples/grid/station.mn:327).
+     - The name `Byte` resolves to no declaration, so `fn f(b: Byte) -> Int
+       = b + 1` is refused with "`+` on Byte". A store into a list of a
+       range type raises no claim: with `type Small = Int where 0 <= self
+       && self <= 255` and `xs: [Small]`, `list_set(xs, 0, 300)` is
+       accepted, and a later `pick(xs[0]) - 200` over `fn pick(s: Small)`
+       leaves its claim pending and exits 100, so `pick` was handed 300
+       (T1).
+     - What it needs. The check leaves only when every store's list width
+       is known before the program runs and every stored value is proven
+       to fit it, so that a list of `Int` is never a list of bytes
+       underneath. Unification has no direction (the probe's order flips
+       where a type variable stands between the two), so where a byte and
+       an `Int` meet, a byte read as an `Int` and an `Int` stored as a byte
+       cannot be told apart. ㊱'s form is one type whose range is a fact of
+       each value, with a list's width a projection of the range of what is
+       stored into it (MENTL_MEMORY.md's M9), so `TByte` and its 357
+       references leave. That projection reads every store into an
+       allocation by its place, which is K7c, so F11d follows K7c, and K7b
+       is paid as the last item here says.
+   - F11e. A handler's state is read in its own arms with the invariant
+     every write to it keeps (`Hβ.verify.state-reads-its-invariant`).
+     Measured on 2026-12-17: a collector's index into its own buffer needs
+     four facts beside the invariant (its count is at most its buffer's
+     length, `list_extend_to` answers a list of the length asked,
+     `list_set` answers the list it was handed, and a list's length is
+     bounded), and the graph's mint `0 <= next` needs an upper bound as
+     well, since `next + 1` can wrap. A collector that held one list,
+     written in place where it is owned once (MENTL_MEMORY.md's M8),
+     would have no index and no relation to prove.
+   - Measured before F11c to F11e are written exact: how many of the 225
+     explicit calls each claim proves, and how an open one moves from the
+     count of silent traps to the count of open call claims.
+   - K7b's landing reads F11. Measured on 2026-12-18 on a K7b candidate
+     built on pin 691's source: K7b adds 24 places that can trap with no
+     claim and removes 4. Of the 24, 21 reach `make_list`'s count check
+     first, 1 `store_strided`'s byte check (through `unique`), and 2 a trap
+     in the wheel through a closure. With every `make_list` count and
+     `list_set` index proven, all 24 still trap, through `list_index` in
+     `list_copy_into`, `slice`, `list_set`'s tag stop and `store_strided`'s
+     byte check. 20 leave only when that byte check leaves, and 2 also need
+     `zip_with_fill`'s index bounded. So no part of F11 before F11d takes
+     K7b's places away one by one, and K7b is paid in the board's total.
+     F11c (pin 699) took the check of `make_list` out of the stages, so
+     the 24 are measured again before K7b lands. What a claim at each
+     explicit call of `make_list` would prove was measured on pin 696: 81 of
+     102 calls. Of the other 21, 3 are parameters with no precondition, 8
+     are counts formed by arithmetic that can wrap, which need the verifier
+     to read a list's length as at most what one list can hold
+     (`count_most`), 5 are increments of a local, 3 are answers of
+     `sp_cap_for`, and 3 are not yet read. The same claim on `list_set` left
+     120 of its 123 calls open on pin 691 (T1c).
 
-1. F9j, a test of K4 and no box. Two performs that hand one install
-   different functions keep both functions' rows. Measured on pin 690
-   with `effect Run {
-   run_it(() -> Int) -> Int }` and `handler runner { run_it(thunk) =>
-   resume(thunk()) }`: `fn main() = (run_it(() => 2) + run_it(() =>
-   op())) ~> runner` builds with `main() -> Int with Alloc`, and the run
-   stops with "a perform found no handler", naming E. With the two
-   performs in the other order the program is refused with
-   E_EffectUnhandled. A row keeps one entry for each effect whose
-   instances it cannot prove distinct (`row_entry_collides`,
-   src/effects.mn) and keeps the first of two that collide, so the second
-   `Run` leaves the row, with its function's row, before any install
-   reads it. Since F9h a row position of an instance is the row of a
-   function an operation was handed, and each install joins every
-   fragment's row into its handler's (`join_instance_position`,
-   src/infer.mn); it can join only the fragments the row kept. The
-   design: where two instances of one effect collide in a frame, a row
-   position holds a row cell bound to the union of the two, written where
-   a frame adds a row (`inf_add_row_unified`), in every frame, since two
-   functions meet the same way in any frame; a type position collides as
-   it does now. The set algebra (`name_set_union`) stays free of graph
-   writes. First measurements: how many collisions over the wheel and the
-   batteries meet two different rows at one position, and whether a
-   recursive group's fixpoint settles over such a cell, since its rounds
-   instantiate the group's schemes again. Fixtures in tests/crown: the
-   program above and its reversed order, both refused, and the twin with
-   the handler of E outside `runner`, accepted
-   (tests/crown/sound-op-arg-two-functions.mn, which runs to 9).
-2. F9i, a test of K4 and no box. A negation reads an effect instance's arguments (§4㉚). Measured
-   on pin 690: `fn quiet() with !E = run_it(() => op())` builds, and with
-   the handler of E outside `runner` (`fn main() = quiet() ~> runner ~>
-   seven`) the run answers 7. `quiet`'s clause says E never happens while
-   `quiet` runs, and E happens in `runner`'s arm, which answers `quiet`'s
-   perform inside its extent. `quiet` carries `Run(E)`, and a gate judges
-   a row's present names and pushes onto its open tail (`gate_judge`,
-   `gate_push`, src/effects.mn) without reading an instance's arguments.
-   The design: a negation's gate also judges the row each row position of
-   an instance holds, and pushes onto those rows' free terminals as onto
-   the row's own. It leaves alone an instance whose function argument is
-   never applied, as a cast's is (the compiler's own root carries
-   `Cast(() -> a with e)`): §4㉚ says the install index may relax the rule
-   where it proves the argument is applied outside the claiming function,
-   so the first measurement is which effects in the wheel, the library and
-   the batteries take a function in a row position, and which of their
-   handlers apply it. The same reading decides an operation no handler
-   answers: `fn main() = join_task(spawn_task(() => op()))` builds with
-   `main() -> a with Alloc + WasiThreads(Int, E)` on pin 690, and its
-   thread stops for E, since the host runs what the instance carries. So
-   the root refuses an effect an unanswered instance's row position holds
-   as it refuses the row's own. Fixtures: the program above, refused,
-   naming `quiet`'s clause, and its twin without the clause, accepted and
-   running to 7; the raw spawn, refused with E_EffectUnhandled. The same
-   program written with `echo` becomes a fixture once F9k lands.
-3. F9k, a test of K4 and no box. An arm that answers a handed function back carries its row to
-   where the body applies it. Measured on pin 690: with `effect Echo {
-   echo(() -> Int) -> () -> Int }` and `handler echoer { echo(f) =>
-   resume(f) }`, `fn main() = echo(() => op())() ~> echoer` builds, and
-   the run stops for E. The operation's scheme gives its argument and its
-   answer two row variables, `echo : (() -> Int with e) -> (() -> Int)
-   with Echo(e, e1)`, and `mentl query FILE "type of echoer"` answers
-   `Handler(Echo(e, e1), a, () -> ())`, so the arm's `resume(f)` never
-   joined the two in the scheme each install copies. First measurement:
-   the caret at `resume(f)` and at `f`, and where a resume meets the
-   operation's declared answer (`ResumeExpr`, src/infer.mn, the
-   continuation's input). Fixtures: the program above, refused, and its
-   twin with a handler of E outside `echoer`, accepted.
-4. F9l, a test of K4 and no box. A function an arm writes to its handler's state carries its row
-   to the arm that applies it. Measured on pin 690 with `handler runner
-   with kept = () => 1 { run_it(thunk) => resume(kept()) with kept =
-   thunk }`: `fn main() = (run_it(() => op()) + run_it(() => 2)) ~>
-   runner` builds, and the second perform's arm calls the first one's
-   thunk, so the run stops for E. The caret at `kept()` says `kept : () ->
-   Int`, "Effects: Pure when called": the state's type takes its row from
-   its initial function, and each update unifies the written value with a
-   fresh copy of the state field's scheme (`instantiate`, in the state
-   updates of `ResumeExpr`), so the state's own row never learns what is
-   written. By §4㉜ a state field is one cell per install: inside the
-   handler's judgment its type is one type for every arm, and the
-   handler's scheme quantifies it with the instance, so each install's
-   copy holds what that install's performs store. First measurement: the
-   state fields in the wheel, the library and the batteries whose type
-   holds a function. Fixtures: the program above, refused, and its twin
-   storing a pure function, accepted.
-5. F9d. A function polymorphic in its row that stores a closure over
-   its parameter adds the row each caller hands it to the field's row.
-   Two of the four programs in §7 that store a function through such a
-   function, each judged the same way on pins 682 and 683: with `fn
-   wrap(g) = Holds(() => g())`, a function `make` that calls `wrap(() =>
-   op())` is judged before `fn use_it(h) with !E = match h { Holds(f) =>
-   f() }`, and `use_it(make())` performs `op` (exit 7); and with no
-   clause and no handler, `use_it(wrap(() => op()))` builds and stops
-   when run with "a perform found no handler", naming `E`. Since F9b
-   (pin 683) the construction in `wrap` is a contribution whose row is
-   the variable of `wrap`'s parameter row. A gate installed on the field
-   reaches that variable and every copy instantiation makes after it,
-   but a copy made before the gate is installed is reached by nothing,
-   and the close (`field_rows_close`, src/infer.mn) keeps the variable
-   in the field's row as an open edge that no copy joins. A handler
-   installed inside such a function stores the same kind of variable.
-   With `type Step = Done(Int) | Paused((Int) -> Step)`, `handler pause
-   { ask() => Paused({ x => resume(x) }) }` and `fn under_pause(f) = f()
-   ~> pause`, where `body` performs `ask` and then `get`, `match
-   under_pause(body) ~> const_get(10) { Paused(k) => k(1) |> val,
-   Done(n) => n }` builds on both pins, and the run stops with "a perform
-   found no handler", naming `Get`: `k(1)` resumes `body` after
-   `const_get`'s extent has ended. The install's world is the row
-   variable of `under_pause`'s parameter, the stored continuation puts
-   that variable into `Paused`'s field, and `main`'s copy of it joins
-   nothing. Written as `fn under_pause() = body() ~> pause`, the same
-   program is refused with E_EffectUnhandled, and resumed under
-   `const_get(5)` it runs to 6. The box (§4㉜, replacing a demand that
-   fed the close, `DemandFeeds`, which is not built): the row a declared
-   type's function field leaves unfixed, written as nothing or as a row
-   variable, is a parameter of the type, instantiated where the type is
-   used, as a type parameter is today; an alias's unfixed row the same.
-   F9b's contributions and close (`field_contribution`,
-   `field_rows_close`) and the declaration's row cell leave. It closes
-   F9e's and F9g's routes, since no shared cell is bound first, and F9f's,
-   since the alias's row is instantiated, so their programs are this
-   box's fixtures and their boxes leave with it. The third program also
-   needs the handler's world carried in its scheme, as F9h carries its
-   residual (pin 690); the world still stands beside the scheme, in
-   `HandlerKind`. A head shows the row:
-   `use_it(ref h: Holds(() -> Int with e)) -> Int with e`. First
-   measurement: the declared types with a function field in src/, lib/
-   and examples/, which no question lists (a census shape built in this
-   landing), and the heads and fixture contracts that change. What a person sees: the three programs are
-   refused, the first naming `use_it`'s clause, the second saying that
-   nothing handles `E` and the third that nothing handles `Get`. New
-   fixtures: the three as leaks in tests/crown with sound twins. Not yet
-   known: whether the `row_gate` install can read a cell's demands at
-   every row write without moving the line peak, since today it reads
-   only gates and instance notes; whether a demand reaches a copy minted
-   while `wrap` was still open; whether `row_keep_completion` keeps a
-   free part that carries the demand; whether a demand on an install's
-   world reaches the copy each call of `under_pause` makes, since the
-   install's frame mints the world, and not an instantiation.
-   Added by the direction of 2026-12-11. Where the close cannot join an
-   edge it refuses at the store, naming the field, the storing function
-   and the store site, and never keeps the variable. The box's fourth
-   unknown, a demand on an install's world, is in scope: three of the
-   four sound fixtures whose root ends in a variable store a
-   continuation from an install in `main` itself (P12). A leak of this
-   edge with a closed root joins the failing tests: with `fn run(g: () ->
-   Int with Pure) = g()` and `fn use_it(h) = match h { Holds(f) => run(f)
-   }` over `make()`, `main() -> Int with Alloc` builds and the run stops
-   for E (pin 687, wasmtime). The landing ends with the root rule as a
-   refusal (§4㉛): a program whose root ends in an unknown variable does
-   not build, and the finish line is that the refusal fires on no sound
-   program, with P12's count of roots whose row ends in a variable, 4
-   fixtures the judgment accepts, 2 in tests/crown and 2 in tests/micros
-   (`mentl query tests/crown census root-open`), falling to 0. First measurement: a census shape counting the
-   field cells whose close keeps an edge no copy joins, over the
-   batteries, the real programs and the wheel; `mentl where FILE Holds`
-   prints the declared variable whatever is stored, so no verb shows the
-   close today. Measured on pin 689 with the first program's shape:
-   written with a type parameter, `type Holds = Holds(a)`, it is refused
-   today, with `use_it(ref h: Holds(() -> a with e)) -> a with e` and "use_it
-   is declared `with !E`, and a function use_it calls comes from here and
-   uses E"; written `Holds(() -> Int with e)`, it builds and runs to 7,
-   since a row variable written in a field is read as the declaration's
-   one row, though SYNTAX says a type's parameters are the lowercase names
-   in its field positions. Whether the row a function field leaves unfixed
-   should be a parameter of its type, which would make this box, F9e, F9f
-   and F9g one rule and retire F9b's close, is a question of meaning for
-   Morgan; it went to the direction's second session on 2026-12-12.
-6. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
-   the box leaves with F9d.) F9f. A reader of a field typed through an alias of a function type
-   takes the field's row. Measured on 2026-12-07 on pin 682 and on F9b's
-   candidate, with `type Thunk = () -> Int`, `type Holds =
-   Holds(Thunk)` and `fn call(h) = match h { Holds(f) => f() }`: `mentl
-   where` prints `call(ref h: Holds) -> Int`, with no row, and `main` as
-   `main() -> Int with Alloc`, so `fn main() = call(Holds(() => op()))`
-   builds with no handler of `E`, and the run stops with "a perform found
-   no handler", naming `E`. With the field written `Holds(() -> Int)`,
-   the same program is refused with E_EffectUnhandled, naming the
-   function value `f`. The constructions do meet through the alias:
-   storing `() => 2` and then `() => op() + 1` under a handler of `E` is
-   refused on pin 682 and accepted on F9b's candidate, which runs it to
-   43. So the reader's call of `f` reads a row that is not the field's
-   cell. No program in src/, lib/ or examples/ declares an alias whose
-   body holds a function type, by a search logged as a verb gap on
-   2026-12-07: no census shape lists such aliases, and F9f adds that
-   shape. Not yet known: whether the call reads the alias's own row
-   (`TAlias` around the function type) or a copy that `instantiate` made;
-   where the match's pattern gives `f` its type.
-   Moved ahead of F9e and F9g on 2026-12-11: it lets a wrong program run,
-   where those two refuse right ones.
-7. T2. A negation holds through a recursive group. Where a use first
-   meets a group member's pre-registered row with a closed one, the bind
-   becomes a cap the member's exit judges (§11.1(a)); the site is
-   `unify_row`'s test `row_kept_by_exit`. Not yet known: the form of the
-   cap. The attempt of 2026-10-30 refused the compiler's own label walk,
-   and its box starts by reading why.
-   Moved up on 2026-12-11, since its verdict depends on source order.
-   Measured that day on pin 687 under wasmtime: of the four orderings of
-   its program (`r` or `asking` declared first; `asking` or `pure_one`
-   in the first branch of `let pick = if … { … } else { … }`), three
-   accept `quiet` under `with !Ask` and run to 9, and only `asking`
-   declared first and named in the first branch is refused, naming the
-   function value `pick`. Four fixtures, one per ordering, with one
-   contract: permutation is the test. F9c, the same join of function
-   values at a branch erring the other way, is designed in the same
-   reading, though it may land apart; it is measured under permutation
-   first. Not yet known: what the cap of 2026-10-30 refused in the flow
-   walk, written as a program.
-8. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
-   the box leaves with F9d.) F9e. A nominal record's function field adds each stored function's
-   row to the field's row, as a constructor's field does since F9b.
-   Measured on 2026-12-07 on pin 682 and again on F9b's candidate, with
-   `type Ops = Ops({f: (Int) -> Int})`: building `Ops{f: (n) => n + 1}`
-   and then `Ops{f: (n) => op() + n}` is refused with "the declaration
-   says `with E`, and the code here uses Pure, which that clause does
-   not allow: operator record field constrains inferred from declared
-   with inferred from provided", since `check_nominal_record_loop`
-   (src/infer.mn) unifies each provided field with the declared one; and
-   `fn wrap(g) = Ops{f: (n) => g(n)}` with `use_it(wrap((n) => op() +
-   n))` and no handler builds and stops when run with "a perform found
-   no handler", naming `E` (the fourth of the four programs in §7). The
-   box: a function-typed declared field takes a contribution
-   (`field_contribution`) in place of the unify of its row, in
-   `check_nominal_record_loop` and in the call of a record's constructor
-   with a record literal (`Ops({f: …})`, which `record_ctor_arrow_view`
-   turns into a call), and the close reads each record's declared fields
-   from its face (`RecordSchemeKind`), where today it reads only each
-   type's variants (`TypeVariants`). What a person sees: the pure-first
-   record program runs to 43, and with F9d the store through `wrap` is
-   refused. Not yet known: where a record literal's fields meet the
-   declared ones in the `Ops({…})` form.
-   Lands with F9g as one landing. Measure with them an arm that answers
-   a function it makes: with `handler giver { give() => resume(() =>
-   op()) }`, `fn main() = give()() ~> giver ~> seven` is refused with
-   "the declaration says `with E`, and the code here uses Pure … inferred
-   from resume carries the continuation input" (pin 687), a correct
-   program whose value is 7. Fix it where its mechanism is, here or in
-   F9k.
-9. (Since §4㉜ this route is F9d's: its programs are F9d's fixtures and
-   the box leaves with F9d.) F9g. A constructor used as a value adds the row of each function it
-   stores to the field's row, as a direct construction does since F9b.
-   Measured on 2026-12-07 on pin 682 and on F9b's candidate, each program
-   with a `main` under a handler of `E`. With `type Holds = Holds(() ->
-   Int)`, `[() => 1] |> map(Holds)` before a direct construction
-   `Holds(() => op())` is refused at the direct construction with "the
-   declaration says `with Pure`, and the code here uses E". So is `let m
-   = Cmd("pure", ??)` with `m(() => 1)` before `Cmd("ask", () => op())`,
-   for `type Cmd = Cmd(String, () -> Int)`. No declaration says `with
-   Pure`: the Pure is the row of the function stored first, which the
-   first use binds into the field's cell. Written as a pipe stage, `g |>
-   Holds`, the store is a construction, and the candidate accepts the
-   program and runs it to 8, where pin 682 refused it. A reader declared
-   `with !E` of a function stored through either form is refused on both
-   compilers, so the two forms refuse correct programs and let no wrong
-   one through. The box, made exact before it is built: where a
-   constructor is a value, or a construction leaves a function-typed
-   position open with `??`, the value's type carries a cell of its own in
-   place of the field's cell, gated and noted under the field's cell as
-   `field_contribution` (src/infer.mn) does at a direct construction.
-   Not yet known: where a constructor named as a value is instantiated;
-   whether a partial's hole reaches `flows_learned`; what a constructor
-   stored in a list or in a field carries further.
-10. F3d. A list's record is trusted only where every store into it was
-   recorded. In `apply_put_to_dests` (src/infer.mn) a store whose target
-   is neither a named fresh list nor a parameter may have gone into any
-   list whose handle has left the judgment's sight, and those lists'
-   records are marked opaque through `mark_targets_opaque`. A call that
-   ends in "wrote memory nothing names" (`ages_mutate_older`) marks its
-   arguments opaque, as the three kept paths of `mutation_masked` already
-   do. A closure that writes a part of its capture marks the capture's
-   record in the frame that declared it (`closure_target_in_declarer`).
-   The six arena programs of §7 answer 7, and F3c's 13 fixtures are run
-   again. Not yet known: which lists "have left sight" can be named
-   without a new record; whether any of the 13 stops passing; the
-   candidate's unplaced count, which the verifier reads from the same
-   column. Since P9 that count is held against the pin on the same source,
-   so a landing that truthfully places less pays the difference on one
-   dated line of tools/verify-baseline.txt (`unplaced_over_boot_max`),
-   closed by the next commit.
-   Built beside the chain from 2026-12-11: it shares no reads with it,
-   and it is the one open fault here that came from a recent landing.
-   Its first program, written again that day: inside an arena, `let
-   fresh = make_list(1)`, `let get = () => fresh`, `list_set(get(), 0,
-   old)` and `list_set(fresh[0], 0, [7, 8, 9])` over an older `old`,
-   and `old[0][0]` read after the arena. `mentl check` passes and the
-   run exits 0 where 7 is right; without the arena, or with the store
-   written `list_set(fresh, 0, old)`, it runs to 7 (pin 687, wasmtime).
-   First measurement: which of F3c's 13 fixtures fail under it, and the
-   unplaced count before and after.
-   Since §4㉝ (2026-12-12) this repair is not built: it extends the
-   record K7 deletes. Its program and its twin are K7's tests.
-11. R2. A handler declared inside a function body, or written
-   anonymously at an install, is refused with one message that teaches
-   the module-level form (§4㉙). Measured on pin 687: `fn under(run) = {
-   handler asking { ask() => run(() => resume(1)) }`, then `ask() + 1 ~>
-   asking }`, prints six errors, the first "expected `=>`, found `(`" and
-   the last advising to "Declare a handler for Ask and install it with
-   `~>`", which is what the author wrote; `ask() + 1 ~> handler { ask()
-   => resume(1) }` stops the parser the same way. The lifted form,
-   `handler asking(run) { ask() => run(() => resume(1)) }` with `~>
-   asking(run)`, builds and runs to 4. The box: one refusal at the
-   parse, naming the rule, which proposes the lifted declaration with
-   the locals it captures as configuration parameters, chosen by the
-   free-variable walk, for `mentl accept` to write; the three fallbacks
-   `register_handler` (src/infer.mn) keeps for a handler never
-   pre-registered are deleted; SYNTAX gains the sentence. A handler
-   named as a value (`let h = asking(twice)`, then `~> h`, today
-   "nothing handles Ask(e, e)") is refused with a message that says
-   handler values are not built yet. It leaves alone nested functions,
-   handler chains and configuration. Proved by a teach fixture and a
-   proposal fixture, then `mentl test tests/teach tests/proposals`.
-   Built beside the chain: it shares no reads with it.
-12. P13. A false proof is a red fixture the day it is found. A fixture
-   whose first line states the right verdict and which the pin fails is
-   kept in the tree from the day it is found, the battery reports its
-   verdict without stopping a landing, the board counts the red ones,
-   and the count only falls. The programs of 2026-12-05 and 2026-12-07
-   were kept only in build containers, and the direction's were kept in
-   its own sandbox; this keeps them where every landing judges them.
-   Built beside the chain. Not yet known: how a battery's contract names
-   a red fixture, by a first-line form or by its directory.
-13. P10. A battery judges its library once. Every landing runs the
-   batteries, which is why this box stands here: R1a's landing pass of
-   2026-12-05, on Morgan's machine, spent 396 seconds on tests/micros,
-   231 on tests/frontier, 148 on tests/crown, 55 on tests/frontier/arena,
-   51 on tests/proposals, 45 on tests/teach, 41 on tests/syntax and 202
-   on the format check. P11 (pin 684) took the format check of src, lib
-   and examples from 92.92 to 4.90 seconds in the build container, with
-   no saved stamp. Measured again on 2026-12-07 on pin 683, in the
-   build container, by three agents; the one that timed had the machine
-   to itself:
-   - Every fixture does the library's work again. `mentl check` of `fn
-     main() = 7` takes 0.23 to 0.26 seconds, as long as a cold `mentl
-     compile`, where `mentl help` takes 0.06 to 0.07. The program links
-     six modules and 2,610 lines (`mentl query FILE cost`). Guest
-     profiles taken every millisecond put about 93% of the work above the
-     engine's start in the library: finding its modules (3%), parsing
-     them (7%), judging its functions (40%), each function group in a
-     fork of its own whose set-up, merge and close take another 18%, the
-     verifier asking its open obligations again (9%), and the rest of the
-     judgment's own work (12%). A check then plans the program as a
-     compile does, on purpose (`pipeline_check`, src/pipeline.mn; 6%),
-     and never reads the warm image a compile keeps
-     (`driver_compile_entry`, src/driver.mn, is its only reader).
-     `mentl test` takes 0.18 seconds per one-line fixture above the
-     engine's start, the same work: each fixture's arena frees the
-     judged library, 3.97 MB, which the next fixture builds again, and
-     each prints the library's 74 open obligations again. `mentl test
-     tests/syntax` takes 3.84 seconds for its 21 fixtures. `cost` has no
-     form that counts one module, so the library's share of the nodes
-     was measured by difference, a verb gap this box closes.
-   - The image route. The warm image is the whole memory below the heap
-     line and every mutable global, taken once the link is judged and
-     before lowering (`driver_warm_persist`; 6.8 MB for `fn main() =
-     7`). Restoring it costs about 2.5 ms of guest time, where judging
-     the library costs about 180 ms, and the restored graph is the
-     outermost one, so its edit route (`edit_judged`, src/driver.mn)
-     mints a module the image never held and judges only what changed: a
-     new sibling module was judged as 3 declarations in 2 modules, and
-     two tests/syntax fixtures, each in a process of its own, took 124
-     to 183 ms against 241 to 325 ms cold. Serving a battery this way
-     needs an entry that survives the restore, which zeroes the caller's
-     heap (`$image_restore`); an image keyed by the build and the
-     handler world alone; a battery compile that installs no fresh
-     `compile_context`; the restore in place of each member's arena; a
-     way to keep the handler state the restore would bring back from
-     another run, for the witness, propose, teach and transcript steps;
-     the diagnostics scope set again; no write-back; and a read of the
-     6.8 MB file for every member.
-   - The fork route. `fork_seed` (src/infer.mn) copies nothing: a probe
-     compiler made 10,000 empty forks over the judged library, about 36
-     microseconds each, and kept 256 bytes of heap across all of them.
-     Since P10a (pin 687) a fork may mint a module node: the modules by
-     path are a list each instance continues from its seed, and the tail
-     facts by function name, the other table written in place, are gone.
-     What a fork still lacks: the intern table, which a fork reads
-     through `intern_view` and cannot add to; the link walk
-     (`driver_judge_link`), which mints every module of the link again;
-     and `fork_seed` itself, which reads `infer_ctx` and `store_ages`,
-     installed only inside a judgment. The fork's other handlers already
-     serve a fixture: `diag_branch` keeps a fork's reports and answers
-     the bank's reads, and `no_state_walked` holds no state.
-   The design, which Morgan sees before it is built, is the fork route.
-   The battery judges the library once, in the outermost instance. Each
-   member then forks over that version, mints its own module and any
-   library module it imports that the library did not hold, judges only
-   those statements (`infer_program_once` over them, as `edit_round`
-   does at the root), lowers and plans inside the fork with
-   `emit_context` installed there, reads its verdict and its reports
-   from the fork, and drops it. Why this route: the fork is the kernel's
-   own way to try a program over a version and keep or drop it, and a
-   battery tries one program per fixture over one library as the
-   proposer tries one candidate per fork (§4⑧); a fork costs
-   microseconds where a restore reads and copies 6.8
-   MB; nothing leaves the process; and each fix makes the fork follow its
-   own rule, that every fact lives in the version and is read through
-   `below`, which the intern table breaks today. The image route keeps
-   serving `compile` from one process to the next. Two boxes, each
-   complete:
-   - P10b. A fork interns a new word over the table below, as the env's
-     view extends the env (src/env.mn). A probe compiler that parsed a
-     word the table lacked inside a fork ran 453.5 seconds and stopped at
-     "memory is exhausted" (4.38 GB), where `intern_view` means to refuse
-     with a message. With every word already interned the same parse
-     answered, though that run took 2.31 seconds and 203 MB against 0.63
-     seconds and 52 MB for a fork that only minted, which was not traced.
-     No verb a person runs reaches this today (measured 2026-12-11 on pin
-     687). `mentl rename FILE:1:4 zqxwvbrandnewname` renames a function
-     to a word no program used and answers "2 name(s) written in 1
-     file(s)", since the new name is interned where the person typed it;
-     the written-back question writes only `??`; and the proposal gate
-     compiles in a chain of its own (`gated_compile`, src/pipeline.mn).
-     So P10b changes nothing a person sees until P10c parses a fixture
-     inside a fork, and it is P10c's groundwork, with P10c's first
-     member whose text holds a word the library lacks as its failing
-     test. The design it needs: the view keeps the words it mints after
-     the table's count, as the env's view keeps its own entries;
-     `intern_table_view` answers the table together with those words, so
-     a fork inside a fork reads both; and a kept fork's words are
-     interned again below in the order minted (`branch_join`), so each
-     keeps its handle, since nothing below interns while the fork runs.
-     Not yet known: why the probe ran out of memory where `intern_view`
-     calls `fail`.
-   - P10c. The battery route above, with the link walk keeping each held
-     module node whose text is unchanged and minting only new paths, as
-     `edit_judged` does, and each member's fork seeded from the root
-     seeds (`ctx_root`, `ages_root`). What a person sees: each battery of
-     the landing pass takes a fraction of its time, and prints the
-     library's open obligations once. Measured by `mentl test
-     tests/syntax` against its 3.84 seconds today.
-   Not yet known: whether the settles at the end of `infer_program_once`
-   (`reask_settle`, `flow_settle`, `root_settle`) decide the library's
-   open obligations again for every fixture; what lowering and planning
-   cost a fixture, since each lowers what its `main` reaches; what
-   installing `emit_context`'s nine handlers costs; whether any battery
-   contract quotes a node number, since a fork numbers a fixture's nodes
-   after the library's; how a fixture that declares a library name, such
-   as `fn len`, is refused inside a fork, since on the warm route the
-   same refusal names the wrong module (§7); whether the index of
-   emitted functions, which a read grows in place (`graph_emitfn_at`,
-   src/graph.mn), ever covers an entry in the version a member forks
-   from, since a member's read would then write the table below it; how
-   the witness, propose,
-   teach and transcript steps run inside a fork; and the battery's
-   diagnostics scope, which every fork would set in the one instance
-   outside it.
-14. K1b, a test of K4 and K7 and no box. The label check places an arm's parameter at what each perform
-   hands it. Four programs that `mentl check` accepts with no message
-   about the label, each with §7's five shared lines, and each run hands
-   `exec` the untrusted string (exit 8, on pins 682 and 683, 2026-12-07).
-   In the first, `echo(xs) => resume(xs)` answers the list a perform
-   hands it, `main` takes `let a = echo(cmds)`, stores `list_set(a, 0,
-   read_cmd())` and calls `exec(cmds[0])`. The second passes the list
-   through a handler's state, `put(xs) => resume() with kept = xs` and
-   `got() => resume(kept)`, with `put(cmds)` and then `let a = got()`. In
-   the third and fourth an arm stores into the list it is handed,
-   `put_in(xs, v) => { let _ = list_set(xs, 0, v) resume() }`, with
-   `put_in(cmds, read_cmd())` and then `exec(cmds[0])`, the handler
-   installed around the call in one and around the whole body in the
-   other. Measured with probe lines in src/verify.mn on 2026-12-07: the
-   label check (`flow_settle`) reads `cmds[0]` through `part_flow` and
-   then `stores_flow`, which keeps a store only when `store_meets` finds
-   a node the store's roots share with the read's. The read's roots are
-   the list literal `["ls"]`. The store's target is an operation's
-   answer, which `root_of_stop`'s perform arm places at the install, or
-   an arm's parameter, which `stops_of_binder` (src/graph.mn) gives as a
-   configuration stop and `root_of_stop` places at the parameter itself.
-   Neither is the list the perform handed the arm, so the store is
-   dropped and the claim is decided as proven. The first form of this
-   box, built on 2026-12-06, changed only the perform and state arms. By
-   the probe's reading, which explains that attempt and did not rebuild
-   it, the store's roots then move from the install to the parameter,
-   which still meets nothing. So the box: an arm's parameter, read as memory, is what
-   every perform hands it at its position, as `handler_param_flow`
-   (src/verify.mn) already reads it as a value, and the perform and state
-   arms read what the serving arm resumes with and what the state was
-   given. Each program has a sound twin that must stay accepted:
-   `echo(_) => resume(["pwd"])`, and `put(_) => resume()` with the state
-   keeping `["pwd"]`, where the store stays local and each run answers 2.
-   Not yet known: whether `param_roots` can carry an arm's parameter
-   while the walk is not linked, as it is not during the settle
-   (`walk_linked`); what the count of values the verifier cannot place
-   and the unproven trap places do; how the box meets K4a's charge, which
-   reads the same writes of an arm for `!Mutate`.
-   Measured again before it is built, now that F9h has landed (pin 690),
-   as are K1d, K1e and K1f: some of the label leaks travel through the
-   carrier F9h closed.
-   Since §4㉝ (2026-12-12) this box is K7's: where an arm's parameter and
-   a perform's answer live is a place the install's relation gives. Its
-   four programs and their twins are K7's tests.
-15. K1d, a test of K7 and no box. The label check reads a handler state's initializer. Two
-   programs build with no message and run to 8 (pins 682 and 683,
-   2026-12-07): `handler held(src: String) with kept = src { ask() =>
-   resume(kept) }` with `exec(ask()) ~> held(read_cmd())`, and `handler
-   held with kept = read_cmd()` with `exec(ask()) ~> held`. The state's
-   binder is the node of its own initializer
-   (`bind_handler_state_name`, src/infer.mn), listed first among the
-   state's writes. `binder_flow` (src/verify.mn) marks the binder as met
-   before it reads the writes, so it finds the initializer already met
-   and reads nothing from it. Not yet known: whether the binder can be a
-   node of its own, apart from its initializer; whether reading `src`
-   then reaches `read_cmd()` at the install through `config_flow`, which
-   is expected and not measured.
-16. K1e, a test of K7 and no box. The label check follows a nested pattern to the value it takes
-   apart. Two programs build with no message and run to 8 (pins 682 and
-   683, 2026-12-07): `match (("ls", read_cmd()), "x") { ((_, c), _) =>
-   exec(c) }`, and `let ((a, b), d) = (("ls", read_cmd()), "x")` with
-   `exec(b)`. The binder's whole is the inner pattern `(_, c)`, and
-   `part_flow_at` (src/verify.mn) does not follow a pattern to its whole,
-   so `built_flow` finds no construction and the value walk's pattern arm
-   answers nothing. The memory walk and the value walk's `path_read` both
-   follow that edge (`PartFact`) to the inner tuple. Not yet known:
-   whether `part_flow_at` can read the whole through the edge the memory
-   walk follows; what else reads `part_flow_at`.
-17. K1f, a test of the label check's form (§4⑥) and no box. The label check reads what decides whether a store runs. One
-   program builds with no message (pins 682 and 683, 2026-12-07): `if
-   read_cmd() == "rm -rf /" { list_set(cmds, 0, "rm") } else { cmds }`
-   and then `exec(cmds[0])`, whose run answers 2, the length of the
-   constant the untrusted string chose. The store meets the read
-   (`store_meets`), but `write_atoms` (src/verify.mn) reads only what the
-   store writes, here constants. A `let`'s value takes an `if`'s
-   condition into its walk (`expr_flow`), and calls and installs take
-   what decides them through `reach_flow`, but nothing does so for a
-   store `flow_stores` gathers. Not yet known: the two other implicit
-   flows of §7, a state set under such a branch and an arm that resumes
-   only when its configuration or state equals the untrusted string,
-   which the box measures first.
-   The tenth program of the measurement, a sink an arm applies,
-   `apply_to(f, c) => resume(f(c))` with `apply_to(exec, read_cmd()) ~>
-   direct`, is reported as a pending claim since pin 682 and still
-   builds. It waits for T1c, after which a program that holds a pending
-   claim does not build.
-18. F9c. A function value that meets another at a branch join keeps the
-   row each branch brings. Measured on 2026-12-07 on pin 681: `fn pick(f,
-   b) = if b { f } else { () => 1 }` closes the row of `pick`'s parameter
-   to the pure function's empty row, so `pick(() => op(), true)` under a
-   handler of `E` was refused with "the declaration says `with E`, and the
-   code here uses Pure", and on pins 682 and 683 with "the declaration
-   says `with Pure`, and the code here uses E". The same join over a
-   function taken out of a field binds the field's cell for the whole
-   program: `match h { Holds(f) => if b { f } else { () => 1 } }` refuses
-   a later `Holds(() => op())` with the same text on both pins, since the
-   close F9b built holds every function stored in a field to a row that
-   another route bound (`contribution_capped`). Not yet known: whether the pure function's row is
-   closed at its own exit or by the join; which unify the join runs;
-   whether a join can take the union of its branches' rows, as
-   `learn_flow_rows` takes the union of a call's positions.
-19. K2c. A type's face holds each function field's row, and a session
-   judges again what reads that row when it moves. Measured on
-   2026-12-07 on pin 682, before F9b: a session re-judges only the
-   declarations an edit reads again, so a construction the edit moved
-   meets the field's row as the first judgment left it, and the session
-   refuses an edit that `mentl check` of the same text accepts. Since
-   F9b (pin 683) the cell holds the union the close bound, so the session
-   refuses any edit that stores a function whose row holds an effect the
-   union lacks: on F9b's candidate the edit above, which makes `make_a`
-   store `() => fop()`, is refused with the same text. Two facts the box stands on are carried today: a session's
-   cone (`cone_of`, src/driver.mn) is its seeds and every statement
-   holding a reference into one of them, so a type declaration as a seed
-   brings every construction and every pattern that names its
-   constructors; and `edit_round` already judges a second round when a
-   replaced handler grades an operation differently (`served_moved`,
-   src/infer.mn). The box, made exact before it is built: a construction
-   whose field cell an earlier judgment bound is a contribution, as
-   `field_contribution` (src/infer.mn) makes one, and at the end of the round a contribution whose row holds
-   an effect the cell's row lacks makes the type declaration the seed of
-   a round of its own, in which the type registers again with fresh cells
-   and every construction and reader is judged again. Not yet known: how
-   to tell a bind an earlier judgment made from one this round made;
-   whether a refusal made in the first round is withdrawn when the second
-   round judges its statement again; what the second round costs over
-   `VerbSpec`'s 29 constructions.
-20. P8a, the protocol part of the P8 box below: the versions the gate
-   serves, `server/discover`, and the fields the 2026-07-28 revision
-   requires of every result. P8b, the two projections, follows once the
-   compact form of each tool's answer is written into the box.
-21. P7. The board holds the five operators. Two census shapes join
-   `CsIterationCostume` in src/query.mn, which counts only a walk that
-   threads an index: a let-chain, and a function that recurses on a list
-   pattern's rest where a stage says the same. Each gets a ceiling in
-   src/board.mn at its measured count. `mentl verify` enforces a ceiling
-   inside the landing pass and in the commit hook, so it binds any author,
-   and nothing is added under `tools/`, which the commit gate does not let
-   grow (`mentl land` is tools/state.sh). The same landing closes two verb
-   gaps logged on 2026-12-05: `mentl check -` reads a program from
-   standard input, and a `trap-causes` facet beside `unplaced-causes`
-   tallies unproven trap places by the library line they end at. Not yet
-   known: the test that tells a restated stage from a recursion no stage
-   expresses, and its count; what pays for the code on the board. P7's
-   older wording asks the pass to print the places that moved against the
-   pin. That needs the pin's reading of the committed source, so a verb
-   that reads a second source tree or a line swapped inside
-   tools/state.sh, and it joins this landing only in a form that adds
-   nothing under `tools/`.
-22. R1c. The walks written by hand to keep the board's counts down become
-   stages again, now that R1a states the library walk's position (pin
-   683): `pt_keys_below`, `pt_leaves`, `smap_retain`, `link_held`,
-   `put_parents`, `distinct_handles`, `product_filled`, `handed_at`,
-   and the path-proof, binder-bound and store-contents
-   helpers the board's comments of 2026-11-27 to 2026-12-05 name. Every
-   stage can come back since F11c (pin 699), since none of them can trap.
-   One box per module group, each receipt
-   carrying the module's census on the pin beside the candidate's.
-23. K4a, a test of K4 and no box. A perform is charged with what the answering arm writes. The
-    judgment already reads the answering arm's resume values
-    (`answered_targets`), by the install where one stands in the function
-    and by every provider of the operation where none does. This reads the
-    arm's writes into what it is handed by the same two routes. §7's seven
-    programs are written again in its box, and the label check reads the
-    same charge, so §7's two programs whose arm stores the untrusted
-    string into the list its operation is handed are its failing tests
-    too. Not yet known: whether such a
-    charge is the compensation the 2026-11-20 note says K4 would delete.
-    If it is, this landing is K4 and moves behind K1c.
-24. K2a, the face's contract part, then 25. T1b, both as described below.
-    The range program of §7 is T1b's failing test.
-26. K1c. One reader says where a value's memory can be. One walk finds
-    where a value's memory can come from (`stops_of`, src/graph.mn, 14
-    kinds of stop). Two readers interpret it: `root_of_stop` in
-    src/verify.mn, which the label check and the unplaced count ask, and
-    `target_of_stop` in src/infer.mn, which `!Mutate`, the store barrier
-    and arena roots ask. F3d and K1b close two disagreements between
-    them. This landing makes them one reading, of which each question is a
-    projection. It first gives the answers both give on the wheel, the
-    batteries and the programs of §7, with each difference read, and then
-    one reader is deleted. The two modules hold 10,285 of the 30,014
-    values the board counts as unplaced, and 543 of its 1,316 roster arms
-    (pin `40d32798f19e`). This entry is a direction. Not yet known:
-    whether the verifier's answer can be a projection of the judgment's,
-    which is taken against a scope and one of three views the verifier
-    does not have; what the merge costs the self-compile's memory; how a
-    call keeps its own answer apart from other calls of the same
-    function. Its box is the design, written after F3d, K1b, T2 and K4a,
-    and Morgan sees it before it is built.
-    Since §4㉝ (2026-12-12) this direction is K7: the judgment writes the
-    place, so the two readers leave instead of becoming one.
-27. K2b. One flow summary per declaration replaces the store claim's 12
-    fields and the label walk's summary: where each parameter, capture
-    and state field can go. A stage's summary is read with its function
-    argument's at each call, so `fold`, `flat_map` and `find` stop
-    answering `older`, which §11.8 names as what stands between a fork
-    and a second thread. Written with K1c's box.
-    Since §4㉞ (2026-12-16) this is the scheme itself: a function's type
-    carries the extents of its parameters and its answer, and a stage
-    instantiates its function argument's as it does any type (K7).
-28. M2, MENTL_MEMORY.md's landing: a store's row fact names the extents
-    its target may belong to. Its check is MENTL_MEMORY's: the
-    self-compile's journal count falls and the line peak does not rise.
-    The compiler's module journals 231 of its 2,870 list stores (pin
-    `40d32798f19e`). Written with K1c's box.
-    Since §4㉝ (2026-12-12) its first half is K7, and its second, the
-    barrier reading the row, follows K7.
-29. T1c, with R1b and the library's guards as claims. R1b: each library
-    walk that carries its list's length as a separate number reads the
-    length itself and states its position, as R1a's five do, measured by
-    the library's 74 open reads. Five guards in lib/lists.mn call `trap`:
-    `make_list`'s size (1,411 of the trap places R1a's first build left,
-    on 2026-12-05), `list_index`'s (201), `store_strided`'s (143),
-    `list_set`'s (54) and `slice`'s (53). Each becomes a claim on its parameter, proven at the
-    call. This is sound only after T1b, since before it a caller that left
-    the claim open would run unchecked. T5 (pin 681) left one hand-off
-    open that the trap in every list store hides today: a function with a
-    precondition stored into a list that also has a writer out of sight.
-    When `list_set`'s guard becomes a claim, that program is this
-    landing's failing test. So are §7's fourteen label programs that are
-    left pending today, since T1c makes an undecided stated claim refuse
-    the build. Not yet known: how many callers do not prove the claim
-    today.
-30. The wheel in its own idiom: after T1c the stages that keep a buffer
-    come back, and §4⑩ and §4⑪ are built (R1's other parts, below).
-31. P8b, then L1c and L1d, from their box below.
-32. R3. `main` is decided whole. Since P12 the board counts, among the
-    fixtures the judgment accepts, 97 whose `main` takes a parameter of a
-    type nothing decides and 8 whose result is a variable nothing decides
-    (src/board.mn, `battery_root_bounds`); course lesson 12's `main(ref
-    argv: [a])` is one of the first. The host hands `main` its arguments
-    as a list of strings, and nothing in the judgment says so. A result
-    nothing decides is a hole's (tests/micros/mn-refuse-hole.mn), a
-    spawned task's (tests/frontier/mn-spawn-module-buffer.mn) or a
-    parameter's (tests/micros/mn-payload4.mn, `main(q: a) -> b`). The box,
-    to be made exact: `main`'s parameter is decided as the host's
-    `[String]` where the root is settled (`root_settle`, src/infer.mn), so
-    a fixture that reads it as anything else is refused, naming the read;
-    and a root whose result is still a variable is refused or decided, by
-    the rule Morgan chooses among the direction's proposal (one root rule
-    for a variable, a pending claim and a hole) and its alternatives. Both
-    counts fall to 0 and their lines retire. First measurement: how many
-    of the 97 read their parameter as something other than strings, on a
-    candidate that decides it. Not yet known: whether a `main` that never
-    returns keeps a free result, which is the same question of meaning.
+#### Stage 3 · A function's row travels with the function
 
-Then the keystone (K3) and the rest of stages 6 and 7 as written above.
+- F9d. A declared type that holds a function takes the row of that function
+  as a parameter, instantiated where the type is used (§4㉜). Today every
+  use shares one cell. So a store through a function polymorphic in its row
+  leaves a variable nothing joins, and a direct store binds the cell first
+  for everyone. What a person sees: §7's programs that store a function
+  through `wrap`, through a nominal record, through a constructor used as a
+  value or with `??`, and through an alias are each refused where they lose
+  an effect and accepted where they are correct. A head shows the row:
+  `use_it(ref h: Holds(() -> Int with e)) -> Int with e`. F9b's
+  contributions and close (`field_contribution`, `field_rows_close`,
+  src/infer.mn) and the declaration's row cell leave. Three more tests:
+  - `fn under_pause(f) = f() ~> pause`, whose arm stores its continuation
+    in a field that `main` resumes after the handler of `Get` has ended: it
+    builds and stops for `Get`. It needs the handler's world carried in its
+    scheme, as F9h carries its residual (`HandlerKind`).
+  - A leak with a closed root: `fn run(g: () -> Int with Pure) = g()` and
+    `fn use_it(h) = match h { Holds(f) => run(f) }` over a stored `op`.
+  - A session refuses an edit that `mentl check` accepts, since the field's
+    cell keeps the row the first judgment bound.
+  Where an edge cannot be joined the store is refused, naming the field, the
+  storing function and the store. The landing ends with the root rule as a
+  refusal (§4㉛), and its finish line is that the refusal fires on no sound
+  program: `mentl query tests/crown census root-open` falls from 2 to 0, and
+  tests/micros the same. First measurement: the declared types and the
+  aliases with a function field in src/, lib/ and examples/, which no
+  question lists (a census shape of this landing), and the heads and
+  contracts that change.
+- T2. A negation holds through a recursive group. Where a use first meets a
+  group member's pre-registered row with a closed one, the bind becomes a
+  cap the member's exit judges (§11.1(a)); the site is `unify_row`'s test
+  `row_kept_by_exit`. Four fixtures, one for each ordering of §7's program,
+  with one contract. Not yet known: the form of the cap. The attempt of
+  2026-10-30 refused the compiler's own label walk, and its box starts by
+  writing why as a program.
+- F9c. A function value that meets another at a branch join keeps the row
+  each branch brings. `fn pick(f, b) = if b { f } else { () => 1 }` closes
+  the row of `f` to the literal's empty row, so `pick(() => op(), true)`
+  under a handler of `E` is refused (pins 681 to 683). It is designed with
+  T2 and measured under permutation first. Not yet known: which unify the
+  join runs, and whether a join can take the union of its branches' rows, as
+  `learn_flow_rows` does for a call's positions.
+- R2. A handler declared inside a function body, or written
+  anonymously at an install, is refused with one message that teaches
+  the module-level form (§4㉙). Measured on pin 687: `fn under(run) = {
+  handler asking { ask() => run(() => resume(1)) }`, then `ask() + 1 ~>
+  asking }`, prints six errors, the first "expected `=>`, found `(`" and
+  the last advising to "Declare a handler for Ask and install it with
+  `~>`", which is what the author wrote; `ask() + 1 ~> handler { ask()
+  => resume(1) }` stops the parser the same way. The lifted form,
+  `handler asking(run) { ask() => run(() => resume(1)) }` with `~>
+  asking(run)`, builds and runs to 4. The box: one refusal at the
+  parse, naming the rule, which proposes the lifted declaration with
+  the locals it captures as configuration parameters, chosen by the
+  free-variable walk, for `mentl accept` to write; the three fallbacks
+  `register_handler` (src/infer.mn) keeps for a handler never
+  pre-registered are deleted; SYNTAX gains the sentence. A handler
+  named as a value (`let h = asking(twice)`, then `~> h`, today
+  "nothing handles Ask(e, e)") is refused with a message that says
+  handler values are not built yet. It leaves alone nested functions,
+  handler chains and configuration. Proved by a teach fixture and a
+  proposal fixture, then `mentl test tests/teach tests/proposals`.
 
-The landings are described once below, by letter. A letter names a landing
-in this list alone. T3, L1c with L1d, and P8 are written out as boxes
-after the three checks that failed at random.
+#### Stage 4 · The mechanisms, and what reads each
 
-The P landings make the pass truthful, then fast. A cold
-pass took 12 to 16 minutes on 2026-11-11, read from file times, since no
-stage prints its own. The six batteries took 3.4 minutes, compiling their
-1,277 fixtures one after another in one process. The frontier gate's 370
-legs took 110 seconds in one serial loop, and run twice at a pin. A
-wall-time breach cost 55 seconds, in 2 of 8 passes. Any edit, even to one
-fixture, discards every kept result. The targets are a cold pass under 6
-minutes on four cores, a re-run after a fixture or document edit under 1
-minute, and no expectation kept by hand.
+- K4. The index of the install that answers each operation (§11.1(a)): an
+  effect in a row names its install, and a perform is charged with what the
+  answering arm writes and reads what it answers. Its tests, whose programs
+  are in §7:
+  - the seven in which a handler's arm writes what its operation is handed
+    or its configuration (K4a);
+  - F9j, two performs that hand one install different functions: the row
+    keeps the first of two colliding instances (`row_entry_collides`,
+    src/effects.mn), so the second function's effects are lost;
+  - F9i, a negation that does not read an instance's arguments (§4㉚), and
+    an operation no handler answers, whose thread stops for `E`;
+  - F9k, an arm that answers the function it was handed;
+  - F9l, a function an arm writes to its handler's state, whose type takes
+    its row from the initial function: a state field is one cell per install;
+  - K1b, a list handed to an operation and answered back or stored into, of
+    which the label check loses sight (with K7).
+- K7's own label tests: K1d, a handler's state that starts as its
+  configuration or as a call (`binder_flow`, src/verify.mn, marks the binder
+  met before it reads its writes); K1e, a pair nested in a pair
+  (`part_flow_at` does not follow a pattern to its whole).
+- K1f, a test of the label check's form (§4⑥): what decides whether a store
+  runs, and a claim whose subject is a part of a value (§7's `pair_yes`).
+- K2. The face's contract part: each declaration publishes the claim nodes
+  its body raised, beside its parameters' guard rows. The read of the whole
+  verdict column, its two filters (`in_link_now`, `link_held`) and its read
+  arenas leave with it (§11.10).
+- T1b. A call that leaves open a claim its callee's body leans on is
+  refused, with the guard that settles it. A callee leans on a parameter's
+  claim when a proof in its body stood on it: `guard_stood` (src/infer.mn)
+  moves the row the proven claim guards into that parameter's guard, and
+  `pay_guard` charges it at a call whose argument does not hold the claim,
+  while the check the proof removed never runs. The refusal reads each
+  claim's verdict after the settle, since a claim can be proven later
+  through what the program's calls hand it, and K2's face lists a
+  declaration's claims. Red first:
+  tests/micros/mn-witness-proven-read-stops.mn, `at([4, 5], k - 3)`, builds
+  today and only its witness build stops. Of the 123 claims open in the
+  wheel and the examples on 2026-11-13, 41 were stated refinements a call
+  leaves open, and 33 of those lean on nothing; 17 are `ReducibleAngle`
+  claims, which wait for a Float range (§11.3).
+- T1c. An undecided stated claim refuses the build, once the count of such
+  claims in `examples/`, `lib/` and the wheel is zero. R1b lands with it:
+  the library's five guards that call `trap` (`make_list`'s size,
+  `list_index`, `store_strided`, `list_set`, `slice`) become claims proven
+  at the call. A claim at each explicit call of `make_list` proves 81 of
+  102 (pin 696), and one on `list_set` leaves 120 of 123 open (pin 691). Its
+  tests: §7's fourteen label programs left pending, and a function with a
+  precondition stored into a list that also has a writer out of sight. Not
+  yet known: how many callers do not prove the claims today.
+- T1d. A predicate the verifier cannot decide is refused where its type is
+  declared. A bound on the board holds the checks the compiler emits on a
+  claim's behalf, so no landing adds one.
+- K1, the reach (§11.1(c)); K3, the lowering column (§11.2, its first part);
+  K5, the face's row and the primitives' faces (§11.3); K6, the whole-truth
+  row (§11.1(b)). Each lands first with the answers today's separate walks
+  give, then deletes those walks.
+- R1. A pipeline over a list passes `!Alloc` and `!Trap`: `fn energy(xs)
+  with !Alloc = xs |> map(square) |> fold(0, plus)` is refused today while
+  the same sum as an index walk is accepted (§11.13). A default arm answers
+  the empty value and `mentl tighten` stops writing rosters (§4⑪); the five
+  operators share one level and a pair fills a two-parameter stage (§4⑩).
+- R1c. The walks written by hand to keep a count down become stages again,
+  since no stage can trap (pin 699): `pt_keys_below`, `pt_leaves`,
+  `put_parents`, `distinct_handles`, `product_filled`, `handed_at` and the
+  path-proof, binder-bound and store-contents helpers. One landing for each
+  module group, its receipt carrying the module's census on both compilers.
+- F5. A module is a scope (§11.4's first part).
+- R4. `main` is decided whole. The board counts 97 fixtures whose `main`
+  takes a parameter of a type nothing decides and 8 whose result is a
+  variable nothing decides (`battery_root_bounds`, src/board.mn). The
+  parameter is the host's `[String]`; a root whose result stays a variable
+  is refused or decided, by the rule Morgan chooses (the opening screen).
+  First measurement: how many of the 97 read it as something else.
 
-- P2. Cost is counted, never timed ("Three checks that failed at random",
-  below). An instrumented build counts the calls the compiler makes while
-  it compiles itself, by the route the arena's counters take, and the
-  march compares the candidate's count with the pin's. The same counts
-  kept per function are the profiler, so the two profiling scripts leave
-  `tools/`.
-- P3. What a command prints is a fixture's contract, replayed by `mentl
-  test`. The legs of `tools/frontier-gate.sh` move into such fixtures in
-  batches, each batch proven by running the old leg and the new contract
-  on one compiler, until the script is empty (§11.9). The legs run in one
-  serial loop, which took 361 seconds on Morgan's machine on 2026-11-12,
-  more than any battery but the micros, and 337 seconds in the landing
-  pass of 2026-11-15. On that day the gate held 370 legs, and 144 of its
-  lines piped captured text into `grep -q`.
+#### Stage 5 · The gates and the loop at the keyboard, beside the stages above
 
-  The contract is a transcript: a file `<name>.transcript` beside the
-  fixtures, holding each command as a person types it at the repository's
-  root (`$ mentl tests/frontier/caret-facets/walk.mn:15:16`), each
-  followed by what it printed. The quote cannot stand in the fixture's
-  own comments, because every comment is graph content: `mentl doc`, the
-  caret's lede and `check`'s backtick gate would read the quote as part
-  of the program it describes. `mentl test` runs each command inside
-  itself, through `verb_answer`, under a handler that keeps what the verb
-  printed, and compares. `mentl test --write` writes each answer under its
-  command, so no expectation is kept by hand. A document's quoted command
-  (P4) has the same form, so P4 replays it with the same reader.
+These share no reads with the chain, so each lands when its box is exact.
 
-  P3 lands in parts. P3a, built 2026-11-15, lets a caller keep a verb's
-  text: `main` is `verb_answer` under the process's two writers, no verb
-  runner installs its own stdout console, the wheel's src/ writes text
-  only through `print` and `said`, and `fail_said` answers exit 1. P3b,
-  built the same day, made a transcript a battery member: `mentl test`
-  replays its commands through `verb_answer` and `mentl test --write`
-  writes their answers, and the battery's seven forms of an answer written
-  by hand became 35 transcripts, whose steps' deletion paid for its code.
-  A transcript refuses each verb that reads stdin or emits a module, with
-  that verb's reason. P3c, built the same day, moved the frontier gate's
-  first batch: the 56 legs that read a verb's text on one fixture became
-  17 transcripts in tests/frontier. P3d, built 2026-11-16, installed the
-  filesystem once, at `main`, where 39 routes had each installed their
-  own, and a replayed command runs over `files_kept ~> memory_files`
-  (lib/fs.mn), the in-memory filesystem the rename verb also judges its
-  rewritten program over: what a command writes is shown in its answer
-  under `[wrote PATH]` and read by the commands after it, and the
-  repository is never written. So `fmt`, `tighten`, `accept`, `rename`
-  and `new` run in a transcript; 20 legs became three transcripts, and the
-  battery's rename contract became the transcripts of its 11 fixtures. The
-  gate fell to 295 legs, 3,142 lines and 36 lines that pipe into `grep
-  -q`. A project folder needs nothing more: its imports resolve from the
-  repository's root. P3e, built the same day, made the process's input
-  the `Stdin` effect (lib/io.mn), which `main` installs as `wasi_stdin`
-  as it installs `stdout_console` for output, since a handler of `WASI`
-  is never consulted (§11.12). A transcript gives a command its input as
-  lines after `< `, and the answer shows each line where the command read
-  it, so the edit session, its person's `y` and the file its accept
-  writes are a contract (tests/frontier/edit.transcript). The five verb
-  runners that installed their own stderr writer say what they say
-  through their caller's, and the edit session names its position as
-  `module:line:col`. 31 legs left the gate, which fell to 264 legs, 2,789
-  lines and 24 lines that pipe into `grep -q`. P3f, built 2026-11-17, gave
-  `session` and `mcp` the path of the project they serve, where both
-  linked whatever `main` names where they run, the compiler itself at the
-  repository's root: their reads, the mcp `at` tool and the living check
-  follow the entry the link holds, and a name that resolves to no file is
-  refused. A transcript says a file that changes between two of a
-  command's reads as a block among the `<` lines, `[changed PATH]` and the
-  file's new text after `> `, which `mentl test` lays in the transcript's
-  memory when the command's next read reaches it. The given stays the
-  transcript's own text, read by slices, since a form that parsed it into
-  records left 77 values the memory walk cannot place. Inside a
-  transcript, the session's cost line counts what the transcript keeps of
-  an answer, so it reads more than at a terminal. Six legs left the gate
-  for tests/frontier/session.transcript and mcp.transcript; it fell to 258
-  legs, 2,614 lines and 19 lines that pipe into `grep -q`. P3g, built
-  the same day, gave the capability an op that writes to a stream,
-  `fs_stream`, and made the handle `fs_create` answers a `FileStream`
-  that carries the file's path, so a module a compile writes goes through
-  the capability: the host writes it to the file, a transcript keeps it in
-  memory, and no raw host write takes the handle. A transcript never reads
-  a hidden path, one with a part whose name starts with a dot, from the
-  host, so a refusal that names an earlier build names only one the
-  transcript's own commands made. Six legs left the gate for three
-  sessions in tests/frontier/mcp.transcript; it fell to 252 legs, 2,508
-  lines and 16 lines that pipe into `grep -q`. P3h, built the same day,
-  made the gate's programs battery members. Each of the 47 it compiled and
-  ran for its exit, 33 in tests/frontier/arena and 14 in nine crucible
-  directories, states its contract on its first line and imports what it
-  uses, so it builds as written, and each directory is a battery that
-  `mentl land` judges on the candidate and on the new boot, as it now
-  judges every battery. 25 verdicts that re-ran the frontier battery's
-  own contracts left as well, and what three of them asserted beyond an
-  exit stands in tests/frontier/check.transcript. With them went every
-  shadow the compile legs compared against but the persist legs', each of
-  which normalized to one line and saw a program's errors alone (the
-  persist legs' does the same). The gate fell to 84 verdicts,
-  1,485 lines and 16 lines that pipe into `grep -q`, and from 218 s to
-  142 s on the boot. P3i, built the same day, made each fact the gate
-  read off a command's answer on a committed program that command in a
-  transcript: the caret on a declaration's name, the order of `type of`,
-  two compiles' open claims, `why`, the LSP query, lesson 7's accept, three
-  env queries, and the 23 information-flow programs, whose second-line
-  contract became tests/micros/flow.transcript. The one leg declared red,
-  `why`'s answer without a file, became that answer in a transcript, and
-  the machinery that declared it left the gate, the march, the commit
-  hook and the obey gate, so no leg is declared failing in advance. The
-  gate fell to 71 verdicts, 1,216 lines and 10 lines that pipe into `grep
-  -q`, and starts 59 fewer compiler processes. P3j, built 2026-11-18,
-  runs each battery over a copy of its directory, `lib/` and `examples/`
-  and nothing else, and keys its saved verdict by those three. Seven of
-  the frontier battery's 25 transcripts read files its key did not name,
-  so a comment changed in examples/hello/five.mn was answered green from
-  the saved verdict while `mentl test` refused the lede transcript. The
-  commands on other batteries' programs moved into those batteries, and
-  the frontier gate's key names src/ and tools/install.sh, which its legs
-  read. P3k, built the same day, moved three of the gate's checks of the
-  compiler itself into the medium: the arena census, whose compile refused
-  its program on the stdin route while the check passed on the arena line
-  it printed, is the march's bound on the self-compile; extract_chase's
-  row is tests/micros/mn-trap-call-is-in-the-row.mn, whose `main with
-  !Trap` over a deliberate trap is refused; and the one renderer is
-  tests/frontier/prelude-doc.transcript, what `mentl doc lib/prelude.mn`
-  prints. The gate fell to 68 verdicts, 1,163 lines and 8 lines that pipe
-  into `grep -q`. The prelude floor's check stays until F3: a question
-  that carries it to the board, `cost PROGRAM`, judging the program on a
-  chain of its own and listing every node it mints at its module and
-  place, measured 11,925 nodes on a candidate (lib/strings 5,047,
-  lib/prelude 3,163, lib/lists 2,233, the program's own module 1,075, of
-  them 1,072 at no place in its text, lib/threading 229, lib/memory 177,
-  the link 1) and added 9 values the memory walk cannot place, which the
-  board refuses until F3 teaches the walk to place them. The relocation
-  pins wait for the reach as one walk (K1) and the lowering as a column
-  (K3). Each later batch brings
-  what its legs need: a transcript that may run
-  `mentl test`, for the teach battery's refusal; a form in which a
-  transcript runs a program and shows what it printed, for the runs whose
-  contract is a program's output or a program a verb wrote (the accepted
-  fill, tighten's roster, fmt's renders, a spawned module's init); the
-  same for two processes over one image; a user's project folder outside
-  the repository, for the user link and the installed command; and a form
-  for the legs that compare against an outside program, a warm image,
-  which `files_kept` cannot keep yet (its `fs_write_image` answers
-  false), the terminal's live line, or an LSP exchange, whose frames
-  `serve` writes past the transcript's writers. Two of the four oracle
-  checks pass without running where numpy is missing (§7).
-- P4. A document's quoted output is re-run by a command that fails when
+- P13. A false proof is a red fixture the day it is found: a battery reports
+  a fixture whose first line states the right verdict and which the pin
+  fails without stopping a landing, and the board counts the red ones, a
+  count that only falls. Not yet known: how a contract names a red fixture.
+- P2. The march is the compiler's own verb, and cost is counted, never
+  timed. The wall check refuses at random: sixteen alternating pairs of runs
+  put a candidate and its pin 0.2% apart at their medians and 7% apart from
+  one run to the next, and P11's candidate was refused three times though it
+  executes no more instructions. The engine's fuel meter reads the same on
+  every run (`-W fuel`, with `-W max-wasm-stack=4194304`), so a refusal on
+  wall time is settled by fuel until the compiler counts its own work. The
+  count of places that can trap is held to the pin on the same source, as
+  §4㉗ holds the unplaced values (Morgan, in the review of 2026-12-21).
+- P3. What a command prints is a fixture's contract. The frontier gate holds
+  68 verdicts that are not transcripts yet. They wait for: a transcript that
+  runs `mentl test`; one that runs a program and shows what it printed, and
+  the same for two processes over one image; a project folder outside the
+  repository; a form for the legs that compare with an outside program, a
+  warm image, the terminal's live line or an LSP exchange; and, for the
+  relocation pins, K1 and K3.
+- P4. A document's quoted output is run again by a command that fails when
   the pin prints something else and rewrites the quote on request (§11.5).
-- P5. The gates move to the newest stable engine (wasmtime 50.0.1 on
-  2026-11-12, where exception handling and multiple memories are on by
-  default), and the compiler compiles itself to the same bytes under a
-  second engine (§4⑯). Measured first, on 2026-11-21: wasmtime 47
-  (released 2026-07-20) removed wasi-threads, as the Bytecode Alliance's
-  accepted RFC "Remove wasi-threads and wasi-common from Wasmtime" set out,
-  and the newest stable release is 51.0.0 (2026-11-20). The gates run
-  36.0.17 (tools/wasmtime-get.sh), a long-term-support release that keeps
-  wasi-threads and is supported until 2027-08-20. Lesson 10 imports
-  `wasi.thread-spawn` (`mentl compile examples/pulse/course/10-voices.mn`),
-  and no engine release from 47 provides it. The program does not change
-  for this (§4㉒): lesson 10 says its voices are independent with `><`,
-  and `~> parallel_compose` asks for them to run side by side. P5's box
-  makes the schedule read what the target offers. Where the engine offers
-  threads, `parallel_compose` runs on them; where it offers none, it runs
-  the branches in sequence, which gives the same answers since each branch
-  owns its input, and the module and `mentl audit` say which ran. The
-  gates move to the newest engine, and one leg stays on 36.0.17 until an
-  engine ships the shared-everything-threads proposal, the RFC's named
-  successor, so a real second thread stays measured. The page runs
-  threads on its own workers, and a chip runs them on its cores (N).
-- P7. `mentl land` prints the census of the five operators, index walks,
-  let-chains and rosters for the modules a landing touched, against the
-  pin's. A landing adds no index walk, let-chain or roster.
-
-- T1. A stated claim is proven or the program does not build (§4⑮), in
-  four steps. The first, the debt measured by kind, was taken on
-  2026-11-13 on pin f106490d4d8a over the twelve lessons, both scores,
-  the grid controller and the wheel. A probe compiler reported every call
-  whose argument did not prove its callee's refinement, and each report
-  was read against `mentl query FILE verification`, which lists what stays
-  open after the settle. Of 123 distinct open claims, 69 are partial
-  operations nobody claimed (a read, a cut, a division or a pattern; 57 of
-  them in the wheel), 13 are stated refinements away from any call, and
-  41 are stated refinements a call leaves open, with two more that are
-  parts of a structured contract. The claims open at explicit calls of a
-  partial primitive are counted apart (`census call-claims`, 652 in the
-  wheel's link). Ten of the open calls are to a callee that leans on the
-  claim. Two of those call `float_to_int`, a primitive whose check stays
-  at the call: a scratch program that hands it 1000000000000.0 stops with
-  "a precondition failed … the operand is outside the word". The other
-  eight are in src/lexer.mn. There `lex_from`, `scan_string` and
-  `triple_common_indent` read the source without a check, because a
-  position's `ValidOffset` says it is at least 0, and the position handed
-  in comes out of a scanner's answer, or a parameter, that states
-  nothing. That is §11.1(b)'s false proof inside the compiler. Another 257
-  calls hold their callee's claim only on a part nothing proves: a sum
-  whose bound ignores the word wrapping, a callee's stated return, which
-  the verifier reads as still owed, or a let's own claim. The callee leans
-  on the claim in 73 of them. T1a states the lexer's positions where they
-  are made (built 2026-11-15): of the twelve open position claims in
-  src/lexer.mn, eleven proved at T1a and the twelfth closed with F8. T1b refuses a call that leaves open a
-  claim its callee's body leans on, with the guard that settles it. A
-  callee leans on a parameter's claim when a proof in its body stood on it:
-  the proof says so as it runs, `guard_stood` (src/infer.mn) moves the
-  row the proven claim guards into that parameter's guard, and
-  `pay_guard` charges the guard at a call whose argument does not hold
-  the claim, while the check the proof removed never runs. The refusal reads each claim's verdict after the settle,
-  because a claim open where the judgment meets it can be proven later
-  through what the program's calls hand it (a scratch program,
-  2026-11-13); §11.10's verdict column holds that verdict at the claim's
-  node, and K2's face lists a declaration's claims. Red first:
-  tests/micros/mn-witness-proven-read-stops.mn is `at([4, 5], k - 3)`;
-  it builds today and only its witness build stops.
-  It becomes a fixture that must refuse, beside a guarded twin that must
-  build and run. `keep_small(x + 1)`, where nothing leans on the claim,
-  is refused with the 33 open calls of that kind once the verifier
-  decides a Float range (§11.3), since 17 of them are `ReducibleAngle`
-  claims, in the library, lesson 7 and the two scores. T1c: an undecided
-  stated claim refuses the build, once the first step's count of such
-  claims in `examples/`, `lib/` and the wheel is zero; R1 and §11.3 bring
-  it there, most claims first. T1d: a predicate the verifier cannot decide
-  is refused where its type is declared. A new
-  bound on the board holds the checks the compiler emits on a claim's
-  behalf at their measured count, so the commit hook refuses a landing
-  that adds one.
-- T2. An effect no longer slips past a negation through a recursive group
-  (§11.1(a)).
-- T3. Every battery runs each `// expect` fixture both ways (written out below).
-- T4. An extent can end early. A handler answers the operation that a
-  guard's other arm performs, or a `Trap` its row admits; the extent's
-  memory is reclaimed, its stores into older memory are undone, and the
-  program goes on, by the engine's exception handling (§11.12).
-- M5, M6, M8. MENTL_MEMORY.md's landings: two memories, exits per extent
-  with closures carrying their type, and a value allocated where it will
-  live.
-
-  M5 was measured on 2026-12-12 on pin 690, and its box is not ready.
-  The hosts are ready. The pinned engine, wasmtime 36.0.17, runs a
-  module that imports a shared memory and defines a second one under
-  wasi-threads, and each spawned instance gets a second memory of its
-  own. In a probe the spawned instance wrote 40 into its own memory and
-  published 42 through the shared one, while the parent's memory kept
-  the 1 it had written, and the run exited 43. Chromium 158 and node 22
-  validate and run a module with two memories. Safari has not shipped
-  multiple memories in a stable release (caniuse lists them unsupported
-  through Safari 26.5), and the page gets no one-memory form for it
-  (§4⑯). Today a spawning module imports one shared memory.
-  Each instance takes its heap from it in chunks of 64 KB, through a
-  frontier cell at address 64 that every instance updates
-  (`$seg_refill` and `$seg_extend`, written by `src/backends/wasm.mn`
-  lines 5415 to 5422). A spawned instance reads its task record, its
-  closure, its input and the install chain where the parent allocated
-  them: `mentl compile` of tests/frontier/mn-real-spawn.mn, with `import
-  threading` added as the thread gate adds it, shows each.
-
-  The facts it would read are not carried. SYNTAX's `><` section lets a
-  spawned branch read memory older than itself: its input, what its
-  closure captured, the records of the handlers installed at the
-  fanout's frame, and the module values the root built. Under
-  wasi-threads one instance cannot read another's own memory. So in a
-  module with two memories, each such read must either name the shared
-  memory at the load or move the value into the branch's memory when the
-  branch starts. Naming the memory at each load needs the memory walk to
-  place what the load reads. `mentl verify` counts 30,336 values in the
-  compiler's source that the walk cannot place, and `mentl query
-  examples/pulse/course/10-voices.mn "census unplaced"` counts 253 in
-  lesson 10's link, among them the results of its own fanout at line 65.
-  Moving a value into a branch needs its type, and a closure's captures
-  have no type the move can follow: `mentl doc lib/arena.mn` says an
-  arena's exit keeps the whole region of a function or a continuation,
-  since it never moves a value whose type it does not know. Giving a
-  closure its type is M6. Copying cannot serve the compiler's own forks
-  (§11.8): each reads the graph built before it, which holds 172,238,872
-  bytes when the judgment ends (the heap line `mentl verify` prints). So
-  M5 waits for M6, and for the memory walk to place the values a spawned
-  branch reads, which F3 and M8 build toward. Stage 6 of the order of
-  2026-11-13 already puts M5 after both. No measurement shows what M5
-  buys today: `bash tools/thread-gate.sh` reads that the compiler starts
-  no thread, and lesson 10 is the only lesson that installs
-  `parallel_compose` (`mentl query examples/pulse/course "refs of
-  parallel_compose"`).
-
-  MENTL_MEMORY.md's text for M5 puts the root's heap in a memory of its
-  own as well. Then a spawned branch could not read two things SYNTAX
-  lets it read, because both live in the root's heap: the input a `<|`
-  lends it, and a module buffer the root updated in place. MENTL_MEMORY.md
-  also says where each value lives: `><` shares nothing, `<|` copies
-  nothing, and an allocation stays in the nearest extent that owns it.
-  Read together, they decide the box once its reads are carried. A value
-  lives in the shared memory exactly when a spawned branch borrows it,
-  and every other value lives in the memory of the instance that
-  allocated it. What `><` hands a branch moves into the branch's memory
-  when the branch starts, and the branch's result moves out at the join,
-  each by its type, as an arena's exit moves its survivors. A load reads
-  the memory that its address's extent names. Deciding which values a
-  branch borrows is the placement M8 builds, and an address that names
-  its extent is the handle M7 makes.
-- R1. A pipeline over a list passes `!Alloc` and `!Trap`; a default arm
-  answers the empty value; the five operators share one level; a pair
-  fills a two-parameter stage (§4⑩, §4⑪, §11.13).
-- R2 is divided by what each part reads: a module is a scope (F5), every
-  declaration publishes one face (K2, then K5), and an edit judges again
-  only what it changed (O1) (§11.3, §11.4, §11.6).
-- R3. The clock, randomness and sleep are real, then the component
-  target, where a program's row is its import list and the network is
-  real (§11.11, §11.14).
+- P7. The board holds the five operators: census shapes for a let-chain and
+  for a recursion on a list pattern's rest where a stage says the same, each
+  with a ceiling. `mentl check -` reads a program from standard input, and
+  `trap-causes` tallies unproven places by the library line they end at.
+- P10. A battery judges its library once. Every fixture judges the
+  library's six modules again, about 93% of its work (pin 683). The form is
+  the fork: the battery judges the library in the outermost instance, and
+  each member forks over that version, mints its own modules, is judged,
+  planned and read there, and is dropped (§4⑧). An empty fork costs about 36
+  microseconds, and a saved image 6.8 MB of reading for each member. Two
+  boxes:
+  - P10b. A fork interns a new word over the table below, as the env's view
+    extends the env (src/env.mn): the view keeps the words it mints after
+    the table's count, `intern_table_view` answers both, and a kept fork's
+    words are interned again below in the order minted. Not yet known: why a
+    probe that parsed a new word inside a fork ran out of memory where
+    `intern_view` calls `fail`.
+  - P10c. The route above, with the link walk keeping each held module whose
+    text is unchanged (`edit_judged`) and each fork seeded from the root.
+    Measured by `mentl test tests/syntax` against 3.84 seconds. Not yet
+    known: whether `infer_program_once`'s settles decide the library's open
+    claims again for each fixture; what `emit_context`'s handlers cost;
+    whether a contract quotes a node number; how a fixture that declares a
+    library's name is refused; and how the witness, propose, teach and
+    transcript steps run inside a fork.
+- L2. A refusal offers its proven fix, one class first: a name that resolves
+  nowhere. The candidates are the nearest names in scope and the import of
+  each library module that declares the name. Each is an edit judged in a
+  fork by the route `written-back` uses (`rewritten_judged`), and the ones
+  that leave the program with no error are shown, or the one question that
+  separates them. Red today: a program that calls `print_string` without
+  `import io` is told `E_MissingVariable error: print_string` and nothing
+  else (§11.5).
+- L3. The answer says what was searched: how many candidates were tried and
+  how many proved, a question asked at the outermost place the proven ones
+  differ and in the program's own names, and a refusal that names the
+  argument nothing in scope fills (§11.5).
+  A pending claim is said in the developer's words with what would
+  discharge it, lesson 7's four lines first. `mentl teach` ranks its steps
+  by what each unlocks (§11.5).
+- L1c. A call that holds `??` is read by the type the judgment solves
+  (§4㉔). It reads what F9d carries for a constructor
+  applied with a hole (`Cmd("pure", ??)`). The
+  judgment reads a call with an argument missing where its answer is
+  wanted, the function of that argument where a function is wanted, and
+  a refusal with the one question where neither is decided. `unbox(Box(??))`
+  and `let b = Box(??)` followed by `unbox(b)` answer the same. Red
+  today: the caret on tests/proposals/box-fill.mn's hole proposes
+  `Box(??)` (pin 683), and `mentl accept` writes it, which `mentl check`
+  refuses, since a call that still holds `??` is read as a function
+  waiting for that argument (§7). Since L1b (pin 686) the answer there
+  also says that `Box(??)` adds `Alloc` to `f`'s row. On src/board.mn,
+  each of its 36 `Bound({…})` constructions answered "nothing proposed"
+  (pin 683), not yet traced to this reading. Not yet known: where the
+  choice waits until the type is solved; the graph's `late` column is the
+  first place to read.
+- L1d. A call of a function whose return type is a type variable is
+  offered where it does not mean one of its own arguments. The e-graph
+  decides that: `id(d)` and `d` belong to one class, so
+  `distinct_by_canon` collapses their tie, while `min(d, t)` stays a
+  meaning of its own. An effect's operation is offered as a call too,
+  where the hole's row admits it, and a constructor that takes no fields
+  as an argument, since their absence is why the grid controller's nine
+  `because(…)` lines are filled with `()` (§7, 2026-12-22). L1b's first
+  build measured why the e-graph is needed: at one
+  hole such functions (`id`, `min`, `max`, `clamp`, `unwrap_or`,
+  `tangent_of`) were refused 58 times, and `speed(d, t)` tied with
+  `speed(id(d), t)` and two more. Not yet known: which identity laws the
+  e-graph must hold; today its rules match binary shapes only, and its
+  extraction moves no proposal.
 - C1. `mentl audit` writes a receipt: each claim, its verdict, how anyone
   can check it again, the hashes and the commands. It travels inside the
-  binary.
-- C2. A module imported with a negation may be emitted as a component of
-  its own, so the engine enforces the negation (§4⑯).
-- L1. Search by type: one index of what each declaration takes and gives,
-  read by a query, by the hole and by the refusal of a name that resolves
-  nowhere. A proposal is a whole expression and never a wrong fill (Box
-  2).
-- L2. A refusal offers the fix the compiler has already proven (§11.5).
-- L3. `teach` ranks its steps, an undecided claim is refused in the
-  developer's words with the edit that settles it, and every verb answers
-  narrowly (§11.5).
-- O1 to O4. The exploration of §4⑰ at scale, each on the one before. O1:
-  an edit costs what it changes, which stands on the face (K2, K5) and on
-  the reach's edit cone (K1). O2: every position of
-  a program is explored, nearest the caret first, and each proposal says
-  what it unlocks. O3: forks run on every core (§11.8). O4: a resident
-  session streams its answers as they are proven (§11.6).
-- The keystone (§11.2) comes in two parts: lowering as a column (K3), and
-  later the evaluator as a second reading of every program, with deep
-  recursion moved to the heap (stage 6).
-- N0 to N4. The Daisy Seed (§4⑱). The chip's code is the native
-  projection: a handler over the lowering column beside the WAT emit
-  (§4⑧, §11.9, docs/NATIVE.md). It is built after the keystone above, and
-  after the memory landings MENTL_MEMORY.md orders before its own native
-  projection: two memories (M5), exits per extent (M6), a value allocated
-  where it will live (M8), and layout and placement read from the program
-  (M9), which put each extent in the chip memory its clock needs. N0: the
-  native projection writes the Thumb-2 instructions of one chip, chosen by
-  a handler, and every battery's run fixtures answer their contracts under
-  an ARM emulator as they do under the engine.
+  binary. C2. A module imported with a negation may be emitted as a
+  component of its own, so the engine enforces the negation (§4⑯).
+- P5. The gates move to the newest stable engine, and the compiler compiles
+  itself to the same bytes under a second one (§4⑯). Wasmtime 47 removed
+  wasi-threads, and 51.0.0 is the newest stable release (2026-11-20). The
+  gates run 36.0.17, a long-term release that keeps them until 2027-08-20.
+  Lesson 10 does not change (§4㉒): where the engine offers no threads,
+  `parallel_compose` runs the branches in sequence with the same answers,
+  and the module and `mentl audit` say which ran. One leg stays on 36.0.17
+  until an engine ships shared-everything-threads.
+- P8. `mentl mcp` speaks the current protocol, and claims only the versions
+  it serves. Written 2026-11-21 from a probe of pin
+  087e88858d71 and the Model Context Protocol's revision of 2026-07-28,
+  the current one (modelcontextprotocol.io, "Versioning"; the released
+  revisions are 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25 and
+  2026-07-28).
 
-  A translator from the emitted WebAssembly to Thumb-2 was built first,
-  on 2026-11-12, and removed on 2026-11-13. It took whole numbers, locals,
-  control flow and calls, and 21 modules written by hand for it each
-  answered the same under the engine and, translated, under the emulator.
-  Morgan asked whether the work stood on something the plan replaces, and
-  it did. WebAssembly keeps an instruction and drops the proof. The
-  division in tests/micros/mn-call-reads-the-callee.mn, `100 / five()`,
-  is proven total, so the compiler writes a bare `i32.div_s` for it, and
-  WebAssembly defines that instruction to trap; the translator therefore
-  tested for zero and for the least number divided by -1 before every
-  division, proven or not. Its next step would have tested every load and
-  store against the memory's size: lesson 1's module (`mentl compile
-  examples/pulse/course/01-tone.mn`, pin 39f3181a46eb) holds 141 loads,
-  109 stores and 8 calls through the table, each a check made when the
-  program runs where the compiler holds the fact or is to hold it
-  (MENTL_MEMORY.md's law). And a store to a chip register, such as
-  0x58024400, is in WebAssembly a store that far into the module's own
-  memory, so "an address is the chip's own address" (§4⑱) cannot hold
-  through a translator. The translator came first only to reach the board
-  before the keystone, and what arrives sooner does not choose a route.
+  What a person sees. An agent whose client speaks the 2026-07-28 revision
+  can find the gate with `server/discover` and call `propose` on it. A
+  client of the handshake revisions keeps working. A client that asks for
+  a version the gate does not serve is told which versions it serves,
+  instead of being told yes.
+
+  Fails today, measured with `mentl mcp` on stdio:
+  - `initialize` with `"protocolVersion":"2099-01-01"` answers
+    `"protocolVersion":"2099-01-01"`. `mcp_initialize_result`
+    (src/mcp.mn) echoes whatever the client asks.
+  - `server/discover` answers `-32601` "method not found:
+    server/discover". The revision says a server must implement it.
+  - `tools/list` carrying the revision's `_meta` fields answers without
+    `resultType`, `ttlMs` or `cacheScope`, which the revision requires of
+    every result and of a tool list.
+  - The server names itself `"version":"first-light"`, the name of a tag
+    (§6), while the language server names itself `"0.1.0"` (src/lsp.mn).
+    That is one fact stored twice, differently.
+
+  What the revision asks of a server that serves only tools over stdio:
+  - `server/discover`, answering the supported versions, the
+    capabilities, the server's identity in `_meta`, `ttlMs` and
+    `cacheScope`.
+  - Every request carries `io.modelcontextprotocol/protocolVersion` and
+    `io.modelcontextprotocol/clientCapabilities` in `params._meta`. A
+    request missing one is refused with `-32602`, and a version the
+    server does not serve with `-32022`, whose data names the supported
+    versions and the one requested.
+  - Every result carries `resultType`, here always `"complete"`. A tool
+    list also carries `ttlMs` and `cacheScope`, in an order that does not
+    change, the same for every connection.
+  - The server writes no request to stdout. A server may still answer
+    `initialize` with the handshake revisions' meaning.
+
+  The form, in src/mcp.mn. One list of the versions the gate serves, read
+  by every answer that names a version: `2025-06-18`, which
+  tests/frontier/mcp.transcript exercises today, and `2026-07-28`. A
+  version joins the list only with a transcript that exercises it.
+  - `initialize` answers the requested version when it is on the list and
+    the newest handshake version on it otherwise, as the handshake
+    revisions specify.
+  - A request in the 2026-07-28 form is read by its `_meta`, and
+    `server/discover` answers from the list.
+  - The results gain the fields the revision requires.
+  - Both servers read the server's version from one value.
+
+  One answer, two projections (Morgan's idea of 2026-12-05). The gate
+  serves two readers at once: the agent that called, which wants the most
+  exact form in the fewest tokens, and the person watching, who wants
+  what `mentl` prints at a terminal. A verb already says its answer
+  through the writers its caller installs (P3a). The server installs two
+  over each tool call. One fills the result's `structuredContent` with a
+  compact form: handles, positions and counts, with no prose. The other
+  fills a text block whose annotation names the person
+  (`"audience": ["user"]`) with the terminal's text. Neither is computed
+  from the other, so they cannot disagree. The box lists the compact form
+  of each tool before it is built.
+
+  What it reads. Nothing from the graph. The JSON reader and writer
+  (lib/json.mn) and the session the gate already holds.
+
+  Edge cases. A request whose `_meta` names a version not on the list. A
+  request with no `_meta` after an `initialize`, which keeps the handshake
+  meaning for that process. An unknown method keeps `-32601`. A `propose`
+  that is refused still answers its refusal as today, now with
+  `resultType`.
+
+  Left alone. `InputRequiredResult` and retries, since `propose` never
+  needs to ask the client anything. Tasks, roots, sampling and logging,
+  which the revision moved out or deprecated.
+
+  The version both servers print is the pin, `pin 674 · 8a201af57d54`
+  (§4㉓). The compiler cannot hold its own hash, so the `mentl` launcher
+  passes it: it hashes the boot it runs, finds that hash's place in
+  boot/PROVENANCE.md, and passes `candidate · <hash>` for a compiler no
+  block names. A `version` verb prints the same, with the pin's line from
+  boot/PROVENANCE.md, and the launcher's added lines are paid by shorter
+  comments under tools/.
+
+  Proves it. tests/frontier/mcp.transcript gains the three requests above,
+  each red on the pin, and `mentl land`.
+
+#### Stage 6 · The memory landings, the evaluator and the world
+
+- M6. Exits per extent, and a closure carries its type. Then T4: an extent
+  can end early. A handler answers the operation that a guard's other arm
+  performs, or a `Trap` its row admits; the extent's memory is reclaimed,
+  its stores into older memory are undone, and the program goes on (§11.12).
+- M10, the fork reads the arena's exit; M8, a value is allocated where it
+  will live and reused in place where it is owned.
+- The evaluator (§11.2, its second part). T3 stands on it: a fixture that
+  states `// expect: N` is judged once and lowered twice, once trusting the
+  proofs and once keeping their checks, and both runs answer its contract,
+  so a wrong proof on any fixture turns a landing red. Compiling twice
+  instead costs a minute and a half a pass (measured 2026-11-10).
+- The DSP arc (§11.7), before the fork's last pins.
+- M5. Two memories. The pinned engine, Chromium 158 and node 22 run a
+  module with two, and Safari has not shipped them. A value lives in the
+  shared memory exactly when a spawned branch borrows it, and every other
+  value in the memory of the instance that allocated it; what `><` hands a
+  branch moves in at its start and its result moves out at the join, each by
+  its type. So it reads the values' places (K7), the closures' types (M6)
+  and which values a branch borrows (M8). Copying cannot serve the
+  compiler's own forks: each reads a graph of 172,238,872 bytes (pin 690).
+- M7, a handle is {arena, offset}. O1: an edit costs what it changes, on the
+  face (K2, K5) and the reach's edit cone (K1). O2: every position of a
+  program is explored, nearest the caret first. O3: forks run on every core
+  (§11.8). O4: a session streams its answers as they are proven.
+- R3. The host's clock, randomness and sleep are real (§11.11), then the
+  component target, where a program's row is its import list and the
+  network is real (§11.14). With it comes the first run of the whole medium
+  on a small Linux machine. Then a seeded world (§11.15).
+
+#### Stage 7 · The native projection
+
+- N0 to N4, the Daisy Seed (§4⑱), after the keystone, M5, M6, M8 and M9's
+  chip part, and then MENTL_MEMORY.md's M11. N0: the native projection
+  writes the Thumb-2 instructions of one chip, chosen by a handler, and
+  every battery's run fixtures answer their contracts under an ARM emulator
+  as they do under the engine.
 
   What stays in `native/`, a battery of the landing pass: the Thumb-2
   encoders (`native/thumb.mn`), each field of each instruction a refined
@@ -5468,178 +3950,6 @@ minute, and no expectation kept by hand.
   the memory the first image is loaded into, are worked out at N1 with the
   board attached.
 
-The boxes build one instrument. A false proof used to be found only when
-someone thought to write the program that exposes it (§7). A witness build
-keeps the checks the compiler proved away, so every program we already run
-becomes such a program. Two boxes landed on 2026-11-10. The first built it
-for one fixture at a time: a fixture whose first line is `// witness: N` is
-built with every proven check kept. The second ran it over everything we
-have and counted the programs that answer differently: none of 640
-fixtures, none of the sixteen example programs, and not the compiler
-compiling itself (§7 holds the count and its commands). The box below
-makes that run part of every landing. The arena already works this way: an
-extent the judgment proved root-free checks, at its exit, that no barrier
-journaled inside it (§4⑨).
-
-**What a box does to the board.** A box that adds code to the wheel raises
-the two counts that grow with code: the values the memory walk cannot place
-and the places that can trap with no claim (`src/board.mn`). Neither limit
-may rise, so a box names what pays for its code before it is built: a class
-of values the walk learns to place, or code that leaves because the new
-form made it unnecessary. `MENTL_BOOT=<candidate> mentl verify` shows both
-counts before the landing pass, and `mentl query src/main.mn "census
-unplaced"` says beside each value what stopped the walk. The witness box
-stopped at this on its first landing pass. It paid by teaching the walk
-that a constructor with no fields is a word, which placed 890 values. The
-written-back query paid with the join (2026-11-11): the walk reads `xs ++
-ys` by `list_concat`'s own claim, which placed 1,732 values. A count can
-also fall at its root. That landing's three new print calls were over the
-second limit, and each traced to one check in the library that could not
-fire, a byte copied between two byte slots and range-checked as though it
-were a new value. With the copy written as a copy, printing cannot trap in
-any program, and 162 places left the compiler's own count.
-
-**Three checks that failed at random.** The first is settled. One leg of the
-frontier gate, `tests/frontier/arena/spawning-module-runs-the-body.mn`,
-exited 1 where it expected 42 in about one run in thirty, on every compiler
-since they write the same module for it: 36 of 1,000 runs on 2026-11-10,
-and 10 of 200 on pin 11389157fa42 the next day, when it marked that pin's
-board red and the landing pass had to run again. In the failing runs an
-arena opened inside a spawned branch kept its region, and the leg asserted
-that no region was kept.
-
-The cause, read from the module the leg compiles to. In a module that
-spawns, every instance takes its memory from one shared line, a chunk at a
-time (`$seg_refill`: 64 KB, or the size asked for where that is larger). An
-arena's exit reclaims only a region that is one span of the instance's own
-chunks, and `$arena_sweep` keeps the region in two cases that depend on the
-other instances: the instance took a chunk during the arena that did not
-follow its last one, because another instance had taken a chunk in between
-(`m < $seg_base`); or the exit's copy space does not fit and the chunk
-cannot be extended, for the same reason (`$seg_extend` answers 0). The leg
-met the first case by construction. The first arena an instance opens
-allocates its 2 MB journal, which is one chunk filled exactly, so the
-arena's mark stands at the chunk's end and the body's first allocation
-takes a new chunk. When the other branch takes a chunk between those two
-allocations, the region is kept. Keeping is sound, and it costs the
-branch's memory until the instance ends. SYNTAX says as much of an arena
-whose run cannot be extended.
-
-Since 2026-11-11 the program asserts what holds on every run: each branch
-counts an exit and answers the right sum, and the root, which runs alone
-after the join, counts an exit, keeps nothing and frees memory. Run 400
-times on that pin, it answered 42 every time. §7 holds that a spawned
-branch's arena can keep its region, closed by the landing that gives each
-instance a memory of its own (MENTL_MEMORY.md, "Two memories"). The other
-form considered, a fresh chunk taken before an arena's mark, would have
-grown the shared line's mechanism, which that landing deletes, and left the
-property untrue for an arena larger than a chunk. The builder made this
-choice under the reins of 2026-11-10 after the leg had stopped two
-landings, and Morgan reverses it by saying so.
-
-The second check fails by chance on this machine. The march holds the
-candidate's wall time on the wheel to 103% of the pin's, each read as the
-minimum of four runs. On 2026-11-11 the landing pass refused one candidate
-twice (8.89 s against 8.63 s, then 9.26 s against 8.68 s), and the march
-run alone passed the same bytes (8.59 s against 8.69 s). Sixteen
-alternating pairs of runs read 8.52 to 9.69 s for the pin and 8.56 to
-9.81 s for the candidate, with their minimums 0.5% apart and their medians
-0.2% apart. wasmtime's fuel meter counts executed instructions and reads
-the same on every run: it puts that candidate 0.3% over the pin (82.41
-against 82.16 billion units, found by bisection, since the engine reports
-fuel only by stopping when it runs out). One run varies by 7% here, so a
-3% limit on four readings refuses a candidate that costs nothing. The
-count of instructions is the reading no machine moves. It replaces the
-wall time when the march is the compiler's own verb and the compiler
-counts its own work (§11.9). Until then a wall refusal is read against the
-march run alone before any code changes. On 2026-12-08 the check
-refused P11's candidate three times, at 104.1%, 103.8% and 106.7% of
-the pin, the last in the march run alone. The fuel meter put the pin
-above 88.625 billion units and the candidate at or below it, so the
-candidate executes no more than the pin. The pin's own runs read 10.86
-to 13.23 seconds within the same hour, so two groups of four of its own
-runs can differ by 9% at their minimums. The meter now needs `-W
-max-wasm-stack=4194304`: with fuel on, each frame is larger, and the
-emitter's recursion in `alloc_walk_list` exhausts the engine's default
-512 KiB stack at about 6,500 frames.
-
-The third is settled, and its cause is open in 144 more lines. On
-2026-11-13 the frontier leg for the decls facet
-(tests/frontier/mn-decls-facet.mn) marked the verdict-column landing's pass red, while
-the pin and the candidate wrote the same 19,583-byte answer. The leg piped
-that answer into `grep -q`, which exits at its first match. The shell
-writes the answer in several chunks, so a later chunk can meet a closed
-pipe, and under `set -o pipefail` the writer's SIGPIPE made the condition
-read false: 88 of 2,000 runs on that one answer. The leg now reads the
-answer from a file, as the gate's relocation legs already did, and read
-false in none of 2,000 runs. On 2026-11-15 the frontier gate held 144
-lines that pipe a captured answer into `grep -q`, 38 after P3c the same
-day, 36 after P3d on 2026-11-16, 24 after P3e the same day, 19 after P3f
-on 2026-11-17, 16 after P3g the same day, 10 after P3i, and 8 after P3k on
-2026-11-18. Any of them whose answer
-is written in more than one chunk can read false the same way, and a
-negated one, `! printf … | grep -q`, can read true, which passes a leg
-that should fail.
-They leave when the gate's legs are read by the medium instead of the
-shell, as transcripts (P3, §11.9).
-
-1. **T3 · Every battery runs each `// expect` fixture both ways.**
-   Written 2026-11-10; it is T3, in stage 6 of the order, because its
-   single-judgment form needs the lowering column and the evaluator
-   (below), and built before them it would write into the `LowExpr`
-   walkers §11.2 deletes. The count it waited on is zero (§7), and the
-   first check that failed at random is settled. Two parts of its form
-   changed after it was written, by what was measured that night, and are
-   marked "for the gate" below.
-
-   What a person sees. `mentl land` turns red when a proof is wrong on any
-   fixture: every fixture that states `// expect: N` is built twice, once
-   trusting the proofs and once keeping their checks, and both runs must
-   answer its contract.
-
-   Fails today. A wrong proof on a fixture passes every gate unless the
-   fixture's answer happens to depend on it.
-
-   The form. In `battery_step`'s `ExpectRun` arm (`src/main.mn`), after the
-   trusted compile, the module is compiled again under `~>
-   proofs(ProofsWitnessed)` to `battery_wat_path` of the fixture's module
-   path followed by `~w`, and a second line `RUN <stem>~w` follows the first, with the same
-   exit and the same line a stop must say. In `tools/wt-env.sh`,
-   `wt_battery`'s count of the fixtures it saw leaves out the verdicts
-   whose stem ends in `~w`: one line replaced and none added, so the count
-   still equals the directory's files and a failing witness run still
-   counts as broken.
-
-   For the gate: the box first said the second run happens only "where the
-   two texts differ". Of the 670 modules the micro, frontier and syntax
-   directories compile, 639 differ between the two builds, because the
-   library every program links holds proven reads. Comparing two texts to
-   skip one run in twenty is code the measurement does not pay for, so the
-   form above runs both builds always.
-
-   What it costs, measured 2026-11-10 on the micro battery: 1 min 54 s with
-   either build alone, of which the compile step is 1 min 42 s and the
-   host's assemble and run step 12 s. 470 of its 779 fixtures are run
-   fixtures, so building those twice brings it to about 3 minutes, and the
-   landing pass gains about a minute and a half over its three batteries
-   that run programs. The second compile judges the fixture a second time.
-   Judging once and lowering twice would cost less, and it is not this
-   box: it needs the lowering to be a column of the graph (§11.2).
-
-   What pays for its code on the board. For the gate: the join, which this
-   box first named as its payment, pays for L1b, which is built first.
-   This box adds one compile and one printed line. Its candidate's `mentl
-   verify` says what that raises, and the payment is named here before the
-   box is built.
-
-   Left alone. A proof on a fixture that states another contract (`//
-   check:`, `// expect: refuse`) is not built as a witness. No verb builds
-   a witness outside a battery.
-
-   Proves it. `wt_battery` on each test directory reports the same count of
-   fixtures as before, and a fixture with a wrong proof, placed in a scratch
-   directory, prints `FAIL(run)` for its `~w` stem.
-
 **The oracle, measured** (the first four on pin ed44d08f50e7, 2026-11-10;
 the fifth on pin 11389157fa42, 2026-11-11). At a hole the compiler tries
 candidates, judges each in a fork of the graph, and shows only the ones it
@@ -5674,19 +3984,11 @@ proved (§5, the felt endpoint). Five measurements say where that stands.
   judges the edited file in a fork, asks at that hole, and compares the
   answer with what the author wrote. The six numbers below are written
   back, first, among, filled with something else, asked without the
-  author's text, and nothing proposed. Lesson 8, of 41: 5, 12, 6, 4, 12, 2
-  on pin 685, 6, 14, 12, 0, 9, 0 on pin 686 (2026-12-09) and 6, 14, 12, 1,
-  8, 0 on pin 697 (2026-12-22). src/board.mn, of 201 (20 more unread):
-  2, 17, 47, 9, 70, 36 and 10, 21, 47, 0, 67, 36; and of 250 (25 more
-  unread) on pin 697, 11, 25, 58, 6, 81, 44. lib/lists.mn, of 634: 48,
-  112, 248, 59, 158, 9 and 5, 156, 256, 0, 217, 0; and of 647 on pin
-  697, 6, 162, 255, 3, 218, 3. A fill is the compiler saying it is
-  sure. On pin 686 none of the three files had a wrong one, and on pin
-  697 they have 1, 6 and 3. On lib/lists.mn 43 expressions that pin 685
-  wrote back are asked about with the author's value first since L1b,
-  because a complete call proves beside it. The search costs time:
-  src/board.mn took 46 seconds on pin 685 and 188 on pin 686, and takes
-  475 on pin 697; lib/lists.mn took 4 and 11, and takes 22 (§11.B, L5d).
+  author's text, and nothing proposed. On pin 697 (2026-12-22): lesson 8, of 41: 6,
+  14, 12, 1, 8, 0. src/board.mn, of 250 (25 more unread): 11, 25, 58, 6,
+  81, 44. lib/lists.mn, of 647: 6, 162, 255, 3, 218, 3. A fill is the
+  compiler saying it is sure, and those three have 1, 6 and 3 wrong ones.
+  src/board.mn takes 475 seconds and lib/lists.mn 22 (L5d).
   tests/proposals/written-back.transcript holds what `mentl query
   tests/proposals/written-back.mn written-back` prints, its counts and
   each expression's answer, so the proposals battery fails when they
@@ -5698,182 +4000,6 @@ proposals that are whole expressions and never a wrong fill, then what the
 answer says, then the same search under a refusal, then forks on every
 core. `written-back` on lesson 8 and on the proposals fixture measures the
 first two.
-
-2. **L1c and L1d · What the oracle does next.** L1b landed on 2026-12-09
-   (pin 686): at a hole the compiler offers calls and constructions
-   complete, with their arguments, each judged in a fork of its own, and
-   it fills a hole only where one complete expression proves and the
-   hole's type is known (§4㉘ for the row a hole admits). §7 holds what
-   it measured and what it does not build yet.
-
-   L1c · A call that holds `??` is read by the type the judgment solves
-   (§4㉔). It keeps L1b's old place in the order, after F9g, whose
-   constructor applied with a hole (`Cmd("pure", ??)`) it reads. The
-   judgment reads a call with an argument missing where its answer is
-   wanted, the function of that argument where a function is wanted, and
-   a refusal with the one question where neither is decided. `unbox(Box(??))`
-   and `let b = Box(??)` followed by `unbox(b)` answer the same. Red
-   today: the caret on tests/proposals/box-fill.mn's hole proposes
-   `Box(??)` (pin 683), and `mentl accept` writes it, which `mentl check`
-   refuses, since a call that still holds `??` is read as a function
-   waiting for that argument (§7). Since L1b (pin 686) the answer there
-   also says that `Box(??)` adds `Alloc` to `f`'s row. On src/board.mn,
-   each of its 36 `Bound({…})` constructions answered "nothing proposed"
-   (pin 683), not yet traced to this reading. Not yet known: where the
-   choice waits until the type is solved; the graph's `late` column is the
-   first place to read.
-
-   L1d · A call of a function whose return type is a type variable is
-   offered where it does not mean one of its own arguments. The e-graph
-   decides that: `id(d)` and `d` belong to one class, so
-   `distinct_by_canon` collapses their tie, while `min(d, t)` stays a
-   meaning of its own. An effect's operation is offered as a call too,
-   where the hole's row admits it, and a constructor that takes no fields
-   as an argument, since their absence is why the grid controller's nine
-   `because(…)` lines are filled with `()` (§7, 2026-12-22). L1b's first
-   build measured why the e-graph is needed: at one
-   hole such functions (`id`, `min`, `max`, `clamp`, `unwrap_or`,
-   `tangent_of`) were refused 58 times, and `speed(d, t)` tied with
-   `speed(id(d), t)` and two more. Not yet known: which identity laws the
-   e-graph must hold; today its rules match binary shapes only, and its
-   extraction moves no proposal.
-
-3. **P8 · `mentl mcp` speaks the current protocol, and claims only the
-   versions it serves.** Written 2026-11-21 from a probe of pin
-   087e88858d71 and the Model Context Protocol's revision of 2026-07-28,
-   the current one (modelcontextprotocol.io, "Versioning"; the released
-   revisions are 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25 and
-   2026-07-28).
-
-   What a person sees. An agent whose client speaks the 2026-07-28 revision
-   can find the gate with `server/discover` and call `propose` on it. A
-   client of the handshake revisions keeps working. A client that asks for
-   a version the gate does not serve is told which versions it serves,
-   instead of being told yes.
-
-   Fails today, measured with `mentl mcp` on stdio:
-   - `initialize` with `"protocolVersion":"2099-01-01"` answers
-     `"protocolVersion":"2099-01-01"`. `mcp_initialize_result`
-     (src/mcp.mn) echoes whatever the client asks.
-   - `server/discover` answers `-32601` "method not found:
-     server/discover". The revision says a server must implement it.
-   - `tools/list` carrying the revision's `_meta` fields answers without
-     `resultType`, `ttlMs` or `cacheScope`, which the revision requires of
-     every result and of a tool list.
-   - The server names itself `"version":"first-light"`, the name of a tag
-     (§6), while the language server names itself `"0.1.0"` (src/lsp.mn).
-     That is one fact stored twice, differently.
-
-   What the revision asks of a server that serves only tools over stdio:
-   - `server/discover`, answering the supported versions, the
-     capabilities, the server's identity in `_meta`, `ttlMs` and
-     `cacheScope`.
-   - Every request carries `io.modelcontextprotocol/protocolVersion` and
-     `io.modelcontextprotocol/clientCapabilities` in `params._meta`. A
-     request missing one is refused with `-32602`, and a version the
-     server does not serve with `-32022`, whose data names the supported
-     versions and the one requested.
-   - Every result carries `resultType`, here always `"complete"`. A tool
-     list also carries `ttlMs` and `cacheScope`, in an order that does not
-     change, the same for every connection.
-   - The server writes no request to stdout. A server may still answer
-     `initialize` with the handshake revisions' meaning.
-
-   The form, in src/mcp.mn. One list of the versions the gate serves, read
-   by every answer that names a version: `2025-06-18`, which
-   tests/frontier/mcp.transcript exercises today, and `2026-07-28`. A
-   version joins the list only with a transcript that exercises it.
-   - `initialize` answers the requested version when it is on the list and
-     the newest handshake version on it otherwise, as the handshake
-     revisions specify.
-   - A request in the 2026-07-28 form is read by its `_meta`, and
-     `server/discover` answers from the list.
-   - The results gain the fields the revision requires.
-   - Both servers read the server's version from one value.
-
-   One answer, two projections (Morgan's idea of 2026-12-05). The gate
-   serves two readers at once: the agent that called, which wants the most
-   exact form in the fewest tokens, and the person watching, who wants
-   what `mentl` prints at a terminal. A verb already says its answer
-   through the writers its caller installs (P3a). The server installs two
-   over each tool call. One fills the result's `structuredContent` with a
-   compact form: handles, positions and counts, with no prose. The other
-   fills a text block whose annotation names the person
-   (`"audience": ["user"]`) with the terminal's text. Neither is computed
-   from the other, so they cannot disagree. The box lists the compact form
-   of each tool before it is built.
-
-   What it reads. Nothing from the graph. The JSON reader and writer
-   (lib/json.mn) and the session the gate already holds.
-
-   Edge cases. A request whose `_meta` names a version not on the list. A
-   request with no `_meta` after an `initialize`, which keeps the handshake
-   meaning for that process. An unknown method keeps `-32601`. A `propose`
-   that is refused still answers its refusal as today, now with
-   `resultType`.
-
-   Left alone. `InputRequiredResult` and retries, since `propose` never
-   needs to ask the client anything. Tasks, roots, sampling and logging,
-   which the revision moved out or deprecated.
-
-   The version both servers print is the pin, `pin 674 · 8a201af57d54`
-   (§4㉓). The compiler cannot hold its own hash, so the `mentl` launcher
-   passes it: it hashes the boot it runs, finds that hash's place in
-   boot/PROVENANCE.md, and passes `candidate · <hash>` for a compiler no
-   block names. A `version` verb prints the same, with the pin's line from
-   boot/PROVENANCE.md, and the launcher's added lines are paid by shorter
-   comments under tools/.
-
-   Proves it. tests/frontier/mcp.transcript gains the three requests above,
-   each red on the pin, and `mentl land`.
-
-**What some landings must make true.** Until 2026-11-13 this was a list of
-what came next, in an order of its own. Each item now stands in the order
-above under the letter at its start, and is cut into boxes when its turn
-comes.
-
-- L1c and L1d. A call that still holds `??` is read by the type the
-  judgment solves (§4㉔), and a call of a function whose return is a type
-  variable is offered where it does not mean one of its own arguments
-  (their box, above; §11.5).
-- L3. The answer says what was searched: how many candidates were tried and
-  how many proved, a question asked at the outermost place the proven ones
-  differ and in the program's own names, and a refusal that names the
-  argument nothing in scope fills (§11.5).
-- L2. A refusal offers its proven fix, one class first: a name that resolves
-  nowhere. The candidates are the nearest names in scope and the import of
-  each library module that declares the name. Each is an edit judged in a
-  fork by the route `written-back` uses (`rewritten_judged`), and the ones
-  that leave the program with no error are shown, or the one question that
-  separates them. Red today: a program that calls `print_string` without
-  `import io` is told `E_MissingVariable error: print_string` and nothing
-  else. Of the 413 promises seven readers drew from the old documents on
-  2026-11-11, this is the one made most often: a refusal answered by a fix
-  the compiler has already proven (§11.5).
-- R1. The library's list walk is settled once, so a pipeline stands where a
-  claim is checked. The failing test is `fn energy(xs) with !Alloc = xs |>
-  map(square) |> fold(0, plus)`, refused today while the same sum as an
-  index walk is accepted (§11.13). The boards and the rewrite of the wheel
-  in its own idiom both wait on it.
-- O3. A fork runs on a second thread: an owner inside the fork for `Fail` and
-  `Progress`, and a store walk that proves a fork's judgment stores only
-  into memory the fork allocated (§11.8).
-- R1. A default arm answers the empty value, and `mentl tighten` stops writing
-  rosters (§4⑪, §11.13).
-- R1. A pair fills a two-parameter stage, the five operators share one level,
-  and the formatter writes one stage per line (§4⑩).
-- L3. A pending claim is said in the developer's words with what would
-  discharge it, lesson 7's four lines first. `mentl teach` ranks its steps
-  by what each unlocks, and the refusal classes after the first each offer
-  their proven fix (§11.5).
-- R3. The host's clock, randomness and sleep are real (§11.11). With it comes
-  the first run of the whole medium on a small Linux machine: the engine's
-  probe (`bash tools/wasmtime-get.sh probe <engine>`), the compiler
-  compiling itself, and a lesson through the speaker.
-
-Morgan decided on 2026-11-12 that nothing is checked on a claim's behalf
-when a program runs: a stated claim is proven or the program does not
-build (§4⑮), and T1 above builds it.
 
 ### §11.1 · The soundness core: the crown modal, the row whole, the reach one walk
 
@@ -5909,23 +4035,16 @@ hop-by-hop unrolling of a `!E` under polymorphism is part of this step
 answer the function's own operations while it runs (built
 2026-10-30); the install finds the negating declarations by a climb of its own,
 which the reach (c) replaces. A function of the caller's own recursive
-group keeps its effects where a use hands it on (built 2026-10-30),
-but not where a use first meets its row with a closed one: in `fn r(x) =
-{ let g = if x > 100 { plain } else { e }; g(x) }`, with `plain` Pure
-and e, which calls r back, asking for a name, the `if` binds e's
-pre-registered row to `plain`'s and e's judgment replaces it unchecked,
-so `fn quiet() with !Name = r(5)` checks, where the same `if` is
-refused when e is not in a group with r (a list `[plain, e]` likewise).
-The bind must become a cap the member's exit judges, and it must tell a
-use's bind from a Mycroft round's own: a cap taken from an earlier
-round's row refused the compiler's own flow walk in verify.mn
-(`handed_of`, `slot_flow`, `escape_hand`, `reached_of`, `escape_apply`
-among them, measured 2026-10-30). The compiler's own `render_row`,
-written as `vs |> map(render_row_edge) |> unique |> join(" + ")`, is
-still published without the `GraphRead`, `TypeRender` and `Intern`
-that `render_row_edge` performs (measured 2026-10-30 on the group of
-`show_reason` and `enters_tail`), so it stays written as a call of
-`show_list`.
+group keeps its effects where a use hands it on (built 2026-10-30), but not
+where a use first meets its row with a closed one (§7's program; §11.B,
+T2). The bind must become a cap the member's exit judges, and it must tell
+a use's bind from a Mycroft round's own: a cap taken from an earlier
+round's row refused the compiler's own flow walk in verify.mn (`handed_of`,
+`slot_flow`, `escape_hand`, `reached_of`, `escape_apply` among them,
+2026-10-30). The compiler's own `render_row`, written as `vs |>
+map(render_row_edge) |> unique |> join(" + ")`, is still published without
+the `GraphRead`, `TypeRender` and `Intern` that `render_row_edge` performs,
+so it stays written as a call of `show_list`.
 (b) The row is complete: every way a computation can stop or reach outside
 itself is a row fact the crown can negate. An executable's row is the row
 of `main` and of its initializers; each op belongs to the effect that
@@ -5941,24 +4060,13 @@ lib/strings.mn), a counter (`split_walk`, the float printer's walk by
 decades and its power countdowns), and every list stage's walk by an
 index still perform `Diverge`. The list walk's index goes when a stage
 reuses the owned list it consumes, and the float printer's when it reads
-digits off a float's bits. A refinement claim left pending is assumed,
-and nothing checks it when the program runs. Inside a function a
-parameter's refinement is assumed, so a read or a cut it proves runs
-without its check, and a caller that cannot prove the refinement carries
-the read's `Trap` (2026-11-06); but the run never stops there, so
-with no `!Trap` promise it reads outside the list:
-`fn at(xs, i: NonNeg) = if i < len(xs) { list_index(xs, i) } else { 0 }`
-called as `at([4, 5], k - 3)` with k = 1 answers 2, the list's length
-word. Where no proof leans on the refinement, the type holds a value it
-excludes: `fn keep_small(n: Small) = n` under `type Small = Int where 0
-<= self && self < 10`, called as `keep_small(x + 1)` with x = 12, answers
-13, and `mentl query FILE traps` says nothing can trap (both measured
-2026-11-06). Morgan decided on 2026-11-12 that nothing is checked on a
-pending claim's behalf when the program runs, as SYNTAX's refinement
-section says: a stated claim is proven or the program does not build,
-and a call that does not prove what its callee relies on is refused
-(§4⑮; §11.B, T1). A label, whose predicate is an effect's operation,
-stays a claim the flow walk decides.
+digits off a float's bits. A refinement claim left pending is assumed by
+its callee and checked nowhere, so `fn at(xs, i: NonNeg) = if i < len(xs) {
+list_index(xs, i) } else { 0 }`, called as `at([4, 5], k - 3)` with k = 1,
+answers 2, the list's length word. Where no proof leans on it, the type
+holds a value it excludes: `fn keep_small(n: Small) = n` under `type Small
+= Int where 0 <= self && self < 10`, called as `keep_small(x + 1)` with x =
+12, answers 13 (both measured 2026-11-06). T1 refuses both builds (§4⑮).
 A refusal or a query renders a row by folding each row variable's
 content itself (`render_var`, src/types.mn), where it should read the row
 whole. Over a reader whose body calls a function taken out of a field and
@@ -5973,9 +4081,8 @@ schedule's demand, the edit cone, `refs of`, `unreachable` and the
 Severance Map's bands, each keyed by edge and none by spelling. Each query
 first gives the same answers as its own separate walk on the wheel and the
 batteries, and then the separate walks are deleted. Memory's question,
-which allocation a value may be, was one walk from 2026-11-05. By §4㉝ it
-becomes a place the judgment writes at each value (K7), and that walk
-leaves. The eight queries follow, one landing each. The line `mentl
+which allocation a value may be, is not among them: K7 makes it a place the
+judgment writes (§4㉝). The eight queries go one landing each. The line `mentl
 check` prints about the places that can trap is a separate walk of the
 same kind: on pin 690 it takes 20.3% of the check's 1,592 profile
 samples, and every sample of `infer.carries` and `graph.row_of_child`
@@ -6315,7 +4422,7 @@ programs against the pin.
 Four refusals of a function's row say the wrong thing, each measured on
 2026-12-07 on pin 682 and on F9b's candidate. A refusal at a construction
 says "the declaration says `with Pure`" where no declaration says it: the
-Pure is the row of a function stored first (§11.B, F9g). A function
+Pure is the row of a function stored first (§11.B, F9d). A function
 stored in a field whose row a declared return type, a join or a list
 binds later is refused at its construction with "inferred from the type
 of the parameter this function is passed to", though no parameter is
@@ -6332,60 +4439,38 @@ handler's exit the reason carries the declaration alone
 words that reason for a function a gate judged at a call or a
 construction. The chain that would name the arm does not enter a
 handler's arms (§11.1(c)).
-The verbs themselves, each run on pin b46b71133838 with its whole answer
-read (2026-11-09). `mentl teach src/main.mn` stops after 67 seconds
-saying memory is exhausted, at 4.2 GB. `mentl check` and `mentl teach`
-with no path, run in a project folder that lies under this repository,
-judge the compiler and never the project. A bare `mentl` waits without a
-word while its input is open. `mentl --with` finds the handler it is
-given and says it cannot install one. `mentl tighten` needs a second run
-when a clause and a catch-all both change, and says "NOT written" with
-exit 0. `mentl resume` refuses the image lesson 12 saves, as not this
-build's, though `mentl run` with `resume` reads it. `mentl repl` prints
-no answers. `mentl query` answers an unknown question with exit 0 and
-cannot list its questions; `ownership NAME` answers a count of
-parameters, and `unresolved` a count with no sites. `mentl rename`
-reports two names written for three changed lines. `mentl rename` and
-`mentl tighten` say `fmt: wrote PATH` beside their own line for each file
-they write, a second report naming a verb nobody ran
-(tests/micros/mn-rename-fn.transcript, 2026-11-16, on pin 1818fc1554e0 as
-on the candidate). `mentl edit` prints a
-placeholder where its Why belongs. It prints the eight aspects in code of
-its own (`render_cursor_block`, src/cursor_transport.mn), beside the lines
-the caret prints (`ring_line`, src/space.mn); it should print the caret's
-lines. The gate's server names its version
-"first-light", agrees to any protocol version a client asks for, and has
-no `server/discover` (§11.B, P8). A session answers `where` and `query` and misses on
-`why`. The prelude imports `threading` and uses nothing from it, which
-`query imports` marks DEAD.
-Run again on pin 690 (2026-12-12), each verb on lesson 1, lesson 12, the
-grid controller and the compiler's own source with its whole answer read:
-`--with`, `resume`, `repl`, the unknown question's exit 0 and the extra
-`fmt: wrote PATH` line are as above. `mentl where FILE NAME` for a name
-nothing declares also prints "error: not found" with exit 0. `mentl teach
-src/main.mn` now finishes, in 90 seconds at 1.35 GB. `mentl check` on a
-directory says "module source not found" at `<link>:0:0-0:0`. `mentl
-test` and a bare `mentl` print the library's 71 open obligations again
-for every program they judge, so tests/syntax's 21 fixtures print 1,586
-lines, where `mentl check` prints one summary line. At the caret on
-lesson 12's `main` body, which five installs govern, the session's
-Topology repeats "inside the body the ~> governs at 12-resume:124:17"
-five times and names no handler. `mentl space` lists three warnings from
-the library on every program that imports audio/wav or dsp/feedback:
-their comments name `Sample` in backticks, which resolves nowhere from
-them. Several answers are worded in the voice CLAUDE.md asks to rewrite:
-`mentl rename` ("the program draws every edge it drew"), `mentl tighten`
-("the medium authored these"), `mentl edit` ("eight tentacles ready") and
-`mentl teach` ("nothing to unlock in seconds, frame, main"), and `mentl
-doc lib/prelude.mn` prints the prelude's comments, written the same way.
-Sixteen verbs have a transcript that holds their answer; `run`,
-`compile`, `asm`, `resume`, `new`, `map`, `verify`, `repl`, `serve`,
-`--with` and the bare verb have none. One small box comes first
-among these, since gates and sessions read exit codes: `query` on an
-unknown question, `where` on a name nothing declares, and `check` on an
-empty file or a directory each fail with a nonzero exit, and `mentl
-test` prints the library's open obligations once per run, not once per
-fixture.
+The verbs themselves, each run on lesson 1, lesson 12, the grid controller
+and the compiler's own source with its whole answer read (pin 690,
+2026-12-12). `mentl check` and `mentl teach` with no path, run in a project
+folder that lies under this repository, judge the compiler and never the
+project, and `mentl check` on a directory says "module source not found" at
+`<link>:0:0-0:0`. A bare `mentl` waits without a word while its input is
+open. `mentl --with` finds the handler it is given and says it cannot
+install one. `mentl tighten` needs a second run when a clause and a
+catch-all both change, and says "NOT written" with exit 0. `mentl resume`
+refuses the image lesson 12 saves, as not this build's, though `mentl run`
+with `resume` reads it. `mentl repl` prints no answers. `mentl query`
+answers an unknown question with exit 0 and cannot list its questions, and
+`mentl where FILE NAME` for a name nothing declares prints "error: not
+found" with exit 0. `mentl rename` and `mentl tighten` say `fmt: wrote PATH`
+beside their own line for each file they write. `mentl edit` prints the
+eight aspects in code of its own (`render_cursor_block`,
+src/cursor_transport.mn), with a placeholder where its Why belongs, where it
+should print the caret's lines (`ring_line`, src/space.mn). A session
+answers `where` and `query` and misses on `why`. `mentl test` and a bare
+`mentl` print the library's open obligations again for every program they
+judge. At the caret on lesson 12's `main` body, which five installs govern,
+Topology repeats one sentence five times and names no handler. `mentl space`
+lists three warnings from the library on every program that imports
+audio/wav or dsp/feedback. The prelude imports `threading` and uses nothing
+from it. Several answers are worded in the voice CLAUDE.md asks to rewrite
+("the program draws every edge it drew", "eight tentacles ready"). Sixteen
+verbs have a transcript; `asm`, `resume`, `new`, `map`, `verify`, `repl`,
+`serve`, `--with` and the bare verb have none. One small box comes first
+among these, since gates and sessions read exit codes: `query` on an unknown
+question, `where` on a name nothing declares, and `check` on an empty file
+or a directory each fail with a nonzero exit, and `mentl test` prints the
+library's open obligations once.
 A dropped value
 is reported (`Hβ.infer.statement-value-is-dropped-silently`). A block's
 non-final statement whose value is a function is refused
@@ -6671,17 +4756,10 @@ above an extent is read at the exit off the install chain, so it never
 roots an extent through the journal (built 2026-11-05); an extent is
 root-free through the journal when no list-slot or raw store it makes
 targets older memory, and no arena in the compiler is yet, since each
-stores nodes into the graph's columns. Placement first needs what each
-allocation holds: the judgment decides every store into an allocation
-and keeps nothing of what the store put there, so a list's element out
-of sight reads as older memory (§7); a column of the values each store
-puts into an allocation, written where the store is judged, places the
-element and lets `list_index` answer a part of its list. Since §4㉝ the
-judgment writes each value's place and its contents for this (K7), and
-that column (`alloc_contents`, F3c) leaves with the walk. The next fall
-is the placement that allocates a published value where it will live
-(MENTL_MEMORY's M8), after which the journal holds the unknown-edge
-residue alone. A handle becomes an
+stores nodes into the graph's columns. Which allocation a value belongs to
+is K7's place (§4㉝). The next fall is the placement that allocates a
+published value where it will live (MENTL_MEMORY.md's M8), after which the
+journal holds the unknown-edge residue alone. A handle becomes an
 `{arena, offset}` product
 (one word, by a repr pin) that is deterministic under any order. The
 demand walk that twins a direct callee by the install's schedule follows a
@@ -6697,14 +4775,10 @@ each schedule, checks that the two WATs are byte-identical, and prints
 both wall times. When the emit finds `spawn_task` reached, it emits the
 spawning module. The page's resident session activates the pool that its
 run role has. Emission, the classifier rounds and the judgment's
-binding-group levels are fanouts, the battery judges its library once, and
-Pulse renders block by block under `parallel_compose`. The battery's part
-was measured on Morgan's machine on 2026-11-12, pin 11389157fa42: the
-micro battery compiled 787 fixtures in 350 seconds, 0.445 seconds each,
-and a fixture that says only `fn main() = 3` took about 0.5 seconds, so
-nearly all of a fixture's compile is the library judged again. Splitting
-the fixtures across processes would spread that repeated judgment, so it
-is not built. A schedule reaches a
+binding-group levels are fanouts, the battery judges its library once (P10),
+and Pulse renders block by block under `parallel_compose`. Splitting the
+fixtures across processes would only spread the library's repeated judgment,
+so it is not built. A schedule reaches a
 fanout through a function value created under it. Two branches that write
 disjoint ranges of one buffer run, each owning its slice of the memory the
 fanout passes it. Today they are refused as one buffer written from every
@@ -6811,26 +4885,15 @@ running out of memory as a row fact is step 1's).
 
 ### §11.10 · A claim's verdict is a fact at its node
 
-Built 2026-11-13. Where the judgment or the settle decides a claim, its
-verdict (open, open until the settle asks again, proven only through the
-program's calls, proven, refused) is written at the claim's node, beside
-the contract the graph already keeps there (`graph_claim_note`). That
-column is the only record of the claim. A reader that holds a node reads
-the verdicts at it and below it (`verdicts_below`, src/graph.mn); a reader
-of the whole program reads the column (`graph_verdicts_written`) at the
-nodes that are current and born in a module the link holds now
-(`in_link_now`), since an edit can leave a module out of the link without
-replacing any of its statements. That read is a compensation: it walks
-every cell the column ever wrote and filters out the stale ones, and each
-caller holds it in an arena, because no face lists a declaration's claims
-and no reach walks the program. K2 in §11.B's order removes it, with
-`in_link_now`, `link_held` and the read arenas.
-
-Built 2026-11-27 (F1, pin 675 · 7ce245201fd2): a claim names the node where it
-is stated (`ClaimAt.said_at`), read through `graph_span_of` only where the
-claim is printed, so `col_put_verdict` (`src/graph.mn`) and `trap_claim`
-(`src/query.mn`) match claims by node handle rather than comparing spans, and
-`let` annotations attribute claims to their annotation node.
+Built (pins of 2026-11-13 and 675). Where the judgment or the settle decides
+a claim, its verdict (open, open until the settle asks again, proven only
+through the program's calls, proven, refused) is written at the claim's
+node, and a claim names the node where it is stated (`ClaimAt.said_at`).
+That column is the only record of the claim. What is left is a
+compensation: a reader of the whole program walks every cell the column
+ever wrote and filters out the stale ones, each in an arena, because no
+face lists a declaration's claims and no reach walks the program. K2
+removes it (§11.B).
 
 ### §11.11 · The host's clock, randomness and sleep are real
 
