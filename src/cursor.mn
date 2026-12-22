@@ -1098,39 +1098,18 @@ fn hands_cell(c, v) with !Mutate = match graph_chase(v) {
   GNode(_, _) => false,
 }
 
-// The Propose aspect: ONE read fills both the op's allowed row and the
-// Context — the enclosing fn's AUTHORED declared row. The published scheme
-// row is the MEET (the negation deliberately does not survive publication,
-// PLAN §7), so the authored signed set at the FnStmt is the only live home
-// of `!E` at a decl; the hole's own node row (the pure row for a refined-Int
-// hole) was the wrong source entirely.
-// Propose is the ABSENCE facet: enumeration fills a socket. A BOUND node's
-// socket is filled, so its proposals are empty BY CONSTRUCTION — the render's
-// silence rule made structural (SYNTAX §Gradient: "Propose only at holes";
-// what fits a filled position is Teach's annotation question, not candidate
-// enumeration). This also fences the first live float-position enumeration
-// from the float-evidence call-convention gap (an f64-arg candidate ctor
-// dispatched through an all-i32 $ft and trapped `indirect call type mismatch`
-// the hour the cursor-address transport projected a Float node — the named
-// peer Hβ.emit.float-evidence-ft; the hole-typed gates exercise the
-// enumeration where it belongs).
-// Propose is the ABSENCE facet: enumeration fills a socket, and absence is
-// the AUTHORED-hole fact (authored_hole — body NHole with a real id and a
-// real span), never the cell state (a typed hole's cell is BOUND — typed
-// absence is the design) and never a bare body probe (the `??` mint carries
-// two handles and an unregistered slot reads zero-fill). This is the same
-// read the transport gates patches on — one truth, two readers. A filled
-// node's proposals are empty BY CONSTRUCTION, which also fences the
-// float-evidence call-convention gap (an f64-arg candidate ctor through an
-// all-i32 $ft — the named peer Hβ.emit.float-evidence-ft, first fired by
-// the first float-position projection ever taken).
+// The Propose aspect: what the compiler offers at a position. It is asked
+// only at a `??` a person wrote, which `authored_hole` reads from the node.
+// The type at the position cannot say it, because a hole is given its type
+// before it is given an answer. What a position that is no hole could still
+// be given is an annotation, and that is the Teach aspect's answer.
 fn propose_at(h) with !Mutate = if authored_hole(h) {
   let ctx = mentl_context_at(h)
   match ctx {
     Context(_, allowed, _, _) => synth_propose(allowed, ctx),
   }
 } else {
-  Proposal({closing: [], rejected: [], verdict: VNone})
+  Proposal({closing: [], rejected: [], verdict: VNoHole})
 }
 
 // What the search for a hole's answers reads, each part live from the graph:

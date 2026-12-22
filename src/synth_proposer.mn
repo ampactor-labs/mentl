@@ -2045,28 +2045,31 @@ fn refusal_named(name: String, refusal) with Pure = match refusal {
   (n, _) => n == name,
 }
 
-fn map_to_proposals(enriched) = map({ EnrichedCandidate(c) => (c.node, c.reason) }, enriched)
+// A candidate that held, as the answer a person reads: the edit that writes
+// it, the text it writes, and why it is offered.
+fn answer_of(c) = match c {
+  EnrichedCandidate(r) => Answer({
+    edit: EditFill(r.node, r.reason),
+    source: render_candidate_source(r.node),
+    why: show_reason(r.reason),
+  }),
+}
 
-// ─── The verdict — computed ONCE, where the survivors are known ──────
+// ─── The verdict ──────
 //
-// Five surfaces used to re-derive it from `len(survivors)`, and the copies
-// disagreed: the address render dropped the lone survivor's Reason while
-// keeping every tie's, so the medium showed its reasoning exactly when it
-// was unsure and withheld it exactly when the developer was most likely to
-// take the fill on faith. `VFill` holds the Reason because the constructor
-// admits no other shape.
-//
-// A hole whose type is still an unbound variable is never filled: the one
-// candidate that proves there is named, and the answer says that the program
-// does not decide the position's type.
+// Decided once, where the candidates that held are known. One of them is the
+// answer; several are a question, with where they first differ. A hole whose
+// type is still an unbound variable is never filled: the one candidate that
+// held there is named, and the answer says that the program does not decide
+// the position's type.
 fn verdict_of(survivors, target_ty, context) = match distinct_by_canon(survivors, []) {
   [] => VNone,
   [only] => if type_undecided(target_ty) {
-    VAsk(DivTypeOpen, map_to_proposals([only]))
+    VAsk(DivTypeOpen, [answer_of(only)])
   } else {
-    VFill(candidate_node(only), candidate_reason(only))
+    VFill(answer_of(only))
   },
-  distinct => VAsk(divergence_of(distinct, target_ty, context), map_to_proposals(distinct)),
+  distinct => VAsk(divergence_of(distinct, target_ty, context), map(answer_of, distinct)),
 }
 
 // Whether a type is still an unbound variable: only a variable's head could
@@ -2529,28 +2532,21 @@ fn same_start(a, b) with Pure = match a {
   },
 }
 
-// The proposer's verdict beside what the author wrote. A question's
-// candidates arrive ranked, so the first is the one the answer leads with.
+// The proposer's verdict beside what the author wrote. A question's answers
+// arrive ranked, so the first is the one it leads with.
 fn back_of(verdict, written: String) = match verdict {
-  VNone => BackNothing,
-  VFill(node, _) => {
-    let said = render_candidate_source(node)
-    if said == written { BackFilled } else { BackElse(said) }
-  },
-  VAsk(_, survivors) => match map(survivor_text, survivors) {
+  VNone | VNoHole => BackNothing,
+  VFill(answer) => if answer.source == written { BackFilled } else { BackElse(answer.source) },
+  VAsk(_, answers) => match answers {
     [] => BackAsked,
-    [first, ...more] => if first == written {
+    [first, ...more] => if answer_named(written, first) {
       BackFirst
-    } else if any(text_is(written, ??), more) {
+    } else if any(answer_named(written, ??), more) {
       BackAmong
     } else {
       BackAsked
     },
   },
-}
-
-fn survivor_text(survivor) = match survivor {
-  (node, _) => render_candidate_source(node),
 }
 
 fn text_is(a: String, b: String) with Pure = a == b

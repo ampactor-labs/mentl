@@ -49,10 +49,10 @@ type EntryVerb
   | VCheck(Option(String))
   // the cursor-address form — `mentl examples/pulse/course/01-tone.mn:38:5`: target, line, col (0 = whole-line). The address IS the surface; verbs are transports
   | VAt(String, Int, Int)
-  // the accept form — `mentl accept <path>:<line>:<col>`: the second graph
-  // operation surfaced beside the first. `mentl <address>` PROJECTS the
-  // position; `mentl accept <address>` DRAWS the accept edge there (C4)
-  | VAccept(String, Int, Int)
+  // the accept form — `mentl accept <path>:<line>:<col> [<answer>]`: writes
+  // what the position is offered, the only edit there or the one named by
+  // its text
+  | VAccept(String, Int, Int, Option(String))
   // the rename form — `mentl rename <path>:<line>:<col> <name>`: the
   // declaration at the address, or the one the reference there reaches,
   // renamed by one write at it
@@ -151,15 +151,22 @@ fn why_verb_args(words) = match words {
   short => ParseError("why needs a target and a name: mentl why <path> <name> [<Effect>]"),
 }
 
-// The accept verb's subject is an ADDRESS, parsed by the same shape read the
+// The accept verb's subject is an address, parsed by the same shape read the
 // bare address form uses; a bare path with no line names no position to
-// accept at, and says so.
+// accept at, and says so. Every word after the address is part of the
+// answer's name, so none is dropped.
 fn accept_verb_args(words) = match words {
-  [at, ..._] => match parse_address(at) {
-    Some((target, line, col)) => Invocation(VAccept(path_to_module(target), line, col)),
-    None => ParseError("accept needs an address: mentl accept <path>:<line>:<col>"),
+  [at, ...name] => match parse_address(at) {
+    Some((target, line, col)) => Invocation(VAccept(path_to_module(target), line, col, joined_words(name))),
+    None => ParseError("accept needs an address: mentl accept <path>:<line>:<col> [<answer>]"),
   },
-  [] => ParseError("accept needs an address: mentl accept <path>:<line>:<col>"),
+  [] => ParseError("accept needs an address: mentl accept <path>:<line>:<col> [<answer>]"),
+}
+
+// The words of one name, as the shell split them; none where none was given.
+fn joined_words(words) = match words {
+  [] => None,
+  [_, ..._] => Some(join(" ", words)),
 }
 
 // The rename verb's subject is an address, then the name it writes there.
@@ -233,9 +240,9 @@ fn verb_specs() = [
   ),
   VerbSpec(
     "accept",
-    "<path>:<line>:<col>",
+    "<path>:<line>:<col> [<answer>]",
     accept_verb_args,
-    "accept the one proven proposal at the address — a graph edge first, the text its projection"
+    "write what a ?? or a declaration is offered there: the only answer, or the one you name"
   ),
   VerbSpec(
     "rename",

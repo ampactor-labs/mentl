@@ -231,11 +231,11 @@ session reads one action per invocation
 (`Hβ.felt.edit-session-reads-one-action`); the page's session is the resident
 one (§8). How often results are shown (in real time, after an idle pause, on
 save, or on request) is a choice of transport handler, and the kernel
-underneath stays the same. Accepting a proposal is a graph write:
-`apply_suggestion` → `accept_fill` draws the edge first (`graph_accept_note`),
-the splice that re-derives the module is a projection of that edge, and then
-the loop re-projects. No separate "apply" path exists that would need to be
-kept in sync.
+underneath stays the same. Accepting an answer is a graph write. The
+terminal session's `y`, `mentl accept` and the page all call one function,
+`accept_at` (src/cursor_transport.mn). It draws the edge first
+(`graph_accept_note`), writes the answer's text into the module, and the loop
+projects the judged result.
 
 ### 3.2 · The Canvas — the formatter's projection
 
@@ -876,11 +876,14 @@ real ring row, and a clean Lens).
 
 - **The View is rendered by the wheel** (L-C, 2026-10-06): `mentl space
   <file>:<line>[:<col>]` answers with the View. The View holds the Ring's
-  eight facts in primitive order, each with its notes (a chain's hops, a
-  proposal's survivors or computed question, an obligation's state). It holds
-  the Lens: a lead sentence first, then every banked diagnostic as the kind it
-  is and at its own site, with the caret's module before the linked ones. It
-  also holds the Ledger: the declarations nearest the caret by the graph's own
+  eight facts in primitive order, each with its notes (a chain's hops, an
+  obligation's state). At a `??` the propose fact carries every answer that
+  fits: its source text, why it is offered, and the first sentence of the
+  comment above the function it names. Where several fit, it carries the
+  question that tells them apart as well. The View holds the Lens: a lead
+  sentence first, then every banked diagnostic as the kind it is and at its
+  own site, with the caret's module before the linked ones. It also holds
+  the Ledger: the declarations nearest the caret by the graph's own
   proximity, the open obligations and the tightenings. All of this is one
   typed fact tree in src/space.mn with two projections: the terminal's text
   (`mentl <file:line>`, where every line except the lede is byte-identical to
@@ -909,11 +912,13 @@ real ring row, and a clean Lens).
   the editor holds the served text.
 - **The Why facet** renders the Reason chain as the ring's notes. Drawing the
   walk's ink along the canvas is part of L-D.
-- **Accept is a graph edge** (C4): pressing Tab at a `??` whose Propose facet
-  returned one proven survivor runs `mentl accept <file>:L:C` in the session.
-  The reply carries the rewritten file, the page re-projects, and the next
-  read's Why says `accepted`. A tie never produces a proposal; instead the
-  page renders the computed question from the proposal fact's notes.
+- **Accept is a graph edge** (C4): at a `??` that one answer fits, Tab writes
+  it. Where several fit, the ring lists each as a button beside what its
+  function is for, and a press writes it. Both run `mentl accept
+  <file>:L:C <answer>` in the session, which names the answer by its text, so
+  the compiler writes only an answer it offers there. The reply carries the
+  rewritten file, the page reads the View again, and the next read's Why says
+  `accepted`.
 - **The session keeps its graph** (E2): one worker instance lasts for the
   page's life and blocks in the wheel's own read between requests, over a
   SharedArrayBuffer. A refusal answers cold with its exit code, and its
@@ -958,11 +963,10 @@ real ring row, and a clean Lens).
 ### Named next — the substrate work each surface needs, in positive form
 
 - **The View as graph content** (`Hβ.space.view-is-graph-content`): today the
-  View is an arena value built for each answer, with a handle on every fact as
-  the page's key; in the ultimate form it is a graph node with a Why of its
-  own. An edit still pays for the whole program rather than for its cone
-  (`Hβ.session.edit-pays-for-the-program`). Picking a folder in the browser is
-  `Hβ.felt.project-picker-outside-chromium`.
+  View is an arena value built for each answer. In the ultimate form it is a
+  graph node with a Why of its own. An edit still pays for the whole program
+  rather than for its cone (`Hβ.session.edit-pays-for-the-program`). Picking
+  a folder in the browser is `Hβ.felt.project-picker-outside-chromium`.
 - **What L-D still has to build** (`Hβ.space.the-canvas`, OPEN): the
   row-flow tint along a chain (`absorb_row` at each `~>`) and a declared `!E`
   drawn as a sealed wall around what it governs; tokens read from the parse

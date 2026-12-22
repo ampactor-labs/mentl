@@ -1,0 +1,40 @@
+$ mentl space tests/proposals/scope-binder-tie.mn:7:3
+  {"at":{"module":"tests/proposals/scope-binder-tie","line":7,"col":3,"span":{"line":7,"col":3,"end_line":7,"end_col":5}},"ring":[{"kind":"query","text":"?? : Int","notes":[]},{"kind":"propose","text":"6 proven survivors — a tie:","verdict":"ask","answers":[{"about":"","source":"a","why":"inferred from the value a, bound at line 5, in scope at the hole"},{"about":"","source":"b","why":"inferred from the value b, bound at line 5, in scope at the hole"},{"about":"","source":"c","why":"inferred from the value c, bound at line 6, in scope at the hole"},{"about":"","source":"0","why":"inferred from the type's integer inhabitants"},{"about":"","source":"1","why":"inferred from the type's integer inhabitants"},{"about":"","source":"-1","why":"inferred from the type's integer inhabitants"}],"question":"the survivors are values in scope here — a or b or c — or a literal, 0 or 1 or -1: which one does this position mean?","notes":[]},{"kind":"topology","text":"","notes":[]},{"kind":"effects","text":"whatever its position permits — a hole states no row","notes":[]},{"kind":"ownership","text":"","grade":"inferred","notes":[]},{"kind":"verify","text":"","notes":[]},{"kind":"teach","text":"","mode":"none","notes":[]},{"kind":"why","text":"returned from f, at tests/proposals/scope-binder-tie:5","notes":[{"kind":"hop","text":"body"},{"kind":"type-chain","text":"declared f, at tests/proposals/scope-binder-tie:5","hops":[]}]}],"field":[],"lens":[],"ledger":[{"kind":"decl","text":"(own a: Int, own b: Int) -> Int","word":"fn","name":"f","site":{"line":5,"col":1,"end_line":8,"end_col":2},"interest":0.85},{"kind":"decl","text":"() -> Int","word":"fn","name":"main","site":{"line":10,"col":1,"end_line":10,"end_col":20},"interest":0.7}],"canvas":null,"refs":null}
+$ mentl accept tests/proposals/scope-binder-tie.mn:7:3
+! mentl accept: the program does not decide what goes here, so name the one you mean: mentl accept tests/proposals/scope-binder-tie.mn:7:3 '<answer>'
+!   a  — inferred from the value a, bound at line 5, in scope at the hole
+!   b  — inferred from the value b, bound at line 5, in scope at the hole
+!   c  — inferred from the value c, bound at line 6, in scope at the hole
+!   0  — inferred from the type's integer inhabitants
+!   1  — inferred from the type's integer inhabitants
+!   -1  — inferred from the type's integer inhabitants
+!   the survivors are values in scope here — a or b or c — or a literal, 0 or 1 or -1: which one does this position mean?
+[exit 1]
+$ mentl accept tests/proposals/scope-binder-tie.mn:7:3 nothing_here
+! mentl accept: `nothing_here` is not offered at tests/proposals/scope-binder-tie.mn:7:3. Offered there:
+!   a  — inferred from the value a, bound at line 5, in scope at the hole
+!   b  — inferred from the value b, bound at line 5, in scope at the hole
+!   c  — inferred from the value c, bound at line 6, in scope at the hole
+!   0  — inferred from the type's integer inhabitants
+!   1  — inferred from the type's integer inhabitants
+!   -1  — inferred from the type's integer inhabitants
+[exit 1]
+$ mentl accept tests/proposals/scope-binder-tie.mn:7:3 c
+  Query: c : Int
+  Effects: Pure
+  Why: accepted `c` — proposed: inferred from the value c, bound at line 6, in scope at the hole, at tests/proposals/scope-binder-tie:7
+       c read here
+       let c, at tests/proposals/scope-binder-tie:6
+       pattern
+       its type: declared a, at tests/proposals/scope-binder-tie:5
+[wrote tests/proposals/scope-binder-tie.mn]
+> // propose 7:3: ask value a or b or c or 0 or 1 or -1
+> // The binders around the hole are its nearest vocabulary: the parameters `a`
+> // and `b` and the let `c` fit an Int hole and are offered beside the literal
+> // seeds, which were the whole fan on the boot (0, 1 and -1).
+> fn f(a: Int, b: Int) -> Int = {
+>   let c = a + b
+>   c
+> }
+>
+> fn main() = f(1, 2)

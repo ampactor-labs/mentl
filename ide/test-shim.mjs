@@ -23,9 +23,8 @@
 //   cold route; and every resident answer equals the cold one byte for byte.
 // Legs 9–10 — THE VIEW (L-C): `mentl space <address>` answers the record
 //   the page paints, resident, in any module of the link; every resident
-//   View equals a cold process's over the same tree, handles aside; and a
-//   module that leaves the link leaves nothing in either of the session's
-//   ledgers.
+//   View equals a cold process's over the same tree; and a module that
+//   leaves the link leaves nothing in either of the session's ledgers.
 import { readFile } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
@@ -219,21 +218,14 @@ const READ_BAR_MS = 50;   // PLAN §1's felt loop, its bar measured here rather 
   // and the session answered MISS, so the cold route exited 2.
   const ORDER = ['query', 'propose', 'topology', 'effects', 'ownership', 'verify', 'teach', 'why'];
   const parseView = (r) => { try { return r.exit === 0 && !r.trapped ? JSON.parse(r.out) : null; } catch (e) { return null; } };
-  // EVERY resident View is compared with a cold process's over the same
-  // tree. A handle is the SESSION's identity for a node — a cold process
-  // mints its own numbers (14534 resident against 7624 cold, measured) — so
-  // the Views are compared with the handles off; everything else is a fact
-  // of the program and must agree to the byte. `(arena, offset)` is the
-  // deterministic form (PLAN §11, 9.2's keystone).
-  //
-  // ONE field is compared as a containment, not an equality: the references
-  // at a declaration (`refs`, L-D). A cold process judges the link of the
-  // module it names, while the session holds the whole tree — `main`'s call
-  // of `twice` is a reference the cold route over `ops.mn` never judged, and
-  // the session's answer carries it (measured on the first L-D m2). So every
-  // site the cold route finds the session finds too, and the rest of the
-  // View agrees to the byte.
-  const unhandled = (v) => JSON.stringify(v, (k, x) => (k === 'h' || k === 'refs' ? undefined : x));
+  // Every View the session answers is compared, byte for byte, with the one a
+  // new process answers over the same tree. One field is compared as a
+  // containment: the references at a declaration (`refs`). A new process
+  // judges the modules the named one imports, while the session holds the
+  // whole tree, so `main`'s call of `twice` is a reference that only the
+  // session knows when the question is about `ops.mn`. Every reference the
+  // new process finds, the session finds too.
+  const sansRefs = (v) => JSON.stringify(v, (k, x) => (k === 'refs' ? undefined : x));
   const siteKey = (s) => `${s.module}:${s.site.line}:${s.site.col}`;
   const refsHold = (rv, cv) => {
     if (!cv.refs) return !rv.refs;
@@ -244,8 +236,8 @@ const READ_BAR_MS = 50;   // PLAN §1's felt loop, its bar measured here rather 
   const asCold = async (r, argv, label) => {
     const c = await runWheel({ argv, vfs: Object.assign({}, sess.vfs) });
     const rv = parseView(r), cv = parseView(c);
-    const same = r.resident && !!rv && !!cv && unhandled(rv) === unhandled(cv) && refsHold(rv, cv);
-    console.log(`    ${label}: the same View cold equals it, handles aside: ${same ? 'PASS' : 'FAIL'}`);
+    const same = r.resident && !!rv && !!cv && sansRefs(rv) === sansRefs(cv) && refsHold(rv, cv);
+    console.log(`    ${label}: the same View cold equals it: ${same ? 'PASS' : 'FAIL'}`);
     if (!same) { bad++; console.log(`      resident: ${JSON.stringify(r.out.slice(0, 200))}\n      cold:     ${JSON.stringify(c.out.slice(0, 200))}`); }
     return same;
   };
@@ -460,11 +452,10 @@ const READ_BAR_MS = 50;   // PLAN §1's felt loop, its bar measured here rather 
   const okN = !!found && found.needle === 'double' && found.sites.some((s) => s.site.line === 19);
   console.log(`[13] find by edge — the references at the caret: ${okR ? 'PASS' : 'FAIL'} · a needle's references: ${okN ? 'PASS' : 'FAIL'}`);
   if (!okR || !okN) { bad++; console.log('    refs: ' + JSON.stringify(refs || null) + '\n    needle: ' + JSON.stringify(found || null) + '\n    ' + ((r13b.err || '').trim().split('\n').slice(0, 2).join(' | '))); }
-  // the canvas a session answers is the canvas a cold process answers, handles aside
+  // the canvas a session answers is the canvas a cold process answers
   const c11 = await runWheel({ argv: ['mentl', 'space', 'main.mn:0'], vfs: Object.assign({}, sess.vfs) });
-  const noH = (x) => JSON.stringify(x, (k, y) => (k === 'h' ? undefined : y));
-  const okC = !!v && r11.resident && !!parseView(c11) && noH(v) === noH(parseView(c11));
-  console.log(`    the canvas View cold equals it, handles aside: ${okC ? 'PASS' : 'FAIL'}`);
+  const okC = !!v && r11.resident && c11.exit === 0 && r11.out === c11.out;
+  console.log(`    the canvas View cold equals it: ${okC ? 'PASS' : 'FAIL'}`);
   if (!okC) bad++;
   sess.close();
 }

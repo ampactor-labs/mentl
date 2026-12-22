@@ -242,7 +242,8 @@ The commands, in brief (`mentl help` lists them all):
 - `mentl FILE:LINE:COL` puts the cursor there: the type, the topology, the effects, the ownership and the chain of reasons.
 - `mentl where FILE NAME` and `mentl why FILE NAME [EFFECT]` give a declaration's derived head and where each effect of its row comes from.
 - `mentl teach FILE` names the next annotation worth writing, and `mentl audit FILE` says what each function never does.
-- `mentl accept FILE:LINE:COL` writes a hole's one fitting candidate, and `mentl rename FILE:LINE:COL NAME` renames a declaration and every use.
+- `mentl accept FILE:LINE:COL` writes the one answer that fits a hole. Where several fit it lists them, and `mentl accept FILE:LINE:COL ANSWER` writes the one you name.
+- `mentl rename FILE:LINE:COL NAME` renames a declaration and every use.
 - `mentl query FILE QUESTION` answers the rest, such as `traps`, `"refs of NAME"` or `"census unplaced"`.
 - `mentl mcp` serves the same reads and the proof gate to an editor or another program over the Model Context Protocol.
 

@@ -84,23 +84,27 @@ docs/DESIGN_SYSTEM.md the tokens, which live in `ide/tokens.css`):
 - **The Aspect ring** shows the eight facets at the caret, read from the View
   the wheel renders (`mentl space main.mn:L:C` → `space_view`, src/space.mn).
   These are the same facts that `mentl main.mn:L:C` prints as text. The facets
-  are graph (the node's type, with its lede), propose (a `??`'s proven
-  survivor, or the install that serves a perform), topology, effects,
+  are graph (the node's type, with its lede), propose (the answers that fit a
+  `??`, or the install that serves a perform), topology, effects,
   ownership, verify (every open obligation at the node), teach, and why (the
   Reason chain). A row is `real` when the compiler has answered it, and
-  `surface` only before the first read.
+  `surface` only before the first read. Where several answers fit a `??`,
+  the propose row lists each as a button, with the first sentence of the
+  comment above the function it names, or why it is offered, and below them
+  the question that tells them apart. Pressing one writes it.
 - **The Lens** lists every stored diagnostic, shown as its own kind at its own
   site. The caret's module comes first, and the linked modules are folded
   under a count. Each lead sentence is the wheel's own text, and clicking a
   diagnostic jumps to its site. Telemetry (`heap:`, `arena:`, `session:`)
   measures cost and never enters the View.
-- **The proposal strip** appears at a `??` whose Propose facet returned
-  exactly one proven survivor. Tab accepts it through
-  `mentl accept main.mn:L:C`, which writes a graph edge first and then the
-  text as that edge's projection (the reply carries the rewritten file).
-  Elsewhere in the editor Tab indents, and Escape and then Tab moves focus
-  out of the editor to the controls after it. A
-  tie produces no proposal; the medium shows the computed question instead.
+- **The proposal strip** appears under the editor at a `??` that exactly one
+  answer fits, and Tab writes that answer. Tab and the ring's buttons both
+  run `mentl accept main.mn:L:C ANSWER`, which names the answer by its own
+  text, so the compiler writes only an answer it offers there. It draws the
+  accept as an edge in the graph first and then writes the text, and the
+  reply carries the rewritten file. Elsewhere in the editor Tab indents, and
+  Escape and then Tab moves focus out of the editor to the controls after
+  it.
 - **The Ledger** lists the declarations nearest the caret, measured by
   distance in the graph, each with its inferred row, its open obligations and
   the tightenings the medium would write. The Why chain is the ring's eighth
@@ -162,9 +166,10 @@ Warning in the Lens at its line, and a mismatch at its own site.
 `SMOKE-CANVAS` reports the canvas: no tokenizer in the page, every painted
 token equal to the source sliced at the canvas's span, every strip cell taken
 from the View, frames and marks drawn, the references at a caret drawn and a
-needle's references listed, the formatter's canonical text on idle, and the
-accept as one undo step. Once the page prints `SPACE-READY`, the browser leg
-captures the loaded page in both grounds (`.build/space.png`,
+needle's references listed, the formatter's canonical text on idle, and two
+accepts, each one undo step: Tab at a `??` with one answer, and a press on one
+of the six answers of another. Once the page prints `SPACE-READY`, the browser
+leg captures the loaded page in both grounds (`.build/space.png`,
 `.build/space-parchment.png`). (Chrome's own `--screenshot` captures the
 page at the load event, before the wheel has booted. Under a virtual-time
 budget it never returns on this page, because the session's worker blocks

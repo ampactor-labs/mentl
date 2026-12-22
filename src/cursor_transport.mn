@@ -54,6 +54,10 @@ effect Surface {
 // advances to the next argmax).
 type Action = AccAccept | AccDefer
 
+// How far a position decides what an accept writes there: one answer, several
+// with the question that separates them, or none with the reason.
+type Offered = Decided(Answer) | Undecided([Answer], String) | NoEdit(String)
+
 // The transport's one record: the caret, the cursor, the reason of the last
 // render and the session's step count.
 type TransportState = {caret: Caret, cursor: Cursor, last_render: Reason, session_id: Int}
@@ -154,7 +158,7 @@ fn cursor_step(state) = match state {
     // Receive an action from the human, fold into the next state.
     match surface_action() {
       AccAccept => {
-        apply_suggestion(cursor, view)
+        accept_at(handle_of_cursor(cursor), view, None)
         state_advance(state, cursor)
       },
       AccDefer => state_advance(state, cursor),
@@ -179,95 +183,116 @@ fn handle_of_cursor(cursor) = match cursor {
   Cursor(handle, _, _) => handle,
 }
 
-// handle_at_span() — see src/cursor.mn (the module-scoped resolver).
-fn apply_suggestion(cursor, view) = match cursor {
-  Cursor(handle, _, _) => match view {
-    // A hole accepts its PROPOSE survivor: the verdict says whether there
-    // is one, and the accept path READS it rather than re-deriving it from
-    // a survivor count. `VAsk` is the teaching TIE-BREAK — surface the
-    // question, never guess between proven survivors (PLAN §5); `VNone`
-    // and non-hole positions accept the teach annotation.
-    CursorView(_, propose, _, _, _, _, teach, _) => match propose {
-      Proposal(p) => match p.verdict {
-        VFill(survivor, reason) => if authored_hole(handle) {
-          accept_fill(handle, survivor, reason)
-        } else {
-          accept_teaching(handle, teach)
-          ()
-        },
-        VAsk(_, _) => {
-          accept_teaching(handle, teach)
-          ()
-        },
-        VNone => {
-          accept_teaching(handle, teach)
-          ()
-        },
-      },
+// The one accept, for the edit session's `y` and for `mentl accept`. With no
+// name it writes the answer the position decides, and lists them all where
+// the program decides none. With a name it writes the answer whose text is
+// that name. Answers whether anything was written.
+fn accept_at(handle, view, named: Option(String)) = match offered_at(view) {
+  NoEdit(why) => unwritten("mentl accept: {why}\n"),
+  Decided(answer) => match named {
+    None => answer_written(handle, answer),
+    Some(name) => named_written(handle, name, [answer]),
+  },
+  Undecided(answers, question) => match named {
+    None => {
+      said("mentl accept: the program does not decide what goes here, so name the one you mean: mentl accept {typed_address(handle)} '<answer>'\n")
+      each(answer_listed, answers)
+      unwritten("  {question}\n")
+    },
+    Some(name) => named_written(handle, name, answers),
+  },
+}
+
+// What a position offers, read in one place whether it is a hole's answers
+// or a declaration's next annotation.
+fn offered_at(view) = match view {
+  CursorView(_, propose, _, _, _, _, teach, _) => match propose {
+    Proposal(p) => match p.verdict {
+      VFill(answer) => Decided(answer),
+      VAsk(divergence, answers) => Undecided(answers, show_divergence(divergence)),
+      VNone | VNoHole => taught_at(teach),
     },
   },
 }
 
-// THE ACCEPT IS A GRAPH WRITE, AND THE TEXT IS ITS PROJECTION (C4,
-// 2026-09-30). Until this landing an accept was a text splice alone: the
-// medium proposed a value with a proof, the developer accepted, and the
-// graph forgot both — the re-derived node read as an authored literal and
-// `Why` at the position said "int literal", the one hop that was false.
-// The edge is drawn FIRST — the module path and the extent the rendered
-// text will occupy, the text, and the proof the proposal carried — and the
-// splice that re-derives the module is what makes the edge readable: the
-// node minted at that extent is bound with its reason wrapped in
-// `Accepted`, so the Why walks from the value to the proposal that proved
-// it. One home for both routes: the edit session's `y` and the address
-// form's `mentl accept` call this.
-fn accept_fill(handle, survivor, proof) with !Mutate = {
+// The gradient's answer as an accept writes it. A lift takes text away and
+// writes none, so its name is the sentence that says it.
+fn taught_at(teach) = match teach {
+  TeachAdd(suggestion) => Decided(suggestion_answer(suggestion)),
+  TeachAsk(suggestions) => Undecided(map(suggestion_answer, suggestions), show_teaching(teach)),
+  TeachLift(lifts) => Decided(Answer({edit: EditLift(lifts), source: show_teaching(teach), why: ""})),
+  TeachNeed(_, _, _) => NoEdit("nothing to write — {show_teaching(teach)}"),
+  TeachNone => NoEdit("no proposal at this position"),
+}
+
+fn suggestion_answer(s) = match s {
+  AnnotationSuggestion(ann, leverage, _) => Answer({edit: EditAnnotate(s), source: show_annotation(ann), why: show_leverage(leverage)}),
+}
+
+// The answer a person named by its text. The search behind the answers is
+// bounded and another text may fit too, so the message says what is offered
+// and never that the name is wrong.
+fn named_written(handle, name: String, answers) = match answers |> find(answer_named(name, ??)) {
+  Some(answer) => answer_written(handle, answer),
+  None => {
+    said("mentl accept: `{name}` is not offered at {typed_address(handle)}. Offered there:\n")
+    each(answer_listed, answers)
+    false
+  },
+}
+
+fn answer_named(name: String, answer: Answer) = answer.source == name
+
+fn answer_listed(answer) = said("  {answer_text(answer)}\n")
+
+// An answer as the terminal prints it, with why it is offered. What an
+// annotation makes safe is the same for each one a question names, so the
+// question says it once.
+fn answer_text(answer: Answer) = match answer.edit {
+  EditFill(_, _) => "{answer.source}  — {answer.why}",
+  EditAnnotate(_) | EditLift(_) => answer.source,
+}
+
+fn answer_written(handle, answer: Answer) = match answer.edit {
+  EditFill(_, proof) => accept_fill(handle, answer.source, proof),
+  EditAnnotate(suggestion) => accept_annotation(handle, suggestion),
+  EditLift(lifts) => written(lifted_module_text(handle, lifts)),
+}
+
+// Says why nothing was written.
+fn unwritten(text: String) = {
+  said(text)
+  false
+}
+
+// A position's address as a person types it: its file, line and column.
+fn typed_address(handle) = match graph_span_of(handle) {
+  Span(line, col, _, _) => "{module_of(graph_module_of(handle)).file}:{int_to_str(line)}:{int_to_str(col)}",
+}
+
+// An accepted answer is an edge in the graph first and text second. The edge
+// holds the module, the extent the text will take, the text, and the proof
+// the proposal carried. The splice then judges the module again, and the node
+// read at that extent takes its reason wrapped in `Accepted`, so its Why
+// walks from the value to the proposal that proved it.
+fn accept_fill(handle, text: String, proof) with !Mutate = {
   let span = graph_span_of(handle)
-  let text = render_candidate_source(survivor)
   let module = module_name_of_handle(graph_module_of(handle))
   match driver_module_path(module) {
     Some(path) => {
       graph_accept_note(module, accepted_extent(span, text), text, proof)
       write_module(module, splice_span(fs_read_file(path), span, text))
+      true
     },
-    None => said("mentl accept: `{module}` resolves to no file — nothing written\n"),
+    None => unwritten("mentl accept: `{module}` resolves to no file — nothing written\n"),
   }
 }
 
-// THE GRADIENT'S ACCEPT (D4). A declaration's position carries no proposal;
-// what it carries is the gradient's answer, the one the Teach facet renders
-// there, accepted by the same verbs: one proven annotation is written into
-// the declaration's head; a question is refused with its alternatives named
-// (a tie between meanings is never guessed); a need says what is missing;
-// nothing to accept says so. Answers whether anything was written.
-fn accept_teaching(handle, teach) = match teach {
-  TeachAdd(s) => accept_annotation(handle, s),
-  TeachLift(lifts) => written(lifted_module_text(handle, lifts)),
-  TeachAsk(_) => {
-    said("mentl accept: {show_teaching(teach)}\n")
-    false
-  },
-  TeachNeed(_, _, _) => {
-    said("mentl accept: nothing to write — {show_teaching(teach)}\n")
-    false
-  },
-  TeachNone => {
-    said("mentl accept: no proposal at this position\n")
-    false
-  },
-}
-
-// AN ACCEPTED ANNOTATION IS A HEAD THE FORMATTER WRITES (2026-10-01; the
-// refinements D4). The proven annotation joins the declaration's own head —
-// a clause its row, a precondition its parameter's type, a contract its
-// return — and the head is re-rendered by the formatter's head render
-// (`render_fn_head`) and spliced over the head it replaces, in the file of
-// the module the declaration belongs to. Until 2026-10-01 the accept
-// inserted the suggestion's TEXT as a new line above the declaration's line
-// number, in the session's target file: `  with Pure` above `fn add(a, b) =
-// a + b` never parses, and a suggestion at another module's declaration
-// landed at that line of the wrong file. The head render is guarded by the
-// formatter's conservation census: a head whose render would lose a name, a
-// literal or a comment is not written.
+// An accepted annotation joins the declaration's own head: a clause its row,
+// a precondition its parameter's type, a contract its return. The formatter
+// renders that head (`render_fn_head`), and the result takes the old head's
+// place in the file of the module that holds the declaration. A head whose
+// render would lose a name, a literal or a comment is not written.
 fn accept_annotation(handle, s) = match s {
   AnnotationSuggestion(ann, _, _) => match graph_node_body(handle) {
     NStmt(FnStmt(name, params, retty, effs, body)) => written(head_module_text(
@@ -278,18 +303,14 @@ fn accept_annotation(handle, s) = match s {
       stated_by(ann, params)
     )),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => {
-      said("mentl edit: the suggestion's position is not a declaration — nothing written\n")
-      false
-    },
+    | NRow(_) | NParam(_) => unwritten("mentl edit: the suggestion's position is not a declaration — nothing written\n"),
   },
 }
 
-// A LIFT IS A HEAD THE FORMATTER WRITES TOO: the declaration re-rendered
-// without the pins the judgment derives (`lifted_head`), spliced over the head
-// it replaces, the atoms the pins spelled admitted to the conservation census
-// as the lifted ones. The module and its new text, or none where the position
-// is no declaration or the splice refused.
+// A lift is written the same way: the head rendered without the types its
+// body already fixes (`lifted_head`), the names those types spelled counted
+// as lifted and not as lost. Answers the module and its new text, or none
+// where the position is no declaration or the head did not render whole.
 fn lifted_module_text(handle, lifts) = match graph_node_body(handle) {
   NStmt(FnStmt(name, params, retty, effs, body)) => head_module_text(
     handle,
@@ -378,47 +399,14 @@ fn written_base(pname: String, contract, p) = match param_ann(p) {
 }
 
 // The extent the accepted text occupies after the splice: the hole's own
-// start, and the text's width past it. Every candidate renders on one line
-// (a literal, a bare name, a zero-argument call), so the end line is the
-// start line.
+// start, and the text's width past it. Every candidate renders on one line,
+// so the end line is the start line.
 fn accepted_extent(span, text: String) = match span {
   Span(sl, sc, _, _) => Span(sl, sc, sl, sc + byte_len(text)),
 }
 
-// The address form's accept: the position's Propose verdict decides at a
-// hole, and only a single proven survivor at an authored hole draws the
-// edge. A tie is the question the medium asks, never a guess between proven
-// survivors; a filled position has nothing to accept. A position with no
-// proposal accepts the gradient's answer there (D4) — `mentl accept
-// main.mn:4:1` on a declaration writes the annotation its Teach facet names.
-// Answers whether anything was written, so the verb's exit code is the
-// verdict.
-fn accept_at(handle, view) = match view {
-  CursorView(_, propose, _, _, _, _, teach, _) => match propose {
-    Proposal(p) => match p.verdict {
-      VFill(survivor, reason) => if authored_hole(handle) {
-        accept_fill(handle, survivor, reason)
-        true
-      } else {
-        said("mentl accept: the position is filled — a proposal is accepted at a hole\n")
-        false
-      },
-      VAsk(divergence, survivors) => {
-        said("mentl accept: {int_to_str(len(survivors))} proven survivors — a tie is a question, never a guess: {show_divergence(divergence)}\n")
-        false
-      },
-      VNone => accept_teaching(handle, teach),
-    },
-  },
-}
-
-// A survivor renders as its SOURCE — the formatter's own token projection
-// of the candidate node, which is what the accept splices and what the
-// developer reads: a literal, a bare name, `f()`, `Some(??)` with the
-// value the next fill supplies, `[]`, `(??, ??)`, `{x: ??, y: ??}`, a lambda
-// skeleton. Until C7 this was a literal renderer with a hole-marker floor,
-// so every structured candidate showed as `??` — the medium showing a
-// proposal it could not name (`Hβ.felt.candidate-render-is-format`, closed).
+// A candidate as source: the formatter's own render of its node, which is
+// what an accept writes, what a person reads and what they name.
 fn render_candidate_source(node) with !Mutate = render_body_tokens(node, graph_node_body(node))
 
 // ─── Format / parse helpers per transport ──────────────────────────
@@ -440,42 +428,25 @@ fn show_node_kind(kind) with Pure = match kind {
   NErrorHole(_) => "error-hole",
 }
 
+// The Propose line of the edit session's block: what is offered, then each
+// name the compiler considered and would not offer, with its reason.
 fn show_proposals(props) with !Mutate = match props {
-  Proposal(p) => {
-    let verdict_block = show_verdict(p.verdict)
-    // The rejections TEACH: each row-refused name keeps its Why on the same
-    // projection (a pruned candidate the developer cannot see is a guess
-    // they cannot audit — PLAN §5).
-    if len(p.rejected) == 0 {
-      verdict_block
-    } else {
-      "{verdict_block}{str_concat_all(map(show_one_rejection, p.rejected))}"
-    }
-  },
+  Proposal(p) => "{show_verdict(p.verdict)}{str_concat_all(map(show_one_rejection, p.rejected))}",
 }
 
-// The edit transport's own voice for the verdict. A tie carries its
-// divergence here too — the question is computed once in synth, so every
-// surface says the same thing about the same tie.
 fn show_verdict(verdict) with !Mutate = match verdict {
-  VNone => "(none)",
-  VFill(node, reason) => "1 candidate(s){show_one_proposal((node, reason))}",
-  VAsk(divergence, survivors) => "{int_to_str(len(survivors))} candidate(s){str_concat_all(map(show_one_proposal, survivors))} · {show_divergence(divergence)}",
+  VNone | VNoHole => "(none)",
+  VFill(answer) => "1 candidate(s){show_one_answer(answer)}",
+  VAsk(divergence, answers) => "{int_to_str(len(answers))} candidate(s){str_concat_all(map(show_one_answer, answers))} · {show_divergence(divergence)}",
 }
 
-// The pair pin is an Intent Boundary (spec_mangle's law): name's only
-// use is the splice, so unpinned it generalizes and the floor renders
-// the rejected candidate as a pointer numeral instead of its name.
+// The pair's type is written because a splice prints a value whose type the
+// program does not decide as a number.
 fn show_one_rejection(pair: (String, String)) with !Mutate = match pair {
   (name, why) => " · rejected {name} — {why}",
 }
 
-// Each survivor: its source text and its Reason — the pair the Synth
-// contract carries (the seed reason lives in the candidate record, not on
-// the node's mint placeholder).
-fn show_one_proposal(proposal) with !Mutate = match proposal {
-  (node, reason) => " · {render_candidate_source(node)} — {show_reason(reason)}",
-}
+fn show_one_answer(answer: Answer) with !Mutate = " · {answer.source} — {answer.why}"
 
 fn show_verify_count(preds) =
   if len(preds) == 0 { "no obligations" } else { "{int_to_str(len(preds))} pending" }

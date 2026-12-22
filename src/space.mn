@@ -97,7 +97,7 @@ fn viewed(found, target: String) = match found {
 // it is painting. A caret carries no canvas: moving it changes no fact of
 // the text.
 fn space_view(v, h, pspan, line, col, needle) = View({
-  at: ViewAt({col, h, line, module: v.name, span: pspan}),
+  at: ViewAt({col, line, module: v.name, span: pspan}),
   canvas: NoCanvas,
   field: [],
   ledger: ledger_of(v, h),
@@ -123,7 +123,7 @@ fn space_field_view(v) = {
   let holes = map(field_hole(v, ??), rank_positions(enumerate_hole_positions(v.node), caret0))
   let grads = map(field_gradient(v, ??), rank_positions(enumerate_gradient_positions(v.node), caret0))
   View({
-    at: ViewAt({col: 0, h: v.node, line: 0, module: v.name, span: graph_span_of(v.node)}),
+    at: ViewAt({col: 0, line: 0, module: v.name, span: graph_span_of(v.node)}),
     canvas: NoCanvas,
     field: holes ++ grads,
     ledger: ledger_of(v, v.node),
@@ -300,11 +300,11 @@ fn is_nominal(w: String) = byte_len(w) > 0 && byte_at(w, 0) >= 65 && byte_at(w, 
 // (a pipe no `|>` above holds as its left side) carries the source and
 // every stage; an inner pipe of the chain draws nothing of its own.
 fn frames_at(h) = match graph_node_body(h) {
-  NExpr(PipeExpr(PForward, _, _)) => if is_chain_prefix(h) { [] } else { [Frame(h, CvPipe, map(graph_span_of, chain_elements(h)))] },
-  NExpr(PipeExpr(PTee, l, r)) => [Frame(h, CvTee, [graph_span_of(l), graph_span_of(r)])],
-  NExpr(PipeExpr(PFeedback, l, r)) => [Frame(h, CvLoop, [graph_span_of(l), graph_span_of(r)])],
-  NExpr(PipeExpr(PFanout(_), l, r)) => [Frame(h, CvShare, [graph_span_of(l)] ++ map(graph_span_of, share_stages(r)))],
-  NExpr(FanoutExpr(branches)) => [Frame(h, fan_verb(h), map(graph_span_of, branches))],
+  NExpr(PipeExpr(PForward, _, _)) => if is_chain_prefix(h) { [] } else { [Frame(CvPipe, map(graph_span_of, chain_elements(h)))] },
+  NExpr(PipeExpr(PTee, l, r)) => [Frame(CvTee, [graph_span_of(l), graph_span_of(r)])],
+  NExpr(PipeExpr(PFeedback, l, r)) => [Frame(CvLoop, [graph_span_of(l), graph_span_of(r)])],
+  NExpr(PipeExpr(PFanout(_), l, r)) => [Frame(CvShare, [graph_span_of(l)] ++ map(graph_span_of, share_stages(r)))],
+  NExpr(FanoutExpr(branches)) => [Frame(fan_verb(h), map(graph_span_of, branches))],
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => [],
 }
@@ -485,25 +485,26 @@ fn served_cell(en: String, s, sp, target: String) = match s {
 // The field's positions: a hole with its verdict, a gradient position with
 // the step it proposes — each said in its aspect's own sentence.
 fn field_cell(f) = match f {
-  FieldHole(_, sp, ring) => match fold(None, socket_step, ring) {
-    Some(sk) => [cell_at(OnPropose, CellOpen, socket_word(sk), sp, socket_text(sk))],
+  FieldHole(sp, ring) => match fold(None, offer_step, ring) {
+    Some(verdict) => [cell_at(OnPropose, CellOpen, offer_word(verdict), sp, offer_text(verdict))],
     None => [],
   },
-  FieldGradient(_, sp, ring) => match fold(None, teach_step, ring) {
+  FieldGradient(sp, ring) => match fold(None, teach_step, ring) {
     Some((text, mode)) => if teach_says(mode) { [cell_at(OnTeach, CellOpen, teach_word(mode), sp, text)] } else { [] },
     None => [],
   },
 }
 
-fn socket_word(sk) = match sk {
-  SkFill(_, _) => "fill",
-  SkAsk(_) => "ask",
-  SkNone => "none",
-  SkSilent => "silent",
+// The verdict's word, in the strip's cell and in the propose fact's JSON.
+fn offer_word(verdict) = match verdict {
+  VFill(_) => "fill",
+  VAsk(_, _) => "ask",
+  VNone => "none",
+  VNoHole => "silent",
 }
 
-fn socket_step(acc, f) = match f {
-  RingFact(APropose(sk), _) => Some(sk),
+fn offer_step(acc, f) = match f {
+  RingFact(APropose(verdict), _) => Some(verdict),
   RingFact(_, _) => acc,
 }
 
@@ -532,7 +533,7 @@ fn teach_word(mode) = match mode {
 // declarations.
 fn ledger_cell(f) = match f {
   LedgerTighten(name, text, sp) => [cell_at(OnTeach, CellOpen, "tighten", sp, text)],
-  LedgerDecl(_, _, _, _, _, _) => [],
+  LedgerDecl(_, _, _, _, _) => [],
   LedgerObligation(_, _, _, _, _) => [],
 }
 
@@ -540,7 +541,7 @@ fn ledger_cell(f) = match f {
 // stage, the branch, the handler, the delay — the verb glyph at the line
 // the author wrote it on.
 fn frame_cells(f) = match f {
-  Frame(_, verb, spans) => spans |> enumerate |> rest |> map(frame_cell(verb, len(spans), ??)),
+  Frame(verb, spans) => spans |> enumerate |> rest |> map(frame_cell(verb, len(spans), ??)),
 }
 
 fn frame_cell(verb, n, entry) = match entry {
@@ -652,11 +653,11 @@ fn param_is_owned(p) = match param_resolved(p) {
 }
 
 fn trace_of(uses, decl, p) = match p {
-  TParam(pname, _, _, _, _, _) => OwnTrace(decl, pname, graph_span_of(decl), uses |> filter(use_of(decl, pname, ??)) |> map(use_site)),
+  TParam(pname, _, _, _, _, _) => OwnTrace(pname, graph_span_of(decl), uses |> filter(use_of(decl, pname, ??)) |> map(use_site)),
 }
 
 fn trace_has_uses(t) = match t {
-  OwnTrace(_, _, _, sites) => len(sites) > 0,
+  OwnTrace(_, _, sites) => len(sites) > 0,
 }
 
 fn use_of(decl, pname: String, u) = match u {
@@ -693,7 +694,7 @@ fn links_a_param(h) = match binder_read_by(h) {
 }
 
 fn trace_cells(t) = match t {
-  OwnTrace(_, pname, head, uses) => [
+  OwnTrace(pname, head, uses) => [
     cell_at(
       OnOwnership,
       CellProven,
@@ -771,19 +772,19 @@ fn sites_of(answer) = match located_answer(answer) {
 }
 
 fn field_hole(v, ranked) = match ranked {
-  (_, ph) => FieldHole(ph, graph_span_of(ph), ring_of(cursor_at_handle(ph), ph, graph_span_of(ph), v)),
+  (_, ph) => FieldHole(graph_span_of(ph), ring_of(cursor_at_handle(ph), ph, graph_span_of(ph), v)),
 }
 
 fn field_gradient(v, ranked) = match ranked {
-  (_, ph) => FieldGradient(ph, graph_span_of(ph), ring_of(cursor_at_handle(ph), ph, graph_span_of(ph), v)),
+  (_, ph) => FieldGradient(graph_span_of(ph), ring_of(cursor_at_handle(ph), ph, graph_span_of(ph), v)),
 }
 
 // The eight facts of a position, from the one cursor read. Each aspect
 // speaks where it has something true to say and carries an empty sentence
 // where it does not; the notes under an aspect are what the terminal
-// prints beside it — the lede over the query, a tie's members and the
-// question under the proposal, the refusals, the install that serves a
-// perform, each open obligation, the hops of the Why.
+// prints beside it — the lede over the query, the question a tie asks, the
+// refusals, the install that serves a perform, each open obligation, the
+// hops of the Why.
 fn ring_of(view, h, pspan, v) = match view {
   CursorView(kind, propose, topology, row, trace, verify, teach, why) => [
     query_fact(h, kind, pspan, v),
@@ -811,66 +812,38 @@ fn query_fact(h, kind, pspan, v) = {
   RingFact(AQuery("{source_slice(pspan, v.text)}{node_query_line(h, kind)}"), lede)
 }
 
-// The Propose facet — the socket's content at the address surface. The
-// graph already computed it (propose_at runs synth at an authored hole;
-// VNone everywhere else, so silence needs no second hole check). The
-// VERDICT is read, never re-derived from a count: a fill arrives with the
-// Reason its constructor carries, and a tie TEACHES by naming what
-// separates the survivors — never a hidden first-wins pick (PLAN §5's
-// tie-break law at this surface too). A tie is a QUESTION, never a list:
-// the members render while a glance can hold them — three — and
-// past that width the surface carries the count and the computed question
-// alone. The refusals stand under the proposal: every name the medium
-// considered and would not offer, each with its Why, so the audit trail
-// the Proposal has carried since it was a pair of lists can be read. The
-// Handler facet at a perform stands here too: it names the install that
-// serves the operation, read off the edge the judgment wrote at the call
+// The Propose facet: what the compiler offers at the position, read from the
+// proposal the cursor made there. The aspect holds the verdict, which holds
+// every answer and, at a tie, what separates them. Under it stand each name
+// the compiler considered and would not offer with its reason, the
+// proposer's own closing notes (where a bound cut the search, and the clause
+// that keeps out the effects the answers add), and at a perform the install
+// that answers it, read off the edge the judgment wrote at the call
 // (`served_at`).
 fn propose_fact(h, propose, target: String) = match propose {
   Proposal(pr) => {
-    // The proposal's closing notes stand last among the refusals: where a
-    // bound cut the search, and the clause that keeps out what the survivors
-    // add. The proposer makes them as notes, so they join as they are.
-    let refusals = map(refusal_note, pr.rejected) ++ pr.closing
     let served = match served_at(h) {
       Some((en, s)) => [NoteHandler(show_served(en, s, target))],
       None => [],
     }
-    match pr.verdict {
-      // An authored hole nothing proved is SAID, never left blank: the
-      // refusals under it are the reasons, and the verdict is the line they
-      // explain (C7). A filled position has no proposal to report.
-      VNone => RingFact(APropose(if authored_hole(h) { SkNone } else { SkSilent }), refusals ++ served),
-      VFill(survivor, reason) => RingFact(
-        APropose(SkFill(render_candidate_source(survivor), show_reason(reason))),
-        refusals ++ served
-      ),
-      VAsk(divergence, survivors) => RingFact(
-        APropose(SkAsk(len(survivors))),
-        map(member_note, first_five(survivors)) ++ more_note(len(survivors)) ++ [NoteQuestion(show_divergence(divergence))] ++ refusals ++ served
-      ),
-    }
+    RingFact(APropose(pr.verdict), map(refusal_note, pr.rejected) ++ pr.closing ++ served)
   },
 }
 
-// A tie names its first five members, in the order the proposer ranked them,
-// and says how many more proved, so a call the proposer built is shown beside
-// the values the question names.
-fn first_five(survivors) = match survivors {
-  [a, b, c, d, e, _, ..._] => [a, b, c, d, e],
-  few => few,
+// The first sentence of the comment above the declaration an answer names,
+// read along the edge its reference was made with. An answer that names no
+// function, such as a literal or an annotation, has none.
+fn answer_about(answer: Answer) = match answer.edit {
+  EditFill(node, _) => match called_decl(node) {
+    Some(d) => first_sentence(graph_comment_at(d)),
+    None => "",
+  },
+  EditAnnotate(_) | EditLift(_) => "",
 }
-
-fn more_note(n: Int) = if n > 5 { [NoteMember("… and {int_to_str(n - 5)} more")] } else { [] }
 
 // A name the medium considered and would not offer, and why.
 fn refusal_note(rejected) = match rejected {
   (name, why) => NoteRefusal(name, why),
-}
-
-// A tie's member: the candidate as source, with its Reason.
-fn member_note(survivor) = match survivor {
-  (node, reason) => NoteMember("{render_candidate_source(node)}  — {show_reason(reason)}"),
 }
 
 // One open obligation at its own site: the module it was raised in and
@@ -943,7 +916,7 @@ fn chain_note(v, chain) = match chain {
 // to say at this position.
 fn aspect_text(a) = match a {
   AQuery(s) => s,
-  APropose(sk) => socket_text(sk),
+  APropose(verdict) => offer_text(verdict),
   ATopology(s) => s,
   AEffects(s) => s,
   AOwnership(o) => match o {
@@ -956,26 +929,46 @@ fn aspect_text(a) = match a {
   AWhy(s) => s,
 }
 
-fn socket_text(sk) = match sk {
-  SkFill(src, why) => "{src}  — {why}",
+fn offer_text(verdict) = match verdict {
+  VFill(answer) => answer_text(answer),
   // A question with one candidate is asked only where the program does not
   // decide the position's type: the proposer fills a decided one.
-  SkAsk(n) => if n == 1 {
-    "1 proven candidate, and the program does not decide this position's type"
-  } else {
-    "{int_to_str(n)} proven survivors — a tie:"
-  },
-  SkNone => "no candidate proved at this hole",
-  SkSilent => "",
+  VAsk(_, [_]) => "1 proven candidate, and the program does not decide this position's type",
+  VAsk(_, answers) => "{int_to_str(len(answers))} proven survivors — a tie:",
+  VNone => "no candidate proved at this hole",
+  VNoHole => "",
 }
 
-// The terminal's render of a ring — the address surface's own lines: the lede before the query, the
-// proposal with its members, question and refusals, the install that
-// serves a perform, then topology, effects, ownership, each obligation,
+// The Propose lines: the sentence, and at a tie its answers and the question
+// that separates them. A position that is no hole prints nothing.
+fn offer_printed(verdict, text: String) = match verdict {
+  VFill(_) | VNone => print("Propose: {text}\n"),
+  VAsk(divergence, answers) => {
+    print("Propose: {text}\n")
+    first_answers(answers)
+    print("  {show_divergence(divergence)}\n")
+  },
+  VNoHole => (),
+}
+
+// A tie's first five answers, in the order the proposer ranked them, and how
+// many more there are. A `mentl accept` that names no answer lists them all.
+fn first_answers(answers) = match answers {
+  [a, b, c, d, e, _, ...more] => {
+    each(answer_printed, [a, b, c, d, e])
+    print("  … and {int_to_str(len(more) + 1)} more\n")
+  },
+  _ => each(answer_printed, answers),
+}
+
+fn answer_printed(answer) = print("  {answer_text(answer)}\n")
+
+// A ring as the terminal prints it: the comment's first sentence before the
+// query, the proposal with its answers, question and refusals, the install
+// that serves a perform, then topology, effects, ownership, each open claim,
 // the teaching, and the Why with its hops. An aspect with nothing to say
-// prints nothing; the Effects facet is said at every position, Pure
-// included, because "performs nothing" is a proven fact and its absence
-// used to read as no answer.
+// prints nothing. The effects are said at every position, `Pure` included,
+// because performing nothing is a proven fact and not a missing answer.
 fn ring_text(ring) = each(ring_line, ring)
 
 fn ring_line(f) = match f {
@@ -986,8 +979,8 @@ fn ring_line(f) = match f {
         each(note_line, notes)
         print("Query: {text}\n")
       },
-      APropose(_) => {
-        if byte_len(text) > 0 { print("Propose: {text}\n") } else { () }
+      APropose(verdict) => {
+        offer_printed(verdict, text)
         each(note_line, notes)
       },
       ATopology(_) => if byte_len(text) > 0 { print("Topology: {text}\n") } else { () },
@@ -1017,7 +1010,6 @@ fn teach_label(mode) = match mode {
 // A note under an aspect, printed as its own line form.
 fn note_line(n) = match n {
   NoteLede(s) => print("Lede: {s}\n"),
-  NoteMember(s) => print("  {s}\n"),
   NoteQuestion(s) => print("  {s}\n"),
   NoteRefusal(name, why) => print("  · refused {name} — {why}\n"),
   NoteHandler(s) => print("Handler: {s}\n"),
@@ -1133,7 +1125,6 @@ fn decl_fact(dh, caret_h, reach) = match graph_chase(dh) {
   GNode(kind, _) => {
     let body = graph_node_body(dh)
     LedgerDecl(
-      dh,
       decl_word(body),
       body_decl_name(body),
       node_query_line(dh, kind),
@@ -1164,7 +1155,7 @@ fn decl_word(body) = match body {
 // How much a Ledger fact matters at the caret: debt first, then a
 // tightening, then a declaration by its proximity.
 fn ledger_interest(f) = match f {
-  LedgerDecl(_, _, _, _, _, near) => near,
+  LedgerDecl(_, _, _, _, near) => near,
   LedgerObligation(_, _, _, _, _) => 0.9,
   LedgerTighten(_, _, _) => 0.8,
 }
@@ -1262,7 +1253,7 @@ fn cell_state_word(state) = match state {
 }
 
 fn frame_json(f) = match f {
-  Frame(h, verb, spans) => JObj([("h", JInt(h)), ("verb", JStr(canvas_verb_word(verb))), ("stages", JArr(map(span_json, spans)))]),
+  Frame(verb, spans) => JObj([("verb", JStr(canvas_verb_word(verb))), ("stages", JArr(map(span_json, spans)))]),
 }
 
 fn mark_json(m) = match m {
@@ -1270,12 +1261,7 @@ fn mark_json(m) = match m {
 }
 
 fn trace_json(t) = match t {
-  OwnTrace(h, name, head, uses) => JObj([
-    ("h", JInt(h)),
-    ("name", JStr(name)),
-    ("head", span_json(head)),
-    ("uses", JArr(map(span_json, uses)))
-  ]),
+  OwnTrace(name, head, uses) => JObj([("name", JStr(name)), ("head", span_json(head)), ("uses", JArr(map(span_json, uses)))]),
 }
 
 fn found_json(f) = match f {
@@ -1291,29 +1277,20 @@ fn site_json(s) = match s {
   (m, sp) => JObj([("module", JStr(m)), ("site", span_json(sp))]),
 }
 
-// A field position: its kind, handle and site, and the ring its address
-// projects.
+// A field position: its kind, its site, and the ring its address projects.
 fn field_json(f) = match f {
-  FieldHole(h, sp, ring) => JObj([
-    ("kind", JStr("hole")),
-    ("h", JInt(h)),
-    ("site", span_json(sp)),
-    ("ring", JArr(map(ring_json, ring)))
-  ]),
-  FieldGradient(h, sp, ring) => JObj([
-    ("kind", JStr("gradient")),
-    ("h", JInt(h)),
-    ("site", span_json(sp)),
-    ("ring", JArr(map(ring_json, ring)))
-  ]),
+  FieldHole(sp, ring) => position_json("hole", sp, ring),
+  FieldGradient(sp, ring) => position_json("gradient", sp, ring),
 }
+
+fn position_json(kind: String, sp, ring) =
+  JObj([("kind", JStr(kind)), ("site", span_json(sp)), ("ring", JArr(map(ring_json, ring)))])
 
 fn at_json(at) = match at {
   ViewAt(a) => JObj([
     ("module", JStr(a.module)),
     ("line", JInt(a.line)),
     ("col", JInt(a.col)),
-    ("h", JInt(a.h)),
     ("span", span_json(a.span))
   ]),
 }
@@ -1341,12 +1318,7 @@ fn aspect_kind(a) = match a {
 // What an aspect carries beyond its sentence.
 fn aspect_fields(a) = match a {
   AQuery(_) => [],
-  APropose(sk) => match sk {
-    SkFill(src, why) => [("verdict", JStr("fill")), ("fill", JStr(src)), ("why", JStr(why))],
-    SkAsk(n) => [("verdict", JStr("ask")), ("survivors", JInt(n))],
-    SkNone => [("verdict", JStr("none"))],
-    SkSilent => [("verdict", JStr("silent"))],
-  },
+  APropose(verdict) => [("verdict", JStr(offer_word(verdict)))] ++ offer_fields(verdict),
   ATopology(_) => [],
   AEffects(_) => [],
   AOwnership(o) => [
@@ -1375,10 +1347,22 @@ fn aspect_fields(a) = match a {
   AWhy(_) => [],
 }
 
+// Every answer a verdict holds, and at a tie the question that separates
+// them.
+fn offer_fields(verdict) = match verdict {
+  VFill(answer) => [("answers", JArr([answer_json(answer)]))],
+  VAsk(divergence, answers) => [("answers", JArr(map(answer_json, answers))), ("question", JStr(show_divergence(divergence)))],
+  VNone | VNoHole => [("answers", JArr([]))],
+}
+
+// An answer on the wire: the page lists it with what its author wrote about
+// it, and its source is the name an accept gives back.
+fn answer_json(answer: Answer) =
+  JObj([("about", JStr(answer_about(answer))), ("source", JStr(answer.source)), ("why", JStr(answer.why))])
+
 fn note_json(n) = match n {
   NoteLede(s) => JObj([("kind", JStr("lede")), ("text", JStr(s))]),
   NoteEffectChain(first, hops) => JObj([("kind", JStr("effect-chain")), ("text", JStr(first)), ("hops", JArr(map(JStr, hops)))]),
-  NoteMember(s) => JObj([("kind", JStr("member")), ("text", JStr(s))]),
   NoteQuestion(s) => JObj([("kind", JStr("question")), ("text", JStr(s))]),
   NoteRefusal(name, why) => JObj([
     ("kind", JStr("refusal")),
@@ -1447,10 +1431,9 @@ fn lens_json(f) = match f {
 }
 
 fn ledger_json(f) = match f {
-  LedgerDecl(h, word, name, text, sp, near) => JObj([
+  LedgerDecl(word, name, text, sp, near) => JObj([
     ("kind", JStr("decl")),
     ("text", JStr(text)),
-    ("h", JInt(h)),
     ("word", JStr(word)),
     ("name", JStr(name)),
     ("site", span_json(sp)),
@@ -1591,32 +1574,28 @@ fn field_text(view) = match view {
 }
 
 fn is_hole_fact(f) = match f {
-  FieldHole(_, _, _) => true,
-  FieldGradient(_, _, _) => false,
+  FieldHole(_, _) => true,
+  FieldGradient(_, _) => false,
 }
 
 fn is_gradient_fact(f) = !is_hole_fact(f)
 
 fn is_owed_fact(f) = match f {
   LedgerObligation(_, _, _, _, _) => true,
-  LedgerDecl(_, _, _, _, _, _) => false,
+  LedgerDecl(_, _, _, _, _) => false,
   LedgerTighten(_, _, _) => false,
 }
 
 fn is_tighten_fact(f) = match f {
   LedgerTighten(_, _, _) => true,
-  LedgerDecl(_, _, _, _, _, _) => false,
+  LedgerDecl(_, _, _, _, _) => false,
   LedgerObligation(_, _, _, _, _) => false,
 }
 
 // A field position under its address, with its ring: a hole's carries its
 // Propose fan, a gradient position's its Teach line.
 fn field_entry_text(module: String, f) = match f {
-  FieldHole(_, sp, ring) => {
-    print("\n── {file_line_col(module, sp)}\n")
-    ring_text(ring)
-  },
-  FieldGradient(_, sp, ring) => {
+  FieldHole(sp, ring) | FieldGradient(sp, ring) => {
     print("\n── {file_line_col(module, sp)}\n")
     ring_text(ring)
   },
@@ -1636,7 +1615,7 @@ fn ledger_entry_text(module: String, f) = match f {
     print("Tighten: {text}\n")
     print("  the proven row is the patch (mentl tighten authors it)\n")
   },
-  LedgerDecl(_, _, _, _, _, _) => (),
+  LedgerDecl(_, _, _, _, _) => (),
 }
 
 // The tightening's sentence — the declared row against the proven one. The

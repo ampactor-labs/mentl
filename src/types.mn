@@ -2778,8 +2778,8 @@ type CursorView = CursorView(NodeKind, Proposal, [VerbFrame], RowFacet, Ownershi
 type Aspect
   // the addressed source, sliced to the node, and what is bound there
   = AQuery(String)
-  // the socket's verdict at the position
-  | APropose(Socket)
+  // what is offered at the position
+  | APropose(Verdict)
   // the verbs that hold the node, innermost first; empty where none does
   | ATopology(String)
   // what running the node performs — said at every position, Pure included
@@ -2797,27 +2797,31 @@ type Aspect
   // are notes under it
   | AWhy(String)
 
-// The socket's content at a position: the one proven fill as source with
-// its Reason; a tie's width (its members and the computed question are
-// notes); an authored hole nothing proved; and a filled position, which has
-// no proposal to report.
-type Socket = SkFill(String, String) | SkAsk(Int) | SkNone | SkSilent
+// What an accept writes at a position: an answer in a hole's place with the
+// proof that offered it, an annotation into a declaration's head, or that
+// head without the types its body already fixes.
+type Edit = EditFill(Node, Reason) | EditAnnotate(AnnotationSuggestion) | EditLift([Lift])
+
+// An answer offered at a position: the edit that writes it, the text it
+// writes, which is also its name everywhere a person or the page picks one,
+// and why it is offered. Both texts are rendered once, where the answer is
+// made, and every surface reads them from here.
+type Answer = {edit: Edit, source: String, why: String}
 
 // Which answer the Teach aspect gives: an annotation to add, a question
 // between two, a predicate a parameter needs, a tightening the judgment
 // banked, or nothing.
 type TeachMode = TmAdd | TmAsk | TmNeed | TmTighten | TmNone
 
-// What stands under an aspect: the authored lede over the query; a tie's
-// member, the computed question, a name the medium would not offer with
-// its Why, and the install that serves a perform, under the proposal; an
-// open obligation at its own module and span, under verify; a hop of the
-// Why, the chain a type is read from with its own hops, and the chain an
-// effect of a declaration's row enters through, from the declaration to the
-// site that charges it.
+// What stands under an aspect: the authored lede over the query; the
+// question a tie asks, a name the medium would not offer with its Why, and
+// the install that serves a perform, under the proposal; an open obligation
+// at its own module and span, under verify; a hop of the Why, the chain a
+// type is read from with its own hops, and the chain an effect of a
+// declaration's row enters through, from the declaration to the site that
+// charges it.
 type Note
   = NoteLede(String)
-  | NoteMember(String)
   | NoteQuestion(String)
   | NoteRefusal(String, String)
   | NoteHandler(String)
@@ -2830,22 +2834,22 @@ type Note
 type RingFact = RingFact(Aspect, [Note])
 
 // The Ledger: the module's own facts, each with how much it matters at the
-// caret — a top-level declaration (its handle, its kind in the author's
-// word, its name, its query line, its span, its proximity to the caret), an
-// open obligation of the module (its sentence, the predicate owed, the Why
-// it is owed by, its module and span), a tightening the judgment banked.
+// caret — a top-level declaration (its kind in the author's word, its name,
+// its query line, its span, its proximity to the caret), an open obligation
+// of the module (its sentence, the predicate owed, the Why it is owed by,
+// its module and span), a tightening the judgment banked.
 type LedgerFact
-  = LedgerDecl(Int, String, String, String, Span, Float)
+  = LedgerDecl(String, String, String, Span, Float)
   | LedgerObligation(String, String, String, String, Span)
   | LedgerTighten(String, String, Span)
 
 // A position the field lists — an authored hole or a gradient position, its
-// handle and span, with the ring its own address projects.
-type FieldFact = FieldHole(Int, Span, [RingFact]) | FieldGradient(Int, Span, [RingFact])
+// span, with the ring its own address projects.
+type FieldFact = FieldHole(Span, [RingFact]) | FieldGradient(Span, [RingFact])
 
 // Where a View stands: the module, the line and column the request named,
-// the handle the address resolved to, and its span.
-type ViewAt = {col: Int, h: Int, line: Int, module: String, span: Span}
+// and the span of the node the address resolved to.
+type ViewAt = {col: Int, line: Int, module: String, span: Span}
 
 // The View at an address: the position, the eight-aspect ring at it, and
 // the Lens and the Ledger of its module. The page paints this and nothing
@@ -2921,15 +2925,14 @@ type CanvasVerb = CvPipe | CvShare | CvFan | CvSeqFan | CvTee | CvLoop
 // A verb site with the spans of what it composes, in order: a `|>` chain's
 // source and stages, a fanout's input and branches, a `~>`'s body and
 // handler, a `<~`'s recurrence and delay.
-type Frame = Frame(Int, CanvasVerb, [Span])
+type Frame = Frame(CanvasVerb, [Span])
 
 // A proof mark at a claim's site: proven, open or refuted, and the predicate.
 type ProofMark = ProofMark(CellState, Span, String)
 
-// An owned parameter's trace: the declaration it is a parameter of, its
-// name, the declaration's head, and every use in order — the last its
-// consume.
-type OwnTrace = OwnTrace(Int, String, Span, [Span])
+// An owned parameter's trace: its name, the head of the declaration it is a
+// parameter of, and every use in order — the last its consume.
+type OwnTrace = OwnTrace(String, Span, [Span])
 
 type Canvas
   = NoCanvas
@@ -3802,28 +3805,19 @@ type Domain
   // medium SAYS it rather than pretending the predicate was empty.
   | DUndecided
 
-// Proposal — the oracle's ANSWER at a hole, as one value.
-//
-// The Synth op answered with a LIST, and a list is the medium admitting it
-// does not know. Five surfaces then re-derived the same verdict
-// from `len` — the address render, the edit transport's accept path and its
-// projection, the teach entry, the cursor's empty case — and the render's
-// one-survivor arm DROPPED the Reason while its tie arm kept it: the medium
-// showing its reasoning exactly when it is unsure and withholding it exactly
-// when the developer is most likely to take the fill on faith. The verdict is
-// computed ONCE, where the survivors are known, and read everywhere else.
-//
-// Rejections sit beside the verdict rather than inside it: a lone survivor
-// coexists with three row-refused names, and the refusal teaches either way,
-// so repeating the list per arm would be the same fact in three homes.
-//
-// The closing lines end the answer: where a bound cut the search, and the
-// clause that would keep out what the survivors add to the declaration's row.
+// What the proposer says at a position, as one value: its verdict, each name
+// it considered and would not offer with the reason, and the lines that end
+// the answer (where a bound cut the search, and the clause that would keep
+// out the effects the answers add to the declaration's row). The verdict is
+// decided once, where the candidates that held are known, and every surface
+// reads it from here. The refusals stand beside it, since one answer can
+// stand beside several refused names.
 type Proposal = {closing: [Note], rejected: [(String, String)], verdict: Verdict}
 
-// A fill arrives WITH its reason because the constructor holds no other
-// shape — the render cannot drop what the type does not let it separate.
-type Verdict = VFill(Node, Reason) | VAsk(Divergence, [(Node, Reason)]) | VNone
+// What the compiler offers at a position: the one answer it writes there, the
+// answers it asks between with where they first differ, nothing because no
+// candidate held at the hole, or nothing because the position is no hole.
+type Verdict = VFill(Answer) | VAsk(Divergence, [Answer]) | VNone | VNoHole
 
 // WHERE the survivors diverge — the first divergence of two trails, classified.
 // Read from the facts the cursor already projects, never clustered from the

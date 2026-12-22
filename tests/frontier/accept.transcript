@@ -16,8 +16,14 @@ $ mentl accept tests/frontier/propose-demo/hole.mn:9:37
 >
 > fn main() = choose()
 $ mentl accept tests/frontier/propose-fan-demo/bit.mn:8:30
-! mentl accept: 2 proven survivors — a tie is a question, never a guess: the survivors differ in VALUE — 0 or 1 — and the type admits 0 through 1: which one does this position mean?
+! mentl accept: the program does not decide what goes here, so name the one you mean: mentl accept tests/frontier/propose-fan-demo/bit.mn:8:30 '<answer>'
+!   0  — inferred from the type's integer inhabitants
+!   1  — inferred from the type's integer inhabitants
+!   the survivors differ in VALUE — 0 or 1 — and the type admits 0 through 1: which one does this position mean?
 [exit 1]
 $ mentl accept examples/pulse/course/07-bounds.mn:48:1
-! mentl accept: `notes: Rate` or `notes: Positive` — either way the division cannot fail, which unlocks trap-free (nothing it reaches can stop with an error; that it always finishes is not proven); they mean different things, so which is meant?
+! mentl accept: the program does not decide what goes here, so name the one you mean: mentl accept examples/pulse/course/07-bounds.mn:48:1 '<answer>'
+!   notes: Rate
+!   notes: Positive
+!   `notes: Rate` or `notes: Positive` — either way the division cannot fail, which unlocks trap-free (nothing it reaches can stop with an error; that it always finishes is not proven); they mean different things, so which is meant?
 [exit 1]

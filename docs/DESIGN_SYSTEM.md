@@ -436,7 +436,8 @@ change in front of you, each one proven. That moment is the whole pitch.
 - **Motion**: opacity-only or instant under `prefers-reduced-motion`.
 - **Keyboard-first**: Tab accepts the proven proposal at a socket, Escape and
   then Tab moves focus out of the editor, each of the ring's rows opens its
-  detail, and nothing needs a pointer.
+  detail, each answer of a tie is a button in the ring, and nothing needs a
+  pointer.
 - **Local-first**: the page registers a service worker that keeps every file
   it fetched, so it opens again offline. There is no account and no server.
 

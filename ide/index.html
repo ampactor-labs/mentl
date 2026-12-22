@@ -137,6 +137,11 @@
   .facet .v .lede { display: block; color: var(--muted); font-family: var(--sans); font-style: italic; font-size: 11.5px; margin-bottom: 3px; }
   .facet .v .hop { display: block; padding-left: 12px; color: var(--muted); }
   .facet .v .hop[data-l] { cursor: pointer; }
+  /* the answers of a tie, each a button that writes it */
+  .facet .v .answer { display: block; width: 100%; margin-top: 4px; padding: 4px 9px; text-align: left; background: var(--raised2); color: var(--muted);
+    border: 1px solid var(--border); border-radius: 6px; font: 11px/1.45 var(--sans); cursor: pointer; }
+  .facet .v .answer code { margin-right: 9px; color: var(--green-b); font: 12px var(--mono); }
+  .facet .v .answer:hover, .facet .v .answer:focus-visible { border-color: var(--green); outline: 0; }
   .facet.real .v { animation: surface .22s var(--e-surface); }
   .k-graph { color: var(--blue-b); } .k-hand { color: var(--green-b); } .k-verb { color: var(--sky-b); }
   .k-row { color: var(--gold-b); } .k-own { color: var(--mag-b); } .k-ref { color: var(--verm-b); }
@@ -797,7 +802,7 @@ const SILENCE = { query: "—", propose: "a ?? here is where the medium proposes
 function noteHtml(n){
   switch (n.kind){
     case "lede": return `<span class="lede">${esc(n.text)}</span>`;
-    case "member": case "hop": return `<span class="hop">${esc(n.text)}</span>`;
+    case "hop": return `<span class="hop">${esc(n.text)}</span>`;
     case "question": return `<span class="sub">${esc(n.text)}</span>`;
     case "refusal": return `<span class="sub">refused ${esc(n.name)} — ${esc(n.why)}</span>`;
     case "handler": return `<span class="sub">${esc(n.text)}</span>`;
@@ -807,6 +812,13 @@ function noteHtml(n){
     default: return `<span class="sub">${esc(n.text)}</span>`;
   }
 }
+// where several answers fit a ??, each is a button that writes it, beside what
+// the function it names is for, or why the compiler offers it; then the
+// question that tells the answers apart
+function answersHtml(f){
+  if (f.verdict !== "ask") return "";
+  return f.answers.map((a, i) => `<button class="answer" data-i="${i}"><code>${esc(a.source)}</code>${esc(a.about || a.why)}</button>`).join("") + `<span class="sub">${esc(f.question)}</span>`;
+}
 function renderRing(){
   const V = (VIEW_AT === getOffset()) ? VIEW : null;
   $("asp-at").textContent = V ? `${V.at.module}:${V.at.line}:${V.at.col}` : (REFUSAL && VIEW_AT === getOffset()) ? "— refused —" : "— place the caret —";
@@ -815,12 +827,13 @@ function renderRing(){
     const socket = f.kind === "propose" && (f.verdict === "fill" || f.verdict === "ask");
     const text = f.text ? esc(f.text) : stub(SILENCE[f.kind] || "—");
     return { kind: f.kind, k: HUE[f.kind] || "graph", label: LABEL[f.kind] || f.kind, prov: socket ? "socket" : "real", door: DOOR[f.kind] || null,
-             v: ledes.map(noteHtml).join("") + text + rest.map(noteHtml).join("") };
+             v: ledes.map(noteHtml).join("") + text + answersHtml(f) + rest.map(noteHtml).join("") };
   }) : ASPECTS.map(k => ({ kind: k, k: HUE[k], label: LABEL[k], prov: "surface", door: null, v: stub("—") }));
   $("facets").innerHTML = rows.map(r => `<div class="facet k-${r.k}${r.prov === "surface" ? "" : " real"}${r.door ? " door" : ""}${r.kind === LIT ? " lit" : ""}" data-kind="${r.kind}" ${r.door ? `data-door="${r.door}"` : ""}>
       <div class="k k-${r.k}">${r.label}<span class="prov prov-${r.prov}">${r.prov}</span></div><div class="v">${r.v}</div></div>`).join("");
   $("facets").querySelectorAll(".facet.door").forEach(el => el.onclick = () => openTab(el.dataset.door));
   $("facets").querySelectorAll(".hop[data-l]").forEach(el => el.onclick = e => { e.stopPropagation(); jump(parseInt(el.dataset.l || "0", 10)); });
+  $("facets").querySelectorAll(".answer").forEach(el => el.onclick = () => acceptAnswer(V.ring.find(f => f.kind === "propose").answers[+el.dataset.i]));
 }
 function renderLens(){
   const p = $("plens");
@@ -881,40 +894,31 @@ function renderRefs(){
 let LIT = null;
 function openAspect(arm, line, col){ LIT = arm; jump(line, col); }
 
-/* ── the socket: the one proven proposal at the hole under the caret; Tab
-   accepts it through `mentl accept` — a graph edge first, the text its
-   projection (C4); the next View read is the redraw ──────────────────────── */
-function proposalAt(off){
-  if (!VIEW || VIEW_AT !== off) return null;
-  const f = VIEW.ring.find(r => r.kind === "propose");
-  if (!f || f.verdict !== "fill") return null;
-  // a fill is proposed only at an authored hole (src/space.mn propose_fact), so the verdict is the whole test
-  const sp = VIEW.at.span;
-  return { at: offsetOf(sp.line, sp.col), line: sp.line, col: sp.col, now: f.fill, why: f.why };
-}
+/* ── the answers at the ?? under the caret. Where one fits, the strip under the
+   editor shows it and Tab writes it. Where several fit, the ring lists them and
+   a press writes one. Both name the answer to `mentl accept` by its text, so
+   nothing is written that the compiler does not offer there ───────────────── */
 function renderProposal(){
-  const el = $("proposal"); PROPOSAL = proposalAt(getOffset());
-  if (!PROPOSAL){ el.hidden = true; el.innerHTML = ""; return; }
-  el.hidden = false;
-  el.innerHTML = `<span class="tag">fill the hole</span><span class="was">??</span><span>→</span><span class="now"><span class="socket"></span>${esc(PROPOSAL.now)}</span>` +
-    (PROPOSAL.why ? `<span class="why">${esc(PROPOSAL.why)}</span>` : "") + `<span class="key"><b>⇥ Tab</b> accepts</span>`;
+  const el = $("proposal"), f = VIEW && VIEW_AT === getOffset() ? VIEW.ring.find(r => r.kind === "propose") : null;
+  PROPOSAL = f && f.verdict === "fill" ? f.answers[0] : null;
+  el.hidden = !PROPOSAL;
+  el.innerHTML = PROPOSAL ? `<span class="tag">fill the hole</span><span class="was">??</span><span>→</span><span class="now"><span class="socket"></span>${esc(PROPOSAL.source)}</span>` +
+    `<span class="why">${esc(PROPOSAL.why)}</span><span class="key"><b>⇥ Tab</b> accepts</span>` : "";
 }
-async function acceptProposal(){
-  const p = PROPOSAL; if (!p) return false;
-  const ta = $("src");
+async function acceptAnswer(answer){
+  const ta = $("src"), sp = VIEW.at.span, at = offsetOf(sp.line, sp.col);
   $("dot").className = "busy";
-  const r = await session().call(["mentl", "accept", `${FILE}:${p.line}:${p.col}`], Object.assign({}, EXTRA_DELTA, { [FILE]: ta.value }));
+  const r = await session().call(["mentl", "accept", `${FILE}:${sp.line}:${sp.col}`, answer.source], Object.assign({}, EXTRA_DELTA, { [FILE]: ta.value }));
   EXTRA_DELTA = {};
   const wrote = r.written && r.written[FILE];
   if (r.exit !== 0 || r.trapped || !wrote){
-    $("dot").className = "bad"; REFUSAL = (r.err || r.trapped || "the accept drew nothing").trim().split("\n").filter(l => !COST_LINE.test(l)).join("\n"); VIEW = null; renderLens(); renderLedger(); return true;
+    $("dot").className = "bad"; REFUSAL = (r.err || r.trapped || "the accept drew nothing").trim().split("\n").filter(l => !COST_LINE.test(l)).join("\n"); VIEW = null; renderAll(); return;
   }
   const text = typeof wrote === "string" ? wrote : td.decode(wrote);
   writeBuffer(text);
-  ta.setSelectionRange(p.at, p.at);
+  ta.setSelectionRange(at, at);
   // the session wrote the text and re-judged it before it answered, so the redraw is a read
   saveDraft(); project(false);
-  return true;
 }
 
 /* ── the medium's writes into the buffer — an accept, the formatter's canon —
@@ -1042,7 +1046,7 @@ $("src").addEventListener("keydown", e => {
   if (e.key === "Shift") return;
   if (e.key === "Tab" && TAB_LEAVES){ TAB_LEAVES = false; return; }
   TAB_LEAVES = false;
-  if (e.key === "Tab"){ e.preventDefault(); if (PROPOSAL){ acceptProposal(); return; } const ta = e.target; ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); }
+  if (e.key === "Tab"){ e.preventDefault(); if (PROPOSAL){ acceptAnswer(PROPOSAL); return; } const ta = e.target; ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); }
 });
 document.querySelectorAll(".tabs div[data-p]").forEach(t => t.onclick = () => openTab(t.dataset.p));
 $("theme").onclick = () => { const cur = document.documentElement.dataset.theme; const next = cur === "parchment" ? "obsidian" : "parchment"; document.documentElement.dataset.theme = next; try { localStorage.setItem("mentl-space-theme", next); } catch (x) {} };
@@ -1192,17 +1196,30 @@ async function smoke(){
   for (let i = 0; i < 100 && ta.value === "fn main()  =  42\n"; i++) await tick(100);
   FMT_IDLE_MS = 0;
   const fmt = ta.value === "fn main() = 42\n";
-  // the accept is one step of the undo the hand already has
-  ta.value = "type Positive = Int where 0 < self\n\nfn choose() -> Positive with Pure = ??\n\nfn main() = choose()\n";
-  ta.focus(); ta.setSelectionRange(0, 0); PROJECTED = false; await project(true); await settled();
-  const hole = ta.value.indexOf("??"); ta.setSelectionRange(hole, hole); await project(false); await settled();
-  const proposed = !!PROPOSAL; await acceptProposal(); await settled();
-  const accepted = !ta.value.includes("??");
+  // an accept is one step of the undo the hand already has: first Tab at a ??
+  // with one answer, then a press on `c` where six answers fit
+  const atHole = async text => {
+    ta.value = text; ta.focus(); ta.setSelectionRange(0, 0); PROJECTED = false; await project(true); await settled();
+    const hole = text.indexOf("??"); ta.setSelectionRange(hole, hole); await project(false); await settled();
+  };
+  const written = async () => { for (let i = 0; i < 100 && ta.value.includes("??"); i++) await tick(50); await settled(); return ta.value; };
+  const FILL = "type Positive = Int where 0 < self\n\nfn choose() -> Positive with Pure = ??\n\nfn main() = choose()\n";
+  await atHole(FILL);
+  const proposed = !!PROPOSAL;
+  ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
+  const filled = !(await written()).includes("??");
   document.execCommand("undo");
-  const undone = ta.value.includes("??");
+  const refilled = ta.value === FILL;
+  const TIE = "fn f(a: Int, b: Int) -> Int = {\n  let c = a + b\n  ??\n}\n\nfn main() = f(1, 2)\n";
+  await atHole(TIE);
+  const answers = [...document.querySelectorAll("#facets .answer")], c = answers.find(b => b.querySelector("code").textContent === "c");
+  if (c) c.click();
+  const accepted = filled && answers.length === 6 && (await written()) === TIE.replace("??", "c");
+  document.execCommand("undo");
+  const undone = refilled && ta.value === TIE;
   // the page as the record's screenshot shows it: the canvas fixture, the caret on a stage of its chain
   ta.value = CANVAS_FIXTURE; PROJECTED = false; await project(true); await settled(); jump(19, 8); await tick(200); await settled();
-  console.log(`SMOKE-CANVAS no-page-lexer=${lexer} tokens=${CANVAS ? CANVAS.tokens.length : 0} canvas-text=${!!CANVAS && CANVAS_TEXT === $("src").value} canvas-why=${CANVAS_WHY} busy=${busy} projected=${PROJECTED} text-is-fixture=${$("src").value === CANVAS_FIXTURE} spans=${spans} strip=${strip} frames=${frames} marks=${marks} refs-at-caret=${atCaret} refs-drawn=${refsDrawn} needle=${needle} needle-listed=${listed} fmt=${fmt} proposed=${proposed} accepted=${accepted} undone=${undone}`);
+  console.log(`SMOKE-CANVAS no-page-lexer=${lexer} tokens=${CANVAS ? CANVAS.tokens.length : 0} canvas-text=${!!CANVAS && CANVAS_TEXT === $("src").value} canvas-why=${CANVAS_WHY} busy=${busy} projected=${PROJECTED} text-is-fixture=${$("src").value === CANVAS_FIXTURE} spans=${spans} strip=${strip} frames=${frames} marks=${marks} refs-at-caret=${atCaret} refs-drawn=${refsDrawn} needle=${needle} needle-listed=${listed} fmt=${fmt} proposed=${proposed} answers=${answers.length} accepted=${accepted} undone=${undone}`);
 }
 // every painted line is the source's line, character for character
 function linesFaithful(){

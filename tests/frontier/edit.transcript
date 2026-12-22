@@ -37,7 +37,10 @@ $ mentl edit tests/frontier/mn-capability-hole-workflow
   Teach    │ (no next-step annotation)
   Why      │ at 41:1-41:40: return of choose → inferred from body — its type: at 41:16-41:21: declared as choose
 < y
-! mentl accept: no proposal at this position
+! mentl accept: the program does not decide what goes here, so name the one you mean: mentl accept tests/frontier/mn-capability-hole-workflow.mn:41:38 '<answer>'
+!   pure_seven()  — inferred from an in-scope call pure_seven() — row Pure admitted by !Network
+!   7  — inferred from the type's integer inhabitants
+!   every survivor denotes the same value — the question is which name carries the intent
 $ mentl edit tests/frontier/mn-capability-tie
   Mentl — eight tentacles ready.
   Mentl @ tests/frontier/mn-capability-tie:17:38
@@ -51,7 +54,11 @@ $ mentl edit tests/frontier/mn-capability-tie
   Teach    │ (no next-step annotation)
   Why      │ at 17:1-17:40: return of choose → inferred from body — its type: at 17:16-17:21: declared as choose
 < y
-! mentl accept: no proposal at this position
+! mentl accept: the program does not decide what goes here, so name the one you mean: mentl accept tests/frontier/mn-capability-tie.mn:17:38 '<answer>'
+!   pure_seven()  — inferred from an in-scope call pure_seven() — row Pure admitted by !Network
+!   calm_seven()  — inferred from an in-scope call calm_seven() — row Pure admitted by !Network
+!   7  — inferred from the type's integer inhabitants
+!   every survivor denotes the same value — the question is which name carries the intent
 $ mentl tests/frontier/gradient-module-demo/main.mn:0
   Field: 0 hole(s), 0 pending proof(s), 0 tightening(s), 2 gradient position(s) in tests/frontier/gradient-module-demo/main
 

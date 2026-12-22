@@ -41,3 +41,29 @@ $ mentl accept tests/teach/precondition-over-a-plain-type.mn:8:1
 >
 > fn main() = inv(5)
 $ mentl check tests/teach/precondition-over-a-plain-type.mn
+$ mentl accept tests/teach/precondition-ask.mn:9:1
+! mentl accept: the program does not decide what goes here, so name the one you mean: mentl accept tests/teach/precondition-ask.mn:9:1 '<answer>'
+!   n: NonZero
+!   n: Positive
+!   `n: NonZero` or `n: Positive` — either way the division cannot fail, which unlocks trap-free (nothing it reaches can stop with an error; that it always finishes is not proven); they mean different things, so which is meant?
+[exit 1]
+$ mentl accept tests/teach/precondition-ask.mn:9:1 n: Positive
+  Query: fn inv(n: Positive) = 100 / n : (own n: Positive) -> Int
+  Effects: Pure when called
+  Ownership: own
+  Why: ownership-resolved params of 'inv', at tests/teach/precondition-ask:9
+  Uses: 1 of inv
+    at tests/teach/precondition-ask:11:13-11:16
+[wrote tests/teach/precondition-ask.mn]
+> // teach 9: ask n: NonZero or n: Positive
+> // Both refinements make the division total and the one call proves both, so
+> // nothing in the program chooses: they mean different things — may n be
+> // negative? — and the medium asks rather than guess (PLAN §5).
+> type NonZero = Int where !(self == 0)
+>
+> type Positive = Int where 0 < self
+>
+> fn inv(n: Positive) = 100 / n
+>
+> fn main() = inv(5)
+$ mentl check tests/teach/precondition-ask.mn

@@ -29,10 +29,9 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `d123159b83bc` (pin 697, L5a: an answer offered at a `??` is
-  called proven only when every claim that waits for it holds with it
-  there), on wasmtime 36.0.17. `mentl land --quick` says where the tree
-  stands against it.
+- The pin is `0df7e716e1a5` (pin 698, L5b: a person can keep any answer the
+  compiler offers at a `??`, by its own text), on wasmtime 36.0.17. `mentl
+  land --quick` says where the tree stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
   written to break them. F5a and F8 held. Five checks let a program past
@@ -455,6 +454,15 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   public texts is logged is refused. And module values that define each
   other are refused at the reference that closes the circle, where pin 696
   stopped with a trap of its own on some of them.
+- L5b landed on 2026-12-22 (pin 698 · 0df7e716e1a5): a person can keep any
+  answer the compiler offers. Where several fit a `??`, `mentl accept
+  FILE:L:C` lists every one and `mentl accept FILE:L:C ANSWER` writes the
+  one that is named; where a declaration's next annotation is a choice, the
+  same command takes it. The page shows each answer as a button beside what
+  its function is for. The caret and the page of pin 697 showed at most five
+  of them, as prose, and no command wrote one where several fit. `mentl
+  edit` and `mentl accept` had each decided an accept in code of their own
+  and disagreed at a tie; both now call one function.
 - Open decisions of Morgan's: the one-line license statement; the
   direction's proposal that one rule at the root refuse an unknown row
   variable, a pending claim and a hole alike, which would make §4㉛ and
@@ -1451,8 +1459,9 @@ chooses between answers by what each run does** (Morgan, 2026-12-21, after
 he was told what a yes means: a program that holds `??` can run while it is
 being written, and can never be built or shipped that way; the form is the
 builder's of 2026-12-22, after Morgan's "carried truth" and "everything as
-close as possible to O(1)"; built in part, L5a). A hole is a parameter of
-the program, and to run the program is to call it with an answer. So:
+close as possible to O(1)"; built in part, L5a and L5b). A hole is a
+parameter of the program, and to run the program is to call it with an
+answer. So:
 - What a place demands of its answer is written at the `??` once, when the
   place is judged, as the claims that wait for the answer. What an answer
   gives is on its own declaration's face. Whether it fits is the two
@@ -3297,7 +3306,7 @@ the last three.
 On 2026-11-12 Morgan gave the builder full permission to shape, design and
 implement the medium from the bottom up, and asked for a faster process
 and the newest engine (§4⑭ to ⑯). Each landing's receipt is his to
-review, and a landing he did not mean is reverted on his word. Five
+review, and a landing he did not mean is reverted on his word. Four
 boxes are written out below the order.
 
 **How a landing is named.** A landing has one name, its letter and
@@ -3590,9 +3599,11 @@ yourself").
   refusal of an answer names the claim, its place and, where another hole
   stands in the way, that hole. tests/proposals/limit-*.mn hold one program
   for each way found so far in which a hole's answer reaches a limit.
-- L5b. Every answer at a `??` is data, and an accept can name one (written
-  out below). An answer is named by its own text, in the compiler, in the
-  page and in the module L5c builds.
+- L5b landed on 2026-12-22 (pin 698 · 0df7e716e1a5). Every answer at a `??` is
+  data: its source text, why it is offered, and the first sentence of the
+  comment above the function it names. An answer is named by its own text,
+  in `mentl accept FILE:L:C ANSWER`, in the page and in the module L5c
+  builds, so nothing keeps numbers in step.
 - L5c. One module runs any answer (§4㊲). The answers stand in the program
   as one choice, and the program is judged, lowered and assembled once. The
   module has no start: it exports one function for each answer, named by
@@ -5599,116 +5610,6 @@ first two.
    Proves it. tests/frontier/mcp.transcript gains the three requests above,
    each red on the pin, and `mentl land`.
 
-4. **L5b · Every answer at a `??` is data, and an accept can name one.**
-
-   What a person sees. Where several answers fit a `??`, `mentl accept
-   FILE:L:C` lists every one of them and says how to name one, and `mentl
-   accept FILE:L:C ANSWER` writes the one that is named. The same command
-   chooses between two annotations where a declaration's next step is a
-   choice: `mentl accept tests/teach/precondition-ask.mn:9:1 'n: Positive'`.
-   In the page, a tie lists every answer with the first sentence of the
-   comment above the function it names, and pressing one writes it. An
-   answer is named by its own text everywhere, so the compiler, the page
-   and the module L5c builds keep no numbers in step.
-
-   What it buys, measured on pin 697. Asked at each expression as though a
-   `??` stood there (`mentl query FILE written-back`), the medium ends in a
-   question at 164 of src/board.mn's 250 expressions, at 599 of the twelve
-   lessons' 717 and at 436 of the grid controller's 475. At each of those
-   places a person can read at most five answers, and no command writes one
-   of them.
-
-   Fails today, measured on pin 697:
-   - `mentl space tests/proposals/scope-binder-tie.mn:7:3` says "6 proven
-     survivors — a tie:" and sends five of them as lines of prose, then "…
-     and 1 more". The sixth, `-1`, is in no field.
-   - `mentl accept tests/proposals/scope-binder-tie.mn:7:3 c` prints what it
-     prints without the `c`, writes nothing, and never says that it dropped
-     the word.
-   - `y` in `mentl edit` at a tie is told "mentl accept: no proposal at this
-     position" (tests/frontier/edit.transcript), where `mentl accept` at the
-     same place says that a tie is a question.
-   - Every fact of the View carries the number of its node in the
-     compiler's own graph. Nothing reads one, and the page's node test takes
-     them out before it compares two Views.
-
-   The form.
-   - src/types.mn. `type Answer = {about: String, source: String, why:
-     String}`: the first sentence of the comment above the declaration the
-     answer names, the text the answer writes, and why it is offered.
-     `Socket` becomes `SkFill(Answer) | SkAsk([Answer]) | SkNone |
-     SkSilent`. `NoteMember` leaves `Note`. The node numbers leave `ViewAt`,
-     `LedgerDecl`, `FieldHole`, `FieldGradient`, `Frame` and `OwnTrace`.
-   - src/space.mn. `propose_fact` reads every answer into an `Answer`
-     (`answer_said`, whose `about` is `answer_about(node) -> String`). A
-     propose fact's JSON carries `verdict` and `answers`, a list of
-     `{"about", "source", "why"}` that is empty where nothing is offered,
-     and its `fill`, `why` and `survivors` leave. The terminal prints what
-     it prints today, byte for byte: the first five answers and a count of
-     the rest.
-   - src/cursor_transport.mn. What a position offers is read in one place,
-     `edits_at(view) -> Offered`, whether it is a hole's answers or a
-     declaration's next annotation: `type Edit = EditFill(Node, Reason) |
-     EditAnnotate(AnnotationSuggestion) | EditLift([Lift])` and `type
-     Offered = Decided(Edit) | Undecided([Edit], String) | NoEdit(String)`.
-     `accept_at(handle, view, named: Option(String)) -> Bool` is the one
-     accept, for the command and for `mentl edit`. With no name it writes a
-     decided edit, and lists the edits where the position is undecided.
-     With a name it writes the edit whose text is that name, and otherwise
-     says that the name is not offered there and lists what is.
-   - src/cli.mn and src/main.mn. `VAccept(String, Int, Int,
-     Option(String))`. The words after the address, joined by a space, are
-     the name, so no word is dropped in silence.
-   - ide/index.html paints each answer of a tie as a button in the propose
-     row, and its strip reads the one answer of a fill. A press, like Tab,
-     runs `mentl accept` with the answer's text.
-
-   What it reads.
-   - The answers and why each is offered: `Proposal.verdict`, judged in
-     forks. `mentl tests/proposals/scope-binder-tie.mn:7:3` prints them.
-   - An answer's text: the formatter's projection of its node
-     (`render_candidate_source`). The same command prints it.
-   - The declaration an answer names: the edge its reference is minted with
-     (`called_decl`, src/types.mn). `mentl
-     tests/proposals/hole-row-stated.mn:8:19` prints "adds Alloc to f's
-     row" beside `fresh()`, which is read along it.
-   - The comment above a declaration: a column at its node
-     (`graph_comment_at`). The caret on a use of a function prints its first
-     sentence.
-   - The annotations a declaration's next step chooses between: `TeachAsk`.
-     `mentl tests/teach/precondition-ask.mn:9:1` prints them.
-
-   Edge cases. An answer that itself holds `??`, such as `Box(??)`, is
-   written as today. A position whose type the program does not decide has
-   one answer and still asks: it lists that answer, and naming it writes it.
-   A name that is not offered is never called wrong, since the search is
-   bounded and an answer it did not reach may fit. A name where nothing is
-   offered is told what the command says there without one. Two answers with
-   one text write the same edit. Line 0 and a module with no file keep their
-   refusals. An answer that holds a `/` reaches the compiler unchanged
-   unless a file of that name exists.
-
-   Left alone. The caret's own text, with its words at a tie. The search and
-   the order of its answers. `mentl edit`'s `y` and `n`, since an answer may
-   itself be named `n`. The edit session's block, which is a second
-   projection of the eight aspects the caret prints (§11.5). The page's
-   lanes (H4).
-
-   What leaves. `apply_suggestion` and `accept_teaching`, so the session and
-   the command no longer decide one accept twice; two tests of
-   `authored_hole` that cannot fail, since `propose_at` proposes nowhere
-   else; five answers and a count as notes (`member_note`, `more_note`); the
-   second copy of the verdict's four words; and the node numbers with the
-   test's two steps that remove them. They pay for the new code, and the
-   board's counts are measured on a candidate before the landing pass.
-
-   Proves it. tests/proposals/scope-binder-tie.transcript holds the View, the
-   list, a name that is not offered and `c` written, and
-   tests/teach/accept.transcript holds the two annotations and the named one
-   written. The transcripts of the caret do not change. `bash
-   tools/ide-gate.sh` paints all six answers of that tie, presses one and
-   takes it back. Then `mentl land`.
-
 **What some landings must make true.** Until 2026-11-13 this was a list of
 what came next, in an order of its own. Each item now stands in the order
 above under the letter at its start, and is cut into boxes when its turn
@@ -6142,6 +6043,17 @@ class is tested: its fixture is refused, and its fix, applied in a fork,
 passes. Accepting a proposal rewrites the hole's node in place
 (`Hβ.graph.positions-are-cells`), and the position-keyed accept column
 (`Hβ.synth.accepted-edge-keyed-by-position`) is deleted.
+An accept should take any text. Since L5b, `mentl accept FILE:L:C TEXT`
+writes an answer the search offers there and refuses any other text,
+though the search is bounded and never offers an effect's operation
+(§7). The form to build judges the module with the text standing at the
+`??`, or over the declaration's head, in a fork, as `mentl query FILE
+written-back` does already (`rewritten_judged`, src/driver.mn). It writes
+the text when it proves and otherwise names the claim it breaks (thought
+through on 2026-12-22, not measured). The gradient keeps a type of its
+own, `AnnotationSuggestion`, because the caret ranks positions by what a
+suggestion unlocks before anything is offered (`suggestion_gains`,
+src/cursor.mn), and only an accept turns one into an answer.
 An effect op's parameters are named the way a function's are
 (`Hβ.syntax.parameter-product-has-identity`). The medium proposes each
 name from what its handlers' arms bind and asks where they disagree, `mentl
@@ -6221,11 +6133,10 @@ reports two names written for three changed lines. `mentl rename` and
 they write, a second report naming a verb nobody ran
 (tests/micros/mn-rename-fn.transcript, 2026-11-16, on pin 1818fc1554e0 as
 on the candidate). `mentl edit` prints a
-placeholder where its Why belongs. At a tie, the edit session's accept
-says "mentl accept: no proposal at this position"
-(tests/frontier/edit.transcript), where `mentl accept` at the same
-address says the tie is a question: the session's `apply_suggestion` and
-the address form's `accept_at` decide one accept twice (2026-11-16). The gate's server names its version
+placeholder where its Why belongs. It prints the eight aspects in code of
+its own (`render_cursor_block`, src/cursor_transport.mn), beside the lines
+the caret prints (`ring_line`, src/space.mn); it should print the caret's
+lines. The gate's server names its version
 "first-light", agrees to any protocol version a client asks for, and has
 no `server/discover` (§11.B, P8). A session answers `where` and `query` and misses on
 `why`. The prelude imports `threading` and uses nothing from it, which
@@ -6246,14 +6157,13 @@ five times and names no handler. `mentl space` lists three warnings from
 the library on every program that imports audio/wav or dsp/feedback:
 their comments name `Sample` in backticks, which resolves nowhere from
 them. Several answers are worded in the voice CLAUDE.md asks to rewrite:
-`mentl accept` at a tie ("a tie is a question, never a guess"), `mentl
-rename` ("the program draws every edge it drew"), `mentl tighten` ("the
-medium authored these"), `mentl edit` ("eight tentacles ready") and
+`mentl rename` ("the program draws every edge it drew"), `mentl tighten`
+("the medium authored these"), `mentl edit` ("eight tentacles ready") and
 `mentl teach` ("nothing to unlock in seconds, frame, main"), and `mentl
 doc lib/prelude.mn` prints the prelude's comments, written the same way.
-Fifteen verbs have a transcript that holds their answer; `run`,
+Sixteen verbs have a transcript that holds their answer; `run`,
 `compile`, `asm`, `resume`, `new`, `map`, `verify`, `repl`, `serve`,
-`space`, `--with` and the bare verb have none. One small box comes first
+`--with` and the bare verb have none. One small box comes first
 among these, since gates and sessions read exit codes: `query` on an
 unknown question, `where` on a name nothing declares, and `check` on an
 empty file or a directory each fail with a nonzero exit, and `mentl

@@ -723,8 +723,11 @@ fn board_bounds() = [
   // handler's result and its reader of the instance left with their two;
   // the join of configuration rows into an install's residual left with
   // four; and `unify` names a root's sort once (`cell_sort`), where two arms
-  // listed the three kinds of row cell.
-  Bound({ceiling: 1304, question: QCensus(CsWildcardRoster)}),
+  // listed the three kinds of row cell. 1,304 -> 1,299 (2026-12-22): the
+  // teach battery's test of a gradient's answer listed every other answer in
+  // each of its five arms, and became one comparison with the contract that
+  // answer would state.
+  Bound({ceiling: 1299, question: QCensus(CsWildcardRoster)}),
   // The ghosts — cells the parser minted and the judgment never bound
   // (`mentl query <entry> ghosts`): names, parameters, predicates and
   // annotations that are not yet cells inference writes, which is why `refs
@@ -794,8 +797,10 @@ fn board_bounds() = [
   // link node replaced. 15 -> 13 (2026-10-16): the count read 14 at the pin
   // before, and the summary table's note citing its lowering reader left
   // with the table. 13 -> 12 (2026-11-11): the hole proposer's closing note
-  // cited a line of another module and left with the history it told.
-  Bound({ceiling: 12, question: QCensus(CsProseClass(PcCoordinate))}),
+  // cited a line of another module and left with the history it told. 12 ->
+  // 11 (2026-12-22): the note over the address form's own accept, which gave
+  // an address as its example, left when the two accepts became one.
+  Bound({ceiling: 11, question: QCensus(CsProseClass(PcCoordinate))}),
   // Repository paths that name no file: a comment citing a path the
   // checkout does not hold. 1 -> 0 (2026-10-21): the import segment's note
   // on a phantom path left with the history it told.
@@ -836,8 +841,10 @@ fn board_bounds() = [
   // (2026-12-11): the note that dated when a handler's op edges were first
   // drawn before any body is judged left when the drawing moved to the end
   // of pre-registration. 32 -> 31 (2026-12-22): the note on how a hole's
-  // cell once was read left with the function it stood over.
-  Bound({ceiling: 31, question: QCensus(CsProseClass(PcLifecycle))}),
+  // cell once was read left with the function it stood over. 31 -> 30 the
+  // same day: the note over an accepted annotation that told how one was
+  // written before 2026-10-01 says how it is written now.
+  Bound({ceiling: 30, question: QCensus(CsProseClass(PcLifecycle))}),
   // Archaeology — the seed era's vocabulary and its design notes. 68 -> 67
   // (2026-10-15): the note over the type annotation's node kind that said
   // why its tag stood last. 67 -> 66 (2026-10-15): a stale note over the

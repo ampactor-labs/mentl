@@ -158,7 +158,7 @@ fn dispatch_invocation(verb) = match verb {
   VLand => land_run(),
   VCheck(target) => check_run(target),
   VAt(target, line, col) => at_run(target, line, col),
-  VAccept(target, line, col) => accept_run(target, line, col),
+  VAccept(target, line, col, named) => accept_run(target, line, col, named),
   VRename(target, line, col, name) => rename_run(target, line, col, name),
   VTest(mode, target) => test_run(mode, target),
   VAudit(target) => audit_run(target),
@@ -1292,18 +1292,13 @@ fn check_run(target_opt) = {
 fn at_run(target, line, col) =
   address_project(driver_link(target), target, line, col) ~> patch_to_file ~> terminal_transport ~> cursor_default ~> synth_default ~> mentl_default ~> infer_context
 
-// accept_run — the second graph operation at the address surface (C4).
-// `mentl <address>` PROJECTS the position; `mentl accept <address>` DRAWS
-// the accept edge there: the same resolution the address form runs, the
-// same eight-aspect view, and then the one proven survivor is accepted
-// through the transport's own accept path (accept_at — the edge first,
-// the splice as its projection, the module re-derived under the same
-// graph). The projection that follows is the address form's, over the
-// re-derived graph, so what the verb prints is the position's new truth
-// with the Why walking to the proposal it came from. A tie or a filled
-// position draws nothing, says why on stderr, and exits 1.
-fn accept_run(target, line, col) =
-  accept_project(driver_link(target), target, line, col) ~> patch_written ~> terminal_transport ~> cursor_default ~> synth_default ~> mentl_default ~> infer_context
+// `mentl accept <address> [<answer>]`: the position is found as `mentl
+// <address>` finds it, the edit it decides or the one named is written there
+// (`accept_at`), and the position is shown again over the program that
+// results, whose Why walks to the proposal the value came from. Where
+// nothing is written the verb says why on stderr and exits 1.
+fn accept_run(target, line, col, named) =
+  accept_project(driver_link(target), target, line, col, named) ~> patch_written ~> terminal_transport ~> cursor_default ~> synth_default ~> mentl_default ~> infer_context
 
 // The rename verb: decided by the rename module (`rename_at`), and its files
 // written only when the renamed program keeps every edge and judges clean.
@@ -1329,22 +1324,18 @@ fn rename_file_written(f) = match f {
   },
 }
 
-// The draw writes the module's new text and nothing else; the projection is
-// over the link derived again from that text, as the session's accept
-// projects over the module its re-judgment leaves. The module read before
-// the write carries the old text, and slicing the new node's span out of it
-// printed `?` where the accepted `1` stands.
-fn accept_project(found, target: String, line, col) = if accept_draw(found, target, line, col) == 0 {
+// The position is shown over the program judged again from the text the
+// accept wrote, since the module read before the write holds the old text.
+fn accept_project(found, target: String, line, col, named) = if accept_draw(found, target, line, col, named) == 0 {
   address_project(driver_link(target), target, line, col)
 } else {
   1
 }
 
-// The accept's DRAW — the position resolved by the address's own rule, the
-// edge drawn and the text written through whatever PatchWrite is installed —
-// shared by the CLI verb and the resident session, which differ only in what
-// re-judges the write. Answers the exit code the verb's verdict is.
-fn accept_draw(found, target: String, line, col) = if line <= 0 {
+// Finds the position and writes the edit there. The command and a session
+// share it, and differ only in how the changed module is judged again.
+// Answers the verb's exit code.
+fn accept_draw(found, target: String, line, col, named) = if line <= 0 {
   said("mentl accept: an accept names one position — {target}:<line>:<col>\n")
   1
 } else {
@@ -1352,7 +1343,7 @@ fn accept_draw(found, target: String, line, col) = if line <= 0 {
     None => 1,
     Some(ph) => {
       patch_set_target(target)
-      if accept_at(ph, cursor_at_handle(ph)) { 0 } else { 1 }
+      if accept_at(ph, cursor_at_handle(ph), named) { 0 } else { 1 }
     },
   }
 }
@@ -1382,7 +1373,7 @@ fn session_answer(line, manifest) = match parse_cli_args(session_argv(line)) {
   // the cold route says a parse error whole: on stderr, exit 1
   ParseError(_) => (session_miss(), manifest),
   Invocation(verb) => match verb {
-    VAccept(target, l, c) => session_accept(target, l, c, manifest),
+    VAccept(target, l, c, named) => session_accept(target, l, c, named, manifest),
     VEdit(_) | VDoc(_) | VMap(_) | VServe | VSpace(_) | VTighten(_) | VFmt(_, _) | VCompile(_)
     | VAsm(_) | VResume(_) | VCompileStdin | VRun(_, _) | VLand | VCheck(_) | VAt(_, _, _)
     | VRename(_, _, _, _) | VTest(_, _) | VAudit(_) | VQuery(_, _) | VTeach(_) | VRepl | VMarch
@@ -1408,17 +1399,17 @@ fn session_read(verb) = match verb {
   },
   // The cold-only verbs answer MISS, so they take the cold path.
   VEdit(_) | VDoc(_) | VMap(_) | VServe | VTighten(_) | VFmt(_, _) | VCompile(_) | VAsm(_)
-  | VResume(_) | VCompileStdin | VRun(_, _) | VLand | VCheck(_) | VAccept(_, _, _)
+  | VResume(_) | VCompileStdin | VRun(_, _) | VLand | VCheck(_) | VAccept(_, _, _, _)
   | VRename(_, _, _, _) | VTest(_, _) | VRepl | VMarch | VVerify(_) | VMcp(_) | VSession(_) | VNew(_)
   | VWith(_, _) | VWelcome => session_miss(),
 }
 
-// THE SESSION'S ACCEPT. The edge is drawn and the file written exactly as
-// the CLI's accept draws and writes them (accept_draw — the one home), and
-// then the session's OWN living check re-judges what the write moved — the
-// motion an outside edit makes, through the one door that tracks the tree —
-// before the position is projected over the result.
-fn session_accept(target: String, l, c, manifest) = match session_banked(() => accept_draw(session_module(target), target, l, c)) {
+// An accept in a session writes the file as the command's accept does
+// (`accept_draw`). The session then judges again what the write changed, as
+// it does after an edit made outside it, and shows the position over the
+// result. An accept that writes nothing answers a miss, so the client runs
+// the command, which says why.
+fn session_accept(target: String, l, c, named, manifest) = match session_banked(() => accept_draw(session_module(target), target, l, c, named)) {
   (drawn, _) => if drawn != 0 {
     (session_miss(), manifest)
   } else {
@@ -1775,10 +1766,9 @@ fn battery_declared_step(stem, path: String, line, col, dline, dcol) = {
   }
 }
 
-// THE PROPOSAL BATTERY (C7): the fixture is judged at its hole through the
-// same address resolution and the same eight-aspect view the CLI's
-// `mentl <file>:<line>:<col>` builds, and the contract is compared to the
-// Verdict itself — structurally, never through the rendered line.
+// A `propose` contract: the fixture is judged at its hole through the view
+// `mentl <file>:<line>:<col>` builds, and the contract holds where the
+// verdict found there is the one it states (`verdict_want`).
 fn battery_propose_step(stem, path: String, line, col, want) = battery_view(
   path,
   line,
@@ -1790,7 +1780,7 @@ fn battery_propose_step(stem, path: String, line, col, want) = battery_view(
     },
     Some((_, view)) => match view {
       CursorView(_, propose, _, _, _, _, _, _) => match propose {
-        Proposal(p) => if verdict_meets(want, p.verdict) {
+        Proposal(p) => if verdict_want(p.verdict) == want {
           print("PASS {stem}: propose {show_want(want)}\n")
           0
         } else {
@@ -1802,12 +1792,11 @@ fn battery_propose_step(stem, path: String, line, col, want) = battery_view(
   }
 )
 
-// THE TEACH BATTERY (D4): the fixture is judged at its declaration's line
-// through the address route and the eight-aspect view, and the contract is
-// compared to the gradient's Teaching itself. The line must hold a
-// declaration: a `none` contract at a blank line met the module's own view,
-// which teaches nothing, and passed (measured 2026-10-13 on a fixture whose
-// contract had drifted onto a blank line as its comment grew).
+// A `teach` contract: the fixture is judged at its declaration's line through
+// the same view, and the contract holds where the gradient's answer found
+// there is the one it states (`teach_want`). The line must hold a
+// declaration, because a blank line answers with the module's own view, which
+// teaches nothing, and a `none` contract would pass there.
 fn battery_teach_step(stem, path: String, line, want) = battery_view(
   path,
   line,
@@ -1822,7 +1811,7 @@ fn battery_teach_step(stem, path: String, line, want) = battery_view(
       1
     } else {
       match view {
-        CursorView(_, _, _, _, _, _, teach, _) => if teach_meets(want, teach) {
+        CursorView(_, _, _, _, _, _, teach, _) => if teach_want(teach) == want {
           print("PASS {stem}: teach {show_teach_want(want)}\n")
           0
         } else {
@@ -1834,41 +1823,24 @@ fn battery_teach_step(stem, path: String, line, want) = battery_view(
   }
 )
 
-// The eight-aspect view at a fixture's address — the one read both
-// contracts judge, built as the CLI's `mentl <file>:<line>:<col>` builds it
-// — beside the name the node declares (empty where the node is no
-// declaration), handed to the contract's judge INSIDE the judgment that
-// holds the graph. A node is its handle, and outside the judgment the handle
-// names nothing: a verdict's survivor rendered after this chain closed read
-// a body the graph did not hold, and every fill compared as `??` (measured
-// 2026-10-13 on the battery's eleven fill fixtures, the day the renderer
-// stopped reading the record). The judge's answer is the step's exit.
+// The view at a fixture's address, built as `mentl <file>:<line>:<col>`
+// builds it, beside the name the node declares (empty where the node is no
+// declaration). Both contracts are judged on it, inside the judgment that
+// holds the graph: a view holds its nodes by their handles, and a handle
+// names nothing once the graph is gone. The judge's answer is the step's
+// exit.
 fn battery_view(path: String, line, col, judge) = judge(match address_node(driver_link(path), path, line, col) {
   None => None,
   Some(ph) => Some((body_decl_name(graph_node_body(ph)), cursor_at_handle(ph))),
 }) ~> cursor_default ~> synth_default ~> mentl_default ~> infer_context
 
-fn teach_meets(want, teach) = match want {
-  WantAdd(text) => match teach {
-    TeachAdd(s) => str_eq(suggestion_text(s), text),
-    TeachAsk(_) | TeachNeed(_, _, _) | TeachLift(_) | TeachNone => false,
-  },
-  WantAskOf(texts) => match teach {
-    TeachAsk(ss) => str_eq(join(" or ", map(suggestion_text, ss)), texts),
-    TeachAdd(_) | TeachNeed(_, _, _) | TeachLift(_) | TeachNone => false,
-  },
-  WantNeed => match teach {
-    TeachNeed(_, _, _) => true,
-    TeachAdd(_) | TeachAsk(_) | TeachLift(_) | TeachNone => false,
-  },
-  WantLift(texts) => match teach {
-    TeachLift(ls) => str_eq(join(", ", map(lift_text, ls)), texts),
-    TeachAdd(_) | TeachAsk(_) | TeachNeed(_, _, _) | TeachNone => false,
-  },
-  WantNoTeach => match teach {
-    TeachNone => true,
-    TeachAdd(_) | TeachAsk(_) | TeachNeed(_, _, _) | TeachLift(_) => false,
-  },
+// The contract that states a gradient's answer.
+fn teach_want(teach) = match teach {
+  TeachAdd(s) => WantAdd(suggestion_text(s)),
+  TeachAsk(ss) => WantAskOf(join(" or ", map(suggestion_text, ss))),
+  TeachNeed(_, _, _) => WantNeed,
+  TeachLift(ls) => WantLift(join(", ", map(lift_text, ls))),
+  TeachNone => WantNoTeach,
 }
 
 fn suggestion_text(s) = match s {
@@ -1883,28 +1855,18 @@ fn show_teach_want(want) = match want {
   WantNoTeach => "none",
 }
 
-fn verdict_meets(want, verdict) = match want {
-  WantNone => match verdict {
-    VNone => true,
-    VFill(_, _) => false,
-    VAsk(_, _) => false,
-  },
-  WantFill(text) => match verdict {
-    VFill(node, _) => str_eq(render_candidate_source(node), text),
-    VNone => false,
-    VAsk(_, _) => false,
-  },
-  WantAsk(arm) => match verdict {
-    VAsk(d, _) => str_eq(divergence_arm(d), arm),
-    VNone => false,
-    VFill(_, _) => false,
-  },
+// The contract that states a verdict. A tie is stated by where its answers
+// first differ.
+fn verdict_want(verdict) = match verdict {
+  VNone | VNoHole => WantNone,
+  VFill(answer) => WantFill(answer.source),
+  VAsk(divergence, _) => WantAsk(divergence_arm(divergence)),
 }
 
 fn verdict_word(verdict) = match verdict {
-  VNone => "none",
-  VFill(node, _) => "fill {render_candidate_source(node)}",
-  VAsk(d, survivors) => "ask {divergence_arm(d)} ({int_to_str(len(survivors))} survivors)",
+  VNone | VNoHole => "none",
+  VFill(answer) => "fill {answer.source}",
+  VAsk(d, answers) => "ask {divergence_arm(d)} ({int_to_str(len(answers))} survivors)",
 }
 
 fn show_want(want) = match want {
@@ -2455,7 +2417,7 @@ fn verb_refusal(verb) = match verb {
   VTeach(_) => None,
   VFmt(_, _) => None,
   VTighten(_) => None,
-  VAccept(_, _, _) => None,
+  VAccept(_, _, _, _) => None,
   VRename(_, _, _, _) => None,
   VNew(_) => None,
   VEdit(_) => None,
