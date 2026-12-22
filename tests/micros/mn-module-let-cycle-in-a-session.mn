@@ -1,0 +1,10 @@
+// transcript
+let a = 1
+
+let b = a + 1
+
+fn main() = b
+
+// The transcript's session edits `a` to read `b`, which closes a cycle of
+// module values, and then edits it back. The first edit is refused at the
+// reference that closes the cycle, and the second leaves no report.

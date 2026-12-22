@@ -1736,23 +1736,10 @@ fn all_handles_in(xs: [Int], seen: [Int]) = match xs {
   [x, ...more] => handle_in(seen, x) && all_handles_in(more, seen),
 }
 
-fn refs_binder_list(pat, hs) = match hs {
-  [] => false,
-  [h, ...more] => refs_binder(pat, h) || refs_binder_list(pat, more),
-}
-
-fn refs_binder(pat, h) = match graph_ref_decl(h) {
-  Some(t) => t == pat || refs_binder_list(pat, body_child_handles(graph_node_body(h))),
-  None => refs_binder_list(pat, body_child_handles(graph_node_body(h))),
-}
-
 fn value_let_direct(d) = match let_stmt_parts(d) {
-  Some((pat, val)) => match init_kind(val) {
+  Some((_, val)) => match init_kind(val) {
     InitLambda | InitFnRef => [],
-    InitEval => {
-      let base = ur_targets(d, val)
-      if refs_binder(pat, val) { [d] ++ base } else { base }
-    },
+    InitEval => ur_targets(d, val),
   },
   None => [],
 }
@@ -1819,23 +1806,62 @@ fn reverse_handles(xs: [Int], acc: [Int]) = match xs {
   [x, ...more] => reverse_handles(more, [x] ++ acc),
 }
 
-fn cycle_path_of(start: Int) =
-  cycle_bfs(start, prepend_step(value_let_direct(start), [start], []), [])
+fn cycle_path_of(start: Int) = match cycle_bfs(start, cycle_step_edges, prepend_step(value_let_direct(start), [start], []), []) {
+  [] => [start, start],
+  path => reverse_handles(path, []),
+}
 
-fn cycle_bfs(target: Int, queue, visited: [Int]) = match queue {
-  [] => [target, target],
-  [(cur, rev_path), ...more] => if cur == target {
-    reverse_handles(rev_path, [])
+// The path from `target` back to where the search began, following `step`
+// from each declaration it meets; none where `target` is never met.
+fn cycle_bfs(target: Int, step, queue, visited: [Int]) = match queue {
+  [] => [],
+  [(cur, path), ...more] => if cur == target {
+    path
   } else if handle_in(visited, cur) {
-    cycle_bfs(target, more, visited)
+    cycle_bfs(target, step, more, visited)
   } else {
-    cycle_bfs(target, more ++ prepend_step(cycle_step_edges(cur), rev_path, []), [cur] ++ visited)
+    cycle_bfs(target, step, more ++ prepend_step(step(cur), path, []), [cur] ++ visited)
   },
 }
 
 fn decl_names_of(hs, acc) = match hs {
   [] => acc,
   [h, ...more] => decl_names_of(more, acc ++ [stmt_decl_name(h)]),
+}
+
+// The module values a reference would close a cycle through, from the one
+// whose initializer it stands in back to itself; none where it closes no
+// cycle. A module value is computed once, before main runs, so its
+// initializer reads no value that reads it back. The cycle's other
+// references are linked by then, so it is followed back along the in-edges
+// of each value's binders, and a value nothing reads yet, which is every
+// value of a program with no cycle, answers at once. A cycle through a
+// function is found when the judgment ends (`module_value_order_settle`).
+fn value_cycle(r, decl) = match module_let_of(decl) {
+  Some(read) => match value_around(r) {
+    Some(reader) => match cycle_bfs(read, value_readers, [(reader, [reader])], []) {
+      [] => [],
+      path => [reader] ++ path,
+    },
+    None => [],
+  },
+  None => [],
+}
+
+// The module value whose initializer a node stands in, or None.
+fn value_around(n) = match enclosing_decl(n) {
+  Some(d) => if is_value_let(d) { Some(d) } else { None },
+  None => None,
+}
+
+// The module values whose initializers read the module value `d`.
+fn value_readers(d) = refs_to(d) |> flat_map({ r => option_list(value_around(r)) })
+
+// The references that read a declaration: a let's are those of the names its
+// pattern binds, and any other declaration's are its own.
+fn refs_to(d) = match let_stmt_parts(d) {
+  Some((pat, _)) => pat_binders(pat) |> flat_map({ (_, b) => graph_refs_of(b) }),
+  None => graph_refs_of(d),
 }
 
 fn collect_value_let_cycles(stuck, reported, acc) = match stuck {
@@ -5618,7 +5644,7 @@ fn bare_reference_product(handle, ty, span: ValidSpan, use) = match ty {
 
 fn infer_var_ref(name, handle, span: ValidSpan, use) = match ref_resolve(name, handle) {
   None => {
-    report(EMissingVariable(name, span))
+    report(unresolved(name, handle, span))
     // The miss IS the fact — poison, never a normal-looking var. The old
     // TVar(handle) self-bind tripped graph_bind's own occurs check (a
     // spurious 0:0 E_OccursCheck per missing name) and read downstream as
@@ -5666,16 +5692,27 @@ fn note_reentry(decl, site, use, kind) = match kind {
 // reference is joined to what declares it. A reference already linked
 // answers its link — an install's handler side is resolved before the body
 // it governs is judged (`install_decl`) — and every reader after this follows
-// the link and never resolves the name again.
+// the link and never resolves the name again. A reference that would close a
+// cycle of module values is refused and never linked, so no reading of a
+// value along its links goes round (`value_cycle`).
 fn ref_resolve(name: String, handle) = match graph_ref_decl(handle) {
   Some(decl) => Some(decl),
   None => match env_resolve(name) {
-    Some(decl) => {
+    Some(decl) => if len(value_cycle(handle, decl)) == 0 {
       graph_ref_link(handle, decl)
       Some(decl)
+    } else {
+      None
     },
     None => None,
   },
+}
+
+// Why a name was linked to nothing: no declaration carries it, or the one
+// that does is a module value that reads the value the reference stands in.
+fn unresolved(name: String, handle, span: ValidSpan) = match env_resolve(name) {
+  Some(decl) => EModuleValueCycle(decl_names_of(value_cycle(handle, decl), []), span),
+  None => EMissingVariable(name, span),
 }
 
 // A resolved reference judged against what its declaration published.
@@ -7390,6 +7427,92 @@ fn stage_call_judged(func, slots, site, answer, span: ValidSpan) = {
 fn value_stage_applied(values, stage, site, answer, span: ValidSpan) = {
   infer_call_saturated(values, stage, site, answer, span, callee_name(stage))
   graph_product_note(site, values, [], CallApplied)
+}
+
+// AN ANSWER, JUDGED WHERE ITS HOLE STANDS, as the program would judge it
+// written there, in a fork whose writes are dropped. The hole's node takes the
+// answer's own body, so every reading of the place meets the answer as if it
+// had been typed there. The place judges it, its type meets what the place
+// asked for, and each contract noted at the hole is claimed of it. A type
+// that would contain itself is reported here too, since the graph only notes
+// one. What the answer then leaves owing is a read of the claims
+// (`answer_owes`).
+fn infer_answer(hole_h, node, reason) = {
+  let asked = asked_type(hole_h)
+  stand_at(hole_h, node)
+  judge_in_place(hole_h)
+  unify(asked, hole_h, graph_span_of(hole_h), reason)
+  graph_claims_of(hole_h) |> each(claimed_in_place(hole_h, ??))
+  graph_guard_drain() |> each(report_guard_note)
+}
+
+// What the place asks of the type of what stands in it, held in a cell of its
+// own while the answer's judgment writes the hole's: the type the hole's cell
+// holds, or the cell itself with its demands where nothing decided it.
+fn asked_type(hole_h) = {
+  let why = Inferred("what the place asks of the answer")
+  let asked = mint(why)
+  match graph_chase(hole_h) {
+    GNode(NBound(ty), _) => graph_bind(asked, ty, Located(graph_span_of(hole_h), why)),
+    GNode(_, _) => unify(hole_h, asked, graph_span_of(hole_h), why),
+  }
+  asked
+}
+
+// The hole's node takes the answer's body, and the link to the declaration
+// the answer names where it is a name.
+fn stand_at(hole_h, node) = {
+  graph_register_node(hole_h, graph_node_body(node))
+  match graph_ref_decl(node) {
+    Some(decl) => graph_ref_link(hole_h, decl),
+    None => (),
+  }
+}
+
+fn claimed_in_place(h, contract) = {
+  claim_refinement(contract, h, h)
+  ()
+}
+
+// A stage is applied to what its pipe hands it, a branch of a share to the
+// input it borrows and a callee to its call's arguments, each by the one call
+// judgment; an answer anywhere else is an expression.
+fn judge_in_place(h) = match applying(h) {
+  StageOf(pipe, left) => infer_stage_applied(PipedValue(left), h, pipe, answer_cell(), graph_span_of(pipe)),
+  BranchOf(input) => infer_stage_applied(SharedInput(input), h, h, answer_cell(), graph_span_of(h)),
+  CalleeOf(call, args) => {
+    infer_callee(h)
+    let slots = resolve_call_args(callee_params_at(h), args, callee_name(h))
+    stage_call_judged(h, slots, call, answer_cell(), graph_span_of(call))
+  },
+  AppliedByNone => infer_expr(h),
+}
+
+// The cell of the value an application answers, apart from the application's
+// own, which that value meets through the hole's type.
+fn answer_cell() = mint(Inferred("what the answer gives where it stands"))
+
+// Where a node stands as the function an application applies: a pipe's
+// stage, with the value piped; a share's branch, with the input shared; a
+// call's callee, with the arguments written.
+type Applying = StageOf(Int, Int) | BranchOf(Int) | CalleeOf(Int, [Int]) | AppliedByNone
+
+fn applying(h) = match graph_parent_of(h) {
+  Some(p) => match expr_at(p) {
+    Some(PipeExpr(PForward, left, stage)) => if stage == h { StageOf(p, left) } else { AppliedByNone },
+    Some(CallExpr(callee, args)) => if callee == h { CalleeOf(p, args) } else { AppliedByNone },
+    Some(MakeTupleExpr(_)) => shared_to(p),
+    Some(_) | None => AppliedByNone,
+  },
+  None => AppliedByNone,
+}
+
+fn shared_to(stages) = match graph_parent_of(stages) {
+  Some(share) => match expr_at(share) {
+    Some(PipeExpr(PFanout(FanShare), input, right)) => if right == stages { BranchOf(input) } else { AppliedByNone },
+    Some(_) | None => AppliedByNone,
+  },
+  None => AppliedByNone,
 }
 
 // A literal standing as the stage is the values bound to its parameters
@@ -12605,9 +12728,10 @@ fn callee_summary(callee_h) = match binder_read_by(callee_h) {
 // group's end (`settle_unit_writes`); a parameter of the scope's own, whose
 // writes the scope's callers read through its claim's applies; a part of
 // the scope's own parameter at the position, read at one step, applied as a
-// function; a declaration that is no function — an effect's op, a constructor — whose writes are its
-// own (a raw store's, `raw_store_target`; an arm's, its install's) and never
-// a claim's; or nothing this frame can name — a part of a value, a function
+// function; a callee that has no claim of its own to read — an effect's op or
+// a constructor, whose writes are its own (a raw store's, `raw_store_target`;
+// an arm's, its install's), or a hole, whose writes are its answer's to say;
+// or nothing this frame can name — a part of a value, a function
 // out of sight — whose writes ride its type's row, and the scope is then
 // opaque. Only a declared function's own frame defers: a closure or an arm
 // inside it is a value of its own, whose row has no later moment to take
@@ -12681,9 +12805,13 @@ fn param_of_reference(recv) = match graph_node_body(recv) {
 // The claims of every function a value can be, read along the value's edges
 // (`fn_leaves`): each a declaration or a lambda whose judgment has ended, a
 // partial over one, or a call whose callee says which functions it returns.
-// One leaf nothing names makes the whole unknown.
+// One leaf nothing names makes the whole unknown. A value that is a hole
+// claims no write here: what an answer writes, the answer's own claim says
+// once it stands there.
 fn leaves_claim(leaves, value_h) = if len(leaves) == 0 {
   ClaimNone
+} else if all(is_a_hole, leaves) {
+  ClaimAbsent
 } else {
   match fold(Some([]), leaf_fold(value_h, ??, ??), leaves) {
     Some(found) => ClaimFinal(found),
@@ -18796,12 +18924,19 @@ fn claim_refinement(ty, value_handle, said_at) = {
 }
 
 // The contract a node stands under, noted where its later readers look: a
-// refinement only, never a provision.
-fn note_contract(ty, h) =
-  if ty_carries_refinement(ty) && !is_provision(ty) { note_claim(ty, h) } else { () }
+// refinement only, never a provision. A hole is told a function's contract
+// too: no function stands there yet for the contract to be claimed of, and
+// each answer meets it where it stands (`infer_answer`).
+fn note_contract(ty, h) = if !is_provision(ty) && (ty_carries_refinement(ty) || contract_holds_fn(ty)) {
+  note_claim(ty, h)
+} else {
+  ()
+}
 
+// Noted at the node and at every value its branches can give, a function's
+// contract at the holes among them alone.
 fn note_claim(ty, h) = {
-  graph_claim_note(h, ty)
+  if ty_carries_refinement(ty) || is_a_hole(h) { graph_claim_note(h, ty) } else { () }
   match join_tails(h) {
     Some(tails) => tails |> each(note_claim(ty, ??)),
     None => (),
@@ -18809,27 +18944,11 @@ fn note_claim(ty, h) = {
 }
 
 fn apply_refinement_constraint(ty, value_handle, said_at) = match ty {
-  // TYPED IDENTITY (refinement_admits' layering, at the accrual): a value
-  // whose every leaf already NAMES the alias — a parameter's precondition,
-  // a callee's declared return — carries that alias's obligation at its
-  // OWN first-claim site (the caller that owes the precondition, the
-  // declaration that owes the return) — discharged, pending, or refuted
-  // THERE. Accruing again per consumer echoes one claim N times up the
-  // chain (a fixture with one honest claim surfaced five pendings); each
-  // proof question has one home, so the echo raises nothing. A computation has no such leaf and raises, decided where it
-  // stands.
-  TAlias(aname, inner) => if value_carries_alias(value_handle, aname) {
-    Some(true)
-  } else {
-    apply_refinement_constraint(inner, value_handle, said_at)
-  },
+  TAlias(_, inner) => apply_refinement_constraint(inner, value_handle, said_at),
   // a provision states what a position is handed; it claims nothing
   TRefined(_, PProvides(_)) => Some(true),
   // a refined structure claims its predicate and its parts
-  TRefined(base, pred) => and_decide(
-    verify_claim(value_handle, said_at, subst_self(pred, value_handle), Refinement(pred, PTrue)),
-    cross_parts(base, value_handle, said_at)
-  ),
+  TRefined(base, pred) => and_decide(claim_predicate(value_handle, said_at, pred), cross_parts(base, value_handle, said_at)),
   TFun(eps, eret, _, _) => {
     fun_refinement_crossing(eps, eret, value_handle, said_at)
     Some(true)
@@ -18855,6 +18974,16 @@ fn apply_refinement_constraint(ty, value_handle, said_at) = match ty {
     Some(true)
   },
   TInt | TFloat | TUnit | TByte | TAddr(_) | TReprPin(_, _) | TCont(_, _, _, _, _) | TValue(_) => Some(true),
+}
+
+// A contract's predicate, claimed of a value. Where every value it can be
+// states the predicate already, the claim was owed where each was made, and
+// this use owes nothing more. A label is claimed at every use, since what
+// chooses between two values can carry a label that neither of them states.
+fn claim_predicate(h, said_at, pred) = if !pred_names_label(pred) && sources_state(pred, value_leaves(h, NoSelf)) {
+  Some(true)
+} else {
+  verify_claim(h, said_at, subst_self(pred, h), Refinement(pred, PTrue))
 }
 
 // A STRUCTURE claimed under a structured contract is claimed part by part,
@@ -18998,17 +19127,15 @@ fn opaque_sub_part(h, path, said_at, acc, part) = match part {
 }
 
 fn opaque_surface(h, path, pt, said_at) = match demand_refinement(pt) {
-  Some(found) => match found {
-    (aname, pred) => if leaves_carry_alias(path_leaves(h, path), aname) {
-      Some(true)
-    } else if pred_names_label(pred) {
-      and_decide(
-        verify_claim(h, said_at, pred_without_labels(pred), Refinement(pred, PTrue)),
-        verify_claim(h, said_at, subst_self(pred_only_labels(pred), h), Refinement(pred, PTrue))
-      )
-    } else {
-      verify_claim(h, said_at, pred, Refinement(pred, PTrue))
-    },
+  Some((_, pred)) => if sources_state(pred, path_leaves(h, path)) {
+    Some(true)
+  } else if pred_names_label(pred) {
+    and_decide(
+      verify_claim(h, said_at, pred_without_labels(pred), Refinement(pred, PTrue)),
+      verify_claim(h, said_at, subst_self(pred_only_labels(pred), h), Refinement(pred, PTrue))
+    )
+  } else {
+    verify_claim(h, said_at, pred, Refinement(pred, PTrue))
   },
   None => Some(true),
 }

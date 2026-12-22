@@ -1,0 +1,29 @@
+$ mentl session tests/micros/mn-module-let-cycle-in-a-session.mn
+! mentl session: graph resident on stdin — each line is a verb's argv, tab-joined; the answer is written before the next line is read
+< query	tests/micros/mn-module-let-cycle-in-a-session.mn	reports
+  → 0 report(s)
+! session: the answer cost 3152 bytes of image
+[changed tests/micros/mn-module-let-cycle-in-a-session.mn]
+> // transcript
+> let a = b
+>
+> let b = a + 1
+>
+> fn main() = b
+< query	tests/micros/mn-module-let-cycle-in-a-session.mn	reports
+! infer: E_ModuleValueCycle error: module value cycle: b -> a -> b — each initializer runs before main, so no value can read itself through another initializer at tests/micros/mn-module-let-cycle-in-a-session:4:9-4:10
+! session: tree moved — re-judged 3 declaration(s) in 1 module(s); the graph is current
+  → 1 report(s)
+  infer: E_ModuleValueCycle error: module value cycle: b -> a -> b — each initializer runs before main, so no value can read itself through another initializer at tests/micros/mn-module-let-cycle-in-a-session:4:9-4:10
+! session: the answer cost 13424 bytes of image
+[changed tests/micros/mn-module-let-cycle-in-a-session.mn]
+> // transcript
+> let a = 1
+>
+> let b = a + 1
+>
+> fn main() = b
+< query	tests/micros/mn-module-let-cycle-in-a-session.mn	reports
+! session: tree moved — re-judged 3 declaration(s) in 1 module(s); the graph is current
+  → 0 report(s)
+! session: the answer cost 10480 bytes of image

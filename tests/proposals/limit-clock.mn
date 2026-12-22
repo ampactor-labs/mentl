@@ -1,0 +1,17 @@
+// propose 15:51: fill plain
+// The hole is handed to a function that applies it, inside one that promises
+// never to read the clock.
+import clock
+
+fn plain(n: Int) -> Int = n
+
+fn ticks(n: Int) -> Int = match clock_now() {
+  Instant(now) => n + now,
+}
+
+fn applied(f, n) = f(n)
+
+// It promises never to read the clock.
+fn quiet(n: Int) -> Int with !Clock = 1 + applied(??, n)
+
+fn main() = quiet(3)

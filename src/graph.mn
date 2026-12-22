@@ -185,6 +185,23 @@ fn other_claim(said_at, pred, noted: (ClaimAt, ClaimVerdict)) = match noted {
   (claim, _) => claim.said_at != said_at || claim.pred != pred,
 }
 
+// The verdicts this instance wrote at a node. Its cell carries on the ones a
+// version below holds there, so a claim that version decided the same way is
+// left out.
+fn verdicts_added(col, seed: Version, h) = {
+  let below = sp_col_get_in(h, seed, version_verdicts)
+  let noted = sp_get(col, h)
+  if slot_present(below) { filter(new_to(below, ??), noted) } else { noted }
+}
+
+fn new_to(below, noted: (ClaimAt, ClaimVerdict)) = !any(same_verdict(noted, ??), below)
+
+fn same_verdict(noted: (ClaimAt, ClaimVerdict), was: (ClaimAt, ClaimVerdict)) = match noted {
+  (claim, verdict) => match was {
+    (_, before) => before == verdict && !other_claim(claim.said_at, claim.pred, was),
+  },
+}
+
 fn col_opt(h, col, seed: Version, pick) = {
   let c = col_get(h, col, seed, pick)
   if slot_present(c) { Some(c) } else { None }
@@ -435,18 +452,18 @@ fn body_children_for_parent(body) = match body {
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => body_child_handles(body),
 }
 
-// The three kinds of a declaration's in-edges, each read off the one store,
-// each answered only from a node the program still holds. A use still names
-// its reference when the reference's cell links to the declaration it stands
-// under: a reference re-resolved to another declaration leaves its old entry
-// behind, and the read drops it, as it drops one an edit replaced.
+// The kinds of in-edges, each read off the one store, each answered only
+// from a node the program still holds. A use still names its reference when
+// the reference's cell links to the declaration it stands under: a reference
+// re-resolved to another declaration leaves its old entry behind, and the
+// read drops it, as it drops one an edit replaced.
 fn use_still_linked(links, module, parent, seed, superseded, decl, e) = match e {
   UseBy(r) => if col_get(r, links, seed, version_links) == decl + 1 && current_at(module, parent, seed, superseded, r) {
     [r]
   } else {
     []
   },
-  MentionBy(_) | AppliedAt(_) => [],
+  MentionBy(_) | AppliedAt(_) | AwaitedBy(_) => [],
 }
 
 // Each handle once, in the order first seen: one probe per handle into a set
@@ -464,17 +481,24 @@ fn distinct_walk(hs: [Int], seen, kept: [Int]) -> [Int] = match hs {
 
 fn mention_owner(module, parent, seed, superseded, e) = match e {
   MentionBy(owner) => if current_at(module, parent, seed, superseded, owner) { [owner] } else { [] },
-  UseBy(_) | AppliedAt(_) => [],
+  UseBy(_) | AppliedAt(_) | AwaitedBy(_) => [],
 }
 
 fn application_at(module, parent, seed, superseded, e) = match e {
   AppliedAt(call) => if current_at(module, parent, seed, superseded, call) { [call] } else { [] },
-  UseBy(_) | MentionBy(_) => [],
+  UseBy(_) | MentionBy(_) | AwaitedBy(_) => [],
+}
+
+// A claim that waits on a hole, answered while the node it is made of stands.
+fn waiting_claim(module, parent, seed, superseded, e) = match e {
+  AwaitedBy(claim) => if current_at(module, parent, seed, superseded, claim.node) { [claim] } else { [] },
+  UseBy(_) | MentionBy(_) | AppliedAt(_) => [],
 }
 
 // An in-edge survives a supersession when the node it arrives from does.
 fn in_edge_kept(keep, e) = match e {
   UseBy(h) | MentionBy(h) | AppliedAt(h) => keep(h),
+  AwaitedBy(claim) => keep(claim.node),
 }
 
 // The binder a reference reads, when what it names is a value binder — a
@@ -490,6 +514,20 @@ fn binder_read_by(r) = match graph_ref_decl(r) {
   Some(d) => match graph_published(d) {
     Some((Frozen([], TVar(b)), _, _)) => if b == d || is_pattern(d) { Some(b) } else { None },
     None | Some(_) => None,
+  },
+  None => None,
+}
+
+// The let a reference reads, which is the node of the let's value: a let's
+// binder holds no fact of its own, where a parameter, a part a pattern takes
+// and a handler's state each hold one.
+fn let_read_by(r) = match binder_read_by(r) {
+  Some(b) => match graph_binder_of(b) {
+    Some(_) => None,
+    None => match graph_node_body(b) {
+      NExpr(_) | NHole(_) => Some(b),
+      NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
+    },
   },
   None => None,
 }
@@ -598,7 +636,7 @@ handler no_state_walked {
   walked_arg(_, _) => resume(None),
   walked_self() => resume(NoSelf),
   walk_enter(_) => resume(None),
-  walk_unsettled() => resume(),
+  walk_awaits(_) => resume(),
   walk_linked() => resume(false),
   stands_on(_) => resume(),
   stands_owed() => resume(),
@@ -611,7 +649,7 @@ handler walking_state_of(b) {
   walked_arg(x, path) => resume(walked_arg(x, path)),
   walked_self() => resume(walked_self()),
   walk_enter(d) => resume(walk_enter(d)),
-  walk_unsettled() => resume(walk_unsettled()),
+  walk_awaits(h) => resume(walk_awaits(h)),
   walk_linked() => resume(walk_linked()),
 }
 
@@ -624,7 +662,7 @@ handler references_linked {
   walked_arg(x, path) => resume(walked_arg(x, path)),
   walked_self() => resume(walked_self()),
   walk_enter(d) => resume(walk_enter(d)),
-  walk_unsettled() => resume(walk_unsettled()),
+  walk_awaits(h) => resume(walk_awaits(h)),
   walk_linked() => resume(true),
 }
 
@@ -1011,6 +1049,18 @@ fn at_module_level(h) = match graph_parent_of(h) {
   None => false,
 }
 
+// The let at module level whose value `h` is, or whose pattern binds it,
+// however deep in the pattern; None for a local's and for anything else.
+fn module_let_of(h) = match graph_parent_of(h) {
+  Some(p) => match graph_node_body(p) {
+    NPat(_) => module_let_of(p),
+    NStmt(LetStmt(_, _, _)) => if at_module_level(p) { Some(p) } else { None },
+    NExpr(_) | NStmt(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_)
+    | NParam(_) => None,
+  },
+  None => None,
+}
+
 // A substrate primitive's face belongs to its declaration: a reference takes
 // it along the edge that reaches the primitive — a module-level declaration
 // whose name the face table holds (canon.mn's `is_seq_op`) — and a
@@ -1253,17 +1303,11 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // the mutable union-find type cell in the nodes column — one handle, one
   // cell per column.
   //
-  // A MODULE node's registration is also where its generation turns over:
-  // the file's previous module node is SUPERSEDED here, the one moment the
-  // fact exists, so every read after it can ask "is this node current?" in
-  // one word (graph_node_current) instead of walking the graph for module
-  // cells and keeping the last, and the name-keyed columns drop what the
-  // superseded node's generation noted here too — once per supersession, so
-  // a read returns its column as it stands. Filtering at every read copied
-  // the column at every read, and the proof fragment reads the decls column
-  // at every global name it folds (module_let_const): the judgment ran 154
-  // MB higher on the wheel's own source, where nothing is ever superseded. A
-  // LINK's registration makes it the link the graph holds.
+  // A module node's registration is also where the file's previous module
+  // node is marked superseded, so every read after it asks in one word
+  // whether a node is current (`graph_node_current`), and walks no graph to
+  // find the last module cell. A link's registration makes it the link the
+  // graph holds.
   {
     let program2 = pt_set(program, handle, body)
     let parent2 = put_parents(parent, handle, body)
@@ -1272,18 +1316,17 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
       // it, writes its own two columns and nothing else. A path's first
       // module node enters the by-file list. A node that replaces the one
       // the path had takes its entry, marks the old node superseded, and
-      // drops what the old node's generation noted from the decls column
-      // and from the in-edges this instance wrote. Each of those is a value
-      // or a column of this instance, so a fork may make any of the three
-      // and leaves nothing behind when it is dropped; an in-edge a version
-      // below holds stays there, and every read of it asks whether its node
-      // is current (`current_at`).
+      // drops the in-edges this instance wrote from the old node's
+      // declarations. Each of those is a value or a column of this instance,
+      // so a fork may make any of the three and leaves nothing behind when it
+      // is dropped; an in-edge a version below holds stays there, and every
+      // read of it asks whether its node is current (`current_at`).
       NModule(m) => match module_at_path(modules_now, m.file) {
         Some(old) => if old == handle {
           resume() with program = program2, parent = parent2
         } else {
           let keep = born_outside(module, seed, old, ??)
-          resume() with program = program2, parent = parent2, modules_now = module_put_at_path(modules_now, m.file, handle), superseded = sp_set(superseded, old, 1), decls_col = filter(keep, decls_col), in_edges = pt_retain(in_edges, in_edge_kept(keep, ??))
+          resume() with program = program2, parent = parent2, modules_now = module_put_at_path(modules_now, m.file, handle), superseded = sp_set(superseded, old, 1), in_edges = pt_retain(in_edges, in_edge_kept(keep, ??))
         },
         None => resume() with program = program2, parent = parent2, modules_now = push(modules_now, (m.file, handle)),
       },
@@ -1357,7 +1400,22 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // the enclosing chain held) nor charge GraphRead into this handler's
   // residual (the row leak that carried the render/guard ops past every
   // bracket into the wheel's own root row).
-  if occurs_in(nodes, seed, handle, ty) {
+  if !occurs_in(nodes, seed, handle, ty) {
+    // The cell takes the SHAPE: a refinement is a fact about a value, read
+    // along its flow edges, and a cell is the class union-find merges
+    // values into (types.mn shape_of).
+    resume() with epoch = epoch + 1, nodes = pt_set(
+      nodes,
+      handle,
+      GNode(NBound(shape_of(ty)), accepted_reason(accepted, spans, module, program, seed, handle, reason))
+    )
+  } else if same_class(nodes, seed, handle, ty) {
+    // A cell bound to its own class learns nothing, as a row that names
+    // itself does (`graph_bind_row`). An answer judged at a hole does this
+    // where its type is what the hole's own type already linked to: `n` at
+    // `n * ??`.
+    resume()
+  } else {
     // STORED, NOT REPORTED, AND NOT RENDERED. A report here resolves OUTER
     // of this install, so it would sail past any capture bracket installed
     // deeper (where speculation installs one, so the refusal the Mycroft
@@ -1385,15 +1443,6 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
       },
     }
     resume() with guard_diags = g2
-  } else {
-    // The cell takes the SHAPE: a refinement is a fact about a value, read
-    // along its flow edges, and a cell is the class union-find merges
-    // values into (types.mn shape_of).
-    resume() with epoch = epoch + 1, nodes = pt_set(
-      nodes,
-      handle,
-      GNode(NBound(shape_of(ty)), accepted_reason(accepted, spans, module, program, seed, handle, reason))
-    )
   },
   graph_bind_hole(handle, reason) => // The productive-under-error poison write (infer.mn:24's law, given its
   // graph op): the node becomes an OBSERVED FAILURE. No occurs check — a hole
@@ -1534,16 +1583,16 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // the handler's own: judgment rounds re-note the same handle, readers
   // dedup by handle.
   resume() with decls_col = push(decls_col, decl_handle),
-  graph_decls_at() => resume(decls_col),
+  graph_decls_at() => // The declarations the program holds now. One an edit replaced is left
+  // out here, where the whole list is asked for, so an edit pays for what it
+  // replaces and never for the whole list.
+  resume(filter(current_at(module, parent, seed, superseded, ??), decls_col)),
   graph_node_current(h) => resume(current_at(module, parent, seed, superseded, h)),
-  graph_supersede(stmts) => // An edit's replaced statements, marked where every currency read asks
-  // (current_at), and the decls column kept to what the program still
-  // declares — once per edit, as a module's supersession keeps it, so the
-  // proof fragment's per-name read of the column never filters it again.
-  {
-    let gone = fold(superseded, supersede_one, stmts)
-    resume() with superseded = gone, decls_col = filter(current_at(module, parent, seed, gone, ??), decls_col)
-  },
+  graph_supersede(roots) => // The trees that are no part of the program now: the statements an edit
+  // replaced, and the answers a hole's proposal is still trying. `current_at`
+  // reads the mark, so a reference inside such a tree is no use of what it
+  // names.
+  resume() with superseded = fold(superseded, supersede_one, roots),
   graph_arm_grade_note(h, grade) => // An arm's grade at its body node, a column of the version, so a fork
   // that graded an arm takes the grade with it.
   resume() with grades = sp_set(grades, h, Some(grade)),
@@ -1621,11 +1670,16 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // so a fork's verdicts go with it.
   resume() with epoch = epoch + 1, verdicts = col_put_verdict(h, verdicts, seed, decided),
   graph_verdicts_of(h) => resume(sp_col_all(h, verdicts, seed, version_verdicts)),
-  graph_verdicts_written() => // Every verdict this instance's own column holds, at a node of the
-  // program the link holds now (`in_link_now`), in the order of the nodes:
-  // the keys the column wrote below the next handle (lib/imap.mn's
-  // sp_keys_below), each read in this instance's own column.
-  resume(sp_keys_below(verdicts, next) |> filter(in_link_now(module, parent, seed, superseded, link_held(program, seed, link_now), ??)) |> flat_map(sp_get(verdicts, ??))),
+  graph_await_note(hole, claim) => resume() with in_edges = col_push(hole, in_edges, seed, version_in_edges, AwaitedBy(claim)),
+  graph_awaits_of(hole) => resume(flat_map(
+    waiting_claim(module, parent, seed, superseded, ??),
+    col_all(hole, in_edges, seed, version_in_edges)
+  )),
+  graph_verdicts_written() => // Every verdict this instance wrote, at a node of the program the link
+  // holds now (`in_link_now`), in the order of the nodes: the keys the
+  // column wrote below the next handle (lib/imap.mn's sp_keys_below), each
+  // with what this instance added there.
+  resume(sp_keys_below(verdicts, next) |> filter(in_link_now(module, parent, seed, superseded, link_held(program, seed, link_now), ??)) |> flat_map(verdicts_added(verdicts, seed, ??))),
   graph_written_since(below) => // The write set of this instance: the cells below the frontier its own
   // nodes column holds, which are exactly the ones it wrote.
   resume(pt_keys_below(nodes, below)),
@@ -1751,34 +1805,36 @@ fn emitfns_index_build(col, idx, i) = fold(idx, emitfn_index_note, slice(col, i,
 
 fn emitfn_index_note(acc, e) = smap_add(acc, e.name, e)
 
-// chase_handle — union-find `find`: follow the TVar chain to the
-// canonical ROOT handle (the integer), not the node. unify unions the
-// roots; binding a surface alias instead strands the canonical var
-// free. Mirror of chase_node's NBound(TVar) arm, returning the handle.
-fn chase_handle(ref nodes, seed, handle, depth) with !Mutate = if depth > 100 {
-  handle
-} else {
-  match graph_node_at(nodes, seed, handle) {
-    GNode(kind, _) => match kind {
-      NBound(ty) => match ty {
-        TVar(next) => chase_handle(nodes, seed, next, depth + 1),
-        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => handle,
-      },
-      // Row aliases: unify_row links open row cells as `va → EfRow(_, _, EtOpen([vb]))`.
-      // find follows a SINGLE edge to the canonical root, exactly as it
-      // follows TVar — so generalize/instantiate quantify a buried row
-      // tail (the row mirror of the type-var find). Type handles never
-      // reach this arm; a MULTI-edge tail has no single root, so the
-      // cell is its own canonical handle (content reads ride resolve).
-      NRowBound(row) => match row {
-        EfRow(_, _, EtOpen(edges)) => if len(edges) == 1 { chase_handle(nodes, seed, edge_cell(last(edges)), depth + 1) } else { handle },
-        EfRow(_, _, _) => handle,
-      },
-      NFree(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => handle,
+// The cell a chain of links reaches next from `h`, or `h` itself where the
+// chain ends there. A type's cell links to another by holding a variable,
+// and a row's by holding an open row of one edge. A row of more edges has no
+// single next cell, so its cell ends the chain, and what it holds is read by
+// resolve's fold.
+fn chain_next(nodes, seed, h) with !Mutate = match graph_node_at(nodes, seed, h) {
+  GNode(kind, _) => match kind {
+    NBound(ty) => variable_or(h, ty),
+    NRowBound(row) => match row {
+      EfRow(_, _, EtOpen(edges)) => if len(edges) == 1 { edge_cell(last(edges)) } else { h },
+      EfRow(_, _, _) => h,
     },
-  }
+    NFree(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => h,
+  },
+}
+
+// The cell a type names where it is a variable, and `h` where it is not.
+fn variable_or(h, ty) = match ty {
+  TVar(v) => v,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => h,
+}
+
+// The cell at the end of the chain from `handle`, which stands for every
+// cell linked to it: two cells are one class when their chains end at the
+// same cell, so a unification joins the ends.
+fn chase_handle(ref nodes, seed, handle, depth) with !Mutate = {
+  let next = chain_next(nodes, seed, handle)
+  if next == handle || depth > 100 { handle } else { chase_handle(nodes, seed, next, depth + 1) }
 }
 
 // When chasing a var-tailed row that points to another row handle,
@@ -1886,49 +1942,31 @@ fn kept_edge(nodes, seed, res, e, written) with !Mutate = if chain_passes(nodes,
   tail_set_insert(res, e)
 }
 
-// Does the link chain from `v` reach `written`? `chase_handle`'s walk, with
-// the comparison at every cell rather than at the root alone.
+// Whether the chain of links from `v` passes through the cell `written`:
+// `chase_handle`'s walk, with the comparison at every cell and not at the
+// end alone.
 fn chain_passes(nodes, seed, v, written, depth) with !Mutate = if v == written {
   true
-} else if depth > 100 {
-  false
 } else {
-  match graph_node_at(nodes, seed, v) {
-    GNode(kind, _) => match kind {
-      NBound(ty) => match ty {
-        TVar(n) => chain_passes(nodes, seed, n, written, depth + 1),
-        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
-      },
-      NRowBound(row) => match row {
-        EfRow(_, _, EtOpen(edges)) => if len(edges) == 1 {
-          chain_passes(nodes, seed, edge_cell(last(edges)), written, depth + 1)
-        } else {
-          false
-        },
-        EfRow(_, _, _) => false,
-      },
-      NFree(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => false,
-    },
-  }
+  let next = chain_next(nodes, seed, v)
+  if next == v || depth > 100 { false } else { chain_passes(nodes, seed, next, written, depth + 1) }
 }
 
-// Occurs check
-// Before graph_bind(h, ty, r): walk ty for free handles containing h.
-// If found, inference emits E_OccursCheck and refuses. No silent
-// binding. No cycle except through explicit <~ feedback.
+// Whether a type is a variable whose chain passes through the cell it would
+// be bound to. The two are one class already, so the bind would say nothing,
+// and writing it would close a loop of links.
+fn same_class(nodes, seed, handle, ty) with !Mutate = {
+  let v = variable_or(handle, ty)
+  v != handle && chain_passes(nodes, seed, v, handle, 0)
+}
+
+// Whether a type contains the cell it would be bound to, which would make it
+// a type that contains itself. `graph_bind` asks it before every write and
+// refuses such a bind (E_OccursCheck), so the graph never holds one.
 //
-// Iteration uses flat-indexed loops on list_to_flat'd inputs — snoc
-// inputs materialize once at entry, flat inputs pass through. Walks
-// short-circuit on first hit.
-//
-// H6: exhaustive Ty enumeration. A wildcard arm here silently
-// misses a new Ty variant's containment check — the most
-// dangerous site in the compiler because a missed occurs-check
-// admits infinite types. Every current Ty variant is named; any
-// future variant fails to compile until its containment semantics
-// are decided explicitly.
+// Every constructor of a type is named here and none is left to a wildcard
+// arm: a constructor whose parts this walk did not read would let a type
+// that contains itself through.
 fn occurs_in(nodes, seed, handle, ref ty) = match ty {
   TInt => false,
   // an instance's value holds no variable
@@ -1937,31 +1975,19 @@ fn occurs_in(nodes, seed, handle, ref ty) = match ty {
   TUnit => false,
   TByte => false,
   TAddr(_) => false,
-  // The leaf answers "does handle occur in the type GRAPH reachable from
-  // here" — three tiers, each a hole the selfapply fixture found trapping
-  // the compiler (f(f) spun chase_deep/subst_ty to stack exhaustion with
-  // ZERO occurs reports): (1) the raw handle; (2) the ROOT (unify IS
-  // union-find — the indirect cycle a ~ (b -> r) with b's root already a
-  // passed a raw compare); (3) the root's BINDING, recursed — bind
-  // graph_bind(a, TFun([b], r)) first (b free, passes), then close the
-  // cycle with graph_bind(b, TVar(a)):
-  // no handle comparison sees that cycle, only descending a's bound
-  // structure does. Termination is the guarded-write invariant itself:
-  // every bind runs this check, so the graph stays acyclic and the
-  // recursion always bottoms out (chase_deep's depth tripwire is the
-  // belt behind this suspender).
-  TVar(id) => if id == handle {
+  // A variable is compared at every cell its chain of links passes through,
+  // and then the type at the chain's end is read. The end alone is not
+  // enough: an answer judged at a hole writes the hole's cell while other
+  // cells link through it, and a type that held one of those would contain
+  // the hole. The read ends because no bind ever writes a type that contains
+  // its own cell.
+  TVar(id) => if chain_passes(nodes, seed, id, handle, 0) {
     true
   } else {
-    let root = chase_handle(nodes, seed, id, 0)
-    if root == handle {
-      true
-    } else {
-      match chase_node(nodes, seed, root, 0) {
-        GNode(NBound(inner), _) => occurs_in(nodes, seed, handle, inner),
-        GNode(NRecordRowBound(fields, tail), _) => occurs_in_fields(nodes, seed, handle, fields) || occurs_in_row_tail(nodes, seed, handle, tail),
-        GNode(_, _) => false,
-      }
+    match chase_node(nodes, seed, id, 0) {
+      GNode(NBound(inner), _) => occurs_in(nodes, seed, handle, inner),
+      GNode(NRecordRowBound(fields, tail), _) => occurs_in_fields(nodes, seed, handle, fields) || occurs_in_row_tail(nodes, seed, handle, tail),
+      GNode(_, _) => false,
     }
   },
   TList(elem, _) => occurs_in(nodes, seed, handle, elem),
@@ -1969,21 +1995,16 @@ fn occurs_in(nodes, seed, handle, ref ty) = match ty {
   TFun(params, ret, eff, _) => occurs_in_params(nodes, seed, handle, params) || occurs_in(nodes, seed, handle, ret) || occurs_in_row(nodes, seed, handle, eff),
   TName(_, args, _) => occurs_in_list(nodes, seed, handle, args),
   TRecord(fields, _) => occurs_in_fields(nodes, seed, handle, fields),
-  TRecordOpen(fields, v, _) => if v == handle || occurs_in_fields(nodes, seed, handle, fields) {
+  // The rest of an open record is a chain of rows, read whole along the links
+  // record_row_full reads, so the three walks of a record row (its free
+  // variables, a substitution and this one) agree about where it ends.
+  TRecordOpen(fields, v, _) => if chain_passes(nodes, seed, v, handle, 0) || occurs_in_fields(nodes, seed, handle, fields) {
     true
   } else {
-    let vroot = chase_handle(nodes, seed, v, 0)
-    if vroot == handle {
-      true
-    } else {
-      // The row is a CHAIN, and the guard walks all of it — the same links
-      // record_row_full reads, so the three walks of a record row (free
-      // variables, substitution, occurs) agree about where it ends.
-      match chase_node(nodes, seed, vroot, 0) {
-        GNode(NRecordRowBound(rest, tail), _) => occurs_in_fields(nodes, seed, handle, rest) || occurs_in_row_tail(nodes, seed, handle, tail),
-        GNode(NBound(inner), _) => occurs_in(nodes, seed, handle, inner),
-        GNode(_, _) => false,
-      }
+    match chase_node(nodes, seed, v, 0) {
+      GNode(NRecordRowBound(rest, tail), _) => occurs_in_fields(nodes, seed, handle, rest) || occurs_in_row_tail(nodes, seed, handle, tail),
+      GNode(NBound(inner), _) => occurs_in(nodes, seed, handle, inner),
+      GNode(_, _) => false,
     }
   },
   TRefined(base, _) => occurs_in(nodes, seed, handle, base),

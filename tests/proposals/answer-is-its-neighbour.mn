@@ -1,0 +1,6 @@
+// propose 4:19: ask type
+// The other side of the product is `n` too, so the hole and the answer already
+// share one type and `n` fits. Nothing here says which type that is.
+fn twice(n) = n * ??
+
+fn main() = twice(3)

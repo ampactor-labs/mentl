@@ -1,0 +1,9 @@
+// propose 7:40: ask value n
+// The parameter rig standing here would be a record whose member answers that
+// same record, a type that contains itself. It is refused like any other
+// answer that does not fit.
+fn plain(n: Int) -> Int = n
+
+fn power(rig, n: Int) = rig.voice(n) * ??
+
+fn main() = power({voice: plain}, 3)

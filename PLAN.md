@@ -29,8 +29,10 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 Every landing's commit keeps this screen current. A session that has lost
 its context reads it first, then the parts CLAUDE.md's "What to read" names.
 
-- The pin is `d88fc6560f3a` (pin 696, F12b: an arm that gives its install a value on one path and resumes on another answers with the arm's value), on wasmtime 36.0.17. `mentl land --quick`
-  says where the tree stands against it.
+- The pin is `read from th` (pin 697, L5a: an answer offered at a `??` is
+  called proven only when every claim that waits for it holds with it
+  there), on wasmtime 36.0.17. `mentl land --quick` says where the tree
+  stands against it.
 - The pin was reviewed on 2026-12-05, after five landings another model
   made (F1, F5a, F2, F8 and F3c, pins 675 to 679), with 51 programs
   written to break them. F5a and F8 held. Five checks let a program past
@@ -333,8 +335,9 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
 - F5a landed on 2026-11-27 (pin 676 · 187f32d249fb): module values initialize
   in dependency order along the shared reference reach walk moved into
   src/graph.mn (`ur_walk`, K1 step 1), ties kept in source order, and cycles
-  are refused at judgment end with `E_ModuleValueCycle` naming every step of
-  the path (`tests/micros/mn-module-let-order-*.mn`,
+  are refused with `E_ModuleValueCycle` naming every step of the path,
+  since L5a at the reference that closes the circle
+  (`tests/micros/mn-module-let-order-*.mn`,
   `mn-module-let-closure-no-cycle.mn`, `mn-module-let-cycle-*.mn`,
   `mn-module-let-self-cycle.mn`, and
   `mn-module-let-cycle-through-fn.transcript`). Rest patterns (`PartRest`)
@@ -430,6 +433,28 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   `Int` that stays between 0 and 255, stored by that range, with no
   conversion and no run-time check (§4㊱). Morgan reverses either by
   saying so.
+- Decided by Morgan on 2026-12-21: a program that holds `??` runs while it
+  is being written, once for each answer that fits, and the person chooses
+  by listening, looking or comparing (§4㊲). The compiler's part is L5a to
+  L5c and the page's is H4 (§11.B). The same day he asked for the memory
+  design to be checked against programs written to break it and against
+  published work. MENTL_MEMORY.md's law stands, and it lacks three
+  sentences, each found by a program (§11.16). The programs are in §7,
+  "Memory".
+- L5a landed on 2026-12-22 (pin 697 · read from th): an answer the compiler
+  offers at a `??` is called proven only when every claim that waited for
+  the answer, and every claim the answer raises itself, holds with it
+  there. In `let power: Percent = gap |> ??`, a rule that can answer 2000
+  is refused, and the refusal names the claim and the line that states it.
+  66 programs were written, one for each way a `??`'s answer can reach a
+  limit, a promise or a type. Pin 696 offers a wrong answer as proven in
+  43 of them where `mentl check` itself can tell that it is wrong; this
+  pin refuses it in 30, and §7 holds the other 13. The same landing closed
+  two older gaps. A value that two branches choose between is asked for
+  its label again where it is used, so a password that picks which of two
+  public texts is logged is refused. And module values that define each
+  other are refused at the reference that closes the circle, where pin 696
+  stopped with a trap of its own on some of them.
 - Open decisions of Morgan's: the one-line license statement; the
   direction's proposal that one rule at the root refuse an unknown row
   variable, a pending claim and a hole alike, which would make §4㉛ and
@@ -437,10 +462,8 @@ its context reads it first, then the parts CLAUDE.md's "What to read" names.
   [Tree]`, means a recursive type. Such
   an alias is refused as an infinite type since 2026-11-15
   (tests/micros/mn-alias-names-itself.mn), and stays refused until he
-  says. Two more since 2026-12-21: whether a program that holds `??` may
-  run while it is being written, once for each proven answer (§11.15 holds
-  the measurements), and what the grid controller's battery should do when
-  the frequency is high (§7, "Claims and proof").
+  says. One more since 2026-12-21: what the grid controller's battery
+  should do when the frequency is high (§7, "Claims and proof").
 
 ---
 
@@ -1149,7 +1172,10 @@ and runs them on the pin and the candidate. One landing is in flight at a
 time, because each pin is built by the one before it, and a patch whose
 base moved is built again on the new pin. A landing pass has the machine
 to itself, and agents' compiler runs share two slots outside it
-(CLAUDE.md, Conventions). This replaces ㉑'s one box in flight.
+(CLAUDE.md, Conventions). This replaces ㉑'s one box in flight. Since
+2026-12-22 the session builds, measures and lands every box itself and
+starts no agent (Morgan: "please no more sub agents, do the work
+yourself").
 
 **㉗ A count that grows with the source it reads is held against the pin
 compiling the same source** (Morgan, 2026-12-06: "make it meet its own
@@ -1419,6 +1445,36 @@ it at its own width, never the author. No conversion function, no
 wrapping arithmetic and no run-time byte check exists. The byte check
 that every `push` and `list_set` makes today leaves with it: 146 of the
 2,095 places that can trap with no claim (pin 691). F11d builds it.
+
+**㊲ A program with a hole is a function of the hole's answer, and a person
+chooses between answers by what each run does** (Morgan, 2026-12-21, after
+he was told what a yes means: a program that holds `??` can run while it is
+being written, and can never be built or shipped that way; the form is the
+builder's of 2026-12-22, after Morgan's "carried truth" and "everything as
+close as possible to O(1)"; built in part, L5a). A hole is a parameter of
+the program, and to run the program is to call it with an answer. So:
+- What a place demands of its answer is written at the `??` once, when the
+  place is judged, as the claims that wait for the answer. What an answer
+  gives is on its own declaration's face. Whether it fits is the two
+  meeting. An answer is called proven only when every claim that waited for
+  it, and every claim it raises itself, holds with it there. The enclosing
+  function is never judged again for an answer.
+- The program is judged and compiled once, with every answer that fits in
+  the one module, and each run is handed the answer it plays. To try
+  another answer costs its run and nothing else.
+- `mentl compile` refuses a program that holds `??` as before, nothing
+  unproven runs, and SYNTAX's rule that a hole is never executed stands:
+  the module built to try answers has no start of its own, and runs only
+  when it is handed one.
+- The answer is chosen once for the whole run and from outside it, where a
+  handler of `choose` (lib/choice.mn) answers in the middle of a run, as
+  often as the run asks.
+Three kinds of knowledge meet at a hole. What holds for every run, the
+compiler knows, and it crosses into the program as its layout, an import it
+does not have or a check it does not make. What happened in one run crosses
+back only as an example a person can keep, never as a proof. Which answer
+was meant, the person knows, and says by keeping one. A difference the runs
+show is certain, and finding none proves nothing.
 
 Four decisions of 2026-11-05 to 2026-11-10 are about method and are
 written in CLAUDE.md: the work runs as boxes (2026-11-10), a change that
@@ -1833,6 +1889,40 @@ landing that closes it (§11.B).
   naming where the label entered. On pin 679 a refusal in a file with
   several functions named another function's call of the source as where
   the label entered (not run again on pin 681).
+  One more route was found on 2026-12-22, on pins 696 and 697: a secret
+  that chooses which pair is handed on whole, each pair answered by a call
+  that states no secret is in it. The whole program checks clean, and what
+  it logs depends on the password:
+
+  ```
+  effect Secrecy {
+    secret(v: String) -> Bool
+  }
+
+  type Secret = String where secret(self)
+
+  type Public = String where !secret(self)
+
+  fn password() -> Secret = "hunter2"
+
+  fn pair_yes() -> (Public, Int) = ("yes", 1)
+
+  fn pair_no() -> (Public, Int) = ("no", 2)
+
+  fn log_pair(entry: (Public, Int)) = match entry {
+    (line, _) => len(line),
+  }
+
+  fn main() = log_pair(if password() == "hunter2" { pair_yes() } else { pair_no() })
+  ```
+
+  A claim's subject is a whole value, so for a part of a value built out of
+  sight the check would have to ask about the whole, and that refuses a
+  correct program whose pair holds a secret beside a public line. The form
+  is a claim whose subject is a part (K1f). L5a closed the routes where the
+  chosen value is claimed directly
+  (tests/crown/leak-label-branch-picks-*.mn): until then a value already
+  typed `Public` was never asked again where it was used.
 - A function stored in a field by a function polymorphic in its row is
   lost to the field's readers (2026-12-07, pin 681). With `type Holds =
   Holds(() -> Int)` and `fn wrap(g) = Holds(() => g())`, `fn use_it(h)
@@ -2023,6 +2113,48 @@ landing that closes it (§11.B).
   obligations, claims left open at explicit calls, and places that can trap
   with no claim. No command says how the counts relate (§11.3, §11.10,
   §11.13).
+- `mentl check` itself stops with "call stack exhausted" (exit 134) on a
+  function that stores into a list's slot a value computed from that slot
+  and reads the slot afterwards. Found on 2026-12-21 on pin 696, the whole
+  program:
+
+  ```
+  fn bump(cells) = {
+    list_set(cells, 0, cells[0] + 1)
+    cells[0]
+  }
+
+  fn main() = bump([41])
+  ```
+
+  A swap of two slots does the same:
+
+  ```
+  fn swap(cells) = {
+    let first = cells[0]
+    list_set(cells, 0, cells[1])
+    list_set(cells, 1, first)
+    cells[0] * 10 + cells[1]
+  }
+
+  fn main() = swap([4, 2])
+  ```
+
+  To say what `cells[0]` is, the verifier reads what was stored there, and
+  that value is made from `cells[0]`: `path_leaves`, `operand_leaves`,
+  `value_leaves` and `path_leaves` again (src/verify.mn), with nothing that
+  remembers it has been there. With the slot read first, `let was =
+  cells[0]`, and `was + 1` stored, the first program checks and runs to 42.
+  It also checks when nothing reads the slot after the store (§11.3).
+- The verifier reads no range through a division, and no `if` around a
+  product. Measured on 2026-12-21 on pin 696 with `type Part = Int where
+  0 <= self && self <= 1000`. `fn half(t: Part) -> Part = t / 2` and `fn
+  guarded(t: Part) -> Part = if t < 500 { t * 2 } else { 1000 }` are left
+  pending, and so are `t * t / 1000` and, over 0 to 30, `if t < 15 { t *
+  60 } else { 900 }`. `1000 - t`, a chain of `if` that clamps a value, and
+  a product of parameters whose declared ranges bound it are proven. The
+  form that proves today gives the guarded value a name with a range of its
+  own, `let early: Half = t` under `t < 15` (§11.3).
 - Most of the compiler's unproven trap places end in the library. Of
   3,005 on pin `40d32798f19e`, 1,981 ended at one index in
   `lib/prelude.mn`, the walk every list stage runs (`iterate_from`).
@@ -2148,19 +2280,58 @@ landing that closes it (§11.B).
   `back_counts` directly, their 24 places left the compiler's count,
   while `mentl query FILE unreachable` and `written-back` still reach them
   through the query handler's arms (a candidate compiler, 2026-11-15).
-- Nor does the census of places that can trap with no claim follow a
-  function handed to a library stage. A `step` that calls `replace`,
-  which can trap with no claim, is listed at that call when a walk calls
-  `step` by name. Handed to `fold`, it is missing, and the census lists
-  only the `fold` call (two scratch programs, 2026-11-13). Written as a
-  fold, the battery's walk took 100 places out of the compiler's count
-  this way, though no place gained a claim (a candidate compiler,
-  2026-11-13; §11.1). Handed to `all`, such a function leaves no place
-  in the count at all: `tail_transparent` (src/infer.mn) hands `all` a
-  function over a match's arms that reaches the parser's `last`, and
-  `mentl query src/main.mn "census silent-trap in infer.tail_transparent"`
-  counts none, while the same walk written with `fold` counted one
-  (2026-12-18, a candidate compiler).
+- The list of places that can trap does not follow a function that a
+  pipe's stage hands on, so every count read from it is too low: the
+  board's, the one `mentl check` prints and `mentl query FILE traps`
+  itself. It was seen on 2026-11-13 and 2026-12-18, when a walk written
+  with `fold` or `all` took places out of the compiler's count though none
+  had gained a claim, and its cause was found on 2026-12-22 on pin 696.
+  With `fn risky(n: Int) -> Int = 100 / n`, the pipe `[1, 2, 0] |>
+  map(risky) |> sum` lists one place, a check inside the library's
+  `make_list`, and not the division that stops the program, while
+  `sum(map(risky, [1, 2, 0]))` lists both. `trap_call` (src/query.mn)
+  reads what a call hands on from the node's children. A `|>`'s children
+  are its two sides, so the arguments of its stage are never read, and a
+  function literal as a stage, the step of a `<~` and the function a `><`
+  runs are missed the same way. `mentl why` does read them (`stage_entry`,
+  src/infer.mn), so the two answers disagree about one pipe. The fix was
+  built, measured and taken out again, because it raises the board's count
+  on the compiler's own source from 2,095 to 2,320: the bound has been
+  missing 225 places. It lands with F11c's second half or after it
+  (§11.B), since the check in `make_list` is behind most of them. It reads
+  the slots the call's judgment wrote, and follows an operator to the
+  function it runs. In `trap_call`, `let handed = applied_args(h) |>
+  filter(value_carries(trap_effect(), ??))` takes the place of the read of
+  the children, `hands_trap` leaves, and two functions change:
+
+  ```
+  fn trap_place(acc, h) = match graph_node_body(h) {
+    NExpr(PipeExpr(PFanout(_), _, runs)) | NExpr(PipeExpr(PFeedback, runs, _)) => trap_handed(acc, runs),
+    NExpr(PipeExpr(PForward, _, stage)) => match called_decl(stage) {
+      Some(d) => trap_call(acc, h, d),
+      None => trap_handed(acc, stage),
+    },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => match called_decl(h) {
+      Some(d) => trap_call(acc, h, d),
+      None => trap_found(acc, h, None),
+    },
+  }
+
+  fn trap_handed(acc, v) = match called_decl(v) {
+    Some(d) => trap_call(acc, v, d),
+    None => match graph_node_body(v) {
+      NExpr(LambdaExpr(_, _)) => node_children(v) |> fold(acc, trap_walk),
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+      | NRow(_) | NParam(_) => trap_found(acc, v, None),
+    },
+  }
+  ```
+
+  One route is left with it: `ns >< third` still lists the `><`, since
+  after the judgment the node calls the operation the operator lowers to,
+  which has no body, so `trap_call`'s arm for such a callee must follow
+  what is handed on too (§11.1).
 - `mentl teach` proposes locks, preconditions and lifts and little else,
   and lists every function's step in source order with nothing ranked
   (`mentl teach examples/pulse/course/07-bounds.mn`; §11.5).
@@ -2171,42 +2342,132 @@ landing that closes it (§11.B).
   `Box(??)` where `tests/proposals/box-fill.mn` says the hole fills with
   it, and `mentl check` refuses the file that results, since a call that
   still holds `??` is a function waiting for that argument (pin 686;
-  §11.B, L1c). A proposal is also called proven while it leaves a claim
-  open. Measured on 2026-12-21 on pin 696, the whole program:
+  §11.B, L1c).
+- An answer offered at a `??` as proven can still break what its program
+  states. Each program below was asked at its `??` on pin 697
+  (2026-12-22), and the answer named after it was offered as proven.
+  Written in, that answer makes `mentl check` print an error, or leave open
+  a claim that a right answer proves. Shared by all: `type Percent = Int
+  where 0 <= self && self <= 100`, `fn takes(p: Percent) -> Int = p`, `fn
+  plain(n: Int) -> Int = n`, `fn said(n: Int) -> String = "{n}"`, and `fn
+  kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n
+  }`.
+  - What the answer asks of the function's callers is not asked of them
+    (§11.B, L5e). `fn power(n) = n |> ??` with `fn main() = power(300)`
+    offers `takes`, and so it does through `fn outer(m) = power(m)` with
+    `fn main() = outer(300)`. The same gap refuses a right answer: `fn
+    power(n) = takes(??)` with `fn main() = 0` refuses `n`, though nothing
+    calls `power`.
+  - A claim proven from what the program does today is not asked again when
+    the answer adds to that (L5f). `fn loose(n: Int) -> Int = 100 / n`, `fn
+    power(n: Int) -> Int = n |> ??` and `fn main() = loose(5) + power(0)`
+    offer `loose`, whose division is proven because its one call hands it
+    5. `fn loose(n: Int) -> Int = 0`, `fn share(n: Int) -> Int = 100 / n`,
+    `fn power(n: Int) -> Int = share(??)` and `fn main() = share(4) +
+    power(3)` offer `loose(n)`. With `fn stamp(xs: [Int]) -> Int` whose
+    body is `list_set(xs, 0, 0)` and then `5`, a function that reads `let
+    xs = [4, 2]`, `let a = xs |> ??` and `a + 100 / xs[0]` offers `stamp`,
+    and with `let a: Int = ??` it offers `stamp(xs)`. Either writes the
+    zero that the next line divides by.
+  - What the answer decides about the function's type does not reach the
+    function's other uses (L5g). `fn power(n: Int) = n |> ??` with `fn
+    main() = 1 + power(3)` offers `said`, which answers text, and so it
+    does through `fn inner(n: Int) = n |> ??` and `fn power(n: Int) =
+    inner(n)`. With `fn main() = len(["a"] ++ power(3)) + len([true] ++
+    power(3))` it offers `plain`, where only `fn empty(n: Int) = []` fits.
+    With `import clock` and `fn ticks(n: Int) -> Int = match clock_now() {
+    Instant(now) => n + now, }`, the functions `fn power(n: Int) = n |> ??`,
+    `fn quiet(n: Int) with !Clock = power(n)` and `fn main() = quiet(3)`
+    offer `ticks`, which reads the clock.
+  - An answer uses up a value the next line needs (L5h). With `fn spend(own
+    xs: [Int]) -> [Int] = xs`, a function over `own xs: [Int]` that reads
+    `let first = xs |> ??`, `let second = spend(xs)` and `[len(first),
+    len(second)]` offers `spend`, and so does `let first = ??(xs)`. Before
+    any hole the pipe itself is judged wrongly there: with `fn look(ref xs:
+    [Int]) -> [Int] = [len(xs)]`, `xs |> look` in that place is refused
+    with "'xs' consumed twice", though `look` only borrows, and `look(xs)`
+    checks clean.
+  - A claim whose reading stops before it meets the hole does not wait for
+    the answer (L5i). With `fn loose(n: Int) -> Int = 1000`, the function
+    `helper(cell: [Int], x)` whose body is `list_set(cell, 0, 1)` and then
+    `if cell[0] == 0 { x } else { x |> ?? }`, and `fn power(n: Int) ->
+    Percent = helper([0], 50)`, the hole offers `loose`.
+- Where the verifier cannot decide a claim even with the right answer
+  written in, an answer is offered beside the claim it leaves open
+  (2026-12-22, pin 697). The routes: a limit on the elements of `ns |>
+  map(??)`, on a handler's state, on one part of a share `n <| (??, f)`,
+  on a field of the record the hole builds, on `xs[0]` or `xs[1]` of the
+  list the hole builds, and on what a function that is handed the hole
+  answers (`fn applied(f, n) = f(n)`, `applied(??, n)`). The same gap shows
+  with no hole: `fn power(n: Int, f) -> Percent = n |> f` with `fn main() =
+  power(3, kept)` leaves its claim open, though `kept` answers a `Percent`
+  (§11.3).
+- A session can call a claim proven after an edit that breaks it. Measured
+  on 2026-12-22 on pins 696 and 697, the whole program:
 
   ```
-  type Mains = Int where 55000 < self && self < 65000
+  fn loose(n: Int) -> Int = 100 / n
 
-  fn offset(hz: Mains) -> Int = hz - 60000
+  fn kept(n: Int) -> Int = 7
 
-  fn reading(count: Int) -> Int = ??
-
-  fn main() = reading(3)
+  fn main() = loose(5) + kept(0)
   ```
 
-  The caret at the hole lists `offset(count)` among "5 proven survivors".
-  Written in, `mentl check` leaves `55000 < self && self < 65000` pending
-  and the program builds (§4⑮; §11.5).
+  In one `mentl session`, change `loose(5)` to `loose(0)`. The caret on the
+  division then shows no open claim, while a cold `mentl check` of the
+  changed file says `n != 0` is pending. An edit asks again the statements
+  it changed and the ones that refer to them (`edit_judged`,
+  src/driver.mn), and never a function whose claim was proven from the
+  call that changed (§11.B, L5f).
+- An effect's operation is never offered at a hole, nor is a constructor
+  that takes no fields offered as an argument. `vocabulary_step`
+  (src/synth_proposer.mn) passes every operation by, though a call of one
+  has a type and a row like a function's. So at the grid controller's nine
+  `because(…)` lines, which say why it decided, the one answer left is
+  `()`, "do nothing", and the medium fills it. Pin 696 asked there only
+  because it called a loop proven whose own position claim was open
+  (2026-12-22; §11.B, L1d).
+- Asking what else could stand at an expression can run out of memory.
+  `mentl query src/own.mn written-back` stops with "trap: memory is
+  exhausted" (exit 134) after 81 seconds on pin 697, and on pin 696 as
+  well (2026-12-22). In a profile of it, 88.8% of 11,271 samples taken
+  every 10 ms stand under `times_leaves` (src/synth_proposer.mn): at each
+  argument of each call it tries, the search counts again how many choices
+  every function in its index could make (§11.B, L5d).
+- Compiling a chain of named branches doubles in cost at each step. With
+  `type Percent = Int where 0 <= self && self <= 100` and `fn takes(p:
+  Percent) -> Int = p`, take a function `power(n: Int, c: Bool)` that says
+  `let a0 = n`, then `let a1 = if c { a0 } else { a0 + 1 }` and so on to
+  `aK`, and ends with `takes(aK)`. On pin 696 (2026-12-22) it compiles in
+  0.28 seconds and 57 MB at K = 4, 0.46 and 69 MB at 10, 0.95 and 148 MB at
+  12, and 3.89 and 465 MB at 14. Read from the code and not measured
+  further: the verifier reads a let's value again on every path that leads
+  to it (`leaves_at_binder` and `or_let_tails`, src/verify.mn), and only a
+  loop stops it. A value read once and kept at its node would cost one
+  visit for each let (§11.2, the evaluator's abstract instance).
 - A hole with one answer left is filled with something the author did not
-  write about one time in six. Asked for each of the 717 expressions of
-  the twelve lessons and the 475 of the grid controller (2026-12-21, pin
-  696, `mentl query FILE written-back`), the oracle fills 67, and 12 of
-  those are wrong; the query names each as "filled with". Written in, 4 of
-  the 12 do not build. 2 leave two claims each open that the author's text
-  proves: `soft_clip` filled with `tone` in lesson 1, and with `cutoff_at`
-  in lesson 7. The other 6 build with nothing said, such as `addr(buf)`
-  filled with `buf` in lesson 12. One answer left is therefore no sign
-  that it is the right one, and `mentl accept` writes it without a
-  question (§11.B, L1c and L1d; §11.5).
+  write about one time in four. Asked for each of the 717 expressions of
+  the twelve lessons and the 475 of the grid controller (2026-12-22, pin
+  697, `mentl query FILE written-back`), the oracle fills 94, and 22 of
+  those are wrong; the query names each as "filled with". Nine of the 22
+  are `()` at the controller's `because(…)` lines, where the right text is
+  an effect's operation. Pin 696 filled 67, and 12 were wrong. Two of
+  those 12 left claims open that the author's text proves, and the
+  author's text is written back there now (`soft_clip` in lessons 1 and
+  7). Of the other ten, 4 written in do not build and 6 build with nothing
+  said, such as `addr(buf)` filled with `buf` in lesson 12. One answer
+  left is therefore no sign that it is the right one, and `mentl accept`
+  writes it without a question (§11.B, L1c and L1d; §11.5).
 - The oracle leaves most of a program's expressions unwritten. Asked for
-  each of lesson 8's 41 expressions, pin 686 writes back 6, puts the
-  author's text first at 14 and among the proven at 12, and asks without
-  it at 9; on src/board.mn's 201 it asks without it at 67 and proposes
-  nothing at 36 (`mentl query FILE written-back`). It builds no operator
-  expression, index read or literal argument, and no call of a function
-  whose return is a type variable (§11.B, L1d; §11.5). Asking is four
-  times slower on a compiler module than before it built calls: 188
-  seconds for src/board.mn against 46 (§11.8).
+  each of lesson 8's 41 expressions, pin 697 writes back 6, puts the
+  author's text first at 14 and among the proven at 12, fills 1 with
+  something else and asks without the author's text at 8; on
+  src/board.mn's 250 it asks without it at 81 and proposes nothing at 44
+  (`mentl query FILE written-back`). It builds no operator expression,
+  index read or literal argument, and no call of a function whose return
+  is a type variable (§11.B, L1d; §11.5). Asking is slow on a compiler
+  module: 475 seconds for src/board.mn, where pin 685, which built no
+  calls, took 46 (§11.8).
 - A build whose claim the verifier could not decide is called proven.
   Given such a program, `mentl mcp` builds it to `.build/mcp/last.wat`,
   and a refusal that follows says that file "is the previous proven
@@ -2232,8 +2493,9 @@ landing that closes it (§11.B).
   and for four versions changed to be dangerous, one of which empties the
   battery in the hour meant for charging it. How little a program's claims
   settle can be measured: asked at each expression, the oracle is left
-  with the author's own text alone at 55 of the lessons' 717 and at none
-  of the controller's 475 (`mentl query FILE written-back`; §11.15).
+  with the author's own text alone at 66 of the lessons' 717 and at 6 of
+  the controller's 475 (2026-12-22, pin 697, `mentl query FILE
+  written-back`; §11.15).
 
 **The row.**
 
@@ -2288,6 +2550,110 @@ landing that closes it (§11.B).
   surface was decided on 2026-12-17 (§4㉟): a literal with parts,
   `[...a, ...b]`, the dual of the pattern `[h, ...rest]`, and `++`
   leaves the language.
+- A handler's state that is replaced at every step is never given back
+  while the handler stands. Measured on 2026-12-21 on pin 696, the whole
+  program:
+
+  ```
+  import arena
+
+  import io
+
+  import memory
+
+  effect Keep {
+    keep(Int) -> Int
+  }
+
+  handler window with last = [0, 0, 0, 0] {
+    keep(x) => {
+      let next = [x, last[0], last[1], last[2]]
+      resume(next[0] + next[3]) with last = next
+    },
+  }
+
+  fn step(i) = keep(i) ~> arena
+
+  fn steps(i, n, acc) = if i >= n { acc } else { steps(i + 1, n, (acc + step(i)) % 1000) }
+
+  fn run(n) = {
+    let before = addr_diff(heap_mark(), null_addr())
+    let answer = steps(0, n, 0) ~> window
+    let after = addr_diff(heap_mark(), null_addr())
+    print_string("{n} steps: answer {answer}, {after - before} bytes kept, {memory_pages()} pages\n")
+  }
+
+  fn main() = {
+    run(1000)
+    run(10000)
+    run(100000)
+    run(1000000)
+    0
+  }
+  ```
+
+  It keeps 24,064 bytes after 1,000 steps, 240,064 after 10,000,
+  2,400,064 after 100,000 and 24,000,064 after 1,000,000, though only the
+  newest list is ever read, and that is 24 bytes. A line of text held the
+  same way keeps 48 bytes a step. A function held the same way (`handler
+  rule with next = { x => x } { keep(x) => resume(next(x)) with next = { y
+  => y + x }, }`) keeps 16 bytes a step, and every step's region is kept
+  whole. The grid controller holds numbers in its state and keeps
+  nothing. The same loop written as a tree of arenas, with no change to
+  the compiler, keeps 304 bytes after 1,023 steps, 400 after 16,383, 472
+  after 131,071 and 544 after 1,048,575, and answers the same:
+
+  ```
+  fn block(size, i, acc) = {
+    if size <= 1 {
+      (acc + keep(i)) % 1000
+    } else {
+      let half = size / 2
+      block(half, i + half, block(half, i, acc))
+    }
+  } ~> arena
+
+  fn steps(size, i, n, acc) = if i >= n { acc } else { steps(size * 2, i + size, n, block(size, i, acc)) }
+  ```
+
+  It is called as `steps(1, 0, n, 0) ~> window`. The loop with one arena
+  for each step keeps 25,165,864 bytes after 1,048,575 steps (§11.16).
+- Two resumptions of one perform share what the computation made before
+  it. Measured on 2026-12-21 on pin 696, the whole program:
+
+  ```
+  import io
+
+  effect Pick {
+    pick() -> Int
+  }
+
+  handler both {
+    pick() => 100 * resume(1) + resume(1),
+  }
+
+  fn body(cells) = {
+    let step = pick()
+    let was = cells[0]
+    list_set(cells, 0, was + step)
+    cells[0]
+  }
+
+  fn main() = {
+    let answer = body([0]) ~> both
+    print_string("{answer}\n")
+    0
+  }
+  ```
+
+  It prints 102, where each resumption reading the list as it stood at the
+  perform gives 101. A feedback line does the same: with `fn counted(x) =
+  { p => p + x } <~ delay(1)` and a `body()` that picks a step and calls
+  `counted(step)` twice, the program prints 204, where a line of its own
+  for each resumption gives 202. So does a handler installed between the
+  two: 1224 instead of 1222. This is why a choice in an audio chain cannot
+  be made by resuming twice today: the second answer would play through
+  the first answer's filter memory (§11.12, §11.16).
 - Without a footprint claim on `main`, the arena journal (2 MB), the grow
   step (256 pages) and the ceiling (4 GB) are the compiler's own constants.
   A program that opens an arena starts in 34 pages for that reason; `mentl
@@ -2990,7 +3356,8 @@ leave, and the landing deletes them.
    F5a landed on 2026-11-27 (pin 676 · 187f32d249fb): module values initialize
    in dependency order along the shared reference reach walk moved into
    src/graph.mn (K1 step 1), and cycles are refused with `E_ModuleValueCycle`
-   naming every step of the path.
+   naming every step of the path, since L5a at the reference that closes
+   the circle.
    Two false proofs were found on 2026-11-20 (§7). The fanout branch's
    landed the same day (pin 087e88858d71): a closure called from a `><`
    or `<|` branch inside an arena roots the arena its write predates, since
@@ -3207,6 +3574,65 @@ value since F3c, R2, the refusal §4㉙ decided, and P13, which keeps a
 false proof as a red fixture from the day it is found, are built beside
 the chain, as P10b and P10c are. K1b to K1f are measured again, now
 that F9h has landed, before any of them is built.
+
+**The order from 2026-12-21** (Morgan, §4㊲). A person who leaves `??` in a
+program hears, sees or reads what each answer does. L5 and H4 build that
+and go before K7b. Every landing below keeps its place after them. Since
+2026-12-22 the session builds each box itself, one after another, and
+starts no agent (Morgan: "please no more sub agents, do the work
+yourself").
+
+- L5a landed on 2026-12-22 (pin 697 · read from th). A claim that cannot be decided
+  while a hole is open is written at that hole, as an in-edge of the hole's
+  node (`AwaitedBy`, src/types.mn), by the reading that met the hole. An
+  answer is judged at the `??` itself, in a fork, and is called proven when
+  the claims that waited there and the claims it raised are proven. The
+  refusal of an answer names the claim, its place and, where another hole
+  stands in the way, that hole. tests/proposals/limit-*.mn hold one program
+  for each way found so far in which a hole's answer reaches a limit.
+- L5b. Every answer reaches the page as fields. A tie is sent today as its
+  first five answers in lines of text and "… and N more", and the page
+  parses nothing the compiler prints as prose, so it cannot run an answer
+  it was only told about. Each answer is sent with its source and why it
+  is offered.
+- L5c. One module runs any answer (§4㊲). The answers stand in the program
+  as one choice, the program is judged, lowered and assembled once, and the
+  module exports a function that takes the answer's number in place of a
+  start. Because the program is judged with every answer in it, an answer
+  that was offered wrongly is caught there and left out, whichever of the
+  programs in §7 ("Claims and proof") let it through. So the page does not
+  wait for L5e to L5i.
+- H4, a host box. The page plays, draws or prints what each answer does,
+  switches between them while a sound plays, and writes the one that is
+  kept.
+- L5d. The search counts an entry's choices once, when its index is built.
+  Today it counts them at every argument of every call it tries (§7).
+- L5e. What an answer asks of its caller goes where an argument's demand
+  goes. A contract claimed at a hole is raised on the hole alone, while an
+  argument's contract is learned by a parameter that states none
+  (`discharge_arg`, src/infer.mn) and is owed by each call of the function
+  (`learned_calls_owe`). §7's first three programs.
+- L5f. A proof that stands on what a program does today keeps an edge to
+  what it stood on: the calls of a function, the writes into a list. A new
+  call or a new write asks the claim again. §7's next four, and the
+  session's false proof beside them.
+- L5g. What an answer decides about a function's type reaches every use of
+  the function that was judged before it. §7's next four.
+- L5h. A pipe consumes what its stage consumes and no more, as the call it
+  stands for does. §7's next two.
+- L5i. A verdict says what it waits for. A claim is answered today by
+  `Option(Bool)`, and `None` drops the place that stopped the reading, so
+  L5a adds that place beside the verdict at each reading that can meet a
+  hole. §7's last program is one reading it missed. The form that cannot
+  forget it has four cases: proven, refuted, waiting for these places, and
+  undecided with nothing missing. "And" is refuted if a part is; otherwise
+  undecided if a part is, since no answer can then prove it; otherwise
+  waiting for the places of both; otherwise proven. "Or" is proven if a
+  part is, otherwise waiting, otherwise undecided, otherwise refuted. An
+  answer is then to blame exactly where a claim comes out refuted or
+  undecided. It replaces the noting effect and the questions L5a asks part
+  by part (`asked_by_part`, `values_under`, src/verify.mn), and the caret
+  can say from it what a claim waits for (§11.3).
 
 **K7 first** (Morgan, 2026-12-12; cut again on 2026-12-16, §4㉞). After
 §7's measurement of why the compiler cannot place 30,336 of its own
@@ -3681,7 +4107,8 @@ K7. A value's place is a part of its type, and the walks that guess it
 
 **The order from 2026-12-16** (Morgan). K7 is built first, in the form
 §4㉞ gives it, and since 2026-12-17 F11 stands between K7a and K7b,
-whose landing reads it. Nine entries below name a program that gets past a check:
+whose landing reads it. Since 2026-12-21 L5 and H4 (above) stand before
+K7b. Nine entries below name a program that gets past a check:
 F9j, F9i, F9k, F9l, K1b, K1d, K1e, K1f and K4a. Each is kept for its
 measured programs, as a failing test of the mechanism its first line now
 names, and none is built as a box. F9d stays a box, since it is §4㉜'s law
@@ -5016,18 +5443,21 @@ proved (§5, the felt endpoint). Five measurements say where that stands.
 - `mentl query FILE written-back` asks the proposer for each of a program's
   own expressions. It replaces one call or one name at a time with `??`,
   judges the edited file in a fork, asks at that hole, and compares the
-  answer with what the author wrote. On lesson 8 it asks 41 expressions in
-  0.73 s on pin 686 (2026-12-09). Each line gives written back,
-  first, among, filled with something else, asked without the author's
-  text, nothing proposed. Lesson 8, of 41: 5, 12, 6, 4, 12, 2 on pin 685
-  and 6, 14, 12, 0, 9, 0 on pin 686. src/board.mn, of 201 (20 more
-  unread): 2, 17, 47, 9, 70, 36 and 10, 21, 47, 0, 67, 36. lib/lists.mn,
-  of 634: 48, 112, 248, 59, 158, 9 and 5, 156, 256, 0, 217, 0. A fill is
-  the compiler saying it is sure, and since L1b none of the three files
-  has a wrong one. On lib/lists.mn 43 expressions the pin wrote back are
-  now asked about with the author's value first, because a complete call
-  proves beside it. The search costs time: src/board.mn takes 188
-  seconds where pin 685 took 46, and lib/lists.mn 11 where it took 4.
+  answer with what the author wrote. The six numbers below are written
+  back, first, among, filled with something else, asked without the
+  author's text, and nothing proposed. Lesson 8, of 41: 5, 12, 6, 4, 12, 2
+  on pin 685, 6, 14, 12, 0, 9, 0 on pin 686 (2026-12-09) and 6, 14, 12, 1,
+  8, 0 on pin 697 (2026-12-22). src/board.mn, of 201 (20 more unread):
+  2, 17, 47, 9, 70, 36 and 10, 21, 47, 0, 67, 36; and of 250 (25 more
+  unread) on pin 697, 11, 25, 58, 6, 81, 44. lib/lists.mn, of 634: 48,
+  112, 248, 59, 158, 9 and 5, 156, 256, 0, 217, 0; and of 647 on pin
+  697, 6, 162, 255, 3, 218, 3. A fill is the compiler saying it is
+  sure. On pin 686 none of the three files had a wrong one, and on pin
+  697 they have 1, 6 and 3. On lib/lists.mn 43 expressions that pin 685
+  wrote back are asked about with the author's value first since L1b,
+  because a complete call proves beside it. The search costs time:
+  src/board.mn took 46 seconds on pin 685 and 188 on pin 686, and takes
+  475 on pin 697; lib/lists.mn took 4 and 11, and takes 22 (§11.B, L5d).
   tests/proposals/written-back.transcript holds what `mentl query
   tests/proposals/written-back.mn written-back` prints, its counts and
   each expression's answer, so the proposals battery fails when they
@@ -5068,7 +5498,11 @@ first two.
    offered where it does not mean one of its own arguments. The e-graph
    decides that: `id(d)` and `d` belong to one class, so
    `distinct_by_canon` collapses their tie, while `min(d, t)` stays a
-   meaning of its own. L1b's first build measured why it is needed: at one
+   meaning of its own. An effect's operation is offered as a call too,
+   where the hole's row admits it, and a constructor that takes no fields
+   as an argument, since their absence is why the grid controller's nine
+   `because(…)` lines are filled with `()` (§7, 2026-12-22). L1b's first
+   build measured why the e-graph is needed: at one
    hole such functions (`id`, `min`, `max`, `clamp`, `unwrap_or`,
    `tangent_of`) were refused 58 times, and `speed(d, t)` tied with
    `speed(id(d), t)` and two more. Not yet known: which identity laws the
@@ -6333,10 +6767,113 @@ compiled by the pin and run.
   FILE x`, `FILE x x` and `FILE x x x` then print 200, 100 and 300 kW.
 
 A difference found this way is certain. Finding none is evidence and no
-proof. Whether a program that holds `??` may run while it is being
-written, once for each proven answer, is Morgan's to decide, since SYNTAX
-says a hole is never executed ("A hole is a suspension point", and the
-paragraph after it).
+proof. Morgan decided on 2026-12-21 that a program that holds `??` runs
+while it is being written, once for each answer that fits (§4㊲; L5b, L5c
+and H4, §11.B). A seeded world is what gives such a run its inputs where
+the program reads any.
+
+### §11.16 · What the memory law still lacks
+
+On 2026-12-21 Morgan asked whether the memory design and the line between
+what the compiler decides and what a program does while it runs are the
+best there can be. MENTL_MEMORY.md's law was tried with programs written
+to break it on pin 696 and read against about thirty published systems.
+
+What stands. Nothing found contradicts the law: one extent is at once a
+region, a version, a continuation's segment, a checkpoint and a
+transaction. No system was found in which one extent has all five parts.
+The nearest is the choice point of Warren's Prolog machine (1983), which
+has four of them, on the failure path only. Most of the law's single
+mechanisms are known. A value's place in its type is Tofte and Talpin's
+(1997). Moving out what a result reaches, freeing the rest and logging
+only stores into older memory are Warren's. A program kept as one image is
+Motoko's. "Never allocates", checked through every call, is ReML's and
+OxCaml's. What was not found elsewhere is one inferred row that decides at
+once whether code may allocate, which install owns the memory and whether
+a store needs a barrier. So a sentence about Mentl says "we found none",
+and never "the first".
+
+What it lacks, worst first. Each is a sentence the law does not have and a
+program in §7 ("Memory") that shows it missing.
+
+1. A state has an extent of its own, which ends when the state is
+   replaced. The law gives memory back at an extent's exit. A handler's
+   state, and a `<~` line's, lives as long as its install, so in a program
+   that runs for a year every list the state ever held is kept for a year.
+   Region systems without a collector have leaked the same way since 1997
+   (MLKit's retrospective, https://elsman.com/mlkit/pdf/retro.pdf). The
+   form: a loop is a tree of extents. A block of two steps is an extent
+   around two extents of one step, a block of four is an extent around two
+   of those, and so on. A state is moved out of the block that made it and
+   out of each larger block that ends while it is still the state, so
+   after n steps about log2 n copies of a state are held, and a value that
+   lives for k steps is moved about log2 k times. §7 has it measured: 544
+   bytes after 1,048,575 steps, where the same loop keeps 25,165,864. It
+   asks for no new mechanism, no new type and nothing at run time but the
+   arena exits the program already makes, about two for each step. The
+   library's loops own it (a sound's frames, a controller's readings, a
+   server's requests), so an author writes the step and never the tree,
+   and `mentl teach` proposes the library's loop where a loop's handler
+   replaces a state that holds memory. The same tree is a list of
+   checkpoints 1, 2, 4 and 8 steps back and on, which is what going back
+   in a recording, replaying a failure (§11.15) and the reverse pass of a
+   long derivative each read. The published answer gives each state two
+   extents and swaps them at each step (Krishnaswami, 2013,
+   https://www.cl.cam.ac.uk/~nk480/simple-frp.pdf). It holds one copy of
+   the state and moves all of it at every step, so it is the better form
+   for a small state, and it needs a type that says the two extents do not
+   nest. Which one a loop uses is measured after K7, whose places both
+   read.
+2. An extent can be suspended, and has then neither kept its result nor
+   been undone. The law gives an exit two outcomes. A perform whose
+   handler may resume it more than once needs the third, since the memory
+   between the install and the perform belongs to every resumption. The
+   form: that memory is a version. A resumption's stores into it keep the
+   old value in the journal, and every resumption but the last is undone
+   when it ends, so each starts from memory as it stood at the perform.
+   Warren's trail is this. It is also the entry §11.12 needs for an early
+   end, so §11.12 and M10 build it once, and a fork on another core
+   (§11.8) is the same version read by another thread. The order of two
+   handlers then decides what is shared: `body() ~> counter ~> both`
+   counts anew in each resumption, and `body() ~> both ~> counter` counts
+   across them.
+3. A place is older or younger than another, and two places become one
+   only where nothing tells them apart. K7 joins the places of two values
+   wherever they meet, so a value that lives for one step is kept as long
+   as the oldest value it is ever compared or listed with. Later region
+   systems order places instead, so an older value fits where a younger
+   one is expected (Kiselyov and Shan, 2008,
+   https://okmij.org/ftp/Computation/resource-aware-prog/region-io.pdf),
+   and let a recursive call choose new places (Tofte and Talpin). Before
+   K7b lands, its candidate counts the values whose joined place is older
+   than every value they came from, on the compiler's own source and on
+   the course. A count that is not near zero makes the order part of K7b.
+4. Three smaller ones. A closure's type does not name what it captured,
+   which let MLKit's generic code crash until 2023
+   (https://melsman.github.io/pdf/gcsafe-pldi23.pdf); M6 adds the captures'
+   places to the type. Moving a result "along its type" says nothing of a
+   value two parts share, which is copied twice, nor of a generic
+   function, which has no type to move along; M6's box measures both. And
+   the author decides five things, not four, since `~> arena` is written
+   by hand until the first item above lands.
+
+Where the file is out of date, since it cannot be edited: MLKit paid in
+leaked memory and not at run time; an ASAP was built and judged not ready
+(Corbyn, 2020, https://nathancorbyn.com/nc513.pdf); Safari does not list
+multiple memories, which M5 needs (https://webassembly.org/features.json,
+2026-12-21); Vale's page gives one figure, 10.84%.
+
+The line between compiling and running follows from the same reading. A
+fact that holds for every run crosses into the program, as its layout, an
+import it does not have or a check it does not make. A fact seen in one
+run crosses back only as an example, never as a proof. A hole is where the
+two meet the person (§4㊲). This check decided three things for a program
+run with a hole in it. The answer is chosen before the program's first
+step and never in the middle of a run, because two resumptions of one
+place still share memory (the second item). Each answer is run in an
+instance of its own, for the same reason. And the work before the hole is
+done once for all answers only when a suspended extent exists, so until
+then each answer runs from the start.
 
 ---
 

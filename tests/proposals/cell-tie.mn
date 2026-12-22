@@ -1,12 +1,14 @@
-// propose 8:11: ask type
-// The cell that moves is a parameter's class (C6).
+// propose 10:11: ask type
+// What `pick` answers has the hole's type and nothing else says which, so each
+// answer that fits decides it: `one()` makes it an Int and `half()` a Float.
+// The question names what moves, the type `pick` returns.
 fn one() = 1
 
 fn half() = 0.5
 
-fn pick(x) = {
+fn pick() = {
   let y = ??
-  y + x
+  y + y
 }
 
-fn main() = pick(1)
+fn main() = pick()

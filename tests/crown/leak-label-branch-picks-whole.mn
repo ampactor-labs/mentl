@@ -1,0 +1,23 @@
+// check: refuse E_RefinementRejected
+// The password decides which pair is taken apart, and the pair's text is
+// logged. Each function declares its text `Public`.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn password() -> Secret = "hunter2"
+
+fn pair_yes() -> (Public, Int) = ("yes", 1)
+
+fn pair_no() -> (Public, Int) = ("no", 2)
+
+fn log_line(msg: Public) = len(msg)
+
+fn main() = {
+  let (line, at) = if password() == "hunter2" { pair_yes() } else { pair_no() }
+  log_line(line) + at
+}

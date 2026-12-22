@@ -21,19 +21,40 @@ import graph
 
 import io
 
-// A claim decided, and whether its reading met code the judgment had not
-// reached, which the settle may read differently once it has.
+// A claim decided, and the places its reading met whose value is not known
+// yet: declarations the judgment had not finished with, which the settle may
+// read differently once it has, and holes, which an answer fills.
 fn decide_noting(predicate) = {
   let verdict = predicate_decide(predicate)
-  (verdict, unsettled_met())
-} ~> noting_unsettled
+  (verdict, places_met())
+} ~> noting_places
 
-// The verdict an undecided claim is written with. A claim whose reading met
-// code the judgment had not reached is unsettled, the only kind the settle's
-// re-ask reads again. A claim naming a label is the flow settle's, which
-// decides every such claim once the program is judged, so it is written
-// open.
-fn open_verdict(pred, met) = if met && !pred_names_label(pred) { ClaimUnsettled } else { ClaimOpen }
+// A claim the verifier could not decide, written open. Where its reading met
+// a declaration the judgment had not finished with, it is written unsettled,
+// the only kind the settle's re-ask reads again; otherwise this verdict is
+// its last, and the claim is noted at each hole its reading met. A claim
+// naming a label is the flow settle's, which decides every such claim once
+// the program is judged, so it is written open.
+fn left_open(claim: ClaimAt, met) = if any(unfinished, met) && !pred_names_label(claim.pred) {
+  graph_verdict_note(claim.node, (claim, ClaimUnsettled))
+} else {
+  graph_verdict_note(claim.node, (claim, ClaimOpen))
+  holes_await(claim, met)
+}
+
+// The edge from a claim to each hole its reading met. Only an answer that
+// fills one of them can decide it, so an answer is asked these claims and no
+// others (`graph_awaits_of`).
+fn holes_await(claim: ClaimAt, met) =
+  met |> each({ h => if is_a_hole(h) { graph_await_note(h, claim) } else { () } })
+
+// A place met that is no hole: a declaration still being judged.
+fn unfinished(h) = !is_a_hole(h)
+
+fn is_a_hole(h) = match graph_node_body(h) {
+  NHole(_) => true,
+  NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => false,
+}
 
 // Whether a noted verdict is the one asked about.
 fn verdict_is(wanted, noted: (ClaimAt, ClaimVerdict)) = match noted {
@@ -56,8 +77,10 @@ fn face_owes(noted: (ClaimAt, ClaimVerdict)) = match noted {
 
 // Whether a claim names a label, which the flow settle decides.
 fn names_label(noted: (ClaimAt, ClaimVerdict)) = match noted {
-  (claim, _) => pred_names_label(claim.pred),
+  (claim, _) => claim_names_label(claim),
 }
+
+fn claim_names_label(claim: ClaimAt) = pred_names_label(claim.pred)
 
 // A noted claim, kept where `keep` holds of the claim and its verdict.
 fn claim_kept(keep, noted: (ClaimAt, ClaimVerdict)) = match noted {
@@ -82,10 +105,10 @@ fn face_debt() = claims_where(face_owes) ~> arena
 // The claims still owed at a node and below it.
 fn owed_below(h) = verdicts_below(h) |> flat_map(claim_kept(is_owed, ??))
 
-// What the settle's re-ask made of one claim: decided as the judgment
-// reads it, proven only through what the calls hand its parameters, or
-// still open.
-type Reask = ReaskDecided(Bool) | ReaskHanded | ReaskOpen
+// What asking a claim again made of it: decided as the judgment reads it,
+// proven only through what the calls hand its parameters, or still open, with
+// the places its reading met whose value is not known yet.
+type Reask = ReaskDecided(Bool) | ReaskHanded | ReaskOpen([Int])
 
 // Each claim is asked again in an extent of its own, so the walk one claim
 // makes dies at that extent's exit and the settle holds one walk's memory at
@@ -99,25 +122,86 @@ fn reasked_apart(pred) = reask_of(pred) ~> arena
 // what its calls hand it.
 fn reask_of(pred) = match decide_noting(pred) {
   (Some(held), _) => ReaskDecided(held),
-  (None, _) => linked_reask(linked_decide(pred)),
+  (None, _) => linked_reask(decide_noting(pred) ~> references_linked),
 }
-
-fn linked_decide(pred) = predicate_decide(pred) ~> references_linked
 
 // A hand-off only proves, so a refutation in the linked reading comes from
 // the claim's own operands and is reported as the first reading's would be.
-fn linked_reask(verdict) = match verdict {
-  Some(true) => ReaskHanded,
-  Some(false) => ReaskDecided(false),
-  None => ReaskOpen,
+fn linked_reask(read) = match read {
+  (Some(true), _) => ReaskHanded,
+  (Some(false), _) => ReaskDecided(false),
+  (None, met) => ReaskOpen(met),
+}
+
+// What an answer leaves owing once it stands at its hole (src/infer.mn's
+// infer_answer). A claim of the program that waited on the hole may go on
+// waiting on another hole, which is that hole's to settle. A claim the
+// answer's own judgment raised is the answer's to settle, so it may wait on
+// nothing but a hole the answer itself holds, `Box(??)`: the answer's nodes
+// were minted from `below` on.
+fn answer_owes(hole_h, below) =
+  left_owing(graph_awaits_of(hole_h), 0) ++ left_owing(claims_where(is_owed), below)
+
+// The claims an answer breaks or leaves open, each asked again. One that
+// waits on a hole minted from `from` on is not held against the answer.
+fn left_owing(claims, from) = {
+  let values = claims |> filter({ c => !claim_names_label(c) }) |> flat_map(asked_by_part)
+  let labels = claims |> filter(claim_names_label) |> labels_settled
+  values ++ labels |> filter(still_owes(from, ??))
+}
+
+// A claim is asked part by part, each of its conjuncts apart, so a part that
+// waits on another hole excuses no part the answer leaves open.
+fn asked_by_part(claim: ClaimAt) = match claim_subject(claim.pred) {
+  Some((h, inner)) => conjuncts(inner) |> flat_map(conjunct_asked(claim, h, ??)),
+  None => [(claim, reasked_apart(claim.pred))],
+}
+
+// A conjunct the value leaves open is asked of each value it can be: an
+// answer in one branch answers for that branch, whatever stands in another.
+fn conjunct_asked(claim: ClaimAt, h, c) = {
+  let asked = reasked_apart(PWithSelf(h, c))
+  match asked {
+    ReaskOpen(_) => values_under(h) |> map({ v => (claim, reasked_apart(PWithSelf(v, c))) }),
+    ReaskDecided(_) | ReaskHanded => [(claim, asked)],
+  }
+}
+
+// The values a value can be, each once: a join's branch ends, read through
+// the lets a reference reaches.
+fn values_under(h) = values_reached([], h) |> filter({ v => len(value_is(v)) == 0 })
+
+fn values_reached(seen: [Int], h) =
+  if ints_has(seen, h) { seen } else { value_is(h) |> fold(seen ++ [h], values_reached) }
+
+// What a value is, one step on: a join's branch ends, or the let a reference
+// reads; nothing for any other value.
+fn value_is(h) = match value_tails(h) {
+  Some(tails) => tails,
+  None => option_list(let_read_by(h)),
+}
+
+fn still_owes(from, asked) = match asked {
+  (_, ReaskDecided(held)) => !held,
+  (_, ReaskHanded) => false,
+  (_, ReaskOpen(met)) => !any({ h => h >= from && is_a_hole(h) }, met),
+}
+
+// The value a claim is about and what the claim says of it, or None for a
+// claim that names its operands itself.
+fn claim_subject(pred) = match pred {
+  PWithSelf(h, inner) => Some((h, inner)),
+  PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
+  | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => None,
 }
 
 // The settle's re-ask, once the whole program is judged: a claim reads what
 // the judgment may reach after it, a handler's later arm or a declaration a
 // predicate's call reads later in the file. Each unsettled claim is asked
 // again, and what the re-ask decides is written at the claim's node in place
-// of the unsettled verdict; a claim it leaves open stays unsettled, and a
-// claim refuted now is reported where it was said.
+// of the unsettled verdict; a claim it leaves open stays unsettled and is
+// noted at each hole its reading met, and a claim refuted now is reported
+// where it was said.
 fn reask_settle() = claims_where(verdict_is(ClaimUnsettled, ??)) |> each(reask_one)
 
 fn reask_one(claim: ClaimAt) = reasked_noted(claim, reasked_apart(claim.pred))
@@ -132,7 +216,7 @@ fn reasked_noted(claim: ClaimAt, asked) = match asked {
     )
   },
   ReaskHanded => graph_verdict_note(claim.node, (claim, ClaimHanded)),
-  ReaskOpen => (),
+  ReaskOpen(met) => holes_await(claim, met),
 }
 
 // Compile-time decidable discharge. Returns Some(true) when the predicate
@@ -297,7 +381,7 @@ fn operand_param(node) = match graph_node_body(node) {
 //
 // While the judgment runs, some references are not drawn yet, so the claim
 // stays open and is filed among the unsettled ones the settle asks again
-// (`walk_unsettled`). A declaration referred to as a value, where its calls
+// (`walk_awaits`). A declaration referred to as a value, where its calls
 // are out of sight, leaves the claim open, and so does a declaration that
 // nothing calls: no argument is in sight to decide it.
 //
@@ -318,7 +402,7 @@ fn operand_param(node) = match graph_node_body(node) {
 // the reading costs the declarations it reaches, never the paths between
 // them.
 fn handed_decides(asked, d, params, bind) = if !walk_linked() {
-  walk_unsettled()
+  walk_awaits(d)
   None
 } else {
   match claim_walked(d) {
@@ -980,15 +1064,15 @@ fn cond_hyps(c, holds) = match graph_node_body(c) {
     UNot => cond_hyps(x, !holds),
     UNeg => [],
   },
-  NExpr(VarRef(_)) => match binder_read_by(c) {
-    Some(b) => match graph_binder_of(b) {
-      None => cond_hyps(b, holds),
-      Some(_) => [],
-    },
+  NExpr(VarRef(_)) => match let_read_by(c) {
+    Some(b) => cond_hyps(b, holds),
     None => [],
   },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => [],
+  NHole(_) => {
+    walk_awaits(c)
+    []
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
 }
 
 fn cmp_negated(op) = match op {
@@ -1063,7 +1147,7 @@ fn binder_term(b, seen: [Int]) = match graph_binder_of(b) {
     StateFact(_) => None,
   },
   None => match graph_node_body(b) {
-    NExpr(_) => if ints_has(seen, b) {
+    NExpr(_) | NHole(_) => if ints_has(seen, b) {
       None
     } else {
       match term_of_in(b, NoSelf, push(seen, b)) {
@@ -1072,7 +1156,7 @@ fn binder_term(b, seen: [Int]) = match graph_binder_of(b) {
       }
     },
     NParam(_) => Some(TermAt(MBinder(b), 0)),
-    NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => None,
+    NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => None,
   },
 }
 
@@ -1481,23 +1565,13 @@ fn seq_lengths(h) = match node_const_at(h, NoSelf) {
     Some(tails) => tails |> flat_map(seq_lengths),
     None => match graph_node_body(h) {
       NExpr(MakeListExpr(elems)) => [Some(len(elems))],
-      NExpr(VarRef(_)) => match binder_read_by(h) {
-        Some(b) => binder_lengths(b),
+      NExpr(VarRef(_)) => match let_read_by(h) {
+        Some(b) => seq_lengths(b),
         None => [None],
       },
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
       | NRow(_) | NParam(_) => [None],
     },
-  },
-}
-
-// A let's binder is its value node; a parameter, a part or a handler state
-// fixes no length here.
-fn binder_lengths(b) = match graph_binder_of(b) {
-  Some(_) => [None],
-  None => match graph_node_body(b) {
-    NExpr(_) => seq_lengths(b),
-    NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [None],
   },
 }
 
@@ -1647,17 +1721,18 @@ fn node_excludes(h, k, bind) = match node_const_at(h, bind) {
   None => or_path(leaves_exclude(value_leaves(h, bind), k), h, BNe, term_of(h, bind), point_term(k), false),
 }
 
-// THE IMPLICATION READ: a contract excludes a point exactly when one of its
-// predicates decides FALSE with `self` bound to that point — `0 < self` at 0
-// is false, so a Positive refinement excludes 0; `self % 2 == 0` at 0 is true, so an
-// Even refinement admits it. Every predicate down the alias chain is asked,
-// since a refinement of a refinement holds both. No implication engine: the
-// fragment that decides claims decides this one, over the ground constant
-// the SelfVal binding carries.
-fn contract_excludes(c, k) = match c {
-  TAlias(_, inner) => contract_excludes(inner, k),
-  TRefined(base, pred) => pred_excludes(pred, k) || contract_excludes(base, k),
-  TReprPin(_, base) => contract_excludes(base, k),
+// A contract excludes a point exactly when one of its predicates is false
+// with `self` bound to that point: `0 < self` is false at 0, so a Positive
+// refinement excludes 0, and `self % 2 == 0` is true at 0, so an Even one
+// admits it. The point is a constant, so the fragment that decides claims
+// decides this one too.
+fn contract_excludes(c, k) = contract_any(pred_excludes(??, k), c)
+
+// Whether a predicate the contract states passes a test. Every layer of the
+// contract is asked, since a refinement of a refinement holds both.
+fn contract_any(test, c) = match c {
+  TAlias(_, inner) | TReprPin(_, inner) => contract_any(test, inner),
+  TRefined(base, pred) => test(pred) || contract_any(test, base),
   TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
   | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => false,
 }
@@ -1687,7 +1762,7 @@ fn pred_excludes(pred, k) = match predicate_decide_at(pred, SelfVal(LVInt(k))) ~
 fn decide_with_self(inner, bind) = match bind {
   SelfNode(sh) => match value_tails(sh) {
     Some(tails) => fold(Some(true), decide_tail(inner, ??, ??), tails),
-    None => predicate_decide_at(inner, bind) |> or_let_tails(inner, sh),
+    None => predicate_decide_at(inner, bind) |> or_let_tails(inner, sh) |> or_stated(inner, sh),
   },
   NoSelf | SelfVal(_) => predicate_decide_at(inner, bind),
 }
@@ -1699,11 +1774,8 @@ fn decide_tail(inner, acc, tail) = and_decide(acc, decide_with_self(inner, SelfN
 // each of its tails.
 fn or_let_tails(inner, sh, verdict) = match verdict {
   Some(true) => Some(true),
-  Some(false) | None => match binder_read_by(sh) {
-    Some(b) => match graph_binder_of(b) {
-      Some(_) => verdict,
-      None => decide_with_self(inner, SelfNode(b)) |> proves_only |> or_verdict(verdict),
-    },
+  Some(false) | None => match let_read_by(sh) {
+    Some(b) => decide_with_self(inner, SelfNode(b)) |> proves_only |> or_verdict(verdict),
     None => verdict,
   },
 }
@@ -1712,6 +1784,57 @@ fn or_let_tails(inner, sh, verdict) = match verdict {
 fn or_verdict(first, second) = match second {
   Some(true) => Some(true),
   Some(false) | None => first,
+}
+
+// A claim that arithmetic leaves open still holds where every value it can
+// be about states it already: a parameter's precondition, a declared return
+// or a let's claim, each owed where it was made, or a constant that meets
+// it. So `self % 2 == 0` holds of a call of `fn kept(n) -> Even`, which no
+// range could say. A label is not read this way: what chooses between two
+// values can carry a label that neither value states (`flow_settle`).
+fn or_stated(inner, sh, verdict) = match verdict {
+  Some(held) => Some(held),
+  None => if !pred_names_label(inner) && leaves_stand(leaf_states(constant_meets(inner, ??), inner, ??), value_leaves(sh, NoSelf)) {
+    Some(true)
+  } else {
+    None
+  },
+}
+
+fn constant_meets(pred, v) = predicate_decide_at(pred, SelfVal(v)) == Some(true)
+
+// Whether every value the leaves can be was claimed under the predicate where
+// it was made. A constant was claimed nowhere, so a claim about one is its
+// first. The edges to those sources already say that the predicate holds, so
+// a later use of the value claims nothing new.
+fn sources_state(pred, leaves) = leaves |> leaves_stand(leaf_states((_) => false, pred, ??), ??)
+
+// Whether a leaf states the predicate; `constant` answers for a leaf that is
+// one, which states nothing by itself.
+fn leaf_states(constant, pred, leaf) = match leaf {
+  LParam(_, c) | LPost(c) => contract_any(pred_covers(??, pred), c),
+  LClaimed(c, beneath) => contract_any(pred_covers(??, pred), c) || leaf_states(constant, pred, beneath),
+  LMay(beneath) => leaf_states(constant, pred, beneath),
+  LPoint(v) => constant(v),
+  LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => false,
+}
+
+// Whether a stated predicate is the one asked, or has it as a part joined by
+// `&&`. A predicate names its operands' nodes, so two are equal where one
+// declaration states both.
+fn pred_covers(stated, asked) = stated == asked || match stated {
+  PAnd(a, b) => pred_covers(a, asked) || pred_covers(b, asked),
+  PTrue | PCompare(_, _, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
+  | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => false,
+}
+
+// Whether every leaf passes a test, saying what the leaves stand on where
+// all do. A value with no leaf in sight passes none.
+fn leaves_stand(test, leaves) = if len(leaves) > 0 && all(test, leaves) {
+  leaves |> each(leaf_stands)
+  true
+} else {
+  false
 }
 
 // What a handler declaration was published as: the residual row cell its
@@ -1785,20 +1908,24 @@ fn claim_on_path(verdict, op, lh, rh, bind) = match bind {
 // negates its ground operand. NO node is minted — every leaf is read live and
 // folded in place (the e-graph const-fold mints nodes and runs AFTER Verify;
 // this is a pure read-and-fold at the proof gate). Carry the handle, read live.
+//
+// Every reading of a value begins here, so this is where a claim is found to
+// wait on a hole: the hole's value is whatever an answer will make it.
 fn node_const(handle) = node_const_at(handle, NoSelf)
 
-fn node_const_at(handle, bind) = node_const_in(handle, bind, [])
-
-fn node_const_in(handle, bind, seen) = match graph_node_body(handle) {
+fn node_const_at(handle, bind) = match graph_node_body(handle) {
   NExpr(LitInt(n)) => Some(LVInt(n)),
   NExpr(LitFloat(f)) => Some(LVFloat(f)),
   NExpr(LitString(s)) => Some(LVString(s)),
   NExpr(LitBool(b)) => Some(LVBool(b)),
-  NExpr(VarRef(name)) => resolve_self_operand(handle, name, bind, seen),
-  NExpr(BinOpExpr(op, l, r)) => litval_arith_opt(op, node_const_in(l, bind, seen), node_const_in(r, bind, seen)),
-  NExpr(UnaryOpExpr(op, x)) => litval_unary_opt(op, node_const_in(x, bind, seen)),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => None,
+  NExpr(VarRef(name)) => resolve_self_operand(handle, name, bind),
+  NExpr(BinOpExpr(op, l, r)) => litval_arith_opt(op, node_const_at(l, bind), node_const_at(r, bind)),
+  NExpr(UnaryOpExpr(op, x)) => litval_unary_opt(op, node_const_at(x, bind)),
+  NHole(_) => {
+    walk_awaits(handle)
+    None
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
 }
 
 // `self` resolves through its binding — the value node, read as a ground
@@ -1806,42 +1933,24 @@ fn node_const_in(handle, bind, seen) = match graph_node_body(handle) {
 // name is a constant exactly when it is a MODULE VALUE bound to one
 // (`module_let_const`): `let lanes = 4` is a fact the graph holds at the
 // let's own node, and a division by it is total for that reason.
-fn resolve_self_operand(r, name: String, bind, seen) = if name == "self" {
+fn resolve_self_operand(r, name: String, bind) = if name == "self" {
   match bind {
     NoSelf => None,
-    SelfNode(h) => node_const_in(h, NoSelf, seen),
+    SelfNode(h) => node_const_at(h, NoSelf),
     SelfVal(v) => Some(v),
   }
 } else {
-  module_let_const(r, seen)
-}
-
-fn seen_contains(xs, target) = match xs {
-  [] => false,
-  [x, ...more] => x == target || seen_contains(more, target),
+  module_let_const(r)
 }
 
 // A module-level `let` bound to a constant: the reference's edge reaches the
 // value the let binds (a `let`'s binder IS its value's cell), and that value
-// is the let's own at module level. A local let — or a local of the same
-// name, which the edge reaches instead — is path-sensitive and stays honest
-// debt. Cyclic module lets stop at the first revisit.
-fn module_let_const(r, seen) = match binder_read_by(r) {
-  Some(v) => match graph_parent_of(v) {
-    Some(s) => match graph_node_body(s) {
-      NStmt(LetStmt(pat, value, _)) => match pat_of(pat) {
-        PVar(_) => if value == v && at_module_level(s) && !seen_contains(seen, s) {
-          node_const_in(v, NoSelf, [s] ++ seen)
-        } else {
-          None
-        },
-        PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) | PAs(_, _) => None,
-      },
-      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-      | NRow(_) | NParam(_) => None,
-    },
-    None => None,
-  },
+// is the let's own at module level. A local let, or a local of the same name,
+// which the edge reaches instead, is read by the leaves. No module value reads
+// itself, since the judgment refuses the reference that would, so the reading
+// ends.
+fn module_let_const(r) = match binder_read_by(r) |> and_then(module_let_of) |> and_then(let_stmt_parts) {
+  Some((_, value)) => node_const_at(value, NoSelf),
   None => None,
 }
 
@@ -1849,19 +1958,20 @@ fn module_let_const(r, seen) = match binder_read_by(r) {
 // stops: one value, made once.
 let leaves_unknown = [LUnknown]
 
-// Whether the reading of one claim met code the judgment had not reached.
-effect Unsettled {
-  unsettled_met() -> Bool
+// The places the reading of one claim met whose value is not known yet, each
+// once.
+effect PlacesMet {
+  places_met() -> [Int]
 }
 
-handler noting_unsettled with met = false {
+handler noting_places with met = [] {
   walking_state(x) => resume(walking_state(x)),
   walked_arg(x, path) => resume(walked_arg(x, path)),
   walked_self() => resume(walked_self()),
   walk_enter(d) => resume(walk_enter(d)),
-  walk_unsettled() => resume() with met = true,
+  walk_awaits(h) => if any({ m => m == h }, met) { resume() } else { resume() with met = push(met, h) },
   walk_linked() => resume(walk_linked()),
-  unsettled_met() => resume(met),
+  places_met() => resume(met),
 }
 
 fn value_leaves(h, bind) = match node_const_at(h, bind) {
@@ -2209,13 +2319,13 @@ fn leaves_at_binder(b) = match graph_binder_of(b) {
     StateFact(f) => state_leaves(b, f.writes),
   },
   None => match graph_node_body(b) {
-    NExpr(_) => if walking_state(b) {
+    NExpr(_) | NHole(_) => if walking_state(b) {
       leaves_unknown
     } else {
       graph_claims_of(b) |> fold(value_leaves(b, NoSelf) ~> walking_state_of(b), claimed_under)
     },
     NParam(_) => entered_or(b, leaves_unknown),
-    NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => leaves_unknown,
+    NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => leaves_unknown,
   },
 }
 
@@ -2242,7 +2352,7 @@ handler walking_self_as(bind) {
   walked_arg(x, path) => resume(walked_arg(x, path)),
   walked_self() => resume(bind),
   walk_enter(d) => resume(walk_enter(d)),
-  walk_unsettled() => resume(walk_unsettled()),
+  walk_awaits(h) => resume(walk_awaits(h)),
   walk_linked() => resume(walk_linked()),
 }
 
@@ -2259,7 +2369,7 @@ handler walk_entries with seen = [] {
   } else {
     resume(Some(false)) with seen = [d] ++ seen
   },
-  walk_unsettled() => resume(walk_unsettled()),
+  walk_awaits(h) => resume(walk_awaits(h)),
   walk_linked() => resume(walk_linked()),
 }
 
@@ -2277,7 +2387,7 @@ handler walking_args(binds) {
   }),
   walked_self() => resume(walked_self()),
   walk_enter(d) => resume(walk_enter(d)),
-  walk_unsettled() => resume(walk_unsettled()),
+  walk_awaits(h) => resume(walk_awaits(h)),
   walk_linked() => resume(walk_linked()),
 }
 
@@ -2304,13 +2414,9 @@ fn claimed_under(leaves, contract) = leaves |> map(LClaimed(contract, ??))
 
 // A claim pending over an authored hole is the hole's DEMAND, not a proof
 // of its own: the fill discharges it, and the hole's position carries it.
-fn claim_is_a_holes_demand(pred) = match pred {
-  PWithSelf(h, _) => match graph_node_body(h) {
-    NHole(_) => true,
-    NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => false,
-  },
-  PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-  | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => false,
+fn claim_is_a_holes_demand(pred) = match claim_subject(pred) {
+  Some((h, _)) => is_a_hole(h),
+  None => false,
 }
 
 // The leaves of whatever stands at a handle: a binder's (a destructured
@@ -2620,9 +2726,10 @@ fn field_contract(fs, step) = match step {
 // A call is a length when the callee is len / byte_len, and a construction
 // when the callee is a constructor (a pipe into one is the same
 // application); a call of a declaration in sight is what that declaration
-// computes (`declared_call_leaves`); any other call is its callee's return —
+// computes (`declared_call_leaves`); a callee chosen by a branch is each
+// function the branch can choose; any other call is its callee's return —
 // declared, or proven at the callee's exit — when that return states a
-// refinement.
+// refinement. A hole called is the function an answer will be.
 fn call_leaves(h, ref callee) = match graph_node_body(callee) {
   NExpr(VarRef(cname)) => if is_length_callee(callee) {
     [LLength]
@@ -2634,8 +2741,14 @@ fn call_leaves(h, ref callee) = match graph_node_body(callee) {
       None => applied_leaves(callee),
     }
   },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => applied_leaves(callee),
+  NHole(_) => {
+    walk_awaits(callee)
+    applied_leaves(callee)
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => match join_tails(callee) {
+    Some(tails) => tails |> flat_map(call_leaves(h, ??)),
+    None => applied_leaves(callee),
+  },
 }
 
 // A value flows from a parameter when it is the parameter, a part of it — an
@@ -2790,12 +2903,21 @@ fn declared_call_leaves(h, callee, d) = if walking_state(d) {
         | NRow(_) | NParam(_) => applied_leaves(callee),
       },
     },
+    Some((_, _, ValueScheme)) => held_call_leaves(h, callee, d),
     Some(_) => applied_leaves(callee),
     None => {
-      walk_unsettled()
+      walk_awaits(d)
       applied_leaves(callee)
     },
   }
+}
+
+// A call through a let is a call of the function the let holds: the let's
+// value, read as the callee where the call stands. A name bound to anything
+// else, a handler's state or a part of a value, answers its type's return.
+fn held_call_leaves(h, callee, d) = match let_read_by(callee) {
+  Some(b) => call_leaves(h, b) ~> walking_state_of(d),
+  None => applied_leaves(callee),
 }
 
 // The callee's body at the call: each parameter takes the argument in its
@@ -2967,7 +3089,7 @@ handler reading_published {
   walked_arg(x, path) => resume(walked_arg(x, path)),
   walked_self() => resume(walked_self()),
   walk_enter(_) => resume(Some(true)),
-  walk_unsettled() => resume(walk_unsettled()),
+  walk_awaits(h) => resume(walk_awaits(h)),
   walk_linked() => resume(walk_linked()),
 }
 
@@ -3105,19 +3227,6 @@ fn point_word(v, open) = match v {
 // The largest signed word — the identity of the lower bound's meet.
 fn int_max_word() with Pure = 2147483647
 
-// A CLAIM's echo: every leaf names the refinement — a parameter's
-// precondition or a callee's postcondition carrying the alias — so the
-// value is already a member, and its obligation was owed where the leaf
-// was made.
-fn value_carries_alias(h, aname: String) = leaves_carry_alias(value_leaves(h, NoSelf), aname)
-
-fn leaves_carry_alias(leaves, aname: String) = if len(leaves) > 0 && all(leaf_carries(aname, ??), leaves) {
-  leaves |> each(leaf_stands)
-  true
-} else {
-  false
-}
-
 // A value's leaves read at a path into it, along the edges the part was
 // carried on: each tail of a join, the node a construction in sight placed
 // there, a state's writers, the argument a parameter the walk entered was
@@ -3237,10 +3346,12 @@ fn owning_handler(h) = match graph_parent_of(h) {
 // holds it (`make_list`'s, which such a callee may place in what it hands
 // back), and it is the one value of a type the callee was never told that
 // the substrate can make. A callee that writes nothing in place is read
-// through its body (`entered_leaves`).
+// through its body (`entered_leaves`), and so is one whose whole answer has
+// a type that no argument carries: what it hands back is made by its body
+// alone, such as the answer of a hole in it.
 fn answer_by_signature(h, callee, d, path) = if writes_in_place(d) {
   match signature_leaves(h, callee, path) {
-    Some(leaves) => Some(leaves ++ [LMay(LPoint(LVInt(0)))]),
+    Some(leaves) => if len(leaves) == 0 && len(path) == 0 { None } else { Some(leaves ++ [LMay(LPoint(LVInt(0)))]) },
     None => None,
   }
 } else {
@@ -4454,17 +4565,27 @@ fn call_flow(ctx, h, callee, args) = if ref_is_constructor(callee) {
         None | Some(_) => match graph_node_body(d) {
           NStmt(FnStmt(_, _, _, _, _)) => declared_call_flow(ctx, h, d),
           NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-          | NRow(_) | NParam(_) => match binder_read_by(callee) {
-            Some(b) => binder_flow(ctx, b) ++ flat_map(value_flow(ctx, ??), args),
-            None => flat_map(value_flow(ctx, ??), args),
-          },
+          | NRow(_) | NParam(_) => function_flow(ctx, callee, args),
         },
       },
       None => [FaOpen(h)],
     },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => value_flow(ctx, callee) ++ flat_map(value_flow(ctx, ??), args),
+    | NRow(_) | NParam(_) => function_flow(ctx, callee, args),
   }
+}
+
+// What a function value answers: what it computes from what it was handed. A
+// hole's answer is not there to read yet, so a call of one is open at the
+// hole, whether it stands in the call or a let holds it.
+fn function_flow(ctx, callee, args) = match hole_applied(callee) {
+  Some(hole) => [FaOpen(hole)],
+  None => value_flow(ctx, callee) ++ flat_map(value_flow(ctx, ??), args),
+}
+
+fn hole_applied(callee) = match binder_read_by(callee) {
+  Some(b) => if is_a_hole(b) { Some(b) } else { None },
+  None => if is_a_hole(callee) { Some(callee) } else { None },
 }
 
 // A call of a declared function: what its declaration states, else what its
@@ -4565,7 +4686,7 @@ fn pipe_flow(ctx, h, kind, left, right) = match kind {
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => match pipe_application(h) {
       Some((callee, _)) => stage_call_flow(ctx, h, callee),
-      None => value_flow(ctx, right) ++ value_flow(ctx, left),
+      None => function_flow(ctx, right, [left]),
     },
   },
   PTee => value_flow(ctx, left) ++ tee_answer_flow(ctx, left, right),
@@ -4579,10 +4700,10 @@ fn stage_call_flow(ctx, pipe, callee) = match graph_ref_decl(callee) {
     None | Some(_) => match graph_node_body(d) {
       NStmt(FnStmt(_, _, _, _, _)) => declared_call_flow(ctx, pipe, d),
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-      | NRow(_) | NParam(_) => value_flow(ctx, callee) ++ flat_map(value_flow(ctx, ??), applied_args(pipe)),
+      | NRow(_) | NParam(_) => function_flow(ctx, callee, applied_args(pipe)),
     },
   },
-  None => value_flow(ctx, callee) ++ flat_map(value_flow(ctx, ??), applied_args(pipe)),
+  None => function_flow(ctx, callee, applied_args(pipe)),
 }
 
 fn tee_answer_flow(ctx, body, right) = match tee_arms(right) {
@@ -5615,7 +5736,7 @@ fn frame_of(n) = match graph_parent_of(n) {
 fn frame_writes(frame, roots, step) = match frame {
   FrameProgram => WrittenUnseen,
   FrameOf(owner, body) => if frame_unjudged(owner, body) {
-    walk_unsettled()
+    walk_awaits(owner)
     WrittenUnseen
   } else {
     match roots {
@@ -6394,9 +6515,9 @@ fn label_name(lit) = match graph_node_body(lit) {
   | NRow(_) | NParam(_) => "the label",
 }
 
-// What a claim's decision leaves: its verdict, and the chain from a source
-// where one reaches it.
-fn flow_verdict(v) = {chain: None, verdict: v}
+// What a claim's decision leaves: its verdict, the chain from a source where
+// one reaches it, and the places out of sight that leave it open.
+fn flow_verdict(v) = {chain: None, open: [], verdict: v}
 
 // One literal read at a subject: whether a source can reach its value. What
 // every call hands a parameter and whether a function runs are summaries of
@@ -6406,10 +6527,14 @@ fn literal_verdict(subject, lit, op, holds) = {
   let ctx = {install: 0, label: op, name: label_name(lit), self: 0}
   let atoms = expand(ctx, value_flow(ctx, subject) ++ reach_flow(ctx, subject) ~> flow_walk)
   match find_map(atom_source, atoms) {
-    Some(chain) => {chain: Some(chain), verdict: Some(holds)},
-    None => match find(atom_open, atoms) {
-      Some(FaOpen(h)) => {chain: Some(Inferred("what can reach it is out of sight at {site_address(h)}")), verdict: None},
-      None | Some(_) => flow_verdict(Some(!holds)),
+    Some(chain) => {chain: Some(chain), open: [], verdict: Some(holds)},
+    None => match flat_map(atom_open, atoms) {
+      [] => flow_verdict(Some(!holds)),
+      open @ [h, ..._] => {
+        chain: Some(Inferred("what can reach it is out of sight at {site_address(h)}")),
+        open,
+        verdict: None,
+      },
     },
   }
 }
@@ -6478,8 +6603,8 @@ fn atom_source(a) = match a {
 }
 
 fn atom_open(a) = match a {
-  FaOpen(_) => true,
-  FaSource(_) | FaArg(_) | FaParam(_) | FaReach(_) => false,
+  FaOpen(h) => [h],
+  FaSource(_) | FaArg(_) | FaParam(_) | FaReach(_) => [],
 }
 
 // A claim decided: each conjunct of its predicate a label read by the walk or
@@ -6493,7 +6618,9 @@ fn conjunct_verdict(subject, c) = match label_literal(c) {
   None => if pred_names_label(c) {
     flow_verdict(None)
   } else {
-    flow_verdict(predicate_decide(PWithSelf(subject, c)))
+    match decide_noting(PWithSelf(subject, c)) {
+      (verdict, met) => {chain: None, open: met, verdict},
+    }
   },
 }
 
@@ -6502,53 +6629,47 @@ fn verdict_and(a, b) = {
     Some(c) => Some(c),
     None => b.chain,
   },
+  open: a.open ++ b.open,
   verdict: and_decide(a.verdict, b.verdict),
 }
 
 // The settle: every claim naming a label decided over the judged program.
-// Each verdict is written at its claim's node in place of the one it had,
-// and a refuted claim is reported where it was said, with the chain from the
-// source that reaches it.
-fn flow_settle() = match claims_where(names_label) {
-  [] => (),
-  claims => (until_settled(map(settle_claim, ??), claims) ~> flow_summaries(flow_stores())) |> each(note_settled),
+fn flow_settle() = claims_where(names_label) |> labels_settled |> each(label_noted)
+
+// The claims that name a label, each with what the walk of the program as it
+// stands makes of it.
+fn labels_settled(claims) = match claims {
+  [] => [],
+  [_, ..._] => until_settled(map(settle_claim, ??), claims) ~> flow_summaries(flow_stores()),
 }
 
-fn note_settled(t) = match t.entry {
-  (claim, verdict) => settled_noted(claim, verdict, t.why),
-}
-
-fn settled_noted(claim: ClaimAt, verdict, why) = {
-  let node = claim.node
-  graph_verdict_note(node, (claim, settled_verdict(verdict)))
-  match verdict {
-    Some(false) => report_at(graph_module_of(node), ERefinementRejected(claim.pred, graph_span_of(claim.said_at), why)),
-    Some(true) | None => (),
-  }
-}
-
-fn settled_verdict(verdict) = match verdict {
-  Some(true) => ClaimProven,
-  Some(false) => ClaimRefused,
-  None => ClaimOpen,
+// A settled verdict written at its claim's node in place of the one it had. A
+// refuted claim is reported where it was said, with the chain from the source
+// that reaches it. An open one carries what is out of sight as its why, and
+// is noted at each hole the walk met.
+fn label_noted(settled: (ClaimAt, Reask)) = match settled {
+  (claim, asked) => {
+    graph_verdict_note(claim.node, (claim, ClaimOpen))
+    reasked_noted(claim, asked)
+  },
 }
 
 // One claim decided. A claim with no value to read — a contract claimed of a
 // part of a value built out of sight — stays owed where it was raised.
 fn settle_claim(claim: ClaimAt) = {
-  let out = match claim.pred {
-    PWithSelf(subject, inner) => claim_verdict(subject, inner),
-    PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-    | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => flow_verdict(None),
+  let out = match claim_subject(claim.pred) {
+    Some((subject, inner)) => claim_verdict(subject, inner),
+    None => flow_verdict(None),
   }
   let why = match out.chain {
     Some(c) => c,
     None => claim.why,
   }
-  {
-    entry: (ClaimAt{node: claim.node, pred: claim.pred, said_at: claim.said_at, why}, out.verdict),
-    why,
+  let asked = match out.verdict {
+    Some(held) => ReaskDecided(held),
+    None => ReaskOpen(out.open),
   }
+  (ClaimAt{node: claim.node, pred: claim.pred, said_at: claim.said_at, why}, asked)
 }
 
 fn escapes(r) = match graph_parent_of(r) {
@@ -6782,34 +6903,6 @@ fn member_end(wider, open, acc, v) = wider(acc, point_word(v, open))
 // nested, the same way; carry the handle, read live, mint nothing.
 fn subst_self(pred, value_handle) = PWithSelf(value_handle, pred)
 
-// The candidate gate's refinement half: a candidate SURFACES only when the
-// target's refinement DECIDES true on it (PLAN §5 sample-then-filter — the
-// proven survivors, which may be none). An undecided predicate is not a
-// proof, and assume-true is the Dafny {:axiom} cautionary the verifier
-// exists to refuse. Transparent aliases recurse; an unrefined target
-// admits by type alone.
-fn refinement_admits(ty, value_handle) = match ty {
-  // A candidate whose every leaf already NAMES the refinement — a
-  // parameter's precondition, a callee's declared return — is admitted
-  // by that identity, which proves the declaration, never its discharge.
-  // The layering is deliberate, each proof question at its one home: a
-  // callee's return claim stands AT ITS decl
-  // (discharged, pending, or refuted THERE); a refuted callee already
-  // fails the program's own check leg (E_RefinementRejected at the decl),
-  // so admitting its call here changes nothing observable; and executable
-  // refusal on remaining debt is R5's gate at the emit boundary. The synth
-  // gate answers only "does this filling fit the target type" — it never
-  // re-decides a proof another site owns.
-  TAlias(aname, inner) => value_carries_alias(value_handle, aname) || refinement_admits(inner, value_handle),
-  TRefined(base, pred) => refinement_admits(base, value_handle) && match predicate_decide(subst_self(pred, value_handle)) {
-    Some(decided) => decided,
-    None => false,
-  },
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-  | TValue(_) => true,
-}
-
 // Whether a contract that states a range of whole numbers already holds of a
 // value where the value stands: on the value's own leaves and the conditions
 // on its path, recording nothing. A function whose own guard proves a call's
@@ -6818,7 +6911,9 @@ fn refinement_admits(ty, value_handle) = match ty {
 // contract that states no range, a structure's parts or a Float's bounds,
 // is not read here.
 fn holds_where_it_stands(contract, value) =
-  (contract_low(contract) != i32_min() || contract_high(contract) != int_max_word()) && refinement_admits(contract, value)
+  (contract_low(contract) != i32_min() || contract_high(contract) != int_max_word()) && !contract_any(unproven_of(value, ??), contract)
+
+fn unproven_of(value, pred) = predicate_decide(subst_self(pred, value)) != Some(true)
 
 // Fold a comparison over two constant operand values.
 // Total over the comparison operators: the three the grammar spells the
@@ -7031,7 +7126,7 @@ fn verify_claim(node, said_at, pred, reason) = match owed_of(pred) {
         Some(false)
       },
       (None, met) => {
-        graph_verdict_note(node, (claim, open_verdict(owed, met)))
+        left_open(claim, met)
         None
       },
     }

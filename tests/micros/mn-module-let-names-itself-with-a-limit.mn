@@ -1,0 +1,6 @@
+// expect: refuse E_ModuleValueCycle
+type Percent = Int where 0 <= self && self <= 100
+
+let n: Percent = n
+
+fn main() = n

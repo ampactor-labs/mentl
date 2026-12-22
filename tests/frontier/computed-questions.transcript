@@ -4,7 +4,7 @@ $ mentl tests/frontier/mn-hole-is-a-term-cell.mn:24:38
     none_of()  — inferred from an in-scope call none_of() — row Pure admitted by Pure
     None  — lookup None → declared as None
     the survivors differ in SHAPE — what structure does this position hold?
-    · refused Some — inferred from performs Alloc — refused by the target row Pure
+    · refused Some — performs Alloc — refused by the target row Pure
   Effects: whatever its position permits — a hole states no row
   Why: returned from opt, at tests/frontier/mn-hole-is-a-term-cell:24
        body
@@ -100,17 +100,15 @@ $ mentl tests/frontier/mn-type-tie.mn:17:11
     these differ in TYPE — Int against String: which type does this position hold? (the cell that moves: placeholder at 17:11-17:13)
   Effects: whatever its position permits — a hole states no row
   Why: authored here
-$ mentl tests/frontier/mn-cell-tie.mn:18:11
-! infer: W_CommentRefUnresolved Warning: comment on `one` references `y`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/frontier/mn-cell-tie:1:1-1:27
-! infer: W_CommentRefUnresolved Warning: comment on `one` references `x`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/frontier/mn-cell-tie:1:1-1:27
+$ mentl tests/frontier/mn-cell-tie.mn:13:11
   Query: ?? : _ — still free: annotate the enclosing function's param or result and the fan arrives with the type
-  Propose: 2 proven survivors — a tie:
+  Propose: 3 proven survivors — a tie:
+    x  — inferred from the value x, bound at line 12, in scope at the hole
     one()  — inferred from an in-scope call one() — row Pure admitted, since pick states no row
     half()  — inferred from an in-scope call half() — row Pure admitted, since pick states no row
-    these differ in TYPE — Int against Float: which type does this position hold? (the cell that moves: return of pick → inferred from return of 'pick')
-    · refused x — inferred from the hole's refinement is not satisfied
+    the survivors are values in scope here — x — or a literal, 1 or 0.5: which one does this position mean?
   Effects: whatever its position permits — a hole states no row
-  Why: the operator +, at tests/frontier/mn-cell-tie:19
+  Why: the operator +, at tests/frontier/mn-cell-tie:14
        left
        right
        its type: returned from pick

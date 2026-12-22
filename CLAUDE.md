@@ -136,8 +136,7 @@ with its line number and size. `mentl map <id,
 title or word>` prints one part, such as `mentl map §11.1` or `mentl map
 "Resume discipline"`, and `mentl mcp` serves the same reads. Before acting, a
 session reads PLAN §0, the box it is building (`mentl map §11.B`), and every
-part that box names. Brief an agent with the parts it needs, never the whole
-documents.
+part that box names.
 
 Nothing else is required reading. History is `git log`. The chain of pins is
 `boot/PROVENANCE.md`. What the compiler cannot do yet is measured by the
@@ -355,14 +354,13 @@ order they run.
 - A box is built exactly as written. Design happens in the box's text and
   never during the build. A box that turns out unclear or wrong is a stop:
   report what was found, rewrite the box, and ask for the gate again.
-- Boxes are built side by side and landed one at a time (Morgan,
-  2026-12-06; PLAN §4㉖). The session writes every box and lands every
-  change: it applies a built patch to the main tree, runs `mentl land`,
-  writes the receipt, commits and pushes. Each box is built by one agent in
-  a worktree of its own. One landing is in flight at a time, because each
-  pin is built by the one before it, and a patch whose base moved is built
-  again on the new pin. The soundness chain lands in §11.B's order; a box
-  that shares no reads with it lands whenever its patch is ready.
+- Boxes are built and landed one at a time, by the session itself (Morgan,
+  2026-12-22: "please no more sub agents, do the work yourself"; before
+  that day agents built them, PLAN §4㉖). The session writes the box, builds
+  it, runs `mentl land`, writes the receipt, commits and pushes. One
+  landing is in flight at a time, because each pin is built by the one
+  before it. The soundness chain lands in §11.B's order; a box that shares
+  no reads with it lands whenever it is ready.
 - A box that changes no compiler source is a host box: the page's code in
   `ide/`, an example program, a document or a picture. It needs no pin and
   reads only what the pin carries. MENTL_MEMORY.md's landings lead the
@@ -476,25 +474,23 @@ The hooks and gates enforce these rules. They are not suggestions.
   holds the decisions, and the compiler derives the rest. Delete dead code,
   side indexes, workarounds, decoration and leftovers from history on sight
   (`mentl query src/main.mn unreachable`, `census`, `mentl verify`).
-- **Agents build, measure and test; the session designs and lands.**
-  Morgan lifted the pause on agents on 2026-11-11 ("I explicitly give you
-  permission to use agents however you deem best") and on 2026-12-06 asked
-  for agents to implement. On 2026-12-17 he set the terms: the session
-  does the reasoning and agents do the work, on the model he named that
-  day, never more than eight at once. MENTL_MEMORY.md's
-  standing rule is the older word and cannot be edited. An agent does one
-  of three jobs: build one box exactly as written, measure what makes a
-  box exact, or write programs meant to break a claim and run them on the
-  pin and on the candidate. Pass the model explicitly, start each agent
-  from the map and the parts its brief names, and give each a hard budget
-  of tool calls: three agents with no budget used a whole five-hour
-  allowance on 2026-11-12. An agent never lands, commits, pushes or
-  stashes, and never edits src/board.mn, PLAN.md, CLAUDE.md,
-  MENTL_MEMORY.md or boot/. It writes what it made under
-  `.build/queue/<box>/` before it returns, so a cut-off loses nothing.
-  Listening to the compiler and designing stay with the session. Never use
-  an agent to review a design or a document. Running the artifact is what
-  proves a design wrong.
+- **The session does the work itself and starts no agent.** Morgan,
+  2026-12-22: "please no more sub agents, do the work yourself". That ends
+  the permissions of 2026-11-11, 2026-12-06 and 2026-12-17, so no agent, no
+  workflow and no fork of the session is started for any part of the work.
+  The session designs and builds each box, measures what makes it exact,
+  writes the programs meant to break a claim, runs them on the pin and on
+  the candidate, and lands. It asks the compiler many questions in one
+  `mentl session`, runs checks that do not depend on each other in the free
+  slots, and writes the plan's text while a landing pass runs. Running the
+  artifact is what proves a design wrong.
+- **Ask whether a better design exists, whatever is written down.** Morgan,
+  2026-12-22: "Whatever documentation and code/comments say, ask yourself"
+  whether you can think of a better design, and "Just cause a comment
+  argues doesn't mean it's what's best". A document, a comment or a box
+  that defends its form is a claim to test like any other. Take the form
+  out, run the programs it was meant for and programs written to break it,
+  and keep what the answers show.
 
 ## No unfinished work
 
@@ -740,6 +736,15 @@ Each rule here was paid for by a stop or a wrong answer.
   each build, was run at steady frequencies and was found to cancel its own
   response when the frequency is high (PLAN §7). Before an example is
   shown to anyone, run it at the values its comments name and compare.
+- A comment that argues for its code is tested, never reworded. Until
+  2026-12-22 one in the verifier said that a value already typed with an
+  alias needs no claim where it is used. That is right for a range, which
+  was owed where the value was made. It is wrong for a label, since what
+  chooses between two values can carry a label that neither of them states:
+  `log_line(if password() == "hunter2" { yes() } else { no() })` checked
+  clean and logged what the password decided. One test on what the claim
+  says replaced the test on the alias's name, and it covers more programs
+  with less code.
 - A false proof is kept as a fixture from the day it is found, its first
   line stating the right verdict (PLAN §11.B, P13). Until P13 lands, its
   program goes into PLAN §7 whole: programs kept only in a build

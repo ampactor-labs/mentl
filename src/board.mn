@@ -361,8 +361,11 @@ fn board_bounds() = [
   // the column and closes the lexer's twelfth and last open claim. 77 -> 76
   // (2026-12-07): the library's list walk takes its position as a `WalkAt`,
   // which counts from 0, and stops at its list's own length, so its read of
-  // each element, `xs[i]` in `iterate_from`, is proven.
-  Bound({ceiling: 76, question: QVerifyDebt}),
+  // each element, `xs[i]` in `iterate_from`, is proven. 76 -> 73
+  // (2026-12-22): what the proposer learns from judging a candidate carries
+  // that candidate, so the three reads of a list of verdicts by the
+  // candidate's position left. Code removed; no claim was proven.
+  Bound({ceiling: 73, question: QVerifyDebt}),
   // THE CLAIMS LEFT OPEN AT EXPLICIT CALLS OF A PARTIAL PRIMITIVE (`mentl
   // query src/main.mn "census call-claims"`): a read's or a cut's bounds,
   // owed where `list_index(xs, i)` or `slice(xs, a, b)` is called, as `xs[i]`
@@ -832,8 +835,9 @@ fn board_bounds() = [
   // wide-sequence walk's dated history left with the walk. 33 -> 32
   // (2026-12-11): the note that dated when a handler's op edges were first
   // drawn before any body is judged left when the drawing moved to the end
-  // of pre-registration.
-  Bound({ceiling: 32, question: QCensus(CsProseClass(PcLifecycle))}),
+  // of pre-registration. 32 -> 31 (2026-12-22): the note on how a hole's
+  // cell once was read left with the function it stood over.
+  Bound({ceiling: 31, question: QCensus(CsProseClass(PcLifecycle))}),
   // Archaeology — the seed era's vocabulary and its design notes. 68 -> 67
   // (2026-10-15): the note over the type annotation's node kind that said
   // why its tag stood last. 67 -> 66 (2026-10-15): a stale note over the
@@ -861,8 +865,9 @@ fn board_bounds() = [
   // fork. 253 -> 252 (2026-10-21): the evidence-hole banner left with the
   // root census. 252 -> 251 (2026-10-22): a math section's banner left when
   // its functions became total. 251 -> 250 (2026-11-11): the banner over
-  // the hole proposer's closing note left with the note.
-  Bound({ceiling: 250, question: QCensus(CsProseClass(PcBanner))}),
+  // the hole proposer's closing note left with the note. 250 -> 249
+  // (2026-12-22): the banner over the proposer's judging of candidates left.
+  Bound({ceiling: 249, question: QCensus(CsProseClass(PcBanner))}),
   // A COMMENT NEVER SILENCES A GATE (SYNTAX §Comments). Each marker mutes a
   // text row of tools/drift-patterns.tsv that a structural census reads
   // correctly — a string literal is text, a one-shot concat is not an
@@ -892,8 +897,9 @@ fn board_bounds() = [
   // expected arrow and its stage lowering left with that code. 80 -> 76
   // (2026-12-09): the four markers over the proposer's vocabulary step left
   // when the step that built one name at a time became the step that offers
-  // calls with their arguments.
-  Bound({ceiling: 76, question: QCensus(CsProseClass(PcSilencer))}),
+  // calls with their arguments. 76 -> 75 (2026-12-22): the marker over the
+  // list of refused names left when each verdict came to hold its own.
+  Bound({ceiling: 75, question: QCensus(CsProseClass(PcSilencer))}),
   // A STOP SAYS WHAT IT IS. Every literal that writes the instruction
   // stopping the machine is one of three, each after a said stop: a site's
   // call of the stop (the emitter's stopped_with), the stop's own end once

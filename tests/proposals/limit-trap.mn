@@ -1,0 +1,11 @@
+// propose 9:43: fill plain
+// The promise is on the function that holds the hole: it never stops the run,
+// and `halves` divides by whatever it is handed.
+fn halves(n: Int) -> Int = 100 / n
+
+fn plain(n: Int) -> Int = n
+
+// It promises never to stop the run.
+fn power(n: Int) -> Int with !Trap = n |> ??
+
+fn main() = power(3)

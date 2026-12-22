@@ -1,0 +1,13 @@
+// propose 11:55: fill kept
+// The limit is no range: twice a number is even, and ten times one plus one is
+// odd.
+type Even = Int where self % 2 == 0
+
+fn kept(n: Int) -> Even = 2 * n
+
+// It answers an odd number.
+fn loose(n: Int) -> Int = 10 * n + 1
+
+fn power(n: Int) -> Even = if n < 0 { 4 } else { n |> ?? }
+
+fn main() = power(3)

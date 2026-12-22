@@ -863,9 +863,9 @@ fn first_five(survivors) = match survivors {
 
 fn more_note(n: Int) = if n > 5 { [NoteMember("… and {int_to_str(n - 5)} more")] } else { [] }
 
-// A name the medium considered and would not offer, with its Why.
+// A name the medium considered and would not offer, and why.
 fn refusal_note(rejected) = match rejected {
-  (name, reason) => NoteRefusal(name, show_reason(reason)),
+  (name, why) => NoteRefusal(name, why),
 }
 
 // A tie's member: the candidate as source, with its Reason.

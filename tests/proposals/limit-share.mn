@@ -1,0 +1,11 @@
+// propose 9:36: fill plain
+// The hole is one branch of a share, and `takes` is handed 300 there.
+type Percent = Int where 0 <= self && self <= 100
+
+fn takes(p: Percent) -> Int = p
+
+fn plain(n: Int) -> Int = n
+
+fn power() -> (Int, Int) = 300 <| (??, plain)
+
+fn main() = power()[0]

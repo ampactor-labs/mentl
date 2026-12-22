@@ -1,0 +1,13 @@
+// propose 11:32: fill kept
+// The limit is the answer's own: `loose` takes a `Percent`, and the only call
+// hands 300 to what stands at the hole.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Int = n + 1
+
+fn loose(p: Percent) -> Int = p
+
+// It hands on whatever it is given.
+fn power(n: Int) -> Int = n |> ??
+
+fn main() = power(300)

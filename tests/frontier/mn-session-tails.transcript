@@ -8,8 +8,8 @@ $ mentl session tests/frontier/mn-session-tails.mn
        return
 ! session: the answer cost 2240 bytes of image
 < query	tests/frontier/mn-session-tails.mn	written-back
-  → 4 expression(s) asked again as holes: 0 written back, 0 first, 0 among, 0 filled otherwise, 1 asked without, 3 nothing, 0 unread
-    at 13:3  f()  nothing proposed
+  → 4 expression(s) asked again as holes: 0 written back, 0 first, 0 among, 0 filled otherwise, 2 asked without, 2 nothing, 0 unread
+    at 13:3  f()  asked without the author's text
     at 12:14  f()  nothing proposed
     at 17:12  run(() => resume(1))  nothing proposed
     at 20:13  ask()  asked without the author's text
@@ -42,7 +42,7 @@ $ mentl session tests/frontier/mn-session-tails.mn
   Why: resume yields the continuation answer, at tests/frontier/mn-session-tails:17
        its type: the call to run
        return
-! session: the answer cost 21712 bytes of image
+! session: the answer cost 19832 bytes of image
 [changed tests/frontier/mn-session-tails.mn]
 > // transcript
 > // `run` calls its parameter twice, so the arm of `asking` holds its resume:
@@ -71,7 +71,7 @@ $ mentl session tests/frontier/mn-session-tails.mn
   Why: resume yields the continuation answer, at tests/frontier/mn-session-tails:17
        its type: the call to run
        return
-! session: the answer cost 34192 bytes of image
+! session: the answer cost 32392 bytes of image
 $ mentl tests/frontier/mn-session-tails.mn:17:22
   Query: resume(2) : a
   Effects: Pure

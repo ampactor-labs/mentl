@@ -1,0 +1,14 @@
+// propose 10:25: fill kept
+// The limit stands on the binding, so `loose`, which can answer 1000, is refused.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+fn power(n: Int) -> Int = {
+  let p: Percent = n |> ??
+  p
+}
+
+fn main() = power(3)

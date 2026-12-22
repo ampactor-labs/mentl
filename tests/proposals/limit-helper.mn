@@ -1,0 +1,15 @@
+// propose 9:25: fill kept
+// The limit stands two functions away, on what `power` answers.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+fn inner(n: Int) = n |> ??
+
+fn helper(n: Int) = inner(n)
+
+fn power(n: Int) -> Percent = helper(n)
+
+fn main() = power(3)

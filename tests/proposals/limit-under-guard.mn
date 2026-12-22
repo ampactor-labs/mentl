@@ -1,0 +1,11 @@
+// propose 9:56: ask behavior
+// Both answers are right: the test around the hole already keeps n in range.
+type Percent = Int where 0 <= self && self <= 100
+
+fn takes(p: Percent) -> Int = p
+
+fn plain(n: Int) -> Int = n
+
+fn power(n: Int) -> Int = if 0 <= n && n <= 100 { n |> ?? } else { 0 }
+
+fn main() = power(300)

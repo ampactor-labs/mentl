@@ -1,0 +1,21 @@
+// check: refuse E_RefinementRejected
+// The password decides which text stands in the pair that is logged.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn password() -> Secret = "hunter2"
+
+fn yes() -> Public = "yes"
+
+fn no() -> Public = "no"
+
+fn log_pair(entry: (Public, Int)) = match entry {
+  (line, _) => len(line),
+}
+
+fn main() = log_pair((if password() == "hunter2" { yes() } else { no() }, 1))

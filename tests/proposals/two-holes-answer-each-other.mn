@@ -1,0 +1,13 @@
+// propose 9:26: fill 1
+// Each function's body is a hole. Either would fit the other's place by its
+// type, and neither says yet what it answers, so neither is proven there.
+type Positive = Int where 0 < self
+
+type Bit = Int where 0 <= self && self <= 1
+
+// It answers a positive number.
+fn first() -> Positive = ??
+
+fn second() -> Bit = ??
+
+fn main() = first() + second()

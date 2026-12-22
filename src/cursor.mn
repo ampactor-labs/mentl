@@ -1133,19 +1133,20 @@ fn propose_at(h) with !Mutate = if authored_hole(h) {
   Proposal({closing: [], rejected: [], verdict: VNone})
 }
 
-// Synth's Context reads LIVE from the graph the cursor sits in — never
-// fabricated: scope bindings ARE the env snapshot (the same bindings
-// infer wrote); the row is what the hole's position may perform
-// (`allowed_row_at`); the enclosing declaration feeds the vocabulary's
-// nontermination exclusion. At a top-level position with no enclosing
-// fn, the node's own row stands and there is no enclosing declaration.
+// What the search for a hole's answers reads, each part live from the graph:
+// the names in scope, what the hole's position may perform
+// (`allowed_row_at`), and the declaration that holds the hole, since a
+// candidate that refers back to it would never end. That is the innermost
+// function around the hole. Where no function is, it is the declaration at
+// module level, such as a module value's `let` or a handler, and the node's
+// own row stands.
 fn mentl_context_at(handle) with !Mutate = match env_snapshot() {
   Env(scope_bindings) => match graph_chase(handle) {
     GNode(kind, _) => {
       let path = decl_path_to(handle)
       match fold(None, innermost_fn(path, ??, ??), range(0, len(path) - 1)) {
         Some((effs, k)) => Context(scope_bindings, allowed_row_at(path, k, effs), Some(list_index(path, k)), handle),
-        None => Context(scope_bindings, row_of_kind(kind), None, handle),
+        None => Context(scope_bindings, row_of_kind(kind), enclosing_decl(handle), handle),
       }
     },
   },

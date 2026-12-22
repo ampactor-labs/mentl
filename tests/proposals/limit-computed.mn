@@ -1,0 +1,12 @@
+// propose 10:43: fill kept
+// The limit stands on a value computed from the hole: 100 less an answer up to
+// 100 stays in range, and 100 less 1000 does not.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+fn power(n: Int) -> Percent = 100 - (n |> ??)
+
+fn main() = power(3)

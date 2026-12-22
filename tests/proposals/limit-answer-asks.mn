@@ -1,0 +1,11 @@
+// propose 9:28: fill plain
+// The limit is the answer's own: `takes` wants a percent and is handed 300.
+type Percent = Int where 0 <= self && self <= 100
+
+fn takes(p: Percent) -> Int = p
+
+fn plain(n: Int) -> Int = n
+
+fn power() -> Int = 300 |> ??
+
+fn main() = power()

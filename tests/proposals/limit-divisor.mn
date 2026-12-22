@@ -1,0 +1,10 @@
+// propose 8:39: fill five
+// Nothing states a limit here but the division: `zero` answers 0.
+fn five(n: Int) -> Int = 5
+
+fn zero(n: Int) -> Int = 0
+
+// The answer divides 100.
+fn power(n: Int) -> Int = 100 / (n |> ??)
+
+fn main() = power(3)

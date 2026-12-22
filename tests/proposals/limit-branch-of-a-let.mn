@@ -1,0 +1,18 @@
+// propose 14:24: fill kept
+// A binding takes one of two answers, and the limit stands where the binding
+// is used. That the other branch is still a hole does not excuse `loose` here.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+fn takes(p: Percent) -> Int = p
+
+// Each branch is asked apart.
+fn power(n: Int, on: Bool) -> Int = {
+  let a = if on { n |> ?? } else { n |> ?? }
+  takes(a)
+}
+
+fn main() = power(3, true)

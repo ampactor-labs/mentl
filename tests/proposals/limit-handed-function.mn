@@ -1,0 +1,13 @@
+// propose 11:35: ask behavior
+// The hole is a function handed to another, whose parameter states the limit.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+fn applied(f: (Int) -> Percent, n: Int) -> Percent = f(n)
+
+fn power(n: Int) -> Int = applied(??, n)
+
+fn main() = power(3)

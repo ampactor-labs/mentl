@@ -1,0 +1,15 @@
+// propose 11:14: fill kept
+// The hole is a function held by a binding, and the limit stands where that
+// function's answer goes.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+fn power(n: Int) -> Percent = {
+  let rule = ??
+  n |> rule
+}
+
+fn main() = power(3)

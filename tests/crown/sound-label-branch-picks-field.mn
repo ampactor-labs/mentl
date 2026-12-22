@@ -1,0 +1,22 @@
+// check: accepted
+// The same record, where the test reads nothing secret.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {at: Int, line: Public}
+
+fn attempts() = 3
+
+fn yes() -> Public = "yes"
+
+fn no() -> Public = "no"
+
+fn log_entry(entry: Entry) = len(entry.line)
+
+fn main() =
+  log_entry(if attempts() > 2 { Entry{at: 1, line: yes()} } else { Entry{at: 1, line: no()} })

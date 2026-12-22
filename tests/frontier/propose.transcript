@@ -7,7 +7,7 @@ $ mentl tests/frontier/propose-fan-demo/two.mn:0
     0  — inferred from the type's integer inhabitants
     1  — inferred from the type's integer inhabitants
     the survivors differ in VALUE — 0 or 1 — and the type admits 0 through 1: which one does this position mean?
-    · refused choose — inferred from the hole's refinement is not satisfied
+    · refused choose — with it here, `0 <= self && self <= 1` at tests/frontier/propose-fan-demo/two:8:30 is not proven while the hole at tests/frontier/propose-fan-demo/two:10:37 is open
   Effects: whatever its position permits — a hole states no row
   Verify: pending conjunction 0 <= self && self <= 1 at tests/frontier/propose-fan-demo/two:8:14-8:17
   Why: returned from pick, at tests/frontier/propose-fan-demo/two:8
@@ -17,7 +17,7 @@ $ mentl tests/frontier/propose-fan-demo/two.mn:0
   ── tests/frontier/propose-fan-demo/two:10:37
   Query: ?? : Positive
   Propose: 1  — inferred from the type's integer inhabitants
-    · refused pick — inferred from the hole's refinement is not satisfied
+    · refused pick — with it here, `0 < self` at tests/frontier/propose-fan-demo/two:10:37 is not proven while the hole at tests/frontier/propose-fan-demo/two:8:30 is open
   Effects: whatever its position permits — a hole states no row
   Verify: pending comparison 0 < self at tests/frontier/propose-fan-demo/two:10:16-10:24
   Why: returned from choose, at tests/frontier/propose-fan-demo/two:10

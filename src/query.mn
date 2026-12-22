@@ -3956,10 +3956,9 @@ fn op_decl_name(op) = match op {
 
 // ─── Which handler declarations provide OP ─────────────────────────
 //
-// Each handler declaration is noted in the decls column, whose superseded
-// generations are already dropped, and its arms name the ops it answers
-// (the handler chain IS the capability stack, PLAN §2). The answer is every
-// declaration with an arm for OP, at the arm's own line; which install
+// Each handler declaration is one of the program's declarations
+// (`graph_decls_at`), and its arms name the ops it answers. The answer is
+// every declaration with an arm for OP, at the arm's own line; which install
 // serves a given perform is the caret's Handler facet.
 fn handlers_providing_op(op_name: String) with !Mutate =
   flat_map(arms_for_op(op_name, ??), graph_decls_at())

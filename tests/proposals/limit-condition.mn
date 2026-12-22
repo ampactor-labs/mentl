@@ -1,0 +1,12 @@
+// propose 9:6: fill fits
+// The hole is a test. The first of the two lets keeps the limit when it holds,
+// and the second says nothing about it.
+type Percent = Int where 0 <= self && self <= 100
+
+fn power(n: Int) -> Percent = {
+  let fits = 0 <= n && n <= 100
+  let odd = n % 2 == 1
+  if ?? { n } else { 0 }
+}
+
+fn main() = power(300)

@@ -1,0 +1,10 @@
+// propose 8:33: ask value n or 1 or -1
+// The hole is the number 100 is divided by, so 0 is no answer, and neither is
+// a call of `zero`. The only call of `power` hands it 3, so `n` is one.
+fn five(n: Int) -> Int = 5
+
+fn zero(n: Int) -> Int = 0
+
+fn power(n: Int) -> Int = 100 / ??
+
+fn main() = power(3)

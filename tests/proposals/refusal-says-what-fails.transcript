@@ -1,0 +1,102 @@
+$ mentl tests/proposals/limit-let.mn:10:25
+  Query: ?? : (Int) -> Int with e
+  Propose: kept  — inferred from the in-scope function kept — row Pure admitted, since power states no row
+    · refused loose — with it here, `0 <= self && self <= 100` at tests/proposals/limit-let:10:10 is not proven
+  Topology: stage 1 of 1 of the |> at tests/proposals/limit-let:10:20
+  Effects: whatever its position permits — a hole states no row
+  Why: the call to ??, at tests/proposals/limit-let:10
+       unification
+       its type: the call to ??, at tests/proposals/limit-let:10
+       expected
+$ mentl tests/proposals/limit-divisor.mn:8:39
+  Query: ?? : (Int) -> Int with e
+  Propose: five  — inferred from the in-scope function five — row Pure admitted, since power states no row
+    · refused zero — with it here, `<expr> != 0 && 100 / <expr> fits (never INT_MIN / -1)` at tests/proposals/limit-divisor:8:27 is not proven
+  Topology: stage 1 of 1 of the |> at tests/proposals/limit-divisor:8:34
+  Effects: whatever its position permits — a hole states no row
+  Why: the call to ??, at tests/proposals/limit-divisor:8
+       unification
+       its type: the call to ??, at tests/proposals/limit-divisor:8
+       expected
+$ mentl tests/proposals/limit-divisor-itself.mn:8:33
+  Query: ?? : Int
+  Propose: 5 proven survivors — a tie:
+    n  — inferred from the value n, bound at line 8, in scope at the hole
+    five(n)  — inferred from an in-scope call of five with its arguments from the scope — row Pure admitted, since power states no row
+    five(zero(n))  — inferred from an in-scope call of five with its arguments from the scope — row Pure admitted, since power states no row
+    1  — inferred from the type's integer inhabitants
+    -1  — inferred from the type's integer inhabitants
+    the survivors are values in scope here — n — or a literal, 1 or -1: which one does this position mean?
+    · refused zero — with it here, `zero(...) != 0 && 100 / zero(...) fits (never INT_MIN / -1)` at tests/proposals/limit-divisor-itself:8:27 is not proven
+  Effects: whatever its position permits — a hole states no row
+  Why: the operator /, at tests/proposals/limit-divisor-itself:8
+       left
+       right
+       its type: int literal, at tests/proposals/limit-divisor-itself:8
+$ mentl tests/proposals/limit-answer-asks.mn:9:28
+  Query: ?? : (Int) -> Int with e
+  Propose: plain  — inferred from the in-scope function plain — row Pure admitted, since power states no row
+    · refused takes — refinement predicate proven false at compile time: 0 <= self && self <= 100
+  Topology: stage 1 of 1 of the |> at tests/proposals/limit-answer-asks:9:21
+  Effects: whatever its position permits — a hole states no row
+  Why: the call to ??, at tests/proposals/limit-answer-asks:9
+       unification
+       its type: the call to ??, at tests/proposals/limit-answer-asks:9
+       expected
+$ mentl tests/proposals/limit-secret.mn:19:27
+  Query: ?? : (String) -> String with e
+  Propose: digest  — inferred from the in-scope function digest — row Memory + Alloc + Address + MemoryWrite admitted, since main states no row — adds Alloc + Address + MemoryWrite to main's row
+    · refused shout — with it here, `!secret(...)` at tests/proposals/limit-secret:19:13 is false — secret enters at tests/proposals/limit-secret:19:13 through what `password` is declared to answer
+    · to keep main's row as it is, write `with !Alloc + !Address + !MemoryWrite` on main
+  Topology: stage 1 of 2 of the |> at tests/proposals/limit-secret:19:13
+  Effects: whatever its position permits — a hole states no row
+  Why: the call to ??, at tests/proposals/limit-secret:19
+       unification
+       its type: the call to ??, at tests/proposals/limit-secret:19
+       expected
+$ mentl tests/proposals/limit-clock.mn:15:51
+  Query: ?? : (Int) -> Int with e
+  Propose: plain  — inferred from the in-scope function plain — row Pure admitted by !Clock
+    · refused ticks — performs Clock when applied — refused by the target row !Clock
+  Effects: whatever its position permits — a hole states no row
+  Why: the call to applied, at tests/proposals/limit-clock:15
+       unification
+$ mentl tests/proposals/limit-branch-of-a-let.mn:14:24
+  Query: ?? : (Int) -> Int with e
+  Propose: kept  — inferred from the in-scope function kept — row Pure admitted, since power states no row
+    · refused loose — with it here, `0 <= self && self <= 100` at tests/proposals/limit-branch-of-a-let:15:3 is not proven
+    · refused takes — with it here, `0 <= self && self <= 100` at tests/proposals/limit-branch-of-a-let:15:3 is not proven
+  Topology: stage 1 of 1 of the |> at tests/proposals/limit-branch-of-a-let:14:19
+  Effects: whatever its position permits — a hole states no row
+  Why: the call to ??, at tests/proposals/limit-branch-of-a-let:14
+       unification
+       its type: the call to ??, at tests/proposals/limit-branch-of-a-let:14
+       expected
+$ mentl tests/proposals/two-holes-answer-each-other.mn:9:26
+  Query: ?? : Positive
+  Propose: 1  — inferred from the type's integer inhabitants
+    · refused second — with it here, `0 < self` at tests/proposals/two-holes-answer-each-other:9:26 is not proven while the hole at tests/proposals/two-holes-answer-each-other:11:22 is open
+    · refused count — Option(Bool) vs Int — list element: call to 'count' → inferred from unification
+    · refused sum — with it here, `0 < self` at tests/proposals/two-holes-answer-each-other:9:15 is not proven
+    · refused product — with it here, `0 < self` at tests/proposals/two-holes-answer-each-other:9:15 is not proven
+    · refused sum_by — Option(Int) vs Int — list element: call to 'sum_by' → inferred from unification
+    · refused index_of — with it here, `0 < self` at tests/proposals/two-holes-answer-each-other:9:15 is not proven
+    · refused parse_int — with it here, `0 < self` at tests/proposals/two-holes-answer-each-other:9:15 is not proven
+    · 50 call(s) left out, the first of them a call of count: the search takes the three nearest candidates for each argument
+  Effects: whatever its position permits — a hole states no row
+  Verify: pending comparison 0 < self at tests/proposals/two-holes-answer-each-other:9:15-9:23
+  Why: returned from first, at tests/proposals/two-holes-answer-each-other:9
+       body
+       its type: declared first, at tests/proposals/two-holes-answer-each-other:9
+$ mentl tests/proposals/answer-holds-its-own-type.mn:7:40
+  Query: ?? : _ — still free: annotate the enclosing function's param or result and the fan arrives with the type
+  Propose: 2 proven survivors — a tie:
+    n  — inferred from the value n, bound at line 7, in scope at the hole
+    plain(n)  — inferred from an in-scope call of plain with its arguments from the scope — row Pure admitted, since power states no row
+    the survivors are values in scope here — n: which one does this position mean?
+    · refused rig — infinite type: a occurs in {voice: (Int) -> a with e, ...e1}
+  Effects: whatever its position permits — a hole states no row
+  Why: returned from power, at tests/proposals/answer-holds-its-own-type:7
+       body
+       its type: returned from power
+       return of 'power'

@@ -29,7 +29,7 @@ $ mentl edit tests/frontier/mn-capability-hole-workflow
   Mentl @ tests/frontier/mn-capability-hole-workflow:41:38
   ────────────────────────────────────────────
   Query    │ bound
-  Propose  │ 2 candidate(s) · pure_seven() — inferred from an in-scope call pure_seven() — row Pure admitted by !Network · 7 — inferred from the type's integer inhabitants · every survivor denotes the same value — the question is which name carries the intent · rejected direct_network — inferred from performs Network — refused by the target row !Network · rejected transitive_network — inferred from performs Network — refused by the target row !Network · rejected higher_order_network — inferred from performs Alloc + Network — refused by the target row !Network
+  Propose  │ 2 candidate(s) · pure_seven() — inferred from an in-scope call pure_seven() — row Pure admitted by !Network · 7 — inferred from the type's integer inhabitants · every survivor denotes the same value — the question is which name carries the intent · rejected direct_network — performs Network — refused by the target row !Network · rejected transitive_network — performs Network — refused by the target row !Network · rejected higher_order_network — performs Alloc + Network — refused by the target row !Network
   Topology │ 
   Row      │ whatever its position permits — a hole states no row
   Trace    │ 

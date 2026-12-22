@@ -466,8 +466,8 @@ fn show_verdict(verdict) with !Mutate = match verdict {
 // The pair pin is an Intent Boundary (spec_mangle's law): name's only
 // use is the splice, so unpinned it generalizes and the floor renders
 // the rejected candidate as a pointer numeral instead of its name.
-fn show_one_rejection(pair: (String, Reason)) with !Mutate = match pair {
-  (name, reason) => " · rejected {name} — {show_reason(reason)}",
+fn show_one_rejection(pair: (String, String)) with !Mutate = match pair {
+  (name, why) => " · rejected {name} — {why}",
 }
 
 // Each survivor: its source text and its Reason — the pair the Synth

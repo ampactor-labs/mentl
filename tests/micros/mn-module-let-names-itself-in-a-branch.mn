@@ -1,0 +1,4 @@
+// expect: refuse E_ModuleValueCycle
+let rule = if true { rule } else { (n) => n }
+
+fn main() = rule(3)

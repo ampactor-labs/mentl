@@ -1,0 +1,16 @@
+// propose 11:8: fill kept
+// The helper that holds the hole also writes a list in place.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+fn helper(cell: [Int], n: Int) = {
+  list_set(cell, 0, n)
+  n |> ??
+}
+
+fn power(n: Int) -> Percent = helper([0], n)
+
+fn main() = power(3)

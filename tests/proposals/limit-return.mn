@@ -1,0 +1,11 @@
+// propose 9:36: fill kept
+// The limit stands on what the function answers, and the hole is that answer.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+fn power(n: Int) -> Percent = n |> ??
+
+fn main() = power(3)

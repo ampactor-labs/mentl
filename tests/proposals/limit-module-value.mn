@@ -1,0 +1,13 @@
+// propose 9:12: fill kept
+// The hole is a module value, and the limit stands in a function that uses it.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+let rule = ??
+
+fn power(n: Int) -> Percent = n |> rule
+
+fn main() = power(3)

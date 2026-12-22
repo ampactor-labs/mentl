@@ -1,0 +1,14 @@
+// propose 10:33: fill kept
+// The limit stands on a binding whose value is one of two branches.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+fn power(n: Int, on: Bool) -> Int = {
+  let p: Percent = if on { n |> ?? } else { 0 }
+  p
+}
+
+fn main() = power(3, true)

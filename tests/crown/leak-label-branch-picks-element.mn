@@ -1,0 +1,20 @@
+// check: refuse E_RefinementRejected
+// The password decides which text is the one element of the list that is
+// logged.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn password() -> Secret = "hunter2"
+
+fn yes() -> Public = "yes"
+
+fn no() -> Public = "no"
+
+fn log_all(lines: [Public]) = len(lines)
+
+fn main() = log_all([if password() == "hunter2" { yes() } else { no() }])

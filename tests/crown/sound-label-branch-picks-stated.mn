@@ -1,0 +1,19 @@
+// check: accepted
+// The same log line, where the test reads nothing secret.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn attempts() = 3
+
+fn yes() -> Public = "yes"
+
+fn no() -> Public = "no"
+
+fn log_line(msg: Public) = len(msg)
+
+fn main() = log_line(if attempts() > 2 { yes() } else { no() })

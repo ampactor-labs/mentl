@@ -83,10 +83,10 @@ type EnrichedCandidate = {
 // between two survivors is read here first.
 type ContextFact = FactTy(Ty) | FactRow(EffRow)
 
-// One candidate's verdict from its segment: proven or not, the Reason the
-// verdict carries (the candidate's own when proven, the medium's refusal
-// otherwise), and the context writes the segment carried out.
-type SegmentVerdict = {proven: Bool, reason: Reason, writes: [(Int, ContextFact)]}
+// What judging one candidate where the hole stands leaves: the candidate,
+// sealed with what it taught the cells around the hole, or the candidate and
+// why it is refused.
+type SegmentVerdict = SegmentProven(EnrichedCandidate) | SegmentRefused(EnrichedCandidate, String)
 
 // AST fragment
 //
@@ -102,14 +102,9 @@ type SegmentVerdict = {proven: Bool, reason: Reason, writes: [(Int, ContextFact)
 //   refinement-aware SMT (0.7) · type-directed enumeration (0.5)
 //   — each a `~>`-installed Synth peer, named, post-first-light.
 //
-// Each proposer's output is gated by `candidate_proven` inside the segment
-// walk; only proven candidates reach the parent. The chain composes via
-// `~>` per primitive #2 (handlers); same kernel; one effect.
-//
-// Per PLAN §1: dead variants WIDEN the
-// constraint space at proof-search time, NOT teach Mentl wrong
-// vocabulary. Each proposer emits CANDIDATES; the kernel's
-// verify_after_apply is the proof gate.
+// Whatever a proposer offers is judged where the hole stands
+// (`segment_judge`), and only what holds there reaches the answer. The chain
+// composes with `~>`, one effect for every proposer.
 handler synth_default {
   synth_propose(allowed_effects, context) => {
     // Every candidate is minted INTO THE HOLE'S MODULE. The judgment leaves
@@ -200,13 +195,10 @@ fn enumerate_typed(target_ty, allowed_effects, context) = match target_ty {
   TVar(_) => [],
   TRecord(fields, _) => enumerate_records(fields, context),
   TRecordOpen(fields, rest, _) => enumerate_records(fields, context),
-  // The refinement is the strongest thing known about the hole, and this arm
-  // used to recurse on the BASE and drop it — the predicate sitting one field
-  // away while three integer seeds were minted for a type that admits one.
-  // The DOMAIN is that predicate read as inhabitants (verify.mn), so the seeds
-  // come FROM it and the ones it excludes are never constructed. The post-hoc
-  // gate stays: a domain over-approximates by contract, so it decides what to
-  // build and `refinement_admits` still decides what survives.
+  // The numbers offered at a refined type come from its own predicate: the
+  // range it leaves, read in src/verify.mn. That range can be wider than what
+  // the predicate allows, so it decides only what is built. The claims asked
+  // of each answer once it stands at the hole decide which are offered.
   TRefined(_, _) => enumerate_domain(target_ty, allowed_effects, context),
   TAlias(_, inner) => enumerate_typed(inner, allowed_effects, context),
   TReprPin(_, base) => enumerate_typed(base, allowed_effects, context),
@@ -439,7 +431,7 @@ fn offer_at_hole(at, acc, who, offer) with !Mutate = match acc {
           rejected,
           (
             who.name,
-            Inferred("performs {show_effrow(row)} when applied — refused by the target row {show_effrow(at.allowed)}"),
+            "performs {show_effrow(row)} when applied — refused by the target row {show_effrow(at.allowed)}",
             who.ring
           )
         ),
@@ -478,12 +470,11 @@ fn offer_at_hole(at, acc, who, offer) with !Mutate = match acc {
   },
 }
 
-// A call the row refuses, with its Why.
-fn row_refusal(name: String, row, allowed, ring) = (
-  name,
-  Inferred("performs {show_effrow(row)} — refused by the target row {show_effrow(allowed)}"),
-  ring
-)
+// A call the row refuses, and why.
+fn row_refusal(name: String, row, allowed, ring) = (name, row_refusal_words(row, allowed), ring)
+
+fn row_refusal_words(row, allowed) =
+  "performs {show_effrow(row)} — refused by the target row {show_effrow(allowed)}"
 
 // What a name can put at a position: itself as a value, itself as a function
 // by reference, its row charged where it is applied, or its call, with the
@@ -956,7 +947,7 @@ fn decls_reaching(enclosing) with !Mutate = match enclosing {
 fn reaching_walk(work, seen) = if len(work) == 0 {
   seen
 } else {
-  let more = fold(drop_last(work), push_holder(seen, ??, ??), graph_refs_of(last(work)))
+  let more = fold(drop_last(work), push_holder(seen, ??, ??), refs_to(last(work)))
   reaching_walk(more, seen)
 }
 
@@ -1048,7 +1039,7 @@ fn refused_in(level: [VocabRing], refusal) = match refusal {
 fn ring_is(r: VocabRing, ring: VocabRing) with Pure = r == ring
 
 fn refusal_words(refusal) = match refusal {
-  (name, reason, _) => (name, reason),
+  (name, why, _) => (name, why),
 }
 
 // The ring a declaration is found in, read off the module that declares it:
@@ -1076,10 +1067,12 @@ fn ring_of_decl(rings, decl) = {
 }
 
 // A declaration written inside the hole's own top-level declaration, that
-// declaration itself excepted: the binders the scope ring offers.
+// declaration itself excepted: the binders the scope ring offers. The name a
+// module value's `let` binds is that declaration's own, and is not in scope
+// inside the value.
 fn in_scope_ring(top, decl) with !Mutate = match top {
   None => false,
-  Some(t) => t != decl && enclosing_decl(decl) == Some(t),
+  Some(t) => t != decl && enclosing_decl(decl) == Some(t) && module_let_of(decl) != Some(t),
 }
 
 // The hole's module, the modules its import edges reach, split by whether a
@@ -1466,9 +1459,9 @@ fn context_target_ty(context) = hole_demand(context_hole_handle(context))
 
 // What a hole demands, the one read the proposer's target and the address
 // surface's Query line share: the contract claimed of it, else its cell.
-fn hole_demand(hole_h) = match graph_claims_of(hole_h) {
-  [claimed, ..._] => chase_deep(claimed),
-  [] => match graph_chase(hole_h) {
+fn hole_demand(hole_h) = match find(ty_carries_refinement, graph_claims_of(hole_h)) {
+  Some(claimed) => chase_deep(claimed),
+  None => match graph_chase(hole_h) {
     GNode(kind, _) => chase_deep(ty_of_kind(hole_h, kind)),
   },
 }
@@ -1660,101 +1653,64 @@ fn enumerate_tuple_candidates(elems, context) = [
   )
 ]
 
-// DONE-CRITERION (Programming by Navigation — Lubin, Ziegler & Chasins,
-// PLDI 2025, defs 3.5–3.6, under the 2025-10-09 errata's covering
-// reading): the proposer offers ONLY candidates that reach a valid
-// completion (Strong Soundness — the proof gate) and cuts off NO
-// reachable completion (Strong Completeness — a covering condition,
-// never step enumeration), SCOPED to the decidable fragment
-// (census-clean infer + ground-decidable Verify; V_Pending debt sits
-// outside the guarantee — for undecidable validity the pair is provably
-// impossible, op. cit. §8). An EMPTY fan is Fail-Fast's theorem: no
-// valid completion exists from here — a teachable refusal, never a
-// shrug.
+// Every candidate is judged where the hole stands, in a fork of its own: the
+// fan is one choice over the candidates, and `speculate` drops each fork
+// before it opens the next. What crosses out of a fork is its verdict, so a
+// refused candidate's reports never reach the program and a proven one
+// writes nothing in it. The candidates are minted before the choice, so
+// every fork reads them below itself.
 //
-// THE SEGMENT WALK judges every candidate over the graph the cursor is
-// already sitting in, so the hole's own cell is reachable and a candidate
-// binds it as any expression would; the instance's own nodes column holds
-// the binds where a diff between two survivors reads them
-// (`graph_written_since`).
-//
-// THE FAN IS ONE CHOICE: every candidate is a resumption of one `choose`,
-// and `speculate` judges each in instances of its own and drops them — in
-// the candidates' order, by that handler's arm, never by a constant here.
-// The candidates are minted before the choice, in the instance the fan
-// stands in, so every option reads them below itself.
-//
-// A REFUTED BRANCH'S FACTS DO NOT REACH THE ROOT. A refused candidate
-// reports an ordinary type mismatch, and that mismatch is the SEARCH
-// discovering a dead branch, never the developer's program being wrong;
-// replaying it would make the proposer print errors about code nobody
-// wrote. So a branch's facts join the root only when it proved, once its
-// instances are dropped and the world restored, because the replay
-// re-performs `env_extend` and `diag_report` and those must resolve to the
-// root chain. Every segment reads the root's views as they stood before the
-// fan, so the joins wait for the last candidate and change no candidate's
-// judgment.
-fn segment_verify(candidates, hole_h, below) = {
-  let judged = [segment_judge(choose(candidates), hole_h, below)] ~> speculate
-  judged |> map(joined)
-} ~> judgment_core
+// Only what is proven there is offered: that is the Strong Soundness of
+// «Programming by Navigation» (Lubin, Ziegler and Chasins, PLDI 2025). The
+// search is bounded, so it is not complete, and the answer says what a
+// bound cut (`cut_lines`).
+fn segment_verify(candidates, hole_h, below) =
+  [segment_judge(choose(candidates), hole_h, below)] ~> speculate ~> judgment_core
 
-// A proven candidate's facts join the root: the ledgers' facts through the
-// join every keep uses, and the verdicts of the claims it raised written at
-// the root as its fork wrote them, since `speculate` dropped the fork's
-// graph version and nothing came back with it.
-fn joined(judged) = match judged {
-  (verdict, Some((facts, claims))) => {
-    branch_join(facts)
-    claims |> each(noted_again)
-    verdict
-  },
-  (verdict, None) => verdict,
-}
-
-fn noted_again(noted: (ClaimAt, ClaimVerdict)) = match noted {
-  (claim, _) => graph_verdict_note(claim.node, noted),
-}
-
-// Why a segment refused its candidate: the message its first report carried,
-// rendered where the report was made, inside the segment, before the
-// rollback undid the binds it describes. A refusal keeps its why. The
-// branch's reports never reach the root, so without this the medium would
-// drop a candidate in silence, and a candidate the developer cannot see
-// refused is a guess they cannot audit. The message is the part about the
-// candidate; a line's module and span are wherever the judgment stood.
-fn refusal_reason(dfacts) with !Mutate = match dfacts {
-  [] => Inferred("the hole's refinement is not satisfied"),
-  [first, ..._] => match first {
-    (_, msg, _, _) => Inferred(msg),
-  },
-}
-
-// One candidate's judgment, in the instances `speculate` opened for it, and
-// its verdict: the candidate's own Reason when it proved, the medium's
-// refusal otherwise. The facts are read INSIDE, where the segment's ledgers
-// still stand, and carried out for the root to join once the graph and
-// world are the root's again.
-//
-// The diagnostic fact list is the TYPE-ADMISSION verdict, not merely
-// baggage for the replay: a candidate whose cell refuses the hole's says so
-// through the same report path every other expression uses, so an empty
-// list IS "this candidate unified". Reading the medium's own voice beats
-// any comparison standing beside it.
+// One candidate's verdict, read while its fork still stands. What it taught
+// the cells around the hole goes out with it. The hole's own cell is one of
+// those only where nothing had decided its type, since every candidate's
+// judgment writes it.
 fn segment_judge(candidate, hole_h, below) = {
-  let admitted = candidate_proven(candidate_node(candidate), hole_h, candidate_reason(candidate))
-  let dfacts = diag_banked()
-  // The context cells this candidate bound, read while the binds are still
-  // live — the drop that follows is exactly why the segment carries them
-  // out as facts.
-  let writes = context_writes(below)
-  if admitted && len(dfacts) == 0 {
-    (
-      SegmentVerdict({proven: true, reason: candidate_reason(candidate), writes}),
-      Some(((env_entries(), dfacts, consume_log(), inf_seed(), ages_seed()), graph_verdicts_written()))
-    )
-  } else {
-    (SegmentVerdict({proven: false, reason: refusal_reason(dfacts), writes: []}), None)
+  let undecided = type_undecided(chase_ty(TVar(hole_h)))
+  infer_answer(hole_h, candidate_node(candidate), candidate_reason(candidate))
+  match refusal_of(hole_h, below) {
+    Some(why) => SegmentRefused(candidate, why),
+    None => {
+      let writes = context_writes(below) |> filter({ (h, _) => h != hole_h || undecided })
+      SegmentProven(with_writes(candidate, writes))
+    },
+  }
+}
+
+// Why the answer that stands at a hole is refused, or None where it is
+// proven there: the first thing its judgment reported, or the first claim it
+// breaks or leaves open. The answers' own nodes were minted from `below` on,
+// and a hole among them is a part of the answer still to be written.
+fn refusal_of(hole_h, below) = match diag_banked() {
+  [(_, msg, _, _), ..._] => Some(msg),
+  [] => match answer_owes(hole_h, below) {
+    [] => None,
+    [(claim, asked), ..._] => Some(owed_words(hole_h, claim, asked)),
+  },
+}
+
+// A claim an answer breaks or leaves open, in words, with the place that
+// states it and the hole it still waits on, where one stands in its way. A
+// claim said at a node of the answer's own has no place in the text yet, so
+// it is said at the hole.
+fn owed_words(hole_h, claim: ClaimAt, asked) = {
+  let stated = graph_span_of(claim.said_at)
+  let place =
+    if span_eq(stated, span_zero()) { site_address(hole_h) } else { site_address(claim.said_at) }
+  let fact = "with it here, `{show_predicate(claim.pred)}` at {place}"
+  match asked {
+    ReaskDecided(_) => "{fact} is false{label_entry(claim.why)}",
+    ReaskHanded => "{fact} is not proven",
+    ReaskOpen(met) => match find(is_a_hole, met) {
+      Some(other) => "{fact} is not proven while the hole at {site_address(other)} is open",
+      None => "{fact} is not proven",
+    },
   }
 }
 
@@ -1780,36 +1736,24 @@ fn context_fact(h) = match graph_chase(h) {
   },
 }
 
-// The proven candidates, each SEALED with its segment's context writes —
-// the one place a candidate's record learns what its judgment taught.
-fn keep_survivors(candidates, verdicts) =
-  candidates |> enumerate |> filter(verdict_at(verdicts)) |> map(sealed_value(verdicts))
-
-fn verdict_at(verdicts, indexed) = match indexed {
-  (i, _) => match verdicts[i] {
-    SegmentVerdict(v) => v.proven,
-  },
-}
-
-fn sealed_value(verdicts, indexed) = match indexed {
-  (i, cand) => match verdicts[i] {
-    SegmentVerdict(v) => with_writes(cand, v.writes),
-  },
-}
-
 fn with_writes(candidate, writes) = match candidate {
   EnrichedCandidate(c) => EnrichedCandidate({node: c.node, origin: c.origin, reason: c.reason, writes}),
 }
 
-// The NAMED candidates a segment refused, each with the medium's own words
-// for why. A skeleton the enumerator built has no name to teach with —
-// callee_name_of answers None — so only vocabulary refusals surface, which
-// is the honest line: the developer can act on "empty() was refused
-// because …" and cannot act on "the one-element list shape was refused".
-fn named_refusals(candidates, verdicts) =
-  candidates |> enumerate |> fold([], keep_named_refusal(verdicts))
+fn proven_of(verdict) = match verdict {
+  SegmentProven(c) => [c],
+  SegmentRefused(_, _) => [],
+}
 
-fn survivor_head(c) = match candidate_head_name(candidate_node(c)) {
+// A refused candidate by the name it is made from, with why. A shape the
+// enumerator built has no name, and a developer can act on "empty was
+// refused because …" but on nothing said of a shape, so it is left out.
+fn refused_by_name(verdict) = match verdict {
+  SegmentProven(_) => [],
+  SegmentRefused(c, why) => candidate_heads(c) |> map({ name => (name, why) }),
+}
+
+fn candidate_heads(c) = match candidate_head_name(candidate_node(c)) {
   Some(name) => [name],
   None => [],
 }
@@ -1818,91 +1762,31 @@ fn unanswered_by(proven: [String], refusal) = match refusal {
   (name, _) => !any(text_is(name, ??), proven),
 }
 
-fn keep_named_refusal(verdicts, acc, indexed) = match indexed {
-  (i, cand) => match verdicts[i] {
-    SegmentVerdict(v) => if v.proven {
-      acc
-    } else {
-      match candidate_head_name(candidate_node(cand)) {
-        // drift-audit: ignore — bounded by the candidate set, not a loop accumulator
-        Some(name) => acc ++ [(name, v.reason)],
-        None => acc,
-      }
-    },
-  },
-}
-
-// Decides whether a candidate inhabits the hole: infer the candidate, `unify`
-// its cell with the hole's own, then discharge every contract claimed of the
-// hole against the candidate. The cell holds the shape and the claims hold
-// the refinements (P0) — the cell used to be read for both, and once it held
-// a shape every integer seed survived a `0 < self` return.
-//
-// THE PROOF GATE, one home, and the hole is a TERM CELL in it.
-//
-// Nothing the medium proposes reaches the developer unproven (PLAN §0,
-// property 1), so what "proven" MEANS has exactly one definition. It used to
-// instantiate the target FRESH — `instantiate(Frozen(free_in_ty(t), t))` —
-// and its comment called that "so the proof never binds the hole's live
-// frontier", which reads as a safeguard and was a description of the
-// defect: with a fresh copy there is no cell to bind, so the candidate was
-// never checked against the hole at all, only against a type-shaped
-// rumour of it. A `??` is a cell in the same union-find as every type
-// variable, and this is where that stops being a design
-// sentence: infer the candidate, UNIFY its cell with the hole's, and let
-// the one machine answer. Safe by construction — `speculate` runs each
-// candidate in a fork of its own, every ledger an instance seeded from the
-// fan's (`judgment_core` stands below the fan), and drops it, so a bind
-// made here dies before the next candidate.
-//
-// The unify carries the CANDIDATE'S OWN Reason rather than a minted one:
-// the bind dies at rollback, so a fresh Reason constructor would have zero
-// readers, and the candidate already knows why it was proposed.
-//
-// PROVEN is now three conjuncts, and the first is new: the judgment raised
-// NOTHING. A candidate whose cell refuses the hole's reports a type
-// mismatch through the ordinary diagnostic path, so "no diagnostics" is
-// the type-admission verdict — read from the medium's own voice instead of
-// re-derived by a comparison beside it.
-fn candidate_proven(node, hole_h, reason) = {
-  infer_expr(node)
-  unify(hole_h, node, graph_span_of(node), reason)
-  verify_after_apply(node) && all(refinement_admits(??, node), graph_claims_of(hole_h))
-}
-
-// ─── Verification — every candidate through the one gate ────────────
-//
-// The kernel's proof gate: each candidate is judged in its own trail
-// segment over the ONE live graph, and only proven survivors reach the
-// user. (This block said "fanned: candidates verify as spawned branch
-// cursors" and named a fn deleted when the copy went — prose describing
-// machinery that no longer exists is the Carried-Truth Law at the comment
-// layer, and it is corrected here rather than dated.)
-// THE FORK/MERGE COMPOSITION, at its one seam (PLAN §5's optimality
-// half + the duality): the segment walk has just explored MEANING space by
-// FORKING — candidates conflict, so each proved in its own rolled-back
-// world, and proof is a FILTER (admit / refuse). Every survivor is then
-// an equality CLASS, not one program, so the second half explores
-// FORM-space by MERGING — saturation over the candidates' own range
-// draws the equivalence edges, extraction picks the cost-minimal member,
-// and nothing is ever undone because equals compose. The order is
-// FORCED: extract-then-prove would optimize a program that may be
-// inadmissible. What reaches the user is therefore proven AND
-// extraction-optimal, never merely proven.
+// The candidates that are proven where the hole stands, each in its cheapest
+// equal form, and the names that are refused there. Proof comes first: two
+// candidates mean different things, so each is judged apart and refused or
+// kept, and only then is a kept one replaced by a cheaper form that means
+// the same. The equal forms are looked for among the nodes this proposal
+// minted, never the whole graph.
 fn verify_each_enriched(candidates, hole_h, cand_start) = {
+  held_apart(candidates)
   let verdicts = segment_verify(candidates, hole_h, cand_start)
-  let survivors = keep_survivors(candidates, verdicts)
+  let survivors = verdicts |> flat_map(proven_of)
   // A refused call is listed once, and only when no call of the same function
   // proved: the search chose its arguments, and one proven call answers for
   // it.
-  let proven = survivors |> flat_map(survivor_head)
+  let proven = survivors |> flat_map(candidate_heads)
   let refusals =
-    named_refusals(candidates, verdicts) |> filter(unanswered_by(proven, ??)) |> fold([], once_per_name)
-  // The form half — only over the range this propose minted (it keeps a
-  // cursor-position fan from re-saturating the whole session graph).
+    verdicts |> flat_map(refused_by_name) |> filter(unanswered_by(proven, ??)) |> fold([], once_per_name)
   saturate_range(cand_start, graph_next())
   (survivors |> map(extract_optimal) |> collapse_equivalent, refusals)
 }
+
+// A candidate stands nowhere until it is written at the hole, so a name in it
+// is no use of what it names. The candidates stand under one node the
+// program does not hold, and in its fork a candidate stands at the hole.
+fn held_apart(candidates) =
+  graph_supersede([synth_node(MakeListExpr(map(candidate_node, candidates)))])
 
 // THE FALSE TIE DISSOLVES (the duality's sharpest immediate
 // consequence). §1's law is that two proven survivors cannot be picked
@@ -2066,13 +1950,7 @@ fn row_step(allowed, acc, c) with !Mutate = match acc {
       (push(kept, c), refused)
     } else {
       match candidate_head_name(candidate_node(c)) {
-        Some(name) => (
-          kept,
-          push(
-            refused,
-            (name, Inferred("performs {show_effrow(row)} — refused by the target row {show_effrow(allowed)}"))
-          )
-        ),
+        Some(name) => (kept, push(refused, (name, row_refusal_words(row, allowed)))),
         None => (kept, refused),
       }
     }

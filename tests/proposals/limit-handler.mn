@@ -1,0 +1,17 @@
+// propose 14:26: fill kept
+// The hole is what a handler resumes with, and the limit stands on the operation.
+type Percent = Int where 0 <= self && self <= 100
+
+fn kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n }
+
+fn loose(n: Int) -> Int = 10 * n
+
+effect Dial {
+  dial(Int) -> Percent
+}
+
+handler turned {
+  dial(n) => resume(n |> ??),
+}
+
+fn main() = dial(300) ~> turned

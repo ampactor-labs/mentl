@@ -2017,8 +2017,10 @@ type UnplacedWrite = WritesUnnamed(Int) | AppliesParameter(Int, Int) | CallsMemb
 // An edge arriving at a declaration, held at the declaration's handle: a
 // reference the judgment linked to it, a node whose comment names it in
 // backticks, or a call the judgment proved applies it — through a local
-// that holds it, a branch's tail or a pipe's stage as much as directly.
-type InEdge = UseBy(Int) | MentionBy(Int) | AppliedAt(Int)
+// that holds it, a branch's tail or a pipe's stage as much as directly. A
+// hole holds the claims that wait on it the same way: each claim the verifier
+// left open because its reading reached the hole.
+type InEdge = UseBy(Int) | MentionBy(Int) | AppliedAt(Int) | AwaitedBy(ClaimAt)
 
 // The memory a value may be, as the verifier reads it: the binders, calls and
 // literals it was built as, or any memory at all, beyond the node the walk
@@ -2210,9 +2212,10 @@ effect StateWalk {
   // where no call is entered yet, Some(true) where it has, Some(false) where
   // this is the first time, now marked
   walk_enter(d: Int) -> Option(Bool)
-  // the reading met code the judgment has not reached yet — a handler whose
-  // arms are not all judged, a declaration not yet published
-  walk_unsettled()
+  // the reading met a place whose value is not known yet: a hole, or a
+  // declaration the judgment has not finished with (a handler whose arms are
+  // not all judged, a function not yet published)
+  walk_awaits(h: Int)
   // whether every reference of the link is drawn: false while the judgment
   // runs, since the in-edge column is still being written, and true only
   // under the handler a reader installs once the judgment has ended
@@ -3816,7 +3819,7 @@ type Domain
 //
 // The closing lines end the answer: where a bound cut the search, and the
 // clause that would keep out what the survivors add to the declaration's row.
-type Proposal = {closing: [Note], rejected: [(String, Reason)], verdict: Verdict}
+type Proposal = {closing: [Note], rejected: [(String, String)], verdict: Verdict}
 
 // A fill arrives WITH its reason because the constructor holds no other
 // shape — the render cannot drop what the type does not let it separate.
@@ -4203,10 +4206,14 @@ effect GraphRead {
   // THE VERDICTS' read (PLAN §11.10): every claim decided at this node and
   // what was decided of it, in the order the verdicts were written.
   graph_verdicts_of(Int) -> [(ClaimAt, ClaimVerdict)]
-  // Every verdict this instance's own column holds, at a node the program
-  // still holds, in the order of the nodes. At a root instance, which no
-  // version seeds, that is every claim of the program; in a fork it is the
-  // verdicts at the nodes the fork judged.
+  // The claims that wait on a hole: its in-edges from the claims the verifier
+  // left open because their reading reached it. An answer for the hole is
+  // asked these claims and no others.
+  graph_awaits_of(hole: Int) -> [ClaimAt]
+  // Every verdict this instance wrote, at a node the program still holds, in
+  // the order of the nodes. At a root instance, which no version seeds, that
+  // is every claim of the program; in a fork it is what the fork decided and
+  // nothing the versions below already held.
   graph_verdicts_written() -> [(ClaimAt, ClaimVerdict)]
   // The arena-roots column's read, by the install's handle: the emitter's
   // exit, the census and the caret read what may root an arena's extent.
@@ -4442,6 +4449,9 @@ effect GraphWrite {
   // claims are said where it stands. A column of the version, so a fork's
   // verdicts go with it and a dropped fork leaves none behind.
   graph_verdict_note(Int, (ClaimAt, ClaimVerdict))
+  // A claim left open, entered among the in-edges of a hole its reading
+  // reached. A column of the version, so a fork's edges go with it.
+  graph_await_note(hole: Int, claim: ClaimAt)
   // The arena-roots column's write: the judgment notes, at the install node
   // of each `~>` that opens an arena, what may root its extent, a column of
   // the version so a restored judgment's answer goes with it.
@@ -4479,12 +4489,12 @@ effect GraphWrite {
   // whole. N notes would re-open the window a reader could observe half a
   // table through, which is the time-varying read this column exists to end.
   graph_sigs_publish([(String, EmitSig)])
-  // An edit replaced these top-level statements: each node under one stands
-  // in the program before the edit, so every read that asks whether a
-  // node is current answers no for it, a reference it made leaves the
-  // in-edges its declaration answers, and the decls column drops what it
-  // declared. Written between judgments, never inside a fork.
-  graph_supersede(stmts: [Int])
+  // The program does not hold these nodes: the top-level statements an edit
+  // replaced, or the candidates offered for a hole before one is written
+  // there. Every read that asks whether a node is current answers no for
+  // each node under one, a reference it made leaves the in-edges its
+  // declaration answers, and `graph_decls_at` leaves out what it declared.
+  graph_supersede(roots: [Int])
   // An arm's resume grade, written at the arm's body node by the first
   // reader to ask for it, which is its handler drawing its op edges. A
   // column of the version, so a grade a fork wrote goes with the fork.

@@ -849,13 +849,12 @@ fn authored_return(retty) = match graph_node_body(retty) {
 
 fn ret_fits(ret, alias) = alias_fits(chase_deep(ret), alias)
 
-fn resting_on(decl, claim: ClaimAt) = match claim.pred {
-  PWithSelf(h, _) => match value_calls(h, decl) {
+fn resting_on(decl, claim: ClaimAt) = match claim_subject(claim.pred) {
+  Some((h, _)) => match value_calls(h, decl) {
     [] => [],
     chs => [(claim.pred, chs)],
   },
-  PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-  | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => [],
+  None => [],
 }
 
 // The callee nodes through which a value IS a call to the declaration: the
@@ -865,11 +864,8 @@ fn value_calls(h, decl) = match join_tails(h) {
   None => match graph_node_body(h) {
     NExpr(CallExpr(callee, _)) => callee_naming(callee, decl),
     NExpr(PipeExpr(PForward, _, stage)) => callee_naming(stage, decl),
-    NExpr(VarRef(_)) => match binder_read_by(h) {
-      Some(b) => match graph_binder_of(b) {
-        Some(_) => [],
-        None => value_calls(b, decl),
-      },
+    NExpr(VarRef(_)) => match let_read_by(h) {
+      Some(b) => value_calls(b, decl),
       None => [],
     },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
