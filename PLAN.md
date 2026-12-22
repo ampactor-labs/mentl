@@ -3779,8 +3779,57 @@ F11. A list's facts are stated once, where they are formed, so the
      lib/prelude.mn map Trap` answers that `map` never uses `Trap`. With
      `++` and `push` checking their sums as a `Trap` instead, 4,941. The
      link holds 102 explicit calls of `make_list` and 123 of `list_set`.
-   - F11c. `make_list`'s count and `list_set`'s index become claims raised
-     at an explicit call, as `slice`'s is.
+   - F11c. A list stage adds to one list, so nothing in it can stop a
+     program, and a join of two lists keeps every value of both. Rewritten
+     on 2026-12-22, and built before L5c, whose code needs the places it
+     takes off the board. The old text raised `make_list`'s count and
+     `list_set`'s index as claims, so that the stages could prove their own
+     calls. A candidate of it on pin 696 left 2,043 of the 2,095 places and
+     21 claims open, because a stage would have to prove how its count
+     relates to the size of its buffer. A stage with no buffer has nothing
+     to prove.
+     - What a person sees. `fn total(xs: [Int]) with !Trap = xs |>
+       map(double) |> filter(positive) |> sum` builds and runs, where pin
+       698 refuses it and names `make_list`'s size check. With `fn made()
+       -> [Float] = [1.0, 2.0] |> map({ x => x + 1.0 })`, `zip(made() ++
+       [3.5], [3.5] ++ made())` answers `[(2.0, 3.5), (3.0, 2.0), (3.5,
+       3.0)]`, where pin 698's second pair is `(3.0,
+       9.9999999999999999e-308)`, and `made() ++ [3.5] |> find({ x => x ==
+       3.5 })` answers `Some(3.5)`, where pin 698 answers `None`.
+     - Files and functions. lib/prelude.mn: `map_collector(f)`,
+       `filter_collector(pred)`, `collector` and a new `enumerating` hold
+       `out`, one list, add with `out ++ [x]` and answer
+       `list_to_flat(out)`; `take(n, xs)` and `drop(n, xs)` are cuts copied
+       flat under guards that prove their bounds; `zip_with` walks both
+       lists by a position tested against both lengths (`zip_onto`);
+       `unique` adds with `++`. lib/strings.mn: `split_walk` adds the same
+       way. lib/lists.mn: `list_concat` joins two lists of different
+       element widths as a list of words, and `copy_element` lays one
+       element of either width in a slot of either width. No file under
+       src/ changes but the board's limits.
+     - Edge cases. `take` and `drop` of a count below 0 or past the end; a
+       join of a String and a list of `Int`, in both orders; a join inside
+       an arena read after it; a pushed value outside 0 to 255, which still
+       stops a run, since `push` keeps its check for a String.
+     - What it leaves alone. `range` keeps `make_list`. `split` still cuts
+       its string with `slice`, `sort` cuts each half, and a hash and a
+       search read bytes by index, so those can still stop a run. A stage
+       whose function performs an operation that some handler keeps the
+       continuation of still answers an empty list (§7, "An unwind can
+       cross a frame").
+     - What it reads. That `++` checks nothing: `mentl why src/main.mn
+       list_concat Trap` answers that it never uses `Trap` (the face, F11b).
+     - What leaves: `take_collector`, `drop_collector`, `zip_with_fill`,
+       and a buffer with a count beside it in seven places.
+     - What it buys, on the compiler's own source with a test compiler:
+       places that can trap 2,095 to 958, open obligations 73 to 71, open
+       call claims 634 to 628. Compiling itself, the test compiler's arenas
+       peak at 288,742 KB where the pin's peak at 296,712 KB. What pays for
+       it is the code that leaves. A `map` over 200,000 elements allocates
+       36 bytes an element where it allocated 14, until M8 writes the list
+       in place (§4㉟, `[...out, x]`).
+     - Its tests: tests/micros/mn-list-join-keeps-every-value.mn,
+       mn-list-join-leaves-arena.mn and mn-list-stages-cannot-trap.mn.
    - F11d. A byte is an `Int` between 0 and 255 (§4㊱): its range is
      proven where a value is stored as a byte, `Byte` meets `Int` as a
      range meets its base, and a store into a list checks nothing a type
