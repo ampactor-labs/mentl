@@ -675,7 +675,7 @@ each declaration (§11.B).
 2026-11-12: "I wanna run Mentl on my Daisy Seed Rev 7 doing audio DSP";
 the board's first image built 2026-11-12, the route not built). The Seed
 is a Cortex-M7 board with an audio codec. The path holds no other
-repository's firmware and no engine (MENTL_MEMORY.md's standing rule).
+repository's firmware and no engine (MENTL_MEMORY.md, M11: "Mentl only").
 The chip's code is the native projection, a handler over the lowering
 column beside the WAT emit (⑧, §11.9, docs/NATIVE.md), so the facts the
 judgment holds reach the chip and a check the verifier discharged is left

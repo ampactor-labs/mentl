@@ -1,9 +1,9 @@
 # Mentl — agent entry point
 
 This file points to the documents that hold the rules and adds no rules of its
-own. Before you propose any edit, read MENTL_MEMORY.md and CLAUDE.md in full
-and the other two documents in parts. `mentl map` lists their parts, and
-`mentl map <id>` prints one of them.
+own. Before you propose any edit, read the four documents below whole.
+`mentl map` lists their parts, and `mentl map <id>` prints one of them, for
+finding a passage again.
 
 - `MENTL_MEMORY.md` is the north star for memory and the order of the work. It
   takes precedence over every other document, this one included, and it is
@@ -13,7 +13,7 @@ and the other two documents in parts. `mentl map` lists their parts, and
   and the working loop.
 - `PLAN.md` holds the substance: the thesis, the kernel, the resolved
   decisions, what the artifact does not do yet (§7), and the only list of open
-  work (§11), which opens with the boxes in the order they run (§11.B). The
+  work (§11), whose §11.B holds the landings in the order they run. The
   working plan lives there and nowhere else.
 - `docs/SYNTAX.md` holds the surface syntax and is the authority on how the
   language is written. It overrides any claim about syntax made anywhere else

@@ -119,38 +119,35 @@ distance from it.
 
 ## What to read
 
-Four documents guide the work. Read this one in full every session. Read the
-other two in parts.
+Four documents guide the work. A session reads all four whole when it
+starts, and again before it does anything else when its context has been
+compacted, and keeps them in its context while it works (Morgan,
+2026-12-22).
 
-- `MENTL_MEMORY.md`, the north star, read whole at the start of every session. It takes precedence over every other document, this one included, and is never edited: the pre-commit hook refuses a commit that changes it.
+- `MENTL_MEMORY.md`, the north star for memory. It takes precedence over
+  every other document, this one included, and is never edited: the
+  pre-commit hook refuses a commit that changes it. PLAN §11.16 says where
+  it is out of date.
+- `CLAUDE.md`, this file: how the work is done.
 - `PLAN.md` holds the design and the working plan: the thesis, the kernel,
   the decisions (§4), where the code falls short (§7) and the only list of
-  open work (§11), which opens with the boxes in the order they run
-  (§11.B). No plan is kept anywhere else: no tool's plan file, no scratch
-  document.
+  open work (§11), whose §11.B holds the landings in the order they run. No
+  plan is kept anywhere else: no tool's plan file, no scratch document.
 - `docs/SYNTAX.md` is the authority on how Mentl code is written.
 
-A session starts with `mentl map`, which lists MENTL_MEMORY.md, the north
-star, first, then every heading of the other documents and every §11 step
-with its line number and size. `mentl map <id,
-title or word>` prints one part, such as `mentl map §11.1` or `mentl map
-"Resume discipline"`, and `mentl mcp` serves the same reads. Before acting, a
-session reads PLAN §0, the box it is building (`mentl map §11.B`), and every
-part that box names.
+The four must fit in one context, so they stay short. Each fact stands in
+one of them, and history stands in none: it is `git log`, and the chain of
+pins is `boot/PROVENANCE.md`. A landing that adds a passage takes out what
+the passage replaces. Until this rule was made PLAN alone held 448,652
+bytes, and 130,936 of them were accounts of finished landings, repeats, and
+rules a later decision had replaced. A contradiction is fixed when it is
+seen: MENTL_MEMORY.md decides, then Morgan's newest word, then what a
+command prints on the pin.
 
-Nothing else is required reading. History is `git log`. The chain of pins is
-`boot/PROVENANCE.md`. What the compiler cannot do yet is measured by the
-compiler itself (`mentl verify`, `mentl query`), never kept as prose. Reading
-by parts stays the rule while landings that read this way use less context
-than loading both documents whole did (363,609 bytes at the start of every
-session, measured 2026-10-26) and succeed as often.
-
-A session that has lost its context (a compaction) reads, before it does
-anything else: MENTL_MEMORY.md whole, PLAN's opening screen ("Where the
-work stands"), PLAN §0 and §7, the parts the landing in flight names, and
-always SYNTAX's "Composing the five" and "Writing Mentl code" below, so the
-five operators are in hand before a line is written (Morgan, 2026-11-12,
-in place of his earlier word to read all three documents whole).
+`mentl map` lists every heading with its line and its size, and `mentl map
+<id, title or word>` prints one part, such as `mentl map §11.1` or `mentl
+map "Resume discipline"`, for finding a passage again. `mentl mcp` serves
+the same reads. Nothing else is required reading.
 
 ## The main design rule
 
@@ -353,7 +350,7 @@ order they run.
   so. A question about what the language should mean is still his.
 - A box is built exactly as written. Design happens in the box's text and
   never during the build. A box that turns out unclear or wrong is a stop:
-  report what was found, rewrite the box, and ask for the gate again.
+  say what was found, rewrite the box and measure it again.
 - Boxes are built and landed one at a time, by the session itself (Morgan,
   2026-12-22: "please no more sub agents, do the work yourself"; before
   that day agents built them, PLAN §4㉖). The session writes the box, builds
@@ -391,7 +388,7 @@ order they run.
    `mentl check` and `mentl run`, never from memory.
 3. **Build the box in `.mn`, exactly as it is written,** hardest piece
    first. If it needs something the box does not name, stop and report it:
-   the box is rewritten and gated again, and nothing is designed during the
+   the box is rewritten and measured again, and nothing is designed during the
    build.
 4. **Prove it with `mentl land`.** It builds the candidate and checks it
    cheapest first, stopping at the first failure: `mentl check src/main.mn`;
@@ -418,12 +415,11 @@ order they run.
    date. Update SYNTAX if the language's surface changed. Check every
    changed claim against the artifact with a command. A file outside PLAN
    names a §11 design by its title, never its number.
-7. **Commit through the hooks and push,** on the branch MENTL_MEMORY.md's
-   standing rules name. Main follows every green pin (Morgan, 2026-11-12):
-   once a landing has passed every gate, is pinned and is pushed,
-   fast-forward main to it, so the public repository and the browser page
-   show the current compiler. MENTL_MEMORY.md's older rule, main only with
-   the user's word, cannot be edited. No pull request is opened unless he
+7. **Commit through the hooks and push,** on the session's branch. Main
+   follows every green pin (Morgan, 2026-11-12): once a landing has passed
+   every gate, is pinned and is pushed, fast-forward main to it, so the
+   public repository and the browser page show the current compiler. No pull
+   request is opened unless he
    asks. Leave the tree clean when the session ends, and end with a message
    that says what changed and what was measured.
 
@@ -722,11 +718,10 @@ Each rule here was paid for by a stop or a wrong answer.
   mechanism is drift".
 - A change of one shape at thousands of places is cut into site lists
   that the compiler's own `refs of` writes, one list for each module, and
-  agents work the lists in a worktree by one written rule. The session
-  then reads every place a value is built, from the patch. K7a changed
-  3,079 places that way on 2026-12-17: seven agents made the edits and the
-  pin's check found 14 they had missed, each as wide as the wildcard the
-  lists were sorted by.
+  each list is worked by one written rule. The session then reads every
+  place a value is built, from the patch. K7a changed 3,079 places that way
+  on 2026-12-17, and the pin's check found 14 that had been missed, each as
+  wide as the wildcard the lists were sorted by.
 - A blanket replacement of a constructor's bare name also rewrites a
   string that prints the name. K7a's turned `"TAddr"` into `"TAddr(_)"`
   in one function, and only a read of the patch for changed strings
@@ -759,8 +754,7 @@ Each rule here was paid for by a stop or a wrong answer.
   resolve to a declaration visible from that module. Leave history to git.
 - Run nothing beside a landing pass or a profile, because they measure.
   The session runs every pass as `flock -x /tmp/mentl-gate flock -x
-  /tmp/mentl-quiet mentl land`. Every other compiler-sized command, an
-  agent's or the session's, starts with `flock -s -n -E 75 /tmp/mentl-gate
+  /tmp/mentl-quiet mentl land`. Every other compiler-sized command starts with `flock -s -n -E 75 /tmp/mentl-gate
   true && flock -s -w 540 -E 75 /tmp/mentl-quiet flock -w 540 -E 75
   /tmp/mentl-slot-$((RANDOM % 4 + 1))`: four slots outside a pass, none
   during one, and exit 75 means wait. A slot is one core. The largest
@@ -772,6 +766,6 @@ Each rule here was paid for by a stop or a wrong answer.
   there, and a session on it writes `% 2` in place of `% 4`.
 - Decide what a measurement can decide: answer a design question with the
   nine questions and by running the artifact, and write the answer into the
-  box for Morgan's gate. A question about what the language should mean is
+  box. A question about what the language should mean is
   Morgan's. Ask it with the alternatives and the measurements, and never
   write it down as decided.
