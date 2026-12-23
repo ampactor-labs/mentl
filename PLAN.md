@@ -53,9 +53,11 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: a wrong proof is closed, by which a record made from
-  another one takes on a declared type with a field nobody asked about (T5).
-  Three changes to how Mentl is written follow. `match` leaves (R9), the five
+- What is being built now: two records of a declared type compare, order, hash
+  and print by every field they have, where today only the first one counts
+  (F16). Then a wrong proof is closed, by which a record made from another one
+  takes on a declared type with a field nobody asked about (T5). Three changes
+  to how Mentl is written follow. `match` leaves (R9), the five
   operators share one level (R10), and one default arm replaces the long lists
   of names (R11). Then come the memory landings K7b and K7c, and numbers that
   never wrap (F15).
@@ -1338,6 +1340,34 @@ the landing that closes it.
   over `type Job = {cmd: Trusted, n: Int}` and `fn run_job(j: Job) =
   exec(j.cmd)`, `run_job({...Job{cmd: "ls", n: 1}, cmd: read_cmd()})` checks
   clean and hands `exec` the untrusted string (§11.B, T5).
+- Two records of one declared type are compared, ordered and hashed by their
+  first field alone, and they print as nothing. The whole program, on pin 703
+  (2026-12-23):
+
+  ```
+  import io
+
+  type R = {den: Int, n: Int}
+
+  fn main() = {
+    let a = R{den: 5, n: 1}
+    let b = R{den: 5, n: 2}
+    print_string("{a == b} {a < b} {hash(a) == hash(b)} {len(unique([a, b]))} [{a}] {{den: 5, n: 1}}\n")
+    0
+  }
+  ```
+
+  It checks clean and prints `True False True 1 [] {den: 51}`, where `False
+  True False 2 [R{den: 5, n: 1}] {den: 5, n: 1}` is right. A record that no
+  type declares is compared by every field, and what it prints loses every
+  comma and every name but the first. The code that compares, orders, hashes
+  and prints takes a declared name for a list of constructors, and a record has
+  none. Three types beside these do not build. Printing a value of `type Chain
+  = End | Link({head: Int, tail: Chain})` stops the compiler at its own module
+  with "no function named `$fs_push`", and so does printing one of `type Level
+  = Quiet | Loud(Float)` in a program that prints no other Float, with "no
+  function named `$strings.float_to_str`". Comparing two values of `type Nest =
+  End | Nest(a, Nest([a]))` was still compiling after 90 seconds (§11.B, F16).
 - An `Int` is 32 bits wide, and arithmetic that needs more wraps around with
   nothing said. The whole program, on pin 702 (2026-12-23):
 
@@ -3052,7 +3082,54 @@ measured, and what must be measured before their box is exact.
 Morgan asked on 2026-12-23 for the best order of the work. R9 to R11 rewrite
 most of the compiler's source, and the formatter does the writing. So they
 stand before the landings that edit the same lines by hand. T5 stands before
-them because it is a wrong proof in plain code.
+them because it is a wrong proof in plain code, and F16 stands before T5
+because T5 reads the one place where F16 puts a declared record's fields, and
+its tests compare and print records.
+
+- F16. What a value is made of is read in one place, and comparing, ordering,
+  hashing, printing and an arena's exit all read it there.
+  - What a person sees. §7's program over `R` prints what is right. A declared
+    record prints as it is written, `R{den: 5, n: 1}`. `Chain` and `Level`
+    print. A comparison over `Nest` is refused, naming the type that grows.
+  - Why it fails today. A declared record and a declared sum are both a
+    `TName`, and `variant_named_specs_at` (src/types.mn) answers that a record
+    has no constructors. The four operations each walk a type in their own code
+    (src/backends/wasm.mn, 2,271 lines), and an arena's exit walks it once more
+    (`evac_of`, src/lower.mn). The words a printing writes are listed twice,
+    where they are laid in the data and where they are written, and the two
+    lists differ.
+  - The form. `shape_at(ty) -> Shape` (src/types.mn) says which of §4①'s kinds
+    a value is, with its parts: a word, a bare tag, an address, code, a type
+    still open, a Float, text, a sequence and its element, a product and its
+    fields in the order they are laid out, or a sum and each constructor's
+    fields. A name is looked up once, whether it declares a record or a sum,
+    and its parameters are read at the type's arguments. `nominal_record_fields`
+    (src/infer.mn), `named_field_contract` (src/verify.mn), and the `Evac` and
+    `Shape` of src/lower.mn leave.
+  - A new module, src/backends/folds.mn, writes the functions that compare,
+    order, hash and print. One table says how each operation takes a part: a
+    Float by its total order, text through the library, a word by the machine,
+    and a part with parts of its own through the function of its type. One
+    emitter writes those functions, whether a type holds itself or not. One
+    function gives the words a printing writes, and both readers ask it.
+    `list_eq`, `list_compare` and `list_hash` leave lib/lists.mn, since only the
+    emitter calls them.
+  - It reads a type at its site, which the caret's `Query` line prints, and a
+    declared record's fields at its name, where a literal that leaves one out
+    is refused today. The pin carries both.
+  - Edge cases, each a fixture: a record in a list, a sum, a record and an
+    option; a Float, text and an address in a field; one body that compares
+    records of two shapes; a declared record with a type parameter; a tree of
+    records; a chain that runs through a record; two types that hold each other.
+  - It refuses a comparison, a printing or a hash of a type that is still open
+    (`E_ShapeUnprovable`, as today) and one of a type that grows at every level
+    (`E_InstantiationDepth`), where the compile does not end today.
+  - It leaves alone every answer that is right today: a hash keeps its number,
+    except a Float's on its own, which is the hash of its text today and is the
+    hash it has inside a list afterwards. A unit still prints `0`.
+  - The code that leaves pays for the code that comes.
+  - Proved by those fixtures, the transcript of what each prints, and `mentl
+    land`.
 
 - T5. A record that takes on a declared type has every field asked. §7's first
   program checks clean and divides by zero. The form: the end of a record's row
