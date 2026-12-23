@@ -54,8 +54,9 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now: every character of a program is read, or refused
-  where it stands (R7). The memory landings K7b and K7c come next, before
-  everything else in §11.B's order.
+  where it stands (R7). Three changes to how Mentl is written follow (R9 to
+  R11), then the memory landings K7b and K7c, then numbers that never wrap
+  (F15).
 - Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
@@ -70,12 +71,6 @@ Every landing's commit keeps this screen current.
     (tests/micros/mn-alias-names-itself.mn);
   - what the grid controller's battery should do when the frequency is high
     (§7, "Claims and proof");
-  - whether `match` leaves the language. `s |> { Dot => 0, Line(n) => n }`
-    already runs to the same answer as `match s { Dot => 0, Line(n) => n }`,
-    and neither allocates (pin 702). `match` is written 7,214 times in src/
-    and lib/, and a pipe into cases never. The builder would drop it, since
-    SYNTAX keeps one form for one meaning. People who come from Rust or
-    Python know the word;
   - whether Escape and then Tab should leave the page's editor, as it does
     since 2026-11-19 so that play, stop and save can be reached by keyboard.
 
@@ -1063,6 +1058,32 @@ back only as an example a person can keep, never as a proof. Which answer
 was meant, the person knows, and says by keeping one. A difference the runs
 show is certain, and finding none proves nothing.
 
+**㊳ An Int is the whole number, and how it is stored follows from what is
+proven of it** (Morgan, 2026-12-23, accepting the builder's answer to "What
+do you think is the ideal behavior?"; not built). `+`, `-` and `*` answer what
+arithmetic answers, at any size, and no author picks a width. For each value
+the compiler works out the least and the greatest number it can be: from the
+conditions on its path, from the lengths that memory bounds, and from the
+ranges an author states. It stores the value in the smallest of 1, 2, 4 and 8
+bytes that holds them. This is ㊱'s byte carried to every size, and
+MENTL_MEMORY.md's law that a value's type is its layout. Where nothing limits
+a number, as in a product repeated in a loop, it takes as many words as it
+needs, so the code that makes it performs `Alloc`. `with !Alloc` refuses that
+code, names the number that has no limit, and offers the range that would give
+it one. A number wraps around only where the author asks for it by name, as a
+hash does. Four languages' documents were read for this on 2026-12-23. In Rust
+and in Zig the author picks the width, and a fast build that outgrows it wraps
+in the first and is undefined in the second. Effekt's Int is whatever its
+backend has. Koka's grows, and each operation tests for that while the program
+runs. None of the four describes a width worked out by proof (F15).
+
+**㊴ `match` leaves the language** (Morgan, 2026-12-23: "match should go"; not
+built). A value is piped into its cases, `s |> { Dot => 0, Line(n) => n }`.
+SYNTAX calls that and `match s { Dot => 0, Line(n) => n }` one graph, so one
+of the two spellings is the redundant form. The arm list is already how a
+function literal is written, and `|>` is already how a value flows into a
+function. A match of one arm is a `let`, as SYNTAX already says (R9).
+
 Decisions about method are written in CLAUDE.md and not here: the work runs
 as boxes, a change that measures wrong is fixed forward, a cost ceiling
 bends only by a dated allowance, work kept only on a session's machine is
@@ -1287,6 +1308,29 @@ it was last run on and what closes it. Where a program was not kept, the
 entry describes it well enough to write it again as the failing test of
 the landing that closes it.
 
+- An `Int` is 32 bits wide, and arithmetic that needs more wraps around with
+  nothing said. The whole program, on pin 702 (2026-12-23):
+
+  ```
+  import io
+
+  fn factorial(n) = if n <= 1 { 1 } else { n * factorial(n - 1) }
+
+  fn average(a, b) = (a + b) / 2
+
+  fn main() = {
+    let squares = range(1, 2001) |> map({ n => n * n }) |> sum
+    let month = 30 * 24 * 60 * 60 * 1000
+    print_string("{squares} {month} {factorial(13)} {average(2000000000, 2000000002)}\n")
+    0
+  }
+  ```
+
+  It checks clean and prints `-1626300296 -1702967296 1932053504 -147483647`,
+  where 2668667000, 2592000000, 6227020800 and 2000000001 are right. The
+  verifier reads a sum that can wrap as a word nothing bounds, so no claim is
+  proven wrongly by it, and claims that hold of whole numbers are left open
+  (§4㊳; §11.B, F15).
 - A `!Trap` recursion a million calls deep stops with "call stack
   exhausted": running out of stack is a trap that no row shows (§11.2).
 - A handler of `trap` takes `Trap` out of the row while `trap` still stops
@@ -1923,9 +1967,10 @@ the landing that closes it.
   that calls `trap()` under `with !Trap` is refused for the right formula
   too (§11.3; §11.8, linear arithmetic beyond the difference bounds).
 - A parameter pinned to 64 bits passes `mentl check`, and the engine
-  refuses the module the compiler writes for `fn high(n: i64) = n /
-  65536`: "type mismatch: expected i64, found i32" (a scratch program,
-  2026-11-12; §11.2).
+  refuses the module the compiler writes for `fn high(n: i64) = n / 65536`
+  and for `fn twice(n: i64) = n + n` beside `if twice(3) == 6 { 6 } else { 1
+  }`: an `i32` stands where an `i64` is expected (pin 702, 2026-12-23;
+  §11.B, F15).
 - The compiler's own source calls `str_eq` by name where SYNTAX says a
   developer writes `==` (`mentl query src/main.mn "refs of str_eq"`;
   §11.13).
@@ -2984,18 +3029,101 @@ its title outside it.
 no other order. Each reads only facts that earlier landings carry. A false
 proof that a real program reaches goes first, and nothing moves ahead
 because it arrives sooner. A program that gets past a check is a failing
-test of the mechanism that owns it, and no landing of its own (§4㉞). Two
-entries are written as complete boxes: K7b and P8. The others say what
+test of the mechanism that owns it, and no landing of its own (§4㉞). Three
+entries are written as complete boxes: R7, K7b and P8. The others say what
 is measured, and what must be measured before their box is exact.
 
-#### Stage 1 · Every value's memory has a place, and a list states its facts
+#### Stage 1 · How Mentl is written
 
-This stage comes first since 2026-12-23. Morgan asked whether everything
-points at the memory work, and it does. The compiler cannot say where a value
-lives or who else holds it, and these wait for that: a sequence built by one
-literal in place of `++` (R6, after M8), the memory a loop's old states never
-give back (§11.16), and forks on every core (M5).
+Morgan asked on 2026-12-23 for the best order of the work. R9 to R11 rewrite
+most of the compiler's source, and the formatter does the writing. So they
+stand before the landings that edit the same lines by hand.
 
+- R7. Every character of a program is read as what it is, or refused where it
+  stands, once. Exact since 2026-12-23. Fails today on pin 702: of 27 programs
+  that each hold one string, 13 with a mistake in it check clean, 9 are refused
+  with two to ten errors or away from the mistake, two of them correct, and
+  `mentl fmt` refuses every file that holds a string of several lines (§7).
+  `3000000000 > 0` is false, `4294967303` is 7, and `1.5e3` is five errors.
+  - The lexer answers a statement's tokens and what is wrong with its text, and
+    reports nothing itself. `parse_lexed` (src/infer.mn) says what is wrong. A
+    statement whose text was refused is still parsed, for the names it declares,
+    and the parse's own complaints about it are dropped, since they are guesses
+    at text already misread. So the readers that want the tokens alone install
+    nothing to stay quiet.
+  - One reader for `"` and `"""`. `{` always opens a splice, and `\{` is the one
+    way to write a brace. A splice is code, read as the code around the string
+    is, to the `}` that closes it, so a line break in it is layout. One that
+    nothing closes, or that holds a character the language does not have, is
+    refused at its brace, which is then read as text.
+  - A string nothing closes is refused at its opening quotes, and its text is
+    the rest of that line, so the lines below it are read as the code they are.
+    A `\` that begins no escape SYNTAX has is refused where it stands.
+  - Between `"""`, the blanks that begin every line of the text are layout. A
+    line that begins inside a splice is code and is not counted. A line of blanks
+    is an empty line, and a last line that holds the closing quotes alone adds
+    nothing. Each stretch of text is one token, in both forms.
+  - A character outside every string that the language does not have is refused
+    where it stands, by its own name (`é`, U+00E9). Text between single quotes is
+    refused once and read as the string it was meant to be, and so is a comment
+    that begins with `#`.
+  - A number that a machine word does not hold is refused at the number, which
+    says the largest it can be. That stands until F15 holds every number whole.
+    A number with a prefix (`0x`, `0b`, `0o`) writes the word's 32 bits. A
+    letter or a digit that runs on from a number is refused with it, once.
+  - The parser reads one expression in a splice. An empty splice, one with code
+    left before its `}`, and one that holds only a string are refused at its
+    brace. The last is there because `["{", "}"]` reads as one string with a
+    splice in it, and the text of such a splice can always be written without
+    it.
+  - `mentl fmt` writes a string over several lines where its author did, and only
+    if it reads back as the one-line form does.
+  - It leaves alone what a statement's end is and what the parser makes of the
+    tokens (R8). `scan_string`, `scan_triple_string` and the eleven functions
+    under them leave, with `consume_string_parts` and the two installs of
+    `diag_quiet` over a lex. `slot_absent` (lib/imap.mn) gets a constant for its
+    body and `absent_cell` leaves, which a compiler older than L7 needed.
+  - Proved by fixtures in tests/micros: a splice for each kind of first byte in
+    both forms, a text over several lines, and a transcript that holds one refusal
+    for each mistake above; and by the same module as the pin writes for every
+    program of examples/ and for the compiler's own source.
+- R9. `match` leaves the language (§4㊴). Measured on pin 702: `s |> { Dot =>
+  0, Line(n) => n }` and `match s { Dot => 0, Line(n) => n }` run to one answer
+  and neither allocates, and the two compile to modules that differ. The census
+  counts 7,227 matches in src/ and lib/, 1,582 of them with one arm that takes a
+  product apart. No pipe into cases stands there.
+  - First the parser builds one node for both spellings, and `mentl fmt` writes
+    a match of several arms as the pipe. A match of one arm is written as the
+    `let` where it is a body or a block's last line, and as the pipe elsewhere.
+    A value that is itself a `~>`, `<|`, `><` or `<~` stands in parentheses.
+  - Then the formatter rewrites src, lib, examples, tests and SYNTAX's fences,
+    and the keyword leaves. A program that says `match` is refused once, with
+    the form to write, as one that says `for` is.
+  - Proved by the march: the rewritten source compiles to the module the source
+    before it compiled to.
+- R10. The five operators share one level (§4⑩). The parser reads `|>`, `<|`,
+  `><`, `~>` and `<~` left to right at one level, and the formatter writes the
+  parentheses the new table needs, so no program changes its meaning. A pair
+  fills a stage that takes two parameters. A chain of two or more stages is
+  written one stage on a line. Red today: `(1) >< (2) |> inc` is `(1, inc(2))`,
+  and `pairs |> each(f)` over a function of two parameters is refused.
+- R11. A default arm answers the empty value (§4⑪), and the lists of names
+  leave. `_ => None` stands over a sum, and so do `[]`, `false`, `()` and `""`.
+  `mentl tighten` writes the default, and an edit that adds a constructor says
+  so once at each default over its type. Measured on pin 702: 2,585 lines of
+  src/ and lib/ hold nothing but constructors an arm does not read, and of the
+  1,383 arms that list three or more of them, 669 answer the empty value. It
+  stands before K7 because a case added to a type is written into every such
+  list: K7b adds one to `NodeKind`, which 34 matches spell out, and one to
+  `TypeDemand`, which 17 do.
+
+#### Stage 2 · Every value's memory has a place
+
+Morgan asked on 2026-12-23 whether everything points at the memory work, and it
+does. The compiler cannot say where a value lives or who else holds it, and
+these wait for that: which list a number is stored into (F15), a sequence built
+by one literal in place of `++` (R6, after M8), the memory a loop's old states
+never give back (§11.16), and forks on every core (M5).
 
 The law, in one sentence: every value's memory has a place, which is
 either the extent that owns it or a variable that whoever hands the value
@@ -3326,9 +3454,33 @@ K7. A value's place is a part of its type, and the walks that guess it
    says `Mutate` at each place it writes that it did not make, the
    barrier and an arena's roots read that row, and `targets_of`,
    `target_of_stop`, `alloc_contents`, the store claim's memory fields,
-   `ages_close_arms` and `stops_of` leave with their readers. The check is
+   `ages_close_arms` and `stops_of` leave with their readers. So does
+   `region_tracker` (src/own.mn), which says a third time where a value lives,
+   by a stack of regions, and whose class `E_RegionEscape` no fixture raises.
+   The check is
    MENTL_MEMORY.md's: the self-compile's journal count falls and the line
    peak does not rise. Tests: F3d's program and its twin.
+
+#### Stage 3 · A number is the whole number, and a list states its facts
+
+F15. An Int is the whole number, stored by what is proven of it (§4㊳). §7's
+   first program prints four wrong numbers today.
+   - Why here. A list stores its numbers at one size, and which list a store
+     reaches is what K7 carries. T1 and F11e read F15: the verifier leaves
+     `xs[i]` open under `0 <= i && i + 1 <= len(xs)` only because `i + 1` can
+     wrap. So does R3, since the host's clock counts in nanoseconds, which need
+     8 bytes.
+   - The 8-byte form exists in part. The emitter and the lowering name `RI64`
+     in 24 places and `RF64`, a Float's, in 35, and a number pinned to `i64`
+     passes the check and does not build (§7).
+   - L6's first part lands before it. The walk that works out a number's limits
+     is the one that runs out of stack on a slot stored from itself.
+   - Measured first, by a census shape: how many results of `+`, `-` and `*` in
+     the compiler's own source are proven to fit 4 bytes today.
+   - Not yet known: how a size travels through a function used at several of
+     them, as one more fact in the value's type (§4㉞); what a number with no
+     limit is made of, a list of words or one word with a list behind it; and
+     which operations wrap by name.
 
 F11. A list's facts are stated once, where they are formed, so the
    judgment decides them and no caller is charged for a check it cannot
@@ -3396,7 +3548,8 @@ F11. A list's facts are stated once, where they are formed, so the
        stored into it (MENTL_MEMORY.md's M9), so `TByte` and its 357
        references leave. That projection reads every store into an
        allocation by its place, which is K7c, so F11d follows K7c, and K7b
-       is paid as the last item here says.
+       is paid as the last item here says. It is F15 at one byte, and the two
+       are designed together.
    - F11e. A handler's state is read in its own arms with the invariant
      every write to it keeps (`Hβ.verify.state-reads-its-invariant`).
      Measured on 2026-12-17: a collector's index into its own buffer needs
@@ -3430,7 +3583,7 @@ F11. A list's facts are stated once, where they are formed, so the
      `sp_cap_for`, and 3 are not yet read. The same claim on `list_set` left
      120 of its 123 calls open on pin 691 (T1c).
 
-#### Stage 2 · A program with a hole runs once for each answer
+#### Stage 4 · A program with a hole runs once for each answer
 
 - L5d. The search counts an entry's choices once, when its index is built.
   Today it counts them at every argument of every call it tries (§7).
@@ -3488,7 +3641,7 @@ F11. A list's facts are stated once, where they are formed, so the
     operator (`apply_rules_at`, src/egraph.mn), about 2.7 million reads
     fewer in a compile of the compiler.
 
-#### Stage 3 · A function's row travels with the function
+#### Stage 5 · A function's row travels with the function
 
 - F9d. A declared type that holds a function takes the row of that function
   as a parameter, instantiated where the type is used (§4㉜). Today every
@@ -3549,7 +3702,7 @@ F11. A list's facts are stated once, where they are formed, so the
   handler chains and configuration. Proved by a teach fixture and a
   proposal fixture, then `mentl test tests/teach tests/proposals`.
 
-#### Stage 4 · The mechanisms, and what reads each
+#### Stage 6 · The mechanisms, and what reads each
 
 - K4. The index of the install that answers each operation (§11.1(a)): an
   effect in a row names its install, and a perform is charged with what the
@@ -3609,9 +3762,7 @@ F11. A list's facts are stated once, where they are formed, so the
   give, then deletes those walks.
 - R1. A pipeline over a list passes `!Alloc` and `!Trap`: `fn energy(xs)
   with !Alloc = xs |> map(square) |> fold(0, plus)` is refused today while
-  the same sum as an index walk is accepted (§11.13). A default arm answers
-  the empty value and `mentl tighten` stops writing rosters (§4⑪); the five
-  operators share one level and a pair fills a two-parameter stage (§4⑩).
+  the same sum as an index walk is accepted (§11.13).
 - R1c. The walks written by hand to keep a count down become stages again,
   since no stage can trap (pin 699): `pt_keys_below`, `pt_leaves`,
   `put_parents`, `distinct_handles`, `product_filled`, `handed_at` and the
@@ -3630,7 +3781,7 @@ F11. A list's facts are stated once, where they are formed, so the
   is refused or decided, by the rule Morgan chooses (the opening screen).
   First measurement: how many of the 97 read it as something else.
 
-#### Stage 5 · The gates and the loop at the keyboard, beside the stages above
+#### Stage 7 · The gates and the loop at the keyboard, beside the stages above
 
 These share no reads with the chain, so each lands when its box is exact.
 
@@ -3675,49 +3826,6 @@ These share no reads with the chain, so each lands when its box is exact.
   a contract quotes a node number; how a fixture that declares a library's
   name is refused; and how the witness, propose, teach and transcript steps
   run inside a fork.
-- R7. Every character of a program is read as what it is, or refused where it
-  stands, once. Exact since 2026-12-23. Fails today on pin 702: of 27 programs
-  that each hold one string, 13 with a mistake in it check clean, 9 are refused
-  with two to ten errors or away from the mistake, two of them correct, and
-  `mentl fmt` refuses every file that holds a string of several lines (§7).
-  - The lexer answers a statement's tokens and what is wrong with its text, and
-    reports nothing itself. `parse_lexed` (src/infer.mn) says what is wrong. A
-    statement whose text was refused is still parsed, for the names it declares,
-    and the parse's own complaints about it are dropped, since they are guesses
-    at text already misread. So the readers that want the tokens alone install
-    nothing to stay quiet.
-  - One reader for `"` and `"""`. `{` always opens a splice, and `\{` is the one
-    way to write a brace. A splice is code, read as the code around the string
-    is, to the `}` that closes it, so a line break in it is layout. One that
-    nothing closes, or that holds a character the language does not have, is
-    refused at its brace, which is then read as text.
-  - A string nothing closes is refused at its opening quotes, and its text is
-    the rest of that line, so the lines below it are read as the code they are.
-    A `\` that begins no escape SYNTAX has is refused where it stands.
-  - Between `"""`, the blanks that begin every line of the text are layout. A
-    line that begins inside a splice is code and is not counted. A line of blanks
-    is an empty line, and a last line that holds the closing quotes alone adds
-    nothing. Each stretch of text is one token, in both forms.
-  - A character outside every string that the language does not have is refused
-    where it stands, by its own name (`é`, U+00E9). Text between single quotes is
-    refused once and read as the string it was meant to be, and so is a comment
-    that begins with `#`.
-  - The parser reads one expression in a splice. An empty splice, one with code
-    left before its `}`, and one that holds only a string are refused at its
-    brace. The last is there because `["{", "}"]` reads as one string with a
-    splice in it, and the text of such a splice can always be written without
-    it.
-  - `mentl fmt` writes a string over several lines where its author did, and only
-    if it reads back as the one-line form does.
-  - It leaves alone what a statement's end is and what the parser makes of the
-    tokens (R8). `scan_string`, `scan_triple_string` and the eleven functions
-    under them leave, with `consume_string_parts` and the two installs of
-    `diag_quiet` over a lex. `slot_absent` (lib/imap.mn) gets a constant for its
-    body and `absent_cell` leaves, which a compiler older than L7 needed.
-  - Proved by fixtures in tests/micros: a splice for each kind of first byte in
-    both forms, a text over several lines, and a transcript that holds one refusal
-    for each mistake above; and by the same module as the pin writes for every
-    program of examples/ and for the compiler's own source.
 - R8. Every token of a program is read, or refused where it stands, once. Each
   program §7 lists under "the parser passes over" checks clean on pin 702, and
   `[1 2]` is refused with 4 errors, `(1 2)` in a match with 15.
@@ -3879,7 +3987,7 @@ These share no reads with the chain, so each lands when its box is exact.
   Proves it. tests/frontier/mcp.transcript gains the three requests above,
   each red on the pin, and `mentl land`.
 
-#### Stage 6 · The memory landings, the evaluator and the world
+#### Stage 8 · The memory landings, the evaluator and the world
 
 - M6. Exits per extent, and a closure carries its type. Then T4: an extent
   can end early. A handler answers the operation that a guard's other arm
@@ -3914,7 +4022,7 @@ These share no reads with the chain, so each lands when its box is exact.
   network is real (§11.14). With it comes the first run of the whole medium
   on a small Linux machine. Then a seeded world (§11.15).
 
-#### Stage 7 · The native projection
+#### Stage 9 · The native projection
 
 - N0 to N4, the Daisy Seed (§4⑱), after the keystone, M5, M6, M8 and M9's
   chip part, and then MENTL_MEMORY.md's M11. N0: the native projection

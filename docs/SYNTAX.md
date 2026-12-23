@@ -1449,6 +1449,10 @@ Commas separate the arms. A trailing comma is allowed.
 
 `match` is only for reading sums: a value of a sum type is taken apart by a match and nowhere else. It is not one of the flow operators. Two ways of writing it replace a form that should be used instead: a one-arm `match` over a product is a `let` pattern written as a match, and a `match` over `Some`/`None` handles a missing value by hand where a stage or a handler would handle it once. The census counts each shape (`mentl query <entry> "census match"`, `match-destructure`, `match-option`), and the count in the wheel may only go down (PLAN §11, a refusal is a hole).
 
+**`match` leaves the language** (`PLAN.md` §4㊴; decided, not built: R9). A
+value is piped into its cases, `opt |> { Some(v) => v, None => 0 }`, which
+builds the same graph, and a match of one arm is a `let`.
+
 ### Exhaustiveness
 
 In a match of two or more arms, every value the scrutinee can take must
@@ -1515,7 +1519,7 @@ name; and a match's only arm, which is a binding
 A default arm whose value is the empty value of the match's type (`[]`,
 `None`, `false`, `()` or `""`) invents nothing, so it will stand, and `mentl
 tighten` will write that default where the arms leave one (`PLAN.md` §4⑪;
-decided, not built: R1).
+decided, not built: R11).
 
 **A match of several arms dispatches; a match of one arm asserts.** `let [a,
 b] = xs`, `let Some(v) = o`, a one-arm literal (`{ [h, ...t] => h }`) and
@@ -3005,7 +3009,7 @@ level, such as `a < b < c`. Inference rejects them with a typed Reason
 chain (`TBool` against the operand type), which locates the error more
 precisely than any associativity rule could.
 
-**One level for the five** (`PLAN.md` §4⑩; decided, not built: R1). `|>`,
+**One level for the five** (`PLAN.md` §4⑩; decided, not built: R10). `|>`,
 `<|`, `><`, `~>` and `<~` will share one level and associate to the left, so
 each takes the whole flow written before it, and a fanout piped onward needs no
 parentheses. A pair will fill a stage that leaves two slots open, as a merge's
@@ -3099,6 +3103,12 @@ by the payload's own type at each instantiation of the sum
 (tests/frontier/mn-eq-polymorphic-sum.mn).
 
 ### Arithmetic operators
+
+**An `Int` is the whole number** (`PLAN.md` §4㊳; decided, not built: F15).
+`+`, `-` and `*` answer what arithmetic answers, at any size, and the value is
+stored in the bytes that its proven range needs. Where nothing limits it, it
+grows, and the function's row says `Alloc`. Until then an `Int` holds 32 bits,
+and a larger result wraps around (`PLAN.md` §7).
 
 `+ - * / %` and unary `-` unify their operands and require one more thing of
 them: that they are numbers. The requirement is a constraint on the
