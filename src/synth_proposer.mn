@@ -990,26 +990,21 @@ fn reaches_hole(reaching, decl) with !Mutate = match enclosing_decl(decl) {
   None => is_some(wmap_get(reaching, decl)),
 }
 
-// ─── The vocabulary is searched OUTWARD from the hole ─────────────────
+// The names that may fill a hole are searched outward from it, a level at a time.
 //
-// PLAN §1: the medium proposes by GUIDED search, proximity among its
-// priors, pruned by proof at every step. The search judges what the
-// developer wrote first, the binders in scope and the hole's own module as
-// one level, and stops at the first level that proves a survivor; a farther
-// level is judged only when every nearer one proved nothing, and its
-// refusals are listed only then, because a name the search never reached
-// is not part of this answer. Measured 2026-09-25 at `5 |> ??` in
-// tests/frontier/mn-pipe-stage-fill.mn, whose one function sits above the
-// hole: the whole link was one ring, so `decode_stride`, `hex_val`,
-// `escape_len`, `escape_tail`, `hash` and `id` — reachable from the program
-// only because the link flattens every module into one env — tied with it,
-// and the hole could never fill. The levels end at the prelude: what the
-// link carries past them is never searched.
+// The first level is what the developer wrote: the names in scope at the hole,
+// the hole's own module, and the modules of its own layer that it imports. The
+// second is the other modules it imports, and the last is the prelude. The search
+// stops at the first level where a candidate proves. A farther level is judged
+// only when every nearer one proved nothing, and its refusals are listed only
+// then, since a name that the search never reached is no part of the answer. The
+// answer also says which levels were reached, so a bound that cut a level the
+// search never judged says nothing.
 //
-// The first level is what the developer wrote: the scope, the hole's own
-// module and the modules of its own layer it imports. The answer also says
-// which rings the search reached, so a bound that cut a level it never
-// judged says nothing.
+// Read as one level, the library ties with the developer's own code. At `5 |> ??`
+// in tests/frontier/mn-pipe-stage-fill.mn, whose one function stands above the
+// hole, `decode_stride`, `hex_val`, `hash` and `id` tied with it, and nothing
+// could fill the hole (2026-09-25).
 fn search_outward(vocab, row_rejected, hole_h, cand_start, target_ty) =
   search_levels(target_ty) |> fold(([], [], []), search_level(vocab, row_rejected, hole_h, cand_start))
 

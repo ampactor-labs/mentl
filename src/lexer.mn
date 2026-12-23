@@ -1,46 +1,30 @@
-// lexer.mn — typed Token stream with full spans (SYNTAX §Token enumeration)
+// lexer.mn — a program's text read as tokens (SYNTAX, "Token enumeration")
 //
-// The tokenizer. Emits `[Token]` where `Token = Tok(TokenKind, Span)`.
-// Mirrors the AST Node wrapper pattern: structured value + positional
-// metadata. Per SYNTAX, the parser dispatches via exhaustive
-// `match Tok(kind, _) { … }` over every TokenKind variant — H6's
-// substrate-discipline applied at the lexical layer. The variant COUNT
-// lives in SYNTAX's checksum alone, which doc-truth now asserts against
-// the graph's own roster; this header carried a second copy of it and
-// the copy had drifted by one, which is the whole argument against it.
+// Every character of a text is read as what it is, or refused where it stands,
+// once. The read reports nothing itself. What it found wrong stands beside the
+// tokens (`Lexed`), and whoever reads a program says it; whoever wants the
+// tokens alone leaves it.
 //
-// LAYOUT IS NEVER READ HERE. This header claimed "layout-sensitive `~>`
-// disambiguation reads start columns" until 2026-08-16, and the artifact
-// refutes it: `~>` is two bytes (126, 62) in the same two-character
-// operator ladder as every other verb, and `~>` has ONE precedence, the
-// loosest (SYNTAX §tee). TNewline is a token because it SEPARATES
-// STATEMENTS, and it is transparent around binops — whitespace is never
-// semantically load-bearing in Mentl (SYNTAX §Governing principles 1).
-//
-// Pure transformation over strings. Errors are structural (unknown
-// chars are skipped — parser routes diagnostics via the position
-// where parse fails, not at lex time).
+// A newline is a token because it separates statements. No other layout is read
+// here, since a program's layout never changes what it means.
 import types
 
 import strings
 
 // Character classification
 //
-// Byte-code classification. Lexer operates on raw bytes from the
-// source string via `byte_at(source, pos)`. No 1-char-string
-// allocation per byte; no char-code indirection; no bare-== on
-// runtime strings (drift mode 12 cure).
+// The text is read as bytes, so a test compares numbers and builds no string.
 fn is_digit(b) with Pure = b >= 48 && b <= 57
 
 fn is_alpha(b) with Pure = b >= 65 && b <= 90 || b >= 97 && b <= 122 || b == 95
 
 fn is_alnum(b) with Pure = is_alpha(b) || is_digit(b)
 
+// A blank: a space, a tab, or the carriage return that some files end their
+// lines with.
 fn is_whitespace(b) with Pure = b == 32 || b == 9 || b == 13
 
-//
-// Keyword classification — returns `Some(TokenKind)` if `word` is a
-// reserved keyword; `None` otherwise (caller emits `TIdent(word)`).
+// The keyword a word is, where it is one.
 fn keyword_kind(ref word) = if word == "fn" {
   Some(TFn)
 } else if word == "let" {
@@ -70,7 +54,7 @@ fn keyword_kind(ref word) = if word == "fn" {
 } else if word == "ref" {
   Some(TRef)
 }
-// drift-audit: ignore — legitimate keyword str_eq at word granularity, NOT effect-name match; "Pure" is a reserved word (TPure is its TokenKind).
+// drift-audit: ignore — a keyword compared as a word; "Pure" is reserved, and TPure is its token.
 else if word == "Pure" {
   Some(TPure)
 } else if word == "true" {
@@ -81,9 +65,8 @@ else if word == "Pure" {
   None
 }
 
-// Returns `Some(TokenKind)` if `(a, b)` form a recognized two-char operator,
-// `None` otherwise (caller falls through to single-char). Byte-code dispatch;
-// no string comparison.
+// The operator two bytes make together, where they make one. It is asked before
+// either byte is read alone, so the longest operator wins.
 //
 // ==
 fn two_char_kind(a, b) = if a == 61 && b == 61 {
@@ -148,8 +131,8 @@ else if a == 63 && b == 63 {
   None
 }
 
-// Returns `Some(TokenKind)` if `b` is a recognized punctuation byte,
-// `None` otherwise (caller skips the character).
+// The token one byte makes alone, where it makes one. `~` and `?` make none:
+// each is written only as part of an operator of two bytes.
 fn single_char_kind(b) = if b == 40 {
   Some(TLParen)
 } else if b == 41 {
@@ -189,335 +172,415 @@ fn single_char_kind(b) = if b == 40 {
 } else if b == 33 {
   Some(TBang)
 }
-// byte 38 `&` single — effect-row intersection (inter_row). `&&` is
-// TAndAnd (logical and), lexed by maximal munch before this point;
-// a bare `&` reaching here is the row connective.
+// & — the row's intersection; `&&` is an operator of two bytes.
 else if b == 38 {
   Some(TAmp)
 } else if b == 124 {
   Some(TPipe)
-}
-// byte 126 `~` is NOT a single-char token: it is valid only as `~>`
-// (handler-attach) / `<~` (feedback), lexed by maximal munch before
-// here. A standalone `~` falls through to None → unexpected-char,
-// exactly as a standalone `?` does (`??` is the only `?` form).
-else if b == 64 {
+} else if b == 64 {
   Some(TAt)
 } else {
   None
 }
 
-// Entry point — tokenize `source` into a `[Token]`.
-// Tokens accumulate into a flat buffer threaded through tail-recursion
-// as `(buf, count)`. `push_tok` extends the buffer if needed and writes
-// at the counter — O(1) amortized per emit; flat-buffer-plus-counter
-// avoids the O(N²) concat-append pattern. Final `slice` call produces
-// a tag=4 view with logical length = count.
-//
-// `source` is a flat byte-string. `byte_at(source, pos)` returns the
-// `Int` byte code at a position. No intermediate `[String]` of
-// 1-char strings is allocated; all per-byte dispatch is `Int`-eq, not
-// string-eq (drift mode 12 cure).
-fn lex(ref source) = lex_lines(source, 1)
+// Everything a read has found: the tokens, written one after another into a
+// buffer that doubles when it is full, how many there are, and what is wrong
+// with the text, the newest first.
+type Lexed = {count: Int, tokens: [Token], wrong: [DiagKind]}
 
-// The tokens of a run of a module's lines whose first is line `line`: a span
-// is a line and a column, so the run's tokens carry the module's own
-// coordinates, and a session re-reading one statement's lines mints exactly
-// the nodes the whole text's parse would have minted there.
-fn lex_lines(source, line) = {
-  // ValidOffset by the len leg: byte_len is >= 0 by the sequence
-  // representation, so the annotation's own obligation discharges at
-  // this construction and the lex_from arg edge reads the proof.
-  let n: ValidOffset = byte_len(source)
-  let buf = make_list(if n < 16 { 16 } else { n })
-  match lex_from(source, n, 0, line, 1, buf, 0, AtTextEnd, 0) {
-    (_final_pos, _final_line, _final_col, final_buf, final_count) => slice(final_buf, 0, final_count),
-  }
-}
+// Where a read stopped, and what it had found by then. `cut` says why a splice
+// ended before the brace that closes it.
+type LexAt = {col: Int, cut: Option(String), line: Int, pos: ValidOffset, read: Lexed}
 
-// The tokens of one top-level statement of `source`, with the blank lines
-// and comments before it, read from byte `pos` on line `line`: the result
-// says the line the read ends on and the byte where the next one begins, so
-// the judgment can read a module one statement at a time. The buffer
-// starts small and doubles, because the statement's size is not known
-// before it is read.
+// Where a read ends: at the end of the text, at the brace that closes a string's
+// splice, or at the end of one top-level statement.
+type LexEnd = AtTextEnd | AtSpliceEnd | AtStatementEnd
+
+// The tokens of a text.
+fn lex(source) = lexed_tokens(lex_from(source, 0, 1, 1, fresh_read(), AtTextEnd, 0).read)
+
+// One top-level statement of a text, read from byte `pos` on line `line`, with
+// the blank lines and the comments before it: the line its code ends on, the byte
+// where the next one begins, its tokens, and what is wrong with its text, from
+// its first line to its last. So the judgment reads a module one statement at a
+// time, and an edit reads again only the statements it touched, with the places
+// they have in the whole text.
 fn lex_statement(source, pos: ValidOffset, line) = {
-  let n: ValidOffset = byte_len(source)
-  match lex_from(source, n, pos, line, 1, make_list(64), 0, AtStatementEnd, 0) {
-    (next, next_line, _, buf, count) => {
-      last: match code_end(buf, count - 2) {
-        Some((at, _)) => at,
-        None => next_line,
-      },
-      pos: next,
-      tokens: slice(buf, 0, count),
-    },
-  }
+  let at = lex_from(source, pos, line, 1, fresh_read(), AtStatementEnd, 0)
+  {last: at.line, pos: at.pos, tokens: lexed_tokens(at.read), wrong: reverse(at.read.wrong)}
 }
 
-// Append one token to the buffer. Returns `(buf, count + 1)`. The buffer
-// is not `own` here: list_extend_to BORROWS it and the (possibly fresh)
-// owner comes back through the return — ownership passes through the
-// chain, this fn finishes nothing (the relevant tier's first sweep; an
-// own that is only handed forward is the caller's to finish).
-fn push_tok(buf, count, t) = {
-  let extended = list_extend_to(buf, count + 1)
-  let written = list_set(extended, count, t)
-  (written, count + 1)
+fn fresh_read() = Lexed{count: 0, tokens: make_list(64), wrong: []}
+
+fn lexed_tokens(read: Lexed) = slice(read.tokens, 0, read.count)
+
+fn token_added(kind, span, read: Lexed) -> Lexed = {
+  let room = list_extend_to(read.tokens, read.count + 1)
+  {...read, count: read.count + 1, tokens: list_set(room, read.count, Tok(kind, span))}
 }
 
-// Where a lex stops: at the end of the text; at the `}` that closes a
-// string's splice, where the string scanner resumes; at the end of one
-// top-level statement (`lex_statement`); or before the first token that is
-// neither a line break nor a comment, which is how the end of a statement
-// is read ahead (`statement_ended`).
-type LexEnd = AtTextEnd | AtSpliceEnd | AtStatementEnd | AtCode
-
-// Where a lex or a string scan stops, and what it built: the position it
-// stopped at, which is never negative, the line and the column there, and
-// the tokens with their count.
-type LexAt = (ValidOffset, Int, Int, [Token], Int)
-
-// mk_tok() — see src/types.mn (canonical Token constructor; Tok ADT
-// is declared there).
-//
-// The core lexer loop, which stops where `stop` says. `depth` counts the
-// braces open since the loop began: a splice ends at a `}` with none open,
-// and a top-level statement ends only at a newline outside every brace.
-// The ONE string surface (SYNTAX.md Strings): `"..."` and the
-// multi-line `"""..."""`, both with always-live `{expr}` interpolation —
-// `scan_string` emits `TStringPart`/`TStringSplice` directly, threading
-// `buf`/`count`. There is no single-quote form (dissolved: a splice-free
-// `"abc"` and `'abc'` produced an identical byte-sequence graph).
-fn lex_from(ref source, n: ValidOffset, pos: ValidOffset, line, col, own buf, count, stop, depth) -> LexAt = if pos >= n {
-  match push_end(buf, count, line, col) {
-    (b1, c1) => (pos, line, col, b1, c1),
+// A line is refused once. What else is wrong on it most often follows from the
+// first mistake, as when a quote is missing and the text after it is read as
+// code, or is the same mistake made again.
+fn wrong_added(what: DiagKind, read: Lexed) -> Lexed = {
+  let told = match read.wrong {
+    [newest, ..._] => line_of_kind(newest) == line_of_kind(what),
+    [] => false,
   }
+  if told { read } else { {...read, wrong: [what] ++ read.wrong} }
+}
+
+fn line_of_kind(what: DiagKind) = match diag_span(what) {
+  Span(line, _, _, _) => line,
+}
+
+// Reads code from byte `pos` until `stop`. `depth` counts the braces open since
+// the read began: a splice ends at a closing brace with none open, and a
+// statement only at a newline outside every brace.
+fn lex_from(source, pos: ValidOffset, line, col, read: Lexed, stop, depth) -> LexAt = if pos >= len(source) {
+  code_ends(stop, pos, line, col, read)
 } else {
   let b = byte_at(source, pos)
   if is_whitespace(b) {
-    lex_from(source, n, pos + 1, line, col + 1, buf, count, stop, depth)
+    lex_from(source, pos + 1, line, col + 1, read, stop, depth)
   } else if b == 10 {
-    // A newline separates statements. Where the lex reads one statement
-    // and this newline ends it, the tokens end here.
-    let ends = ends_statement(stop, depth, buf, count) && statement_ended(source, pos + 1, line + 1)
-    match push_tok(buf, count, mk_tok(TNewline, line, col, line + 1, 1)) {
-      (b1, c1) => if ends {
-        match push_end(b1, c1, line + 1, 1) {
-          (b2, c2) => (pos + 1, line + 1, 1, b2, c2),
-        }
-      } else {
-        lex_from(source, n, pos + 1, line + 1, 1, b1, c1, stop, depth)
-      },
+    // A newline separates statements, and one can end the read.
+    let next = read |> token_added(TNewline, Span(line, col, line + 1, 1))
+    if depth == 0 && newline_ends(stop, read) && statement_ended(source, pos + 1) {
+      code_ends(stop, pos + 1, line + 1, 1, next)
+    } else {
+      lex_from(source, pos + 1, line + 1, 1, next, stop, depth)
     }
-  } else if b == 47 && pos + 1 < n && byte_at(source, pos + 1) == 47 {
-    // One comment form // — graph content, never dropped (SYNTAX.md Comments).
-    // Capture the rest of the line as TComment payload (leading // stripped); a
-    // third slash is just prose. The parser attaches it to the node it precedes
-    // via graph_attach_comment; the Why engine / formatter / cursor project it.
-    let after = scan_to_eol(source, n, pos + 2)
-    let comment_text = str_slice(source, pos + 2, after)
-    let end_col = col + (after - pos)
-    match push_tok(buf, count, mk_tok(TComment(comment_text), line, col, line, end_col)) {
-      (b1, c1) => lex_from(source, n, after, line, end_col, b1, c1, stop, depth),
-    }
-  } else if stops_at_code(stop) {
-    // A read ahead ends at the first byte of code, before it is lexed.
-    (pos, line, col, buf, count)
-  } else if b == 34 && pos < n - 2 && byte_at(source, pos + 1) == 34 && byte_at(source, pos + 2) == 34 {
-    // triple-quoted multi-line string `"""..."""` — the multi-line
-    // variant of the ONE string form (SYNTAX.md Strings). Interpolation
-    // is still live (TStringPart/TStringSplice); leading whitespace
-    // common to all lines is stripped (indentation-aware). The closing
-    // `"""` terminates. scan_triple_string materializes the de-indented
-    // body once, then scans it through the same splice machinery.
-    match scan_triple_string(source, n, pos + 3, line, col + 3, line, col, buf, count) {
-      (new_pos, new_line, new_col, b1, c1) => lex_from(source, n, new_pos, new_line, new_col, b1, c1, stop, depth),
-    }
+  } else if b == 47 && byte_is(source, pos + 1, 47) {
+    // A comment is the program's own prose, kept as a token.
+    let text = bytes_past(source, pos, 2)
+    let end = newline_from(source, text)
+    let past = col + (end - pos)
+    let next = read |> token_added(TComment(str_slice(source, text, end)), Span(line, col, line, past))
+    lex_from(source, end, line, past, next, stop, depth)
   } else if b == 34 {
-    // double-quoted string — the ONE string form with always-live
-    // `{expr}` interpolation. scan_string emits TStringPart/TStringSplice
-    // tokens directly into buf and returns (new_pos, new_line, new_col,
-    // buf, count) — the line rides every scan return so a splice or body
-    // spanning newlines resumes the loop at the TRUE line.
-    // Per Hβ.lex.scan-string-on-to-on-restructure: scan-to-break +
-    // single str_slice per chunk, replacing per-byte acc-concat.
-    match scan_string(source, n, pos + 1, line, col + 1, line, col, buf, count) {
-      (new_pos, new_line, new_col, b1, c1) => lex_from(source, n, new_pos, new_line, new_col, b1, c1, stop, depth),
-    }
-  } else if is_digit(b) {
-    // The scanner returns its verdict; this site reads it and reports.
-    // The abutting-alnum test lives HERE, once, because it is the same
-    // rule for all four bases: a literal that ends against a letter or
-    // digit was never one literal. Before it, 0b1012 scanned as 0b101
-    // and left 2 to lex as a second literal, 0o9 scanned as 0o and left
-    // 9, and 123abc left a bare identifier to be reported as a missing
-    // variable — the medium naming the wrong thing.
-    match scan_number(source, n, pos, col) {
-      NumInt(new_pos, new_col, value) => {
-        if new_pos < n && is_alnum(byte_at(source, new_pos)) {
-          report(EMalformedNumericLiteral(
-            str_slice(source, pos, num_lit_end(source, n, new_pos)),
-            "a letter or digit runs on from the end of it",
-            Span(line, col, line, new_col)
-          ))
-        }
-        // Productive under error: the literal terminates here either
-        // way and the rest of the file lexes true (scan_string's own
-        // precedent). The refusal is what stops the executable.
-        match push_tok(buf, count, mk_tok(TIntLit(value), line, col, line, new_col)) {
-          (b1, c1) => lex_from(source, n, new_pos, line, new_col, b1, c1, stop, depth),
-        }
-      },
-      NumFloat(new_pos, new_col) => {
-        let kind = TFloatLit(parse_float(strip_underscores(str_slice(source, pos, new_pos))))
-        match push_tok(buf, count, mk_tok(kind, line, col, line, new_col)) {
-          (b1, c1) => lex_from(source, n, new_pos, line, new_col, b1, c1, stop, depth),
-        }
-      },
-      NumNoDigits(new_pos, new_col, base) => {
-        report(EMalformedNumericLiteral(
-          str_slice(source, pos, num_lit_end(source, n, new_pos)),
-          "the prefix promises {base_name(base)} digits and none follow",
-          Span(line, col, line, new_col)
-        ))
-        match push_tok(buf, count, mk_tok(TIntLit(0), line, col, line, new_col)) {
-          (b1, c1) => lex_from(source, n, new_pos, line, new_col, b1, c1, stop, depth),
-        }
-      },
-    }
+    string_at(source, pos, line, col, read, ends_splice(stop)) |> lex_on(source, ??, stop, depth)
+  } else if b == 47 && byte_is(source, pos + 1, 42) {
+    stray_at(source, pos, line, col, read, ends_splice(stop)) |> lex_on(source, ??, stop, depth)
+  } else if is_digit(b) || b == 46 && point_opens(source, pos) {
+    number_at(source, pos, line, col, read) |> lex_on(source, ??, stop, depth)
   } else if is_alpha(b) {
-    match scan_ident(source, n, pos, col) {
-      // The intern resolves the identifier ONCE per unique spelling: a
-      // repeat occurrence returns the canonical String and its banked
-      // keyword classification through a hash probe — no slice minted,
-      // no keyword chain walked (the per-occurrence forms this replaces
-      // paid both at every identifier).
-      (new_pos, new_col) => match intern_span(source, pos, new_pos) {
-        (word, _handle, kw) => {
-          let kind = match kw {
-            Some(k) => k,
-            None => TIdent(word),
-          }
-          match push_tok(buf, count, mk_tok(kind, line, col, line, new_col)) {
-            (b1, c1) => lex_from(source, n, new_pos, line, new_col, b1, c1, stop, depth),
-          }
-        },
-      },
-    }
+    let end = first_byte(ends_word, source, pos)
+    let past = col + (end - pos)
+    let next = read |> token_added(word_kind(source, pos, end), Span(line, col, line, past))
+    lex_from(source, end, line, past, next, stop, depth)
   } else {
-    let b2 = if pos + 1 < n { byte_at(source, pos + 1) } else { 0 }
-    match two_char_kind(b, b2) {
-      Some(kind) => match push_tok(buf, count, mk_tok(kind, line, col, line, col + 2)) {
-        (b1, c1) => lex_from(source, n, past_two(n, pos), line, col + 2, b1, c1, stop, depth),
+    match two_char_kind(b, byte_here(source, pos + 1)) {
+      Some(kind) => {
+        let next = read |> token_added(kind, Span(line, col, line, col + 2))
+        lex_from(source, bytes_past(source, pos, 2), line, col + 2, next, stop, depth)
       },
       None => match single_char_kind(b) {
         Some(kind) => {
-          // TLBrace increments depth; TRBrace may terminate splice.
-          let new_depth = if b == 123 { depth + 1 } else { depth }
-          if b == 125 && ends_splice(stop) && depth == 0 {
-            // Splice termination — emit TRBrace and return to
-            // scan_string_after_splice with position info so the
-            // outer scan_string can resume past the splice. The LIVE
-            // line rides the return: a splice spanning newlines used to
-            // hand the resumption its pre-splice line, and every token
-            // after the string carried spans stale by the splice's
-            // height — the whole-weave address collapse (nodes lying
-            // about their lines resolve to nothing but the module's own
-            // span-fallback node) and the span-keyed cone
-            // misattribution both rooted here.
-            match push_tok(buf, count, mk_tok(TRBrace, line, col, line, col + 1)) {
-              (b1, c1) => (pos + 1, line, col + 1, b1, c1),
-            }
+          let next = read |> token_added(kind, Span(line, col, line, col + 1))
+          if b == 125 && depth == 0 && ends_splice(stop) {
+            LexAt{col: col + 1, cut: None, line, pos: pos + 1, read: next}
           } else {
-            let new_d = if b == 125 && depth > 0 { depth - 1 } else { new_depth }
-            match push_tok(buf, count, mk_tok(kind, line, col, line, col + 1)) {
-              (b1, c1) => lex_from(source, n, pos + 1, line, col + 1, b1, c1, stop, new_d),
-            }
+            lex_from(source, pos + 1, line, col + 1, next, stop, depth_past(b, depth))
           }
         },
-        None => lex_from(source, n, pos + 1, line, col + 1, buf, count, stop, depth),
+        None => stray_at(source, pos, line, col, read, ends_splice(stop)) |> lex_on(source, ??, stop, depth),
       },
     }
   }
+}
+
+// Reads on from where a string, a number or a stray character ended, unless it
+// cut the read short.
+fn lex_on(source, at: LexAt, stop, depth) -> LexAt = match at.cut {
+  Some(_) => at,
+  None => lex_from(source, at.pos, at.line, at.col, at.read, stop, depth),
 }
 
 fn ends_splice(stop) = match stop {
   AtSpliceEnd => true,
-  AtTextEnd | AtStatementEnd | AtCode => false,
+  AtTextEnd | AtStatementEnd => false,
 }
 
-fn stops_at_code(stop) = match stop {
-  AtCode => true,
-  AtTextEnd | AtSpliceEnd | AtStatementEnd => false,
+// The braces open past byte `b`.
+fn depth_past(b, depth) =
+  if b == 123 { depth + 1 } else if b == 125 && depth > 0 { depth - 1 } else { depth }
+
+// What no code holds, at byte `pos`. It is refused where it stands, and a splice
+// that holds it (`nested`) is no splice. Text between other quotes is read as the
+// string it was meant to be, and what another language reads as a comment is
+// passed over, so the code after them reads as it is.
+fn stray_at(source, pos: ValidOffset, line, col, read: Lexed, nested) -> LexAt = {
+  let mark = str_slice(source, pos, char_end(source, pos))
+  if mark == " " || pos == 0 && mark == "﻿" {
+    // A no-break space, which pasted code may hold, is a blank like any other, and
+    // the mark that some editors write before a file's text says nothing.
+    LexAt{col: col + len(mark), cut: None, line, pos: bytes_past(source, pos, len(mark)), read}
+  } else if nested {
+    let said = if mark == "/" { "`/*`" } else { char_said(mark) }
+    LexAt{col, cut: Some("{said} cannot stand in one"), line, pos, read}
+  } else {
+    stray_of(source, pos, mark) |> stray_read(source, pos, line, col, read, ??)
+  }
 }
 
-// A newline ends a top-level statement when the lex reads one statement, no
-// brace is open, and the line before it holds code. That line's last token is
-// the code, or a comment with the code before it. A line that is blank or holds
-// a comment alone belongs to the declaration below it.
-fn ends_statement(stop, depth, buf, count) = match stop {
-  AtStatementEnd => depth == 0 && (code_at(buf, count - 1) || code_at(buf, count - 2)),
-  AtTextEnd | AtSpliceEnd | AtCode => false,
+// What stands where no code does: the byte after it, the token it was meant to
+// be, where it was meant to be one, and what is wrong with it.
+type Stray = {pos: ValidOffset, token: Option(TokenKind), why: String}
+
+fn stray_read(source, pos: ValidOffset, line, col, read: Lexed, stray: Stray) -> LexAt = {
+  let (past_line, past) = place_past(source, pos, stray.pos, line, col)
+  let span = Span(line, col, past_line, past)
+  let told = read |> wrong_added(PUnexpectedToken(stray.why, span))
+  let next = match stray.token {
+    Some(kind) => told |> token_added(kind, span),
+    None => told,
+  }
+  LexAt{col: past, cut: None, line: past_line, pos: stray.pos, read: next}
 }
 
-fn code_at(buf, i) = 0 <= i && i < len(buf) && ends_in_code(token_kind(buf[i]))
-
-// The end of a read, as a token placed where its code ends, so that a message
-// about a statement left unfinished points at the code and not at the line below
-// it. A read that found no code ends where it stopped.
-fn push_end(buf, count, line, col) = match code_end(buf, count - 1) {
-  Some((l, c)) => push_tok(buf, count, mk_tok(TEof, l, c, l, c)),
-  None => push_tok(buf, count, mk_tok(TEof, line, col, line, col)),
-}
-
-// The line and the column where the last token of code at or before index `i`
-// ends.
-fn code_end(buf, i) = if 0 <= i && i < len(buf) {
-  if ends_in_code(token_kind(buf[i])) {
-    match token_span(buf[i]) {
-      Span(_, _, l, c) => Some((l, c)),
+// What stands at `pos`, where its first character is `mark`.
+fn stray_of(source, pos: ValidOffset, mark: String) -> Stray = {
+  let after = bytes_past(source, pos, len(mark))
+  if mark == "#" {
+    Stray{pos: newline_from(source, after), token: None, why: "a comment begins with `//`"}
+  } else if mark == "/" {
+    Stray{
+      pos: block_end(source, bytes_past(source, pos, 2)),
+      token: None,
+      why: "a comment begins with `//`, on each of its lines",
     }
   } else {
-    code_end(buf, i - 1)
+    match other_quotes(mark) |> and_then(text_to(source, after, ??)) {
+      Some(text) => Stray{
+        pos: bytes_past(source, after, len(text) + len(mark)),
+        token: Some(TStringPart(str_unescape(text))),
+        why: "a string stands between two `\"`",
+      },
+      None => {
+        let past = stray_end(source, pos)
+        let several = str_slice(source, pos, past)
+        Stray{
+          pos: past,
+          token: None,
+          why: if several == mark {
+            "unexpected character {char_said(mark)}"
+          } else {
+            "unexpected characters `{several}`"
+          },
+        }
+      },
+    }
   }
+}
+
+// The mark that closes the text another mark opens, where other languages write
+// strings between the two, or a keyboard writes them in place of a `"`.
+fn other_quotes(mark: String) = if mark == "'" || mark == "`" {
+  Some(mark)
+} else if mark == "“" {
+  Some("”")
+} else if mark == "‘" {
+  Some("’")
 } else {
   None
 }
 
-fn ends_in_code(kind) = match kind {
-  TNewline | TComment(_) => false,
+// The text from byte `pos` to a mark that stands after it on its line, where one
+// does.
+fn text_to(source, pos: ValidOffset, mark: String) = {
+  let close = mark_from(source, pos, mark)
+  if pos <= close && close < len(source) { Some(str_slice(source, pos, close)) } else { None }
+}
+
+// The byte where a mark next stands from `pos` on, or the end of the text where
+// the line ends first.
+fn mark_from(source, pos, mark: String) -> ValidOffset = {
+  let at = first_byte(ends_quoted, source, pos)
+  if at >= len(source) || byte_is(source, at, 10) {
+    len(source)
+  } else if starts_with(str_slice(source, at, len(source)), mark) {
+    at
+  } else {
+    mark_from(source, at + 1, mark)
+  }
+}
+
+// The bytes where text between other quotes may end: a `'`, a backquote, the first
+// byte of a curly quote and a newline.
+fn ends_quoted(b) with Pure = b == 39 || b == 96 || b == 226 || b == 10
+
+// The byte after the `*/` that closes another language's comment, or the end of
+// its first line where none does.
+fn block_end(source, pos: ValidOffset) -> ValidOffset = {
+  let close = index_of(str_slice(source, pos, len(source)), "*/")
+  if close < 0 { newline_from(source, pos) } else { bytes_past(source, pos, close + 2) }
+}
+
+// The line and the column of byte `to`, where byte `from` stands at the ones
+// given.
+fn place_past(source, from, to, line, col) = if from >= to {
+  (line, col)
+} else if byte_is(source, from, 10) {
+  place_past(source, from + 1, to, line + 1, 1)
+} else {
+  place_past(source, from + 1, to, line, col + 1)
+}
+
+// The byte after the character at `pos`, with those that stand right after it
+// where each takes more than one byte: a word in another alphabet is one mistake.
+fn stray_end(source, pos: ValidOffset) -> ValidOffset = {
+  let end = char_end(source, pos)
+  if end - pos > 1 && char_end(source, end) - end > 1 { stray_end(source, end) } else { end }
+}
+
+// The byte after the character at `pos`: one byte, or the two to four that UTF-8
+// writes it in. A byte that begins no character stands alone.
+fn char_end(source, pos: ValidOffset) -> ValidOffset = {
+  let b = byte_here(source, pos)
+  let size = if b < 194 || b > 244 { 1 } else if b < 224 { 2 } else if b < 240 { 3 } else { 4 }
+  let written = first_byte(ends_char, source, pos + 1) - pos
+  let whole = size <= written && goes_on(b, byte_here(source, pos + 1))
+  bytes_past(source, pos, if whole { size } else { 1 })
+}
+
+// Whether a byte belongs to no character that an earlier one begins.
+fn ends_char(b) with Pure = b < 128 || b > 191
+
+// Whether a character that `first` begins may go on with `second`. After four
+// first bytes some may not: fewer bytes write those numbers (224, 240), or no
+// character has them (237, 244).
+fn goes_on(first, second) with Pure = if first == 224 {
+  second > 159
+} else if first == 237 {
+  second < 160
+} else if first == 240 {
+  second > 143
+} else {
+  first != 244 || second < 144
+}
+
+// The characters of a text, in their order.
+fn characters(text: String) = characters_of(text, [])
+
+fn characters_of(text: String, read) = {
+  let end = char_end(text, 0)
+  if 0 < end && end <= len(text) {
+    characters_of(str_slice(text, end, len(text)), read ++ [str_slice(text, 0, end)])
+  } else {
+    read
+  }
+}
+
+// A character as a message names it: as itself, with its number where a reader
+// may not know it by sight, and by its number alone where nothing shows.
+fn char_said(text: String) = match text {
+  [b] => if b > 32 && b < 127 {
+    "`{text}`"
+  } else if b < 128 {
+    "U+{hex_text(b, 4)}"
+  } else {
+    "0x{hex_text(b, 2)}"
+  },
+  _ => {
+    let point = code_point(text)
+    "`{text}` (U+{hex_text(point, if point < 65536 { 4 } else { 6 })})"
+  },
+}
+
+// The number of the character that some bytes write in UTF-8: the first gives
+// the bits its length leaves it, and each after it gives six.
+fn code_point(text) = match text {
+  [b, ...more] => fold(
+    i32_and(b, if len(text) == 2 { 31 } else if len(text) == 3 { 15 } else { 7 }),
+    (point, c) => point * 64 + i32_and(c, 63),
+    more
+  ),
+  [] => 0,
+}
+
+// The last `width` hexadecimal digits of a number.
+fn hex_text(n, width) = if width <= 0 {
+  ""
+} else {
+  let digit = i32_and(n, 15)
+  "{hex_text(i32_shr_u(n, 4), width - 1)}{str_of_single_byte(if digit < 10 { 48 + digit } else { 55 + digit })}"
+}
+
+// Whether a newline outside every brace ends the read where a declaration, or
+// nothing, comes next. A statement ends there when the line before it holds code:
+// that line's last token is the code, or a comment with the code before it. A line
+// that is blank or holds a comment alone belongs to the declaration below it. A
+// splice holds one expression, so a declaration after code of its own is no part
+// of it.
+fn newline_ends(stop, read: Lexed) = match stop {
+  AtStatementEnd => code_at(read.tokens, read.count - 1) || code_at(read.tokens, read.count - 2),
+  AtSpliceEnd => match last_code(read.tokens, read.count - 1) {
+    Some(t) => token_kind(t) != TStringSplice,
+    None => false,
+  },
+  AtTextEnd => false,
+}
+
+fn code_at(tokens, i) = 0 <= i && i < len(tokens) && !is_layout(token_kind(tokens[i]))
+
+// The last token of code at or before place `i`.
+fn last_code(tokens, i) = if 0 <= i && i < len(tokens) {
+  if is_layout(token_kind(tokens[i])) { last_code(tokens, i - 1) } else { Some(tokens[i]) }
+} else {
+  None
+}
+
+// Whether a token is layout to the code around it: a newline, or a comment, which
+// is kept for the declaration it stands with.
+fn is_layout(kind) = match kind {
+  TNewline | TComment(_) => true,
   TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
   | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
   | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
   | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
   | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-  | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TEof => true,
+  | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TEof => false,
 }
 
-// Whether the code before byte `pos`, where line `line` starts, ends its
-// statement there: the next code opens a declaration (`opens_declaration`), or
-// there is none. The loop itself reads ahead and stops before that code
-// (`AtCode`), so a comment ahead is read as the lex reads it, and the word
-// found there is asked what it is.
-fn statement_ended(source, pos: ValidOffset, line) = {
-  let n: ValidOffset = byte_len(source)
-  match lex_from(source, n, pos, line, 1, make_list(8), 0, AtCode, 0) {
-    (at, _, _, _, _) => at >= n || is_alpha(byte_at(source, at)) && word_opens_declaration(source, n, at),
+// Where a read finds no more code of its own. A splice is cut short there, since
+// nothing closed it.
+fn code_ends(stop, pos: ValidOffset, line, col, read: Lexed) = match stop {
+  AtSpliceEnd => LexAt{col, cut: Some("no `\}` closes this one before the next declaration"), line, pos, read},
+  AtTextEnd | AtStatementEnd => read_ends(pos, line, col, read),
+}
+
+// The end of a read: a token placed where the read's code ends, so that a message
+// about a statement left unfinished points at the code and not at the line below
+// it. A read that found no code ends where it stopped.
+fn read_ends(pos: ValidOffset, line, col, read: Lexed) -> LexAt = match last_code(read.tokens, read.count - 1) {
+  Some(Tok(_, Span(_, _, l, c))) => LexAt{col: c, cut: None, line: l, pos, read: read |> token_added(TEof, Span(l, c, l, c))},
+  None => LexAt{col, cut: None, line, pos, read: read |> token_added(TEof, Span(line, col, line, col))},
+}
+
+// Whether the code before byte `pos`, where a line starts, ends its statement
+// there: the next code opens a declaration, or there is none.
+fn statement_ended(source, pos: ValidOffset) = {
+  let at = next_code(source, pos)
+  at >= len(source) || declaration_at(source, at)
+}
+
+// Whether the word at byte `pos` opens a declaration.
+fn declaration_at(source, pos: ValidOffset) =
+  is_alpha(byte_here(source, pos)) && opens_declaration(word_kind(source, pos, first_byte(ends_word, source, pos)))
+
+// The byte where the next code stands, past blanks, newlines and comments.
+fn next_code(source, pos) -> ValidOffset = {
+  let at = first_byte(ends_layout, source, pos)
+  if byte_is(source, at, 47) && byte_is(source, at + 1, 47) {
+    next_code(source, newline_from(source, at))
+  } else {
+    at
   }
 }
 
-fn word_opens_declaration(source, n: ValidOffset, pos: ValidOffset) = match scan_ident(source, n, pos, 1) {
-  (end, _) => match intern_span(source, pos, end) {
-    (_, _, kw) => match kw {
-      Some(k) => opens_declaration(k),
-      None => false,
-    },
-  },
-}
-
-// The keywords that open a top-level declaration: each is the first token
-// of a statement form the parser reads.
+// The keywords that open a top-level declaration: each is the first token of a
+// statement form the parser reads.
 fn opens_declaration(kind) = match kind {
   TFn | TLet | TType | TEffect | THandler | TImport => true,
   TIf | TElse | TMatch | TWith | TResume | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_)
@@ -528,450 +591,546 @@ fn opens_declaration(kind) = match kind {
   | TAt | THole | TNewline | TEof => false,
 }
 
-// Lexer helpers
+// Where things end
 //
-// Advance `pos` until end-of-line (byte 10) or end-of-input.
-// Returns the position AT the newline (not past it). Used by
-// both doc-comment payload slicing and line-comment skipping.
-fn scan_to_eol(ref source, n: ValidOffset, pos: ValidOffset) = if pos >= n {
-  pos
-} else if byte_at(source, pos) == 10 {
-  pos
-} else {
-  scan_to_eol(source, n, pos + 1)
+// The byte at `pos`, or 0 where the text has none there.
+fn byte_here(source, pos) = if 0 <= pos && pos < len(source) { byte_at(source, pos) } else { 0 }
+
+fn byte_is(source, pos, b) = byte_here(source, pos) == b
+
+// The position `n` bytes after `pos`, or the end of the text where fewer are
+// left.
+fn bytes_past(source, pos: ValidOffset, n) -> ValidOffset = {
+  let at = pos + n
+  if pos <= at && at <= len(source) { at } else { len(source) }
 }
 
-// The `"..."` / `"""..."""` string scanner. Emits
-// `TStringPart(the literal chunk)` for contiguous literal content. On `{`
-// followed by an expression-start byte, emits `TStringPart(acc)` +
-// `TStringSplice` then delegates to `scan_string_after_splice`, which has
-// `lex_from` tokenize the expression up to the matching `}`
-// (`AtSpliceEnd`). Literal braces are `\{`/`\}` (a backslash escape, NOT
-// a chunk break) — there is no brace-doubling. Closing `"` terminates.
-// Returns `(new_pos, new_line, new_col, buf, count)` — buffer threaded
-// directly, the live line riding every return.
-//
-// is_splice_start_byte — true for bytes that can begin an expression
-// inside a string splice: identifiers (a-z, A-Z, _), digits (0-9),
-// parens, brackets. False for `"` (which would close the string),
-// `}` (empty splice), whitespace, and EOF. This makes a bare `{` not
-// followed by an expression-start a literal brace, distinct from `\{`.
-//
-// a-z
-fn is_splice_start_byte(b) with Pure = if b >= 97 && b <= 122 {
-  true
-}
-// A-Z
-else if b >= 65 && b <= 90 {
-  true
-}
-// _ (underscore — ident start)
-else if b == 95 {
-  true
-}
-// 0-9 (digit — numeric expression)
-else if b >= 48 && b <= 57 {
-  true
-}
-// ( — parenthesized expression
-else if b == 40 {
-  true
-}
-// [ — list literal
-else if b == 91 {
-  true
-}
-// ! — negation
-else if b == 33 {
-  true
+// The first byte from `pos` on that `ends` picks, or the end of the text.
+fn first_byte(ends, source, pos) -> ValidOffset = if 0 <= pos && pos < len(source) {
+  if ends(byte_at(source, pos)) { pos } else { first_byte(ends, source, pos + 1) }
 } else {
-  false
+  len(source)
 }
 
-// `sline`/`scol` is where the chunk's TOKEN begins — the opening quote for
-// the first chunk, the byte after a splice's `}` for each later one — so a
-// part's span is its extent in the source, start through end. It used to be
-// the END alone (the closing quote, or a zero-width point at a `{`), and a
-// string literal's node covered one column: a caret anywhere inside
-// `"hello world"` reached the declaration around it (measured on boot
-// 8b071ba3).
-fn scan_string(ref source, n: ValidOffset, pos: ValidOffset, line, col, sline, scol, own buf, count) -> LexAt =
-  scan_string_chunk(source, n, pos, pos, line, col, sline, scol, buf, count)
+// What ends a run of blanks, of layout, of a word's letters and digits, and of a
+// decimal's digits with the `_` between them.
+fn ends_blanks(b) with Pure = !is_whitespace(b)
 
-// chunk_start carries the start-byte of the current literal chunk;
-// pos advances byte-by-byte without allocation until a break-byte
-// halts the scan (close-quote, splice-open `{expr`, EOF). A backslash
-// escape (`\X`, including `\{`/`\}` for literal braces and `\xHH` for a
-// hex byte) is NOT a break — it stays in the chunk and is resolved once
-// by str_unescape at the flush. On halt, one str_slice(source, chunk_start, pos)
-// materializes the TStringPart payload — O(N) total scan + O(N) total
-// bytes copied across all chunks. The prior per-byte `acc |> str_concat`
-// form was O(N²) on the heap (CLAUDE.md "++ in a loop is a memory
-// bomb"); for the wheel's ~13KB of string content that was hundreds
-// of millions of bytes through the bump allocator, exhausting heap
-// before completion. Future peer: Hβ.runtime.zero-copy-string-view
-// represents TStringPart payload as (offset, length) into source,
-// eliminating the slice-alloc entirely — O(1) per chunk.
-fn scan_string_chunk(ref source, n: ValidOffset, chunk_start: ValidOffset, pos: ValidOffset, line, col, sline, scol, own buf, count) -> LexAt = if pos >= n {
-  let part = str_unescape(str_slice(source, chunk_start, pos))
-  match push_tok(buf, count, mk_tok(TStringPart(part), sline, scol, line, col)) {
-    (b1, c1) => (pos, line, col, b1, c1),
-  }
-} else {
-  let b = byte_at(source, pos)
-  if b == 34 {
-    // closing "
-    let part = str_unescape(str_slice(source, chunk_start, pos))
-    match push_tok(buf, count, mk_tok(TStringPart(part), sline, scol, line, col + 1)) {
-      (b1, c1) => (pos + 1, line, col + 1, b1, c1),
-    }
-  } else if b == 10 {
-    // A raw newline in the SINGLE-line form is the unterminated-quote
-    // author error (the swallow ran to the next quote or EOF and the
-    // diagnostic surfaced as a brace complaint lines away — measured);
-    // the multi-line form is `"""` (scan_triple_string). Report at the
-    // string's own line, TERMINATE the literal here, and leave the
-    // newline unconsumed so the rest of the file lexes true —
-    // productive-under-error at the lexical layer.
-    report(PUnclosedConstruct(
-      "string literal spans a raw newline — close the quote on its line, or use the multi-line \"\"\" form",
-      Span(sline, scol, line, col)
-    ))
-    let part = str_unescape(str_slice(source, chunk_start, pos))
-    match push_tok(buf, count, mk_tok(TStringPart(part), sline, scol, line, col)) {
-      (b1, c1) => (pos, line, col, b1, c1),
-    }
-  } else if b == 123 && pos + 1 < n && is_splice_start_byte(byte_at(source, pos + 1)) {
-    // { — start of interpolation splice (amendment C). Only when the
-    // next byte is an expression-start (ident, digit, paren, etc.);
-    // `"{"` and `"{}"` are literal strings, not splices. Matches the
-    // seed's scan_string behavior exactly.
-    let part = str_unescape(str_slice(source, chunk_start, pos))
-    match push_tok(buf, count, mk_tok(TStringPart(part), sline, scol, line, col)) {
-      (b1, c1) => match push_tok(b1, c1, mk_tok(TStringSplice, line, col, line, col + 1)) {
-        (b2, c2) => scan_string_after_splice(source, n, pos + 1, line, col + 1, b2, c2),
-      },
-    }
-  } else if b == 92 && pos + 1 < n {
-    // Escape: NOT a chunk break — `\X` is two source bytes resolved
-    // once by str_unescape at the chunk-flush sites (matches the
-    // one unescape arbiter, $str_unescape). chunk_start
-    // unchanged so `\"` does not falsely close the string. The
-    // prior per-escape TStringPart flush was the design flaw the
-    // parser then had to un-coalesce — deleted, not decorated.
-    scan_string_chunk(source, n, chunk_start, pos + 2, line, col + 2, sline, scol, buf, count)
+fn ends_layout(b) with Pure = !is_whitespace(b) && b != 10
+
+fn ends_word(b) with Pure = !is_alnum(b)
+
+fn ends_digits(b) with Pure = !is_digit(b) && b != 95
+
+fn is_newline(b) with Pure = b == 10
+
+// The newline that ends the line of byte `pos`, or the end of the text.
+fn newline_from(source, pos) = first_byte(is_newline, source, pos)
+
+// A word's token: its keyword, or the name it is. The intern reads each spelling
+// once, so a word met again costs one probe of its table.
+fn word_kind(source, pos: ValidOffset, end: ValidOffset) = match intern_span(source, pos, end) {
+  (word, _, keyword) => match keyword {
+    Some(kind) => kind,
+    None => TIdent(word),
+  },
+}
+
+// Strings
+//
+// One reader serves both forms. A string's text is cut at its splices into
+// stretches, each one token, so a string is a stretch, and then a splice and a
+// stretch for every splice it holds. A `{` always opens a splice, whose code is
+// read as the code around the string is, to the brace that closes it.
+//
+// How a string is quoted: between `"` on one line, or between `"""` over
+// several.
+type Quotes = OneLine | OverLines
+
+fn quotes_len(quotes) = match quotes {
+  OneLine => 1,
+  OverLines => 3,
+}
+
+fn three_quotes(source, pos) =
+  byte_is(source, pos, 34) && byte_is(source, pos + 1, 34) && byte_is(source, pos + 2, 34)
+
+// A string being read: its quotes and where they stand, the byte after them,
+// what had been read before them, and whether it stands in a splice.
+type OpenString = {
+  before: Lexed,
+  col: Int,
+  line: Int,
+  nested: Bool,
+  quotes: Quotes,
+  text: ValidOffset,
+}
+
+// A line of a string's text: the bytes it stands on, whether the blanks that
+// every line shares stand first among them, and whether a line break follows.
+type TextLine = {breaks: Bool, from: ValidOffset, indented: Bool, to: ValidOffset}
+
+// A stretch of a string's text: its lines, and the place and the extent of its
+// token.
+type Stretch = {lines: [TextLine], place: Int, span: Span}
+
+// How far a string's text has been read: the stretches behind it, and where the
+// one being read began, with its finished lines and the start of the line being
+// read. `shared` is the fewest blanks that begin a line so far.
+type StringText = {
+  col: Int,
+  from: ValidOffset,
+  indented: Bool,
+  line: Int,
+  lines: [TextLine],
+  shared: Option(Int),
+  stretches: [Stretch],
+}
+
+// The string whose quotes open at `pos`. Where blanks alone stand behind the
+// quotes of a string over several lines, its text begins on the next line.
+fn string_at(source, pos: ValidOffset, line, col, read: Lexed, nested) -> LexAt = {
+  let quotes = if three_quotes(source, pos) { OverLines } else { OneLine }
+  let text = bytes_past(source, pos, quotes_len(quotes))
+  let s = OpenString{before: read, col, line, nested, quotes, text}
+  let t = StringText{col, from: text, indented: false, line, lines: [], shared: None, stretches: []}
+  let first = first_byte(ends_blanks, source, text)
+  if quotes == OverLines && byte_is(source, first, 10) {
+    text_line_from(source, s, t, bytes_past(source, first, 1), line + 1, read)
   } else {
-    // non-break byte — advance pos; chunk_start unchanged.
-    scan_string_chunk(source, n, chunk_start, pos + 1, line, col + 1, sline, scol, buf, count)
+    text_from(source, s, t, text, line, col + quotes_len(quotes), read)
   }
 }
 
-// After emitting `TStringPart` + `TStringSplice`, lex the expression
-// inside the splice with `lex_from`, which stops at the first `}` with no
-// brace of the splice still open (`AtSpliceEnd`). Then resume
-// `scan_string` with an empty chunk. A brace the splice opens is counted
-// by `lex_from`'s depth, so a nested splice closes where it should.
-fn scan_string_after_splice(ref source, n: ValidOffset, pos: ValidOffset, line, col, own buf, count) -> LexAt = match lex_from(source, n, pos, line, col, buf, count, AtSpliceEnd, 0) {
-  (new_pos, new_line, new_col, b1, c1) => scan_string(source, n, new_pos, new_line, new_col, new_line, new_col, b1, c1),
-}
-
-// scan_triple_string — the multi-line `"""..."""` variant of the one
-// string form. `pos` points just past the opening `"""`. Interpolation is
-// live (same TStringPart/TStringSplice machinery), and leading whitespace
-// common to all content lines is stripped (indentation-aware): the common
-// indent `ci` is computed once over the whole body, then each line's first
-// `ci` whitespace bytes are skipped as a position gap — no buffer rewrite,
-// so splice expressions still slice the real source. A leading newline
-// directly after the opening `"""` is dropped (content starts next line).
-// `sline`/`scol` is the opening `"""`, where the first part's token begins.
-// A stripped indent is a position GAP, not a column reset: the scan's column
-// is where the byte it stands on sits in the source, so a splice on a
-// de-indented line lexes at its true column (it used to restart at 1 after
-// every stripped indent).
-fn scan_triple_string(ref source, n: ValidOffset, pos: ValidOffset, line, col, sline, scol, own buf, count) -> LexAt = {
-  let body_start = past_newline(source, n, pos)
-  let body_line = if body_start > pos { line + 1 } else { line }
-  let body_col = if body_start > pos { 1 } else { col }
-  let end = scan_triple_end(source, n, body_start)
-  let ci = triple_common_indent(source, n, body_start, end, 2147483647)
-  // ci stays at the sentinel only when the body is empty/all-blank — then
-  // there is nothing to strip, so a zero common-indent is the honest read.
-  let strip = if ci == 2147483647 { 0 } else { ci }
-  let after_first = triple_skip_indent(source, n, body_start, strip, 0)
-  scan_triple_chunk(
-    source,
-    n,
-    after_first,
-    after_first,
-    body_line,
-    body_col + (after_first - body_start),
-    sline,
-    scol,
-    strip,
-    buf,
-    count
-  )
-}
-
-// The position after a newline that stands at `pos`, and `pos` itself where
-// none stands there.
-fn past_newline(source, n: ValidOffset, pos: ValidOffset) -> ValidOffset =
-  if pos < n && byte_at(source, pos) == 10 { pos + 1 } else { pos }
-
-// The position two bytes after `pos`, or the source's end where fewer than
-// two bytes are left. Written with the end on the right of the test, `pos <
-// n - 1`, since `pos + 2 < n` would wrap for a position at the end of the
-// word.
-fn past_two(n: ValidOffset, pos: ValidOffset) -> ValidOffset = if pos < n - 1 { pos + 2 } else { n }
-
-// scan_triple_end — position of the opening byte of the closing `"""`
-// (three consecutive byte-34). Returns n (EOF) if unterminated.
-fn scan_triple_end(ref source, n: ValidOffset, pos: ValidOffset) = if pos >= n - 2 {
-  n
-} else if byte_at(source, pos) == 34 && byte_at(source, pos + 1) == 34 && byte_at(source, pos + 2) == 34 {
-  pos
-} else {
-  scan_triple_end(source, n, pos + 1)
-}
-
-// triple_common_indent — the minimum leading-whitespace byte count over
-// all non-blank lines of the body `[pos, end)`. Threads the running
-// minimum `acc`; a blank line (immediate newline) contributes no constraint.
-fn triple_common_indent(ref source, n: ValidOffset, pos: ValidOffset, end: ValidOffset, acc) = if pos >= end {
-  acc
-} else {
-  let ws = triple_line_indent(source, end, pos, 0)
-  let line_end = scan_to_eol(source, end, pos)
-  let is_blank = pos + ws >= line_end
-  let new_acc = if is_blank { acc } else if ws < acc { ws } else { acc }
-  // advance past the newline to the next line's start
-  let next = if line_end < end { line_end + 1 } else { end }
-  triple_common_indent(source, n, next, end, new_acc)
-}
-
-// triple_line_indent — count of leading space (32) / tab (9) bytes from
-// `pos` up to `limit`.
-fn triple_line_indent(ref source, limit: ValidOffset, pos: ValidOffset, acc) = if pos >= limit {
-  acc
-} else {
-  let b = byte_at(source, pos)
-  if b == 32 || b == 9 { triple_line_indent(source, limit, pos + 1, acc + 1) } else { acc }
-}
-
-// triple_skip_indent — advance `count` whitespace bytes (up to `strip`),
-// returning the position after the skipped indent. Used at each line start.
-fn triple_skip_indent(ref source, n: ValidOffset, pos: ValidOffset, strip, count) = if count >= strip {
-  pos
-} else if pos >= n {
-  pos
-} else {
-  let b = byte_at(source, pos)
-  if b == 32 || b == 9 { triple_skip_indent(source, n, pos + 1, strip, count + 1) } else { pos }
-}
-
-// scan_triple_chunk — mirror of scan_string_chunk for the triple-quoted
-// body. Breaks on the closing `"""`, on a splice `{expr`, and at each
-// newline (to skip the next line's common indent as a position gap). The
-// backslash escape (`\X`, `\{`/`\}`, `\xHH`) is resolved by str_unescape
-// at flush, exactly as in the single-line form.
-fn scan_triple_chunk(ref source, n: ValidOffset, chunk_start: ValidOffset, pos: ValidOffset, line, col, sline, scol, strip, own buf, count) -> LexAt = if pos < n - 2 && byte_at(source, pos) == 34 && byte_at(source, pos + 1) == 34 && byte_at(source, pos + 2) == 34 {
-  // closing """
-  let part = str_unescape(str_slice(source, chunk_start, pos))
-  match push_tok(buf, count, mk_tok(TStringPart(part), sline, scol, line, col + 3)) {
-    (b1, c1) => (pos + 3, line, col + 3, b1, c1),
-  }
-} else if pos >= n {
-  // unterminated — flush what we have; parser surfaces P_UnclosedConstruct.
-  let part = str_unescape(str_slice(source, chunk_start, pos))
-  match push_tok(buf, count, mk_tok(TStringPart(part), sline, scol, line, col)) {
-    (b1, c1) => (pos, line, col, b1, c1),
-  }
-} else {
-  let b = byte_at(source, pos)
-  if b == 10 {
-    // newline — flush the chunk through the newline, then skip the next
-    // line's common indent as a position gap (the indentation strip).
-    let part = str_unescape(str_slice(source, chunk_start, pos + 1))
-    match push_tok(buf, count, mk_tok(TStringPart(part), sline, scol, line + 1, 1)) {
-      (b1, c1) => {
-        let after = triple_skip_indent(source, n, pos + 1, strip, 0)
-        let at_col = 1 + (after - pos - 1)
-        scan_triple_chunk(source, n, after, after, line + 1, at_col, line + 1, at_col, strip, b1, c1)
-      },
-    }
-  } else if b == 123 && pos + 1 < n && is_splice_start_byte(byte_at(source, pos + 1)) {
-    // { — interpolation splice (live in triple-quoted strings too).
-    let part = str_unescape(str_slice(source, chunk_start, pos))
-    match push_tok(buf, count, mk_tok(TStringPart(part), sline, scol, line, col)) {
-      (b1, c1) => match push_tok(b1, c1, mk_tok(TStringSplice, line, col, line, col + 1)) {
-        (b2, c2) => scan_triple_after_splice(source, n, pos + 1, line, col + 1, strip, b2, c2),
-      },
-    }
-  } else if b == 92 && pos + 1 < n {
-    // backslash escape — not a chunk break; resolved by str_unescape.
-    scan_triple_chunk(source, n, chunk_start, pos + 2, line, col + 2, sline, scol, strip, buf, count)
+// Reads a string's text on from byte `pos` to the quotes that close it.
+fn text_from(source, s: OpenString, t: StringText, pos: ValidOffset, line, col, read) -> LexAt = {
+  let at = first_byte(ends_plain_text, source, pos)
+  let here = col + (at - pos)
+  if at >= len(source) {
+    string_open(source, s)
   } else {
-    scan_triple_chunk(source, n, chunk_start, pos + 1, line, col + 1, sline, scol, strip, buf, count)
+    let b = byte_here(source, at)
+    if b == 123 {
+      splice_at(source, s, t, at, line, here, read)
+    } else if b == 92 {
+      let escape = escape_end(source, at)
+      if escape > at {
+        text_from(source, s, t, escape, line, here + (escape - at), read)
+      } else {
+        let end = if byte_is(source, at + 1, 10) { at + 1 } else { char_end(source, at + 1) }
+        let past = here + (end - at)
+        let why = escape_refused(str_slice(source, at, end))
+        let told = read |> wrong_added(PUnexpectedToken(why, Span(line, here, line, past)))
+        text_from(source, s, t, end, line, past, told)
+      }
+    } else if b == 10 {
+      match s.quotes {
+        OneLine => string_open(source, s),
+        OverLines => {
+          let ended =
+            TextLine{breaks: true, from: t.from, indented: t.indented, to: line_text_end(source, t.from, at)}
+          text_line_from(source, s, {...t, lines: t.lines ++ [ended]}, at + 1, line + 1, read)
+        },
+      }
+    } else if s.quotes == OneLine || three_quotes(source, at) {
+      string_closed(source, s, t, at, line, here, read)
+    } else {
+      text_from(source, s, t, at + 1, line, here + 1, read)
+    }
   }
 }
 
-// scan_triple_after_splice — lex the splice expression to its closing `}`
-// (`AtSpliceEnd`), then resume the triple-quoted chunk scan past it.
-fn scan_triple_after_splice(ref source, n: ValidOffset, pos: ValidOffset, line, col, strip, own buf, count) -> LexAt = match lex_from(source, n, pos, line, col, buf, count, AtSpliceEnd, 0) {
-  (new_pos, new_line, new_col, b1, c1) => scan_triple_chunk(source, n, new_pos, new_pos, new_line, new_col, new_line, new_col, strip, b1, c1),
+// Goes on with a text over several lines at byte `start`, where a line of it
+// begins. Its blanks count among those every line shares, unless it holds
+// nothing else. A blank line is an empty line, and so is the one that holds the
+// closing quotes alone.
+fn text_line_from(source, s: OpenString, t: StringText, start: ValidOffset, line, read) -> LexAt = {
+  let first = first_byte(ends_blanks, source, start)
+  let blanks = first - start
+  let holds_text = first < len(source) && !byte_is(source, first, 10) && !three_quotes(source, first)
+  let next = if holds_text {
+    {...t, from: start, indented: true, shared: Some(min(blanks, unwrap_or(t.shared, blanks)))}
+  } else {
+    {...t, from: first, indented: false}
+  }
+  text_from(source, s, next, first, line, 1 + blanks, read)
 }
 
-// ── The numeric literal's own vocabulary ────────────────────────────────
-// These live HERE, not in types.mn, and the reason is measured rather than
-// stylistic: the frontier's prelude floor counts the source a program that
-// asks for nothing must still process, and types.mn is 3672 of its 6359
-// lines because every module pulls it. Putting lexical ADTs there made a
-// bare `fn main() = 7` pay for the scanner — the leg went RED at 6413 the
-// moment they landed there, which is the ratchet doing exactly its job
-// (`Hβ.driver.link-is-reachability` is what finally lowers that floor).
-// One home per truth means the home where the readers are, and every
-// reader of these is in this file.
-//
-// The base of a numeric literal. It was an Int in {2, 8, 10, 16} threaded
-// from the scanner to a second walk that re-derived, from three
-// hand-written byte ranges, what counts as a digit — and the two
-// classifiers disagreed. The scanner stopped at the first byte outside the
-// base while the accumulator accepted any hex digit and answered 0 for
-// everything else, so 0b1012 read 5 and the trailing 2 became a separate
-// token nobody complained about, 0o1238 read 83, and a bare 0x read 0.
-// The ADT makes the disagreement unconstructible: the radix and the digit
-// set are arms of one value. These are the PREFIXED bases; a decimal literal
-// scans on its own path, where the `.` of a float is the one byte the
-// prefixed bases never meet.
-type NumBase = BBin | BOct | BHex
+// Where the text of a line ends whose newline stands at `at`: a carriage return
+// before the newline belongs to the file and not to the text.
+fn line_text_end(source, from: ValidOffset, at: ValidOffset) -> ValidOffset =
+  if from < at && byte_is(source, at - 1, 13) { at - 1 } else { at }
 
-// What the scanner PROVED, not a position for the caller to re-read.
-// NumInt carries the accumulated value; NumFloat carries only the extent,
-// because a float's mantissa/exponent walk is a different algorithm and
-// parse_float still owns it. NumNoDigits is the prefix that promised
-// digits and met none.
-type NumScan
-  = NumInt(ValidOffset, Int, Int)
-  | NumFloat(ValidOffset, Int)
-  | NumNoDigits(ValidOffset, Int, NumBase)
+// The bytes of a string's text that may be more than text: a quote, a `\`, a `{`
+// and a newline.
+fn ends_plain_text(b) with Pure = b == 34 || b == 92 || b == 123 || b == 10
+
+// The byte after the escape at `at`, or `at` where none stands there.
+fn escape_end(source, at: ValidOffset) -> ValidOffset = if is_hex_escape(source, at) {
+  bytes_past(source, at, 4)
+} else if escaped_byte(byte_here(source, at + 1)) == None {
+  at
+} else {
+  bytes_past(source, at, 2)
+}
+
+// What is wrong with a `\` that no escape follows, of which `text` shows the
+// start.
+fn escape_refused(text: String) = if text == "\\x" {
+  "a `\\x` in a string names a byte by two hexadecimal digits, as `\\x41` does"
+} else {
+  "a `\\` in a string begins an escape, and `{text}` is none: write `\\\\` for a backslash that is text"
+}
+
+// Escapes
+//
+// An escape is a `\` and a letter that stands for one byte, or `\x` and the two
+// hexadecimal digits of one (SYNTAX, "Strings"). This is the byte that a letter
+// stands for: `0` the byte 0, `t` a tab, `n` a line feed, `r` a carriage return,
+// and a quote, a backslash or a brace itself.
+fn escaped_byte(letter) = match letter {
+  48 => Some(0),
+  116 => Some(9),
+  110 => Some(10),
+  114 => Some(13),
+  34 | 92 | 123 | 125 => Some(letter),
+  _ => None,
+}
+
+// The letter that writes a byte: the same table, read the other way.
+fn escape_letter(byte) = match byte {
+  0 => Some(48),
+  9 => Some(116),
+  10 => Some(110),
+  13 => Some(114),
+  34 | 92 | 123 | 125 => Some(byte),
+  _ => None,
+}
+
+// Whether a whole `\xHH` stands at byte `i` of `s`.
+fn is_hex_escape(s: String, i: WalkAt) =
+  i < len(s) - 3 && s[i] == 92 && s[i + 1] == 120 && is_hex_byte(s[i + 2]) && is_hex_byte(s[i + 3])
+
+// The bytes that a string's text stands for. A `\` before a byte that no escape
+// has was refused where it stands, and stands for that byte here.
+//
+// The text is walked twice: the first walk counts the bytes, so that one buffer
+// holds them, and the second writes them into it.
+fn str_unescape(s: String) = {
+  let buf = bytes_buf(unescaped_len(s, 0, 0))
+  unescaped_into(s, 0, buf, 0)
+  str_of_buf(buf)
+}
+
+fn unescaped_len(s: String, i: WalkAt, acc) = if i >= len(s) {
+  acc
+} else if i < len(s) - 3 && is_hex_escape(s, i) {
+  unescaped_len(s, i + 4, acc + 1)
+} else if i < len(s) - 1 && s[i] == 92 {
+  unescaped_len(s, i + 2, acc + 1)
+} else {
+  unescaped_len(s, i + 1, acc + 1)
+}
+
+fn unescaped_into(s: String, i: WalkAt, buf, w) = if i >= len(s) {
+  ()
+} else if i < len(s) - 3 && is_hex_escape(s, i) {
+  store_i8(addr_at(buf, 8 + w), hex_val(s[i + 2]) * 16 + hex_val(s[i + 3]))
+  unescaped_into(s, i + 4, buf, w + 1)
+} else if i < len(s) - 1 && s[i] == 92 {
+  store_i8(addr_at(buf, 8 + w), unwrap_or(escaped_byte(s[i + 1]), s[i + 1]))
+  unescaped_into(s, i + 2, buf, w + 1)
+} else {
+  store_i8(addr_at(buf, 8 + w), s[i])
+  unescaped_into(s, i + 1, buf, w + 1)
+}
+
+// The text that stands for a string between two `"`, which the formatter writes.
+// `str_unescape` of it is the string again.
+fn str_escape(s: String) = characters(s) |> map(char_spelled) |> join("")
+
+// How a character is written in a string: by its letter where an escape has one,
+// by two hexadecimal digits where it would not show, and as itself otherwise. A
+// byte that begins no character is no text, so it is written by its digits too.
+fn char_spelled(c: String) = match c {
+  [b] => match escape_letter(b) {
+    Some(letter) => "\\{str_of_single_byte(letter)}",
+    None => if b < 32 || b > 126 { "\\x{bytes_hex(c)}" } else { c },
+  },
+  _ => c,
+}
+
+// The splice that opens at byte `at` of a string's text. Its tokens stand between
+// those of the stretch before it and the stretch after it. Where its code is cut
+// short its brace was meant as text: the outermost string refuses it there, and
+// reads on past it.
+fn splice_at(source, s: OpenString, t: StringText, at: ValidOffset, line, col, read: Lexed) -> LexAt = {
+  let before = stretch_read(t, at, line, col, read)
+  let brace = Span(line, col, line, col + 1)
+  let opened = read |> token_added(TStringPart(""), before.span) |> token_added(TStringSplice, brace)
+  let code = lex_from(source, bytes_past(source, at, 1), line, col + 1, opened, AtSpliceEnd, 0)
+  match code.cut {
+    None => text_past_splice(source, s, {...t, stretches: t.stretches ++ [before]}, code),
+    Some(why) => if s.nested {
+      code
+    } else {
+      let told = read |> wrong_added(splice_refused(why, brace))
+      text_from(source, s, t, bytes_past(source, at, 1), line, col + 1, told)
+    },
+  }
+}
+
+// Goes on with a string's text where the code of its splice ended.
+fn text_past_splice(source, s: OpenString, t: StringText, code: LexAt) -> LexAt = {
+  let next = {...t, col: code.col, from: code.pos, indented: false, line: code.line, lines: []}
+  text_from(source, s, next, code.pos, code.line, code.col, code.read)
+}
+
+// A `{` in a string that opens no splice, at that brace: one message, whichever
+// of the lexer and the parser finds what is wrong with it.
+fn splice_refused(why: String, brace: Span) = PUnexpectedToken(
+  "a `\{` in a string opens a splice, and {why}: write `\\\{` for a brace that is text",
+  brace
+)
+
+fn never_closed() = "no `\}` closes this one"
+
+// The stretch being read, ended before byte `at`. Its token is the next one, and
+// its text is written there once the string closes (`string_closed`).
+fn stretch_read(t: StringText, at: ValidOffset, line, col, read: Lexed) -> Stretch = Stretch{
+  lines: t.lines ++ [TextLine{breaks: false, from: t.from, indented: t.indented, to: at}],
+  place: read.count,
+  span: Span(t.line, t.col, line, col),
+}
+
+// The string whose closing quotes stand at byte `at`. The blanks its lines share
+// are known only now, so now each stretch's text is written into its token.
+fn string_closed(source, s: OpenString, t: StringText, at: ValidOffset, line, col, read: Lexed) -> LexAt = {
+  let past = col + quotes_len(s.quotes)
+  let last = stretch_read(t, at, line, past, read)
+  let whole = read |> token_added(TStringPart(""), last.span)
+  t.stretches ++ [last] |> each(stretch_written(source, unwrap_or(t.shared, 0), whole.tokens, ??))
+  LexAt{col: past, cut: None, line, pos: bytes_past(source, at, quotes_len(s.quotes)), read: whole}
+}
+
+fn stretch_written(source, shared, tokens, stretch: Stretch) = {
+  let text = stretch.lines |> map(text_of_line(source, shared, ??)) |> join("") |> str_unescape
+  let _ = list_set(tokens, stretch.place, Tok(TStringPart(text), stretch.span))
+  ()
+}
+
+fn text_of_line(source, shared, l: TextLine) = {
+  let text =
+    str_slice(source, if l.indented { bytes_past(source, l.from, shared) } else { l.from }, l.to)
+  if l.breaks { "{text}\n" } else { text }
+}
+
+// A string that nothing closes is refused at its quotes. Its text is the rest of
+// their line, or, over several lines, all that stands before the next line that
+// opens a declaration at its start, so the code below it is read as code. In a
+// splice it means that the splice was text.
+fn string_open(source, s: OpenString) -> LexAt = if s.nested {
+  LexAt{col: s.col, cut: Some(never_closed()), line: s.line, pos: s.text, read: s.before}
+} else {
+  let begins = s.col + quotes_len(s.quotes)
+  let (end, why) = match s.quotes {
+    OneLine => (
+      newline_from(source, s.text),
+      "nothing closes this string on its line: add the `\"`, or write text of several lines between `\"\"\"`"
+    ),
+    OverLines => (before_declaration(source, s.text), "nothing closes this string: add the `\"\"\"`"),
+  }
+  let (line, col) = place_past(source, s.text, end, s.line, begins)
+  let read =
+    s.before |> wrong_added(PUnclosedConstruct(why, Span(s.line, s.col, s.line, begins))) |> token_added(TStringPart(""), Span(s.line, s.col, line, col))
+  LexAt{col, cut: None, line, pos: end, read}
+}
+
+// The newline before the next line that opens a declaration at its start, or the
+// end of the text.
+fn before_declaration(source, pos) -> ValidOffset = {
+  let end = newline_from(source, pos)
+  if end >= len(source) || declaration_at(source, end + 1) {
+    end
+  } else {
+    before_declaration(source, end + 1)
+  }
+}
+
+// Numbers
+//
+// The base a number is written in. A decimal alone has no prefix, and it alone
+// may go on past a `.` as a Float.
+type NumBase = BBin | BOct | BDec | BHex
 
 fn base_radix(b) with Pure = match b {
   BBin => 2,
   BOct => 8,
+  BDec => 10,
   BHex => 16,
 }
 
 fn base_name(b) with Pure = match b {
   BBin => "binary",
   BOct => "octal",
+  BDec => "decimal",
   BHex => "hexadecimal",
 }
 
-// IS this byte a digit of this base, and WHICH digit — one answer, so the
-// two cannot disagree. Every predicate-plus-value pair the old form kept
-// apart was a place they could drift.
-//
-// The row is Alloc, not Pure, because the answer is constructed:
-// the constructor charge bills Some(d), once per scanned digit byte. That
-// is the honest row for the shape, and the shape is right — a predicate
-// beside a value is exactly the split this deletes. What should cost
-// nothing is the Option itself, which a niche-encoded word would carry in
-// a register (Hβ.repr.option-of-word-niche); until the gradient cashes
-// that out, the charge is real and named rather than declared away.
-fn base_digit(b, byte) = match b {
-  BBin => if byte >= 48 && byte <= 49 { Some(byte - 48) } else { None },
-  BOct => if byte >= 48 && byte <= 55 { Some(byte - 48) } else { None },
-  BHex => if byte >= 48 && byte <= 57 {
-    Some(byte - 48)
-  } else if byte >= 65 && byte <= 70 {
-    Some(byte - 55)
-  } else if byte >= 97 && byte <= 102 {
-    Some(byte - 87)
-  } else {
-    None
-  },
-}
-
-// Scan one numeric literal and return WHAT IT IS, never a position for
-// the caller to re-read. The old form returned (pos, col, base, is_float)
-// and the caller re-sliced the source and walked it a second time with a
-// different digit classifier; where the two disagreed, the second one
-// answered 0. The value is accumulated here, in the walk that already
-// proved every byte, so there is one walk and one classifier and nothing
-// left to disagree about.
-//
-// Underscore is a visual separator — skipped during accumulation, never a
-// digit, never the byte a literal may end on.
-fn scan_number(ref source, n: ValidOffset, pos: ValidOffset, col) = if pos < n - 1 && byte_at(source, pos) == 48 {
-  let prefix = byte_at(source, pos + 1)
-  if prefix == 120 {
-    scan_prefixed(source, n, pos + 2, col + 2, BHex)
-  } else if prefix == 98 {
-    scan_prefixed(source, n, pos + 2, col + 2, BBin)
-  } else if prefix == 111 {
-    scan_prefixed(source, n, pos + 2, col + 2, BOct)
-  } else {
-    scan_decimal(source, n, pos, col, 0, false)
-  }
+// The base of the number at `pos`: `0b`, `0o` and `0x` name one.
+fn base_at(source, pos) = if byte_is(source, pos, 48) {
+  let b = byte_here(source, pos + 1)
+  if b == 98 { BBin } else if b == 111 { BOct } else if b == 120 { BHex } else { BDec }
 } else {
-  scan_decimal(source, n, pos, col, 0, false)
+  BDec
 }
 
-// How far the author's literal actually runs, so the diagnostic can quote
-// what was written rather than the prefix the scanner could read. `0b1012`
-// names itself, not `0b101`.
-fn num_lit_end(source, n: ValidOffset, pos: ValidOffset) =
-  if pos < n && is_alnum(byte_at(source, pos)) { num_lit_end(source, n, pos + 1) } else { pos }
-
-// A base prefix promises at least one digit. Zero digits is NumNoDigits —
-// the case that used to read as the value 0, silently, for `0x` and `0b`
-// alike.
-fn scan_prefixed(source, n: ValidOffset, pos: ValidOffset, col, base) = match scan_base_digits(source, n, pos, col, base, 0, 0) {
-  (p2, c2, value, digits) => if digits == 0 { NumNoDigits(p2, c2, base) } else { NumInt(p2, c2, value) },
+// The digit a byte writes in a base, where it writes one.
+fn base_digit(base, b) = match base {
+  BBin => if b >= 48 && b <= 49 { Some(b - 48) } else { None },
+  BOct => if b >= 48 && b <= 55 { Some(b - 48) } else { None },
+  BDec => if is_digit(b) { Some(b - 48) } else { None },
+  BHex => if is_hex_byte(b) { Some(hex_val(b)) } else { None },
 }
 
-// The one accumulator: base_digit answers IS-a-digit and WHICH-digit
-// together, so the extent and the value come from the same read.
-fn scan_base_digits(source, n: ValidOffset, pos: ValidOffset, col, base, acc, digits) -> (ValidOffset, Int, Int, Int) = if pos >= n {
-  (pos, col, acc, digits)
-} else {
+// The digits of a number: how many there are, the byte after them, and the Int
+// they write, or none where an Int cannot hold it.
+type Digits = {count: Int, pos: ValidOffset, value: Option(Int)}
+
+// A `_` between digits is there for the eye.
+fn digits_from(source, base, pos, value, count) -> Digits = if 0 <= pos && pos < len(source) {
   let b = byte_at(source, pos)
   if b == 95 {
-    scan_base_digits(source, n, pos + 1, col + 1, base, acc, digits)
+    digits_from(source, base, pos + 1, value, count)
   } else {
     match base_digit(base, b) {
-      Some(d) => scan_base_digits(source, n, pos + 1, col + 1, base, acc * base_radix(base) + d, digits + 1),
-      None => (pos, col, acc, digits),
+      Some(d) => digits_from(source, base, pos + 1, with_digit(base, value, d), count + 1),
+      None => Digits{count, pos, value},
     }
   }
+} else {
+  Digits{count, pos: len(source), value}
 }
 
-// Decimal path — the same accumulation, plus the one `.` that makes a
-// float. A float's value is not accumulated here: parse_float owns the
-// mantissa/exponent walk and this scanner returns only its extent.
-fn scan_decimal(ref source, n: ValidOffset, pos: ValidOffset, col, acc, is_float) = if pos >= n {
-  if is_float { NumFloat(pos, col) } else { NumInt(pos, col, acc) }
-} else {
-  let b = byte_at(source, pos)
-  if b == 95 {
-    scan_decimal(source, n, pos + 1, col + 1, acc, is_float)
-  } else if is_digit(b) {
-    scan_decimal(source, n, pos + 1, col + 1, acc * 10 + (b - 48), is_float)
-  } else if b == 46 && !is_float && pos + 1 < n && is_digit(byte_at(source, pos + 1)) {
-    scan_decimal(source, n, pos + 1, col + 1, acc, true)
-  } else if is_float {
-    NumFloat(pos, col)
+// A number with one more digit. A decimal reaches 2147483648, the one past the
+// largest Int, because the smallest is written `-2147483648`. A number with a
+// prefix writes the 32 bits of an Int.
+fn with_digit(base, value, d) = match value {
+  Some(v) => if holds_digit(base, v, d) { Some(v * base_radix(base) + d) } else { None },
+  None => None,
+}
+
+fn holds_digit(base, v, d) = match base {
+  BDec => 0 <= v && (v < 214748364 || v == 214748364 && d <= 8),
+  BBin => i32_shr_u(v, 31) == 0,
+  BOct => i32_shr_u(v, 29) == 0,
+  BHex => i32_shr_u(v, 28) == 0,
+}
+
+// The number at `pos`, read with whatever runs on from it, which makes it no
+// number.
+fn number_at(source, pos: ValidOffset, line, col, read: Lexed) -> LexAt = {
+  let base = base_at(source, pos)
+  let first = if base == BDec { pos } else { bytes_past(source, pos, 2) }
+  digits_from(source, base, first, Some(0), 0) |> number_read(source, base, pos, line, col, read, ??)
+}
+
+// The number whose digits before its point are `whole`.
+fn number_read(source, base, pos: ValidOffset, line, col, read: Lexed, whole: Digits) -> LexAt = {
+  let end = if base == BDec { fraction_end(source, whole.pos) } else { whole.pos }
+  let past = run_end(source, end)
+  let run = str_slice(source, end, past)
+  let is_float = end > whole.pos || base == BDec && (run == "." || is_exponent(run))
+  let kind = if is_float {
+    TFloatLit(parse_float(strip_underscores(str_slice(source, pos, end))))
   } else {
-    NumInt(pos, col, acc)
+    TIntLit(unwrap_or(whole.value, 0))
   }
+  let wrong = if whole.count == 0 && base == BDec {
+    Some("is not a number: no digit stands before its point, as one does in `0.5`")
+  } else if whole.count == 0 {
+    Some("is not a number: no {base_name(base)} digit follows its `{str_slice(source, pos, whole.pos)}`")
+  } else if run != "" {
+    Some("is not a number: {run_on_why(base, run)}")
+  } else if is_float {
+    None
+  } else {
+    too_large(base, whole.value, after_minus(read))
+  }
+  let after = col + (past - pos)
+  let span = Span(line, col, line, after)
+  let told = match wrong {
+    Some(why) => read |> wrong_added(EMalformedNumericLiteral(str_slice(source, pos, past), why, span)),
+    None => read,
+  }
+  LexAt{col: after, cut: None, line, pos: past, read: told |> token_added(kind, span)}
 }
 
-// Advance position over identifier characters. Returns `(pos, col)`.
-// The caller slices `source` to obtain the identifier text.
-fn scan_ident(ref source, n: ValidOffset, pos: ValidOffset, col) -> (ValidOffset, Int) = if pos >= n {
-  (pos, col)
-} else if is_alnum(byte_at(source, pos)) {
-  scan_ident(source, n, pos + 1, col + 1)
+// Why what runs on from a number makes it none.
+fn run_on_why(base, run: String) = if run == "." {
+  "no digit follows its point, as one does in `1.0`"
+} else if base == BDec && is_exponent(run) {
+  "write every digit out, with no exponent"
 } else {
-  (pos, col)
+  "`{run}` runs on past its {base_name(base)} digits"
+}
+
+// The byte after what runs on from a number: letters and digits, the sign of an
+// exponent, and a point that reads no field.
+fn run_end(source, pos) -> ValidOffset = if 0 <= pos && pos < len(source) {
+  let b = byte_at(source, pos)
+  if is_exponent(str_slice(source, pos, len(source))) {
+    run_end(source, bytes_past(source, pos, 2))
+  } else if is_alnum(b) || b == 46 && !is_alpha(byte_here(source, pos + 1)) {
+    run_end(source, pos + 1)
+  } else {
+    pos
+  }
+} else {
+  len(source)
+}
+
+// Whether a text begins with an exponent: an E, a sign or none, and a digit.
+fn is_exponent(text: String) with Pure = match text {
+  [e, s, d, ..._] => (e == 101 || e == 69) && (is_digit(s) || (s == 43 || s == 45) && is_digit(d)),
+  [e, d] => (e == 101 || e == 69) && is_digit(d),
+  _ => false,
+}
+
+// Whether the point at `pos` begins a number that lacks the digits before it: a
+// digit follows it, and nothing stands right before it that it could read a part
+// of.
+fn point_opens(source, pos) =
+  is_digit(byte_here(source, pos + 1)) && !holds_parts(byte_here(source, pos - 1))
+
+// Whether a byte ends a word or a bracketed form, or is a point.
+fn holds_parts(b) with Pure = is_alnum(b) || b == 41 || b == 93 || b == 125 || b == 46
+
+// The byte after a decimal's fraction, or `pos` where a `.` and a digit do not
+// follow.
+fn fraction_end(source, pos: ValidOffset) -> ValidOffset = if byte_is(source, pos, 46) && is_digit(byte_here(source, pos + 1)) {
+  first_byte(ends_digits, source, pos + 1)
+} else {
+  pos
+}
+
+// What an Int cannot hold is refused where it is written, so no other number
+// stands in for it.
+fn too_large(base, value, negative) = match value {
+  Some(v) => if base == BDec && v < 0 && !negative { Some(past_largest()) } else { None },
+  None => Some(if base != BDec {
+    "does not fit an Int, which holds 32 bits"
+  } else if negative {
+    "does not fit an Int, whose smallest is -2147483648"
+  } else {
+    past_largest()
+  }),
+}
+
+fn past_largest() = "does not fit an Int, whose largest is 2147483647"
+
+// Whether the token before is a minus.
+fn after_minus(read: Lexed) = match last_code(read.tokens, read.count - 1) {
+  Some(t) => token_kind(t) == TMinus,
+  None => false,
 }

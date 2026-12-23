@@ -208,9 +208,12 @@ function makeShim({ mem, argv, stdin, vfs, spawnFn, pull }) {
     environ_get() { return 0; },
     path_create_directory() { return 44; }, path_unlink_file() { return 44; }, path_rename() { return 44; },
   };
-  // an op the page does not implement answers ENOSYS (52); the clock and
-  // randomness are two, and no program Mentl compiles asks for them yet
-  const proxy = new Proxy(P, { get(t, k) { return k in t ? t[k] : () => 52; } });
+  // An op the page does not implement answers ENOSYS (52); the clock and
+  // randomness are two, and no program Mentl compiles asks for them yet. An i32
+  // comes over from WebAssembly with a sign, so an address past 2 GB comes below
+  // zero: each op is handed its numbers without one.
+  const unsigned = (op) => (...xs) => op(...xs.map((x) => (typeof x === "number" ? x >>> 0 : x)));
+  const proxy = new Proxy(P, { get(t, k) { return k in t ? unsigned(t[k]) : () => 52; } });
   const writtenFiles = () => Object.fromEntries([...written].map((n) => [n, vfs[n]]));
   // What the instance said and wrote since the last take — one session
   // answer's stdout, stderr and files — and the slate cleared for the next.

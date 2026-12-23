@@ -9747,9 +9747,9 @@ fn emit_fold_group(op, g) = match g {
     FoldCompare => emit_one_compare_helper(sig, ty),
     FoldHash => emit_one_hash_helper(sig, ty),
     FoldShow => emit_one_show_helper(sig, ty),
-  } ~> arena,
-  FoldCycle(members, pushes) => emit_fold_machine(op, members, pushes) ~> arena,
-}
+  },
+  FoldCycle(members, pushes) => emit_fold_machine(op, members, pushes),
+} ~> arena
 
 // THE FOLD MACHINES: a cycle of the fold's graph folded in one frame. A
 // machine folds every type of one cycle, an ITEM at a time: its kind

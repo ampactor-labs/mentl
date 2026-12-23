@@ -495,13 +495,10 @@ fn json_serialize(v) = match v {
 
 fn serialize_string(s) = "\"{escape_string(s)}\""
 
-// escape_string — the JSON spelling of a byte string: the bytes RFC 8259
-// requires escaped (quote, reverse solidus, every control byte) take their
-// escape, and the rest stand as themselves. Two passes as topology, the
-// str_escape form: a fold counts the escaped length for the one
-// allocation, then `each` streams every byte's spelling into the ByteSink
-// whose cursor is the handler's state. The buffer is the length it needs,
-// so no pass grows it.
+// The text that JSON writes for a string of bytes. RFC 8259 asks an escape of a
+// quote, a backslash and every control byte, and every other byte stands as
+// itself. A fold counts the text's length, so that one buffer holds it, and
+// `each` then streams each byte's spelling into it through `byte_sink`.
 fn escape_string(s) = {
   let ptr = s |> fold(0, json_escape_len_acc) |> bytes_buf
   s |> each(json_escape_emit) ~> byte_sink(ptr)

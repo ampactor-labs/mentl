@@ -175,15 +175,12 @@ fn canvas_of(v, field, ledger, lens) = {
   })
 }
 
-// ── The tokens — the one lexer, read again over the text the judgment read.
-// A token's class is the kernel role its hue names: a keyword, a
-// discipline word, a verb, a hole, a string and its splices, a number, a
-// comment, a nominal name (the case rule IS the declaration), the name a
-// declaration introduces, `self`, a negation, any other name, punctuation.
-// The lexer's reports were said when the judgment read the same text, so
-// they are quiet here.
+// A text's tokens, each with the class that its colour on the page names: a
+// keyword, a discipline word, a verb, a hole, a string and its splices, a
+// number, a comment, a capitalized name, the name a declaration introduces,
+// `self`, a negation, any other name, or punctuation.
 fn canvas_tokens(text: String) = {
-  let toks = lex(text) ~> diag_quiet
+  let toks = lex(text)
   let kinds = map(token_kind_of, toks)
   // Each token beside the kinds around it: the one before (none at the
   // first) and the one after (none at the last).
@@ -1607,26 +1604,16 @@ fn span_index_of_snapshot() = match graph_snapshot() {
   Graph(_x, spans) => spans,
 }
 
-// The addressed module's own span index, flat and in mint order, read once
-// per View (viewed) and then by every address resolution and every Why lede
-// of it. NARROWED TO THE MODULE FIRST, which is what makes the three-case
-// line rule an address rather than a line-number lottery: a module's spans
-// are its own coordinates, every file starts at line 1, so the weave-wide
-// index holds one entry per module per line, and the widest-node pick
-// answered whichever module's node happened to be widest (measured: `mentl
-// src/synth_proposer.mn:733` rendered `scan_number` from the lexer). One word
-// compare per entry against the module stamped at each node's mint
-// (`graph_module_of`); the flatten is on the OUTPUT, because `filter` builds
-// by push and the rule indexes the result (walked raw, the push-built log
-// cost a measured 131 s per call on the resident session).
+// The spans of one module's own nodes, in the order they were made, read once
+// for each View and then by every address in it. A span counts lines from the
+// start of its own file, so a line number picks out a node only among the nodes
+// of one module.
 //
-// The module NODE itself is excluded. Its span is the whole file, so it
-// covers every line and would win the covering case at any line no decl
-// reaches, answering with the module's own placeholder Why; the whole-file
-// reading has its own spelling, the field at line 0. So is every node of a
-// statement an edit replaced: its extent is a span of the text before the
+// The module's own node is left out. Its span is the whole file, so it would
+// answer at every line that no declaration covers. So is every node of a
+// statement that an edit replaced, since its span is one of the text before the
 // edit.
-fn spans_of_module(spans, mh) = list_to_flat(filter(span_in_module(mh), spans))
+fn spans_of_module(spans, mh) = filter(span_in_module(mh), spans)
 
 fn span_in_module(mh, e) = match e {
   (_s, h) => h != mh && graph_module_of(h) == mh && graph_node_current(h),

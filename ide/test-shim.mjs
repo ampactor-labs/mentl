@@ -68,6 +68,11 @@ await leg('build', 'a program is compiled, assembled and run', async () => {
   const run = await (await built(['main.mn'], 'fn main() = 42\n')).run();
   return run.exit === 42 && !run.trapped ? '' : `exit ${run.exit} ${run.trapped || ''}`;
 });
+await leg('far', 'a program that has taken more than 2 GB of memory prints', async () => {
+  const text = 'import io\n\nfn main() = {\n  let far = [make_list(300000000), make_list(300000000)]\n  print_string("{len(far)} lists\\n")\n  0\n}\n';
+  const run = await (await built(['main.mn'], text)).run();
+  return run.out === '2 lists\n' && run.exit === 0 && !run.trapped ? '' : `exit ${run.exit}, wrote ${run.out}${run.err} ${run.trapped || ''}`;
+});
 await leg('answers', 'one module holds every answer to a ??, starts at each, and says why it left one out', async () => {
   const b = await built(['main.mn:5:18', 'double', 'inc', 'nothing'], 'fn double(n: Int) -> Int = n * 2\n\nfn inc(n: Int) -> Int = n + 1\n\nfn main() = 5 |> ??\n');
   const starts = WebAssembly.Module.exports(b.module).filter((e) => e.kind === 'function').map((e) => e.name), exits = [];

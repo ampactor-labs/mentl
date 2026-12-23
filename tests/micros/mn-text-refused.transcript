@@ -1,0 +1,37 @@
+$ mentl check tests/micros/mn-text-refused.mn
+! parser: E_MalformedNumericLiteral error: `1.5e3` is not a number: write every digit out, with no exponent at tests/micros/mn-text-refused:5:17-5:22
+! parser: E_MalformedNumericLiteral error: `10px` is not a number: `px` runs on past its decimal digits at tests/micros/mn-text-refused:7:15-7:19
+! parser: E_MalformedNumericLiteral error: `1.2.3` is not a number: `.3` runs on past its decimal digits at tests/micros/mn-text-refused:9:19-9:24
+! parser: E_MalformedNumericLiteral error: `1..10` is not a number: `..10` runs on past its decimal digits at tests/micros/mn-text-refused:11:20-11:25
+! parser: E_MalformedNumericLiteral error: `.5` is not a number: no digit stands before its point, as one does in `0.5` at tests/micros/mn-text-refused:13:20-13:22
+! parser: E_MalformedNumericLiteral error: `1.` is not a number: no digit follows its point, as one does in `1.0` at tests/micros/mn-text-refused:15:19-15:21
+! parser: E_MalformedNumericLiteral error: `3000000000` does not fit an Int, whose largest is 2147483647 at tests/micros/mn-text-refused:17:25-17:35
+! parser: E_MalformedNumericLiteral error: `2147483649` does not fit an Int, whose smallest is -2147483648 at tests/micros/mn-text-refused:19:27-19:37
+! parser: E_MalformedNumericLiteral error: `0x100000007` does not fit an Int, which holds 32 bits at tests/micros/mn-text-refused:21:22-21:33
+! parser: E_MalformedNumericLiteral error: `0b1012` is not a number: `2` runs on past its binary digits at tests/micros/mn-text-refused:23:22-23:28
+! parser: E_MalformedNumericLiteral error: `0x` is not a number: no hexadecimal digit follows its `0x` at tests/micros/mn-text-refused:25:17-25:19
+! parser: P_UnexpectedToken error: unexpected character `?` at tests/micros/mn-text-refused:27:20-27:21
+! parser: P_UnexpectedToken error: unexpected character `$` at tests/micros/mn-text-refused:29:15-29:16
+! parser: P_UnexpectedToken error: unexpected character `é` (U+00E9) at tests/micros/mn-text-refused:31:7-31:9
+! parser: P_UnexpectedToken error: unexpected characters `计算` at tests/micros/mn-text-refused:33:4-33:10
+! parser: P_UnexpectedToken error: unexpected character `→` (U+2192) at tests/micros/mn-text-refused:35:12-35:15
+! parser: P_UnexpectedToken error: a string stands between two `"` at tests/micros/mn-text-refused:37:15-37:21
+! parser: P_UnexpectedToken error: a string stands between two `"` at tests/micros/mn-text-refused:39:16-39:22
+! parser: P_UnexpectedToken error: a string stands between two `"` at tests/micros/mn-text-refused:41:14-41:24
+! parser: P_UnexpectedToken error: a comment begins with `//` at tests/micros/mn-text-refused:43:1-43:20
+! parser: P_UnexpectedToken error: a comment begins with `//`, on each of its lines at tests/micros/mn-text-refused:45:1-46:21
+! parser: P_UnclosedConstruct error: nothing closes this string on its line: add the `"`, or write text of several lines between `"""` at tests/micros/mn-text-refused:49:11-49:12
+! parser: P_UnexpectedToken error: a `\` in a string begins an escape, and `\d` is none: write `\\` for a backslash that is text at tests/micros/mn-text-refused:54:19-54:21
+! parser: P_UnexpectedToken error: a `\x` in a string names a byte by two hexadecimal digits, as `\x41` does at tests/micros/mn-text-refused:56:21-56:23
+! parser: P_UnexpectedToken error: a `{` in a string opens a splice, and this one is empty: write `\{` for a brace that is text at tests/micros/mn-text-refused:58:24-58:25
+! parser: P_UnexpectedToken error: a `{` in a string opens a splice, and `\` cannot stand in one: write `\{` for a brace that is text at tests/micros/mn-text-refused:60:14-60:15
+! parser: P_UnexpectedToken error: a `{` in a string opens a splice, and `:` follows its expression: write `\{` for a brace that is text at tests/micros/mn-text-refused:62:15-62:16
+! parser: P_UnexpectedToken error: a `{` in a string opens a splice, and this one holds only a string: write `\{` for a brace that is text at tests/micros/mn-text-refused:64:17-64:18
+! parser: P_UnexpectedToken error: a `{` in a string opens a splice, and no `}` closes this one: write `\{` for a brace that is text at tests/micros/mn-text-refused:66:23-66:24
+! parser: P_UnexpectedToken error: a `{` in a string opens a splice, and `$` cannot stand in one: write `\{` for a brace that is text at tests/micros/mn-text-refused:68:24-68:25
+! parser: P_UnexpectedToken error: a `{` in a string opens a splice, and none can stand here: write `\{` for a brace that is text at tests/micros/mn-text-refused:71:6-71:7
+! infer: E_ArithOnAggregate error: `+` on String — arithmetic on an address, or on a product, sum, sequence, function, continuation or unit, has no meaning: the operands are addresses, and the result would be arithmetic on where the values live, never on the values. A number is a word (Int, Float, Byte); give this operand one, read the field you meant, or move an address with addr_at at tests/micros/mn-text-refused:75:15-75:22
+! parser: P_UnexpectedToken error: a `{` in a string opens a splice, and no `}` closes this one before the next declaration: write `\{` for a brace that is text at tests/micros/mn-text-refused:78:3-78:4
+! parser: P_UnexpectedToken error: a `{` in a string opens a splice, and `let` cannot begin its expression: write `\{` for a brace that is text at tests/micros/mn-text-refused:82:23-82:24
+! parser: P_UnclosedConstruct error: nothing closes this string: add the `"""` at tests/micros/mn-text-refused:87:19-87:22
+[exit 1]

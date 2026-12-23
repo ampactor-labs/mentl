@@ -2957,25 +2957,45 @@ is refused at the sink before the program runs (§«Refinement types»,
 the precedent of `++` and `==`, where the proof decides the dispatch, so
 there is no `Show` trait bound.
 
-**Literal braces** are written `\{` and `\}`, which mark a region the splice
-scanner skips. There is no brace doubling and no second delimiter.
+**A `{` opens a splice, whatever character follows it.** The splice's code is
+read as the code around the string is, to the `}` that closes it: over several
+lines, with comments, and with records, blocks and strings of its own, so
+`"{-n}"`, `"{ n }"` and `"{{x: n}.x}"` are splices
+(tests/micros/mn-splice-forms.mn). A brace that is text is written `\{` or `\}`.
+A `{` that opens no splice is refused at that brace, once, and the message says
+why: no `}` closes it before the next declaration, it is empty, it holds only a
+string, something follows its expression, or something stands in it that code does
+not hold (tests/micros/mn-text-refused.transcript). A splice of a string alone is
+refused because it does nothing, and because `["{", "}"]` is one: the text
+between its first and last quotes.
 
-**Escape codes:** `\n`, `\r`, `\t`, `\\`, `\"`, `\{`, `\}`, `\0`, `\xHH` (hex byte).
+**Escapes:** `\n`, `\r`, `\t`, `\\`, `\"`, `\{`, `\}`, `\0`, and `\xHH`, the byte two
+hexadecimal digits name. A `\` that begins none of them is refused where it
+stands. A backslash that is text is `\\`.
 
-### Multi-line
+### Over several lines
 
-`"""..."""` is the multi-line variant of the one string form, and
-interpolation still works in it. Leading whitespace common to all lines is
-stripped (the form is indentation-aware):
+`"""…"""` is the same form over several lines, splices included. The blanks that
+every line of its text begins with are layout, so the text can stand at the
+indent of the code around it:
 
 ```
 let block = """
   Hello, {name}.
   Your age is {age}.
-"""
+  """
 ```
 
-There is no `'...'` literal form, no `'''...'''` variant and no `{{`/`}}` brace doubling. A splice-free `"abc"` and `'abc'` would produce the same byte-sequence graph. Whether text is literal is a property of a region (`\{`), which the cursor reads; it is never a mode attached to the quote character. Because there is one sequence kind, there is one string syntax.
+is `"Hello, {name}.\nYour age is {age}.\n"`. A line of blanks alone is an empty
+line. Blanks alone behind the opening quotes add nothing, and neither does a last
+line that holds the closing quotes alone. A line that begins inside a splice is
+code, so its blanks count for nothing (tests/micros/mn-text-over-lines.mn).
+`mentl fmt` writes a string over several lines where its author did.
+
+There is one string syntax, because there is one sequence kind: no `'...'`, no
+`'''...'''` and no `{{`/`}}`. Text that stands between two `'`, between two
+backquotes or between curly quotes is refused once, and read on as the string it
+was meant to be.
 
 ---
 
@@ -3614,8 +3634,8 @@ type TokenKind
 | `TFalse`        | `false`          | none      | Bool literal                                   |
 | **Identifiers and literals (6)** |  |           |                                                |
 | `TIdent(s)`     | `[A-Za-z_][...]` | name      | variable refs, fn names, type names, etc.      |
-| `TIntLit(n)`    | `[0-9][0-9_]*`, `0x[0-9A-Fa-f_]+`, `0b[01_]+`, `0o[0-7_]+` | i32 value | integer literal (decimal / hex / binary / octal; underscores allowed for readability) |
-| `TFloatLit(f)`  | `[0-9][0-9_]*\.[0-9][0-9_]*` | f64 value | floating-point literal (underscore separators allowed) |
+| `TIntLit(n)`    | `[0-9][0-9_]*`, `0x[0-9A-Fa-f_]+`, `0b[01_]+`, `0o[0-7_]+` | i32 value | integer literal. A `_` between digits is there for the eye. A decimal goes up to 2147483647, and to -2147483648 after a minus. A number with a prefix writes the 32 bits of an Int. A larger one is refused until an Int is the whole number (§«Arithmetic operators») (tests/micros/mn-number-forms.mn) |
+| `TFloatLit(f)`  | `[0-9][0-9_]*\.[0-9][0-9_]*` | f64 value | floating-point literal: a digit on each side of its point, and no exponent |
 | `TComment(s)`   | `// ...`         | comment text (contiguous lines concatenated, leading `//` stripped) | graph content; attaches to next decl / enclosing node |
 | `TStringPart(s)`| a literal chunk of `"..."` or `"""..."""`, between splices; a splice-free string is one chunk | chunk text (escape-resolved) | string literal and interpolation (→ `MakeStringExpr`) |
 | `TStringSplice` | start of a `{expr}` splice inside `"..."` | none | followed by ordinary tokens; `TRBrace` closes the splice |
@@ -3667,7 +3687,8 @@ type TokenKind
 ### Lexer obligations
 
 - **Every emitted Token must be a variant of the `TokenKind` ADT declared above.** The rule is exhaustiveness, not a magic number: the parser's exhaustive match (§Parser obligations) guarantees completeness. Adding a token kind means updating SYNTAX.md first, then the lexer, then the parser's match, which fails to compile until the new variant is handled.
-- **Whitespace (other than `\n`) is silently consumed.** The lexer skips spaces and tabs without emitting a token. Only newlines carry meaning.
+- **Every character is read as what it is, or refused where it stands, once.** What no code holds is refused at its own place and in its own name: a character the language does not have, a number that runs on into letters, a string nothing closes. The lexer says what is wrong beside its tokens and reports nothing itself, so a reader that wants the tokens alone (the page's colours, a rename) is told nothing. Three rules keep one mistake to one message (tests/micros/mn-text-refused.transcript). A line is refused once, since what else is wrong on it most often follows from the first mistake. What another language writes there is read as it was meant: text between other quotes as a string, and `#` and `/* … */` as comments, which are passed over. And a declaration whose text was refused is parsed for the names it declares, and nothing more is said about it until its text is read whole.
+- **Blanks are layout.** The lexer skips spaces, tabs, carriage returns and no-break spaces without emitting a token. Of all layout, a newline alone is a token, because it separates statements.
 - **Comments `// ...` emit `TComment(text)`** (leading `//` stripped, contiguous lines concatenated). A comment is graph content: the parser attaches each one to the following declaration or the enclosing node, and the medium never silently discards prose. There is one comment form.
 - **Block comments do not exist.** See the Comments section of this spec.
 
@@ -3765,9 +3786,10 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 | `E_PatternInexhaustive` | a value escapes every arm of a match that has two or more arms (a match with one arm, including a destructuring `let`, claims its shape instead, §«Exhaustiveness»). Coverage is read over the whole pattern, column by column, so a variant missing inside a constructor's payload is refused too, and the message names the escaping value as a pattern. An alternation covers its branches, and an as-pattern covers its inner pattern. A list column is `[]` or a head before a rest, a record is its fields, and Bool's literals are its constructors; any other literal column is covered only by a wild row (`0` beside `1` misses `_`) | `HasPlaceholders`    | insert the arm the witness names |
 | `E_CatchAllOverSum`   | a `_` or bare binder after other arms of a match over a sum. It stands for the constructors those arms leave out, and a constructor declared later would fall into it without being read. The message names the roster as a pattern. A `_` in a payload, over a word, a text or a list, or as a match's only arm is legal (§«Exhaustiveness») (tests/micros/mn-catch-all-over-sum-refuses.mn) | `MachineApplicable` | write the roster; `mentl tighten` writes each in its arm's place |
 | `P_ExpectedToken`     | the parser expected one token and found another, including a name the grammar requires, so `fn let(x)` is refused at the keyword (tests/micros/mn-keyword-name-refuses.mn). The parser recovers so that the judgment can continue, but a recovery is a guess at text the parser could not read, so the program is refused | `MaybeIncorrect`     | write the token it expected |
-| `P_UnexpectedToken`   | a token not valid at its position. In pattern position the recovery is a wildcard, so the program is refused instead of running the arms the wildcard swallowed (tests/micros/mn-pattern-token-refuses.mn) | `MaybeIncorrect`     | restructure per the surrounding form |
+| `P_UnexpectedToken`   | a token not valid at its position, or text that no code holds: a character the language does not have, text between other quotes than `"`, a comment that begins with `#` or `/*`, a `{` in a string that opens no splice, a `\` in one that begins no escape (§«Strings», §«Lexer obligations»). In pattern position the recovery is a wildcard, so the program is refused instead of running the arms the wildcard swallowed (tests/micros/mn-pattern-token-refuses.mn) | `MaybeIncorrect`     | restructure per the surrounding form; the message says what to write for text |
+| `E_MalformedNumericLiteral` | a number the lexer cannot read as one, named with everything that runs on from it: `10px`, `1.2.3`, `0b1012`, `0x`, `1.`, `.5`, `1.5e3`; or one that an Int does not hold (tests/micros/mn-text-refused.transcript) | `MaybeIncorrect` | the message says what is wrong with the number |
 | `P_CommentInChain` | a comment between two stages of a `|>` chain, between two branches of a `><`, or among the stages of a `<|` (§Comments). A stage's intent belongs on its own declaration, whose first line the caret shows wherever the stage is used (tests/micros/mn-comment-in-chain-refuses.mn) | `MaybeIncorrect` | move the comment above the statement, or make the stage a named function and comment its declaration |
-| `P_UnclosedConstruct` | EOF inside a construct (a block, match arms, effect operations, a type's variants) before its closer. It is reported once, at the end of input, and the rest of the file is never read as the construct's members | `MaybeIncorrect` | close the construct or remove its opening token |
+| `P_UnclosedConstruct` | EOF inside a construct (a block, match arms, effect operations, a type's variants) before its closer. It is reported once, at the end of input, and the rest of the file is never read as the construct's members. A string that nothing closes is in this class, at its opening quotes: one between `"` ends with its line, and one between `"""` before the next line that opens a declaration, so the code below either is read as code | `MaybeIncorrect` | close the construct or remove its opening token |
 | `E_RefinementRejected`| a value violates a refinement predicate, a partial primitive's precondition is refuted by constants (`1 / 0`, `INT_MIN / -1`; §«Partiality»), or a destructuring pattern's shape is refuted by how the value was built (`let Some(v) = None`; §«Exhaustiveness») | `Unspecified`        | adjust value or widen refinement               |
 | `E_EffectMismatch`    | the declared row does not subsume the body row. The Reason names the declaration and, for a function, the chain of sites through which the first refused effect enters, up to the op where the chain reaches one. Each site is a `module:line:col` that names what the effect crosses there (a callee, a stage, a handler, a function value entered) or the construct that charges it (`rendering the value`, `building the list`). The span stays the declaration's, since its clause is what the body violates. An install whose arms perform an effect that the installing declaration forbids is in this class: what an arm performs enters the install's row (§«`~>` — tee»; tests/micros/mn-handler-arm-forbidden-refuses.mn) | `MaybeIncorrect`     | widen the declaration, or install an absorbing handler at the site the chain names |
 | `E_PurityViolated`    | `with Pure` body performs non-empty effects   | `MaybeIncorrect`     | remove `with Pure` or absorb the effect        |

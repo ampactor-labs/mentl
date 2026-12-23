@@ -1,0 +1,22 @@
+// expect: 63
+//
+// The formatter writes a string so that it reads back as the same bytes and the
+// file stays text. A byte that has a letter is written by it. A byte that would
+// not show, or that begins no character, is written by its two digits, and every
+// character stands as itself. mn-fmt-string-bytes.transcript asks the formatter
+// whether this file stands as it would write it.
+import strings
+
+fn main() = [
+  worth(1, "\0\t\n\r", "0 9 10 13"),
+  worth(2, "\"\\\{\}", "34 92 123 125"),
+  worth(4, "\x01\x1f\x7f", "1 31 127"),
+  worth(8, "a\x80\xffz", "97 128 255 122"),
+  worth(16, "é→𝄞", "195 169 226 134 146 240 157 132 158"),
+  worth(32, "\xe0\x80\x80\xed\xa0\x80\xf4\x90\x80\x80", "224 128 128 237 160 128 244 144 128 128")
+] |> sum
+
+fn worth(points, text, numbers) = {
+  let bytes = text |> map({ b => int_to_str(b) }) |> join(" ")
+  if bytes == numbers { points } else { 0 }
+}

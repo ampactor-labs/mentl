@@ -821,7 +821,7 @@ fn words_at(words, h) = match graph_node_body(h) {
 fn lit_runs_add(ref s, i, n, words, text) = if i >= n {
   words
 } else {
-  if ident_byte(byte_at(s, i)) {
+  if is_alnum(byte_at(s, i)) {
     let j = lit_run_end(s, i + 1, n)
     let word = shed_underscores(str_slice(s, i, j), 0)
     lit_runs_add(
@@ -844,10 +844,7 @@ fn texts_writing(words, word, text) = match smap_get(words, word) {
 fn of_one_module(a, b) = graph_module_of(a) == graph_module_of(b)
 
 fn lit_run_end(ref s, i, n) =
-  if i < n && ident_byte(byte_at(s, i)) { lit_run_end(s, i + 1, n) } else { i }
-
-fn ident_byte(b) with Pure =
-  b >= 97 && b <= 122 || b >= 65 && b <= 90 || b >= 48 && b <= 57 || b == 95
+  if i < n && is_alnum(byte_at(s, i)) { lit_run_end(s, i + 1, n) } else { i }
 
 // SURFACE vocabulary that is not an env name: the repr words (SYNTAX
 // §repr pins) and `self`, the refinement's own binder (SYNTAX §Refinement).
@@ -2130,11 +2127,17 @@ fn read_passage(text, pos: ValidOffset, line) =
   lex_statement(text, pos, line) |> parse_lexed(line) ~> arena
 
 // A passage's tokens parsed, with the byte after it; the tokens stay behind in
-// the arena.
-fn parse_lexed(line, lexed) = (
-  Passage{first: line, last: lexed.last, stmts: lexed.tokens |> parse_program |> list_to_flat},
-  lexed.pos
-)
+// the arena. What is wrong with its text is reported here. Such a passage is
+// parsed all the same, for the names it declares, and what the parser would say
+// of it is dropped, since it would be a guess at a text already misread. So is
+// what the judgment would say (`is_guess`).
+fn parse_lexed(line, lexed) = {
+  let misread = len(lexed.wrong) > 0
+  each(report, lexed.wrong)
+  let stmts =
+    if misread { parse_program(lexed.tokens) ~> diag_quiet } else { parse_program(lexed.tokens) }
+  (Passage{first: line, last: lexed.last, misread, stmts: list_to_flat(stmts)}, lexed.pos)
+}
 
 // What code that performs a handler's operations was judged by, though it
 // names the handler nowhere: the handler's name, a face for each arm, and the

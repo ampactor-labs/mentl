@@ -30,9 +30,9 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `a7bc67372095` (pin 702, L7: one process holds a program, judged
-  once, and every command reads it there), on wasmtime 36.0.17. `mentl land
-  --quick` says where the tree stands against it.
+- The pin is `8664a10c6e16` (pin 703, R7: every character of a program is read
+  as what it is, or refused where it stands, once), on wasmtime 36.0.17.
+  `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
   and it checks what an author states: a negation (`with !Network`), a range
@@ -53,10 +53,12 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: every character of a program is read, or refused
-  where it stands (R7). Three changes to how Mentl is written follow (R9 to
-  R11), then the memory landings K7b and K7c, then numbers that never wrap
-  (F15).
+- What is being built now: a wrong proof is closed, by which a record made from
+  another one takes on a declared type with a field nobody asked about (T5).
+  Three changes to how Mentl is written follow. `match` leaves (R9), the five
+  operators share one level (R10), and one default arm replaces the long lists
+  of names (R11). Then come the memory landings K7b and K7c, and numbers that
+  never wrap (F15).
 - Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
@@ -1308,6 +1310,34 @@ it was last run on and what closes it. Where a program was not kept, the
 entry describes it well enough to write it again as the failing test of
 the landing that closes it.
 
+- A record made by an update takes on a declared type, and nothing asks what
+  its fields hold. The whole program, on pin 702 (2026-12-23):
+
+  ```
+  type Positive = Int where 0 < self
+
+  type R = {den: Positive, n: Int}
+
+  fn inv(r: R) with !Trap = 100 / r.den
+
+  fn zero(r: R) -> R = {...r, den: 0}
+
+  fn main() = inv(zero(R{den: 5, n: 1}))
+  ```
+
+  It checks clean, and `mentl run` stops with "integer divide by zero" (exit
+  134). The literal `R{den: 0, n: 1}` is refused at the `0`. An update's type
+  is an open record, and the judgment lets an open record stand for any `R`
+  that has its fields, with no claim about what they hold. Every way to an
+  open record loses the claim. An update is lost whether it is returned, named
+  by a `let`, made in a branch, kept in a list, a handler's state or a `fold`,
+  or handed straight to `inv`. A plain record gets through when it is updated,
+  when it is the rest of a pattern (`let {extra, ...rest} = {den: 0, extra: 1,
+  n: 2}` and then `inv(rest)`), and when it is handed through `fn same(r:
+  {den: Int, ...e}) -> {den: Int, ...e} = r`. A label is lost the same way:
+  over `type Job = {cmd: Trusted, n: Int}` and `fn run_job(j: Job) =
+  exec(j.cmd)`, `run_job({...Job{cmd: "ls", n: 1}, cmd: read_cmd()})` checks
+  clean and hands `exec` the untrusted string (§11.B, T5).
 - An `Int` is 32 bits wide, and arithmetic that needs more wraps around with
   nothing said. The whole program, on pin 702 (2026-12-23):
 
@@ -1877,7 +1907,7 @@ the landing that closes it.
   `rest` and `last` of a list that may be empty; a cut (`slice`, `str_slice`)
   whose bounds nothing states; and `trim`, `parse_int` and `smap_get`, which
   read by an index that no guard proves (§11.B, T1c with R1b). `mentl query
-  src/main.mn "census silent-trap"` counts 680 places (pin 702), where pin
+  src/main.mn "census silent-trap"` counts 668 places (pin 703), where pin
   699 counted 958.
 - No census shape counts a list walk written by hand in place of a stage,
   nor a let-chain, so a landing can lower one of the board's counts by
@@ -2335,7 +2365,17 @@ the landing that closes it.
 - Compiling grows faster than the program. A program of functions in a
   binary tree, compiled from stdin on pin 685's candidate, took 2.90
   seconds at 7,801 functions, 5.05 at 12,001 and 35.80 at 40,001
-  (2026-12-09). No profile of it has been read (§11.6).
+  (2026-12-09). One function of 4,000 `let`s took 0.9 seconds, 3.4 at 8,000
+  and 19.5 at 16,000 (pin 702, 2026-12-23). No profile of either has been
+  read (§11.6).
+- Working out the words of a refusal can use up the memory. A declaration of
+  src/format.mn was given a `with !Mutate` that its body breaks far below, by
+  a call of the reader of text. `mentl query src/rename.mn reports` then
+  stopped with "trap: memory is exhausted" (exit 134) while it looked for the
+  chain of calls to name (pin 702, 2026-12-23): `carrying_children`
+  (src/infer.mn) asks of each part of each body on the way whether it carries
+  the effect, and each asking resolves the rows below it again (§11.1(c),
+  §5.O).
 - No course lesson has a constant footprint. Each allocates its file's
   buffer after the start, at a size it computes when it runs (§11.2).
 - The compiler yields, so it keeps every list-store barrier, and none of
@@ -2717,35 +2757,9 @@ the landing that closes it.
   A hole is meant to be that question, and since L1b (pin 686) a hole
   offers calls with their arguments, though only for the type the
   position already fixes (§11.B, the oracle; §11.5).
-- A splice in a string is printed as it is written, with nothing said, unless
-  its first character is a letter, a digit, `_`, `(`, `[` or `!`. Measured on
-  2026-12-23 on pin 700, the whole program:
-
-  ```
-  import io
-
-  fn main() = {
-    let n = 4
-    print_string("minus {-n}, spaced { n }, empty {}, plain {n}\n")
-    0
-  }
-  ```
-
-  It prints `minus {-n}, spaced { n }, empty {}, plain 4`, where SYNTAX
-  ("Strings") makes each of the first two a splice that answers -4 and 4. A
-  record in a splice, `"{{x: n}.x}"`, is a parse error for the same reason
-  (§11.B, R7).
-- The lexer passes over a character the language does not have, and nothing
-  says so. `fn double(x) = x ~ 2` with `fn main() = double(3)` checks clean
-  and exits 3, and `fn main() = 7 $` exits 7. A backtick in code goes the
-  same way. A string of three quotes that is never closed takes the rest of
-  the file as its text: `fn one() = 1`, `fn two() = """two` and `fn main() =
-  one()` check clean, and the run exits 0, since no `main` is left
-  (2026-12-23, pin 701; §11.B, R7).
 - The parser passes over tokens it has no place for, and nothing says so. Each
-  of these checks clean on pin 702 (2026-12-23; §11.B, R8). `fn double(x) = x
-  2` is `x`. `["a" "b"]` is a list of one string, and `print_string("a" "b")`
-  prints `ab`. `{ 1 2 }` is 2. `print_string("hi\n")` at the top of a file is
+  of these checks clean on pin 703 (2026-12-23; §11.B, R8). `fn double(x) = x
+  2` is `x`. `{ 1 2 }` is 2. `print_string("hi\n")` at the top of a file is
   never run and prints nothing. `fn f(1, 2) = 3` and `fn f(a, own) = a` are
   declarations. `+ 3 "x"` stands among a handler's arms, `+ - 3` among an
   effect's operations, `3` after `type T = A | B` and after `import io`. Match
@@ -3029,69 +3043,42 @@ its title outside it.
 no other order. Each reads only facts that earlier landings carry. A false
 proof that a real program reaches goes first, and nothing moves ahead
 because it arrives sooner. A program that gets past a check is a failing
-test of the mechanism that owns it, and no landing of its own (§4㉞). Three
-entries are written as complete boxes: R7, K7b and P8. The others say what
-is measured, and what must be measured before their box is exact.
+test of the mechanism that owns it, and no landing of its own (§4㉞). Two
+entries are written as complete boxes: K7b and P8. The others say what is
+measured, and what must be measured before their box is exact.
 
 #### Stage 1 · How Mentl is written
 
 Morgan asked on 2026-12-23 for the best order of the work. R9 to R11 rewrite
 most of the compiler's source, and the formatter does the writing. So they
-stand before the landings that edit the same lines by hand.
+stand before the landings that edit the same lines by hand. T5 stands before
+them because it is a wrong proof in plain code.
 
-- R7. Every character of a program is read as what it is, or refused where it
-  stands, once. Exact since 2026-12-23. Fails today on pin 702: of 27 programs
-  that each hold one string, 13 with a mistake in it check clean, 9 are refused
-  with two to ten errors or away from the mistake, two of them correct, and
-  `mentl fmt` refuses every file that holds a string of several lines (§7).
-  `3000000000 > 0` is false, `4294967303` is 7, and `1.5e3` is five errors.
-  - The lexer answers a statement's tokens and what is wrong with its text, and
-    reports nothing itself. `parse_lexed` (src/infer.mn) says what is wrong. A
-    statement whose text was refused is still parsed, for the names it declares,
-    and the parse's own complaints about it are dropped, since they are guesses
-    at text already misread. So the readers that want the tokens alone install
-    nothing to stay quiet.
-  - One reader for `"` and `"""`. `{` always opens a splice, and `\{` is the one
-    way to write a brace. A splice is code, read as the code around the string
-    is, to the `}` that closes it, so a line break in it is layout. One that
-    nothing closes, or that holds a character the language does not have, is
-    refused at its brace, which is then read as text.
-  - A string nothing closes is refused at its opening quotes, and its text is
-    the rest of that line, so the lines below it are read as the code they are.
-    A `\` that begins no escape SYNTAX has is refused where it stands.
-  - Between `"""`, the blanks that begin every line of the text are layout. A
-    line that begins inside a splice is code and is not counted. A line of blanks
-    is an empty line, and a last line that holds the closing quotes alone adds
-    nothing. Each stretch of text is one token, in both forms.
-  - A character outside every string that the language does not have is refused
-    where it stands, by its own name (`é`, U+00E9). Text between single quotes is
-    refused once and read as the string it was meant to be, and so is a comment
-    that begins with `#`.
-  - A number that a machine word does not hold is refused at the number, which
-    says the largest it can be. That stands until F15 holds every number whole.
-    A number with a prefix (`0x`, `0b`, `0o`) writes the word's 32 bits. A
-    letter or a digit that runs on from a number is refused with it, once.
-  - The parser reads one expression in a splice. An empty splice, one with code
-    left before its `}`, and one that holds only a string are refused at its
-    brace. The last is there because `["{", "}"]` reads as one string with a
-    splice in it, and the text of such a splice can always be written without
-    it.
-  - `mentl fmt` writes a string over several lines where its author did, and only
-    if it reads back as the one-line form does.
-  - It leaves alone what a statement's end is and what the parser makes of the
-    tokens (R8). `scan_string`, `scan_triple_string` and the eleven functions
-    under them leave, with `consume_string_parts` and the two installs of
-    `diag_quiet` over a lex. `slot_absent` (lib/imap.mn) gets a constant for its
-    body and `absent_cell` leaves, which a compiler older than L7 needed.
-  - Proved by fixtures in tests/micros: a splice for each kind of first byte in
-    both forms, a text over several lines, and a transcript that holds one refusal
-    for each mistake above; and by the same module as the pin writes for every
-    program of examples/ and for the compiler's own source.
+- T5. A record that takes on a declared type has every field asked. §7's first
+  program checks clean and divides by zero. The form: the end of a record's row
+  says what closes it, either nothing more or a declared type `R`, and the
+  judgment's own unification carries that end as it carries the fields (§4㉞).
+  - An update of an `R` that writes only fields of `R` is an `R`. Each value it
+    writes is claimed of the field `R` declares, as the literal's values are,
+    whichever is judged first, the update or what makes its base an `R`.
+  - An update that adds a field, the rest of a pattern and an update of a plain
+    record are plain records. A plain record is refused where an `R` is wanted.
+  - A function that takes any record, `fn with_n(r, n) = {...r, n: n}`, hands
+    back an `R` where it was handed one, and what it wrote is asked at that call.
+  - Red today: each program §7 names, and each becomes a fixture beside its
+    sound twin.
+  - Not yet known: how the claim on a value written inside such a function reads
+    the call that made it an `R`, and what the compiler's own updates of declared
+    records then owe.
+  - A field read straight off what a function answers is left open today
+    (`make(p).pos` over `fn make(p) -> Rec`), where the same read off a parameter
+    typed `Rec` is proven. Once every way to build a `Rec` claims its fields, the
+    first may rely on the declared type as the second does (§11.3).
 - R9. `match` leaves the language (§4㊴). Measured on pin 702: `s |> { Dot =>
   0, Line(n) => n }` and `match s { Dot => 0, Line(n) => n }` run to one answer
-  and neither allocates, and the two compile to modules that differ. The census
-  counts 7,227 matches in src/ and lib/, 1,582 of them with one arm that takes a
-  product apart. No pipe into cases stands there.
+  and neither allocates, and the two compile to modules that differ. On pin 703
+  the census counts 7,214 matches in src/ and lib/, 1,549 of them with one arm
+  that takes a product apart. No pipe into cases stands there.
   - First the parser builds one node for both spellings, and `mentl fmt` writes
     a match of several arms as the pipe. A match of one arm is written as the
     `let` where it is a body or a block's last line, and as the pipe elsewhere.
@@ -3827,8 +3814,8 @@ These share no reads with the chain, so each lands when its box is exact.
   name is refused; and how the witness, propose, teach and transcript steps
   run inside a fork.
 - R8. Every token of a program is read, or refused where it stands, once. Each
-  program §7 lists under "the parser passes over" checks clean on pin 702, and
-  `[1 2]` is refused with 4 errors, `(1 2)` in a match with 15.
+  program §7 lists under "the parser passes over" checks clean on pin 703, and
+  `len([1 2])` is refused with 4 errors, `match (1 2) { (a, b) => a }` with 14.
   - One function reads every comma list: parameters, arguments, elements,
     fields, arms, operations and the rest, where about twenty loops of their own
     do today. A missing comma is one error, and reading goes on as if it stood
@@ -3836,11 +3823,19 @@ These share no reads with the chain, so each lands when its box is exact.
     its next comma or its closer.
   - Two things side by side on one line are refused at the second. An expression
     at the top of a module is refused, since it never runs.
-  - A statement says its first mistake, and what follows it in the statement is
-    dropped, as R7 drops it after a refused text.
+  - A statement says its first mistake, and the judgment says nothing about it
+    until it is repaired, as it says nothing about a statement whose text the
+    lexer refused.
   - A brace nothing closes ends at the next line that opens a declaration at its
-    first column, so the declarations below stay the module's.
-  - A message shows a token as it is written: `2`, where it says `<int>` today.
+    first column, so the declarations below stay the module's. Only a brace that
+    the whole rest of the text never closes is read so. In a session a later edit
+    far below can close it, so a statement read that way is read again after any
+    edit below it (`ends_above`, src/driver.mn). Two things wait for this. A
+    quote left out can take a closing brace into its text, and the names below
+    are then lost: with one quote taken out at each of 72 places in seven
+    programs of examples/, 62 answer one message and 10 answer two to five
+    (2026-12-23). And in the page, typing an open brace takes everything below
+    it into the declaration being typed.
   - `mentl fmt` fails on a file it did not render. Today it exits 0 (§11.5).
 - L2. A refusal offers its proven fix, one class first: a name that resolves
   nowhere. The candidates are the nearest names in scope and the import of

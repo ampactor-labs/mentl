@@ -319,16 +319,9 @@ fn render_body_tokens(node, body) with !Mutate = match body {
 }
 
 fn render_expr_tokens(node, e) with !Mutate = match e {
-  // A negative literal node is a literal the lexer WRAPPED — `0x811C9DC5`,
-  // `2147483648` — since an authored `-5` parses as UNeg(5). int_to_str
-  // prints its minus, which re-parses as a unary minus over a different
-  // literal: INT_MIN accreted one `-` per pass, and `0x811C9DC5` became
-  // two tokens the conservation census could not pair. The wrapping
-  // spelling IS the value — the unsigned word the lexer wraps back — one
-  // token, idempotent, and the authored radix returns through `respell`.
-  LitInt(n) => if n < 0 { unsigned_word_text(n) } else { int_to_str(n) },
+  LitInt(n) => int_literal_text(n),
   LitFloat(f) => float_literal_text(f),
-  LitString(s) => "\"{str_escape(s)}\"",
+  LitString(_) => render_string([node]),
   LitBool(b) => if b { "true" } else { "false" },
   LitUnit => "()",
   VarRef(name) => ref_spelling(node, name),
@@ -421,11 +414,8 @@ fn render_expr_tokens(node, e) with !Mutate = match e {
   MakeRecordExpr(fields) => render_record(fields, ""),
   NamedRecordExpr(head, fields) => "{render_tokens_for(head)}{render_record(fields, "")}",
   RecordUpdateExpr(base, fields) => render_record(fields, "...{render_tokens_for(base)}"),
-  // Interpolation is the parse's inverse: literal chunks re-escape,
-  // every other fragment renders as a live splice.
-  MakeStringExpr(parts) => "\"{render_string_parts(parts, 0)}\"",
-  // Outside a string context the wrap is invisible surface — the
-  // inner renders bare (parser-minted only inside fragments).
+  MakeStringExpr(parts) => render_string(parts),
+  // What a splice shows is written as the expression it is.
   ShowExpr(inner) => render_tokens_for(inner),
   MatchExpr(scrut, arms) => "match {render_tokens_for(scrut)} \{\n{indent_block(strip_trailing_nl(render_match_arms(arms, 0)))}\n\}",
   ResumeExpr(v, updates) => "{render_resume_head(v)}{render_state_updates(updates, 0)}",
@@ -899,18 +889,79 @@ fn field_carries_prose(field) = match field {
   (fname, v) => graph_comment_at(v) != "",
 }
 
-fn render_string_parts(ref parts, i) with !Mutate = if i >= len(parts) {
-  ""
+// A string from its parts, which are its stretches of text and what its splices
+// show. It is written over several lines where its author broke a line in its
+// text, and on one line otherwise.
+fn render_string(parts) with !Mutate = if any(crosses_lines, parts) && lines_hold(parts) {
+  tall_string(parts)
 } else {
-  let one = match graph_node_body(parts[i]) {
-    NExpr(LitString(s)) => str_escape(s),
-    // The splice's ShowExpr wrap is invisible surface — the braces
-    // render the INNER (render∘parse fixpoint over the wrap).
-    NExpr(ShowExpr(inner)) => "\{{render_tokens_for(inner)}\}",
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => "\{{render_tokens_for(parts[i])}\}",
+  "\"{parts |> map(string_piece(str_escape, ??)) |> join("")}\""
+}
+
+// Whether a part is text that its author broke over lines.
+fn crosses_lines(part) = match graph_node_body(part) {
+  NExpr(LitString(_)) => match graph_span_of(part) {
+    Span(first, _, last, _) => first < last,
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => false,
+}
+
+// Whether several lines hold a string's text as it is. The blanks that every line
+// begins with are layout there, and a line of blanks is empty, so a text that has
+// either stands on one line.
+fn lines_hold(parts) = {
+  let told = parts |> map(text_alone) |> join("") |> split("\n") |> filter({ line => line != "" })
+  !any(all({ b => b == 32 }, ??), told) && (told == [] || any({ line => !starts_with(line, " ") }, told))
+}
+
+// A part's text, with a brace for what a splice shows.
+fn text_alone(part) = match graph_node_body(part) {
+  NExpr(LitString(text)) => text,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => "\{",
+}
+
+// A part as it stands between the quotes: text as `written` writes it, or a
+// splice's code in its braces.
+fn string_piece(written, part) with !Mutate = match graph_node_body(part) {
+  NExpr(LitString(text)) => written(text),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => "\{{render_tokens_for(part)}\}",
+}
+
+// A string over several lines, its text one step in from the line its quotes
+// stand on. The closing quotes have a line of their own where the text ends in a
+// line break.
+fn tall_string(parts) with !Mutate = {
+  let at = len(parts) - 1
+  let text = if 0 <= at {
+    "{slice(parts, 0, at) |> map(string_piece(tall_text, ??)) |> join("")}{string_piece(tall_end, parts[at])}"
+  } else {
+    ""
   }
-  "{one}{render_string_parts(parts, i + 1)}"
+  if ends_with(text, "\n") {
+    "\"\"\"\n{indent_block(strip_trailing_nl(text))}\n\"\"\""
+  } else {
+    "\"\"\"\n{indent_block(text)}\"\"\""
+  }
+}
+
+// Text between `"""`: a line break and a `"` stand as they are, but for a third
+// `"` in a row, which would close the string.
+fn tall_text(text: String) = split("\n", text) |> map(tall_line) |> join("\n")
+
+fn tall_line(line: String) =
+  split("\"", line) |> map(str_escape) |> join("\"") |> replace(??, "\"\"\"", "\"\"\\\"")
+
+// The text that the closing quotes follow: a `"` that ends it is escaped.
+fn tall_end(text: String) = {
+  let at = len(text) - 1
+  if 0 <= at && byte_at(text, at) == 34 {
+    "{tall_text(str_slice(text, 0, at))}\\\""
+  } else {
+    tall_text(text)
+  }
 }
 
 // An if-branch is braced by the IF SURFACE itself (the header rule: the
@@ -983,7 +1034,11 @@ fn render_else(el) with !Mutate = match graph_node_body(el) {
 // threaded and never wrong: nesting depth IS composition depth (the old
 // fixed two-space literals rendered a nested match's arms at column 2
 // regardless of depth).
-fn indent_block(s) = "  {replace(s, "\n", "\n  ")}"
+fn indent_block(s) = split("\n", s) |> map(indented_line) |> join("\n")
+
+// One step in. A line that holds nothing stays empty: it stands in a text over
+// several lines.
+fn indented_line(line: String) = if line == "" { "" } else { "  {line}" }
 
 // The fits-or-breaks rule: an inline render survives when it is one line
 // within the budget; otherwise the construct takes its block layout. The
@@ -1319,7 +1374,7 @@ fn literal_params(value) = match graph_node_body(value) {
 }
 
 fn render_lit_value(lv) = match lv {
-  LVInt(n) => int_to_str(n),
+  LVInt(n) => int_literal_text(n),
   LVFloat(f) => float_literal_text(f),
   LVString(s) => "\"{str_escape(s)}\"",
   LVBool(b) => if b { "true" } else { "false" },
@@ -1433,14 +1488,9 @@ fn range_list(from, to) = range_from(from, to, [])
 
 fn range_from(i, to, acc) = if i >= to { acc } else { range_from(i + 1, to, push(acc, i)) }
 
-// A negative word as the unsigned decimal it wraps from, n + 2^32, computed
-// in halves so no step leaves the word: 2^32 + n = 2^31 + a with
-// a = n + 2^31, and 2^31 = 214748364 * 10 + 8.
-fn unsigned_word_text(n) = {
-  let a = n + 2147483647 + 1
-  let low = a % 10 + 8
-  "{int_to_str(214748364 + a / 10 + low / 10)}{int_to_str(low % 10)}"
-}
+// An Int as a literal that reads back as it. A literal is negative only where it
+// writes the bits of one, since a minus is an operator of its own.
+fn int_literal_text(n) = if n < 0 { "0x{hex_text(n, 8)}" } else { int_to_str(n) }
 
 // A float as a literal the lexer reads back. The voice renders a small or
 // large magnitude in scientific form (`1.0e-5`), which no Mentl literal

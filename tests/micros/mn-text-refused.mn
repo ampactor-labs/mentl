@@ -1,0 +1,90 @@
+// transcript
+// Each statement below holds one mistake in its text, and is told of that one
+// where it stands. What the rest of the statement means is not guessed at, and
+// the other statements are read and judged as they are.
+fn exponent() = 1.5e3 + 2.5E-4
+
+fn run_on() = 10px
+
+fn two_points() = 1.2.3
+
+fn a_range() = len(1..10)
+
+fn point_first() = .5
+
+fn point_last() = 1.
+
+fn past_the_largest() = 3000000000 > 0
+
+fn past_the_smallest() = -2147483649
+
+fn past_the_bits() = 0x100000007
+
+fn past_the_base() = 0b1012
+
+fn no_digit() = 0x
+
+fn question(x) = x ? 1 : 2
+
+fn sigils() = $a + $b
+
+fn café() = 7
+
+fn 计算(x) = x + 1
+
+fn arrow() → Int = "seven"
+
+fn single() = 'text'
+
+fn slanted() = `text`
+
+fn curly() = “text”
+
+# a line of comment
+
+/* a comment
+   over two lines */
+
+fn not_closed() = {
+  let s = "text
+  let below = 42
+  below
+}
+
+fn no_escape() = "\d+\.\d+"
+
+fn half_a_byte() = "\x4"
+
+fn empty_splice() = "a { } b"
+
+fn json() = "{\"name\": 1}"
+
+fn css() = "p { color: red }"
+
+fn braces() = ["{", "}"]
+
+fn open_splice() = "a { b"
+
+fn stray_splice() = "a {b $} c"
+
+fn matched(s) = match s {
+  "a {1} b" => 1,
+  _ => 0,
+}
+
+fn judged() = 1 + "a"
+
+fn code_as_text() = """
+  { let us say
+  let x = 1
+  """
+
+fn let_in_splice() = "{
+  let x = 1
+  x
+}"
+
+fn over_lines() = """
+  text
+
+fn main() = 0

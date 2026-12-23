@@ -15,8 +15,8 @@ desugar_vocabulary: 46
 
 # The ownership markers the wheel's source authors; inference grades the
 # rest, so each falls as a marker becomes a fact the judgment derives.
-authored_own_max: 37
-authored_ref_max: 480
+authored_own_max: 29
+authored_ref_max: 460
 
 # The self-compile's peak RSS in KB (the march's m3 leg, the minimum of three
 # on a breach): 1% over the CI runner's reading of the boot it holds, since
@@ -36,4 +36,4 @@ unplaced_over_boot_max: 0
 
 # The nodes the medium mints to judge `fn main() = 7` — the prelude a trivial
 # program links, never its layout (tools/frontier-gate.sh, the cost facet).
-prelude_floor_nodes_max: 11633
+prelude_floor_nodes_max: 10965

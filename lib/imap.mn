@@ -181,12 +181,11 @@ fn smap_bucket_collect(ref bucket, name: String, i, acc) = if i >= len(bucket) {
 // nothing was written to holds the zero word, as fresh memory does, so a read
 // that reaches one, or a key beyond the root, answers `slot_absent`.
 //
-// The word of a slot nothing was written to. The compiler types it as a value
-// of the slot's own type (its face in src/canon.mn), since a column of any
-// type has such slots, and only `slot_present` tells it from one.
-fn slot_absent() = list_index(absent_cell, 0)
-
-let absent_cell = make_list(1)
+// The word of a slot nothing was written to: zero, as fresh memory holds. The
+// compiler types it as a value of the slot's own type (its face in
+// src/canon.mn), since a column of any type has such slots, and only
+// `slot_present` tells it from one.
+fn slot_absent() with Pure = 0
 
 // Whether a slot was written to. A value's word is never zero, since it is
 // the address of its record. The compiler types this as a question about a

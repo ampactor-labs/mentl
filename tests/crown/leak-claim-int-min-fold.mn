@@ -1,10 +1,7 @@
 // check: refuse E_RefinementRejected
-// CROWN partiality (TRAP, 2026-10-06): `INT_MIN / -1` is the one quotient a
-// signed word cannot hold, so its claim is refuted at the inner division,
-// and the outer one, whose dividend now folds to nothing, stays proven by
-// its constant divisor. Measured on boot 4228ff71: both constant folders
-// computed the quotient with the host's own division, which trapped the
-// COMPILER (integer overflow in litval_arith, exit 134 under check and
-// compile alike). One folder now folds a division only where its claim
-// holds. Expect E_RefinementRejected.
-fn main() = 2147483648 / (0 - 1) / 2
+// The smallest Int divided by -1 is the one quotient an Int cannot hold, so the
+// claim of the inner division is refuted. The outer division has a dividend that
+// folds to nothing, and stays proven by its constant divisor. A folder that
+// divides before it asks for the claim divides as the machine does, and the
+// machine stops the compiler itself.
+fn main() = -2147483648 / (0 - 1) / 2

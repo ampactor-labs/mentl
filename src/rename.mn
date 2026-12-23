@@ -117,10 +117,7 @@ fn name_refusal(old: String, new: String) = if new == old {
   None
 }
 
-fn name_is_identifier(s: String) =
-  byte_len(s) > 0 && !byte_is_digit(byte_at(s, 0)) && all(ident_byte, s)
-
-fn byte_is_digit(b) = b >= 48 && b <= 57
+fn name_is_identifier(s: String) = byte_len(s) > 0 && is_alpha(byte_at(s, 0)) && all(is_alnum, s)
 
 fn name_capitalized(s: String) = byte_len(s) > 0 && byte_at(s, 0) >= 65 && byte_at(s, 0) <= 90
 

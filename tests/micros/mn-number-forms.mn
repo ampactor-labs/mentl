@@ -1,0 +1,15 @@
+// expect: 63
+// The forms a number has. A decimal goes up to the largest Int, and to the
+// smallest after a minus. A number with a prefix writes the 32 bits of an Int. A
+// `_` between digits is there for the eye. Each line of the sum is one check.
+fn one(held, bit) = if held { bit } else { 0 }
+
+fn main() = {
+  let ends = one(2147483647 > 0 && -2147483648 < 0 && - 2147483648 + 2147483647 == -1, 1)
+  let bits = one(0xFFFFFFFF == -1 && 0x7fff_ffff == 2147483647 && 0x8000_0000 == -2147483648, 2)
+  let bases = one(0b1010 == 10 && 0o17 == 15 && 0b1111_0000 == 240, 4)
+  let eyes = one(1_000_000 == 1000000 && 1_000.2_5 == 1000.25 && 007 == 7, 8)
+  let sums = one(0x1e+5 == 35 && 0xE-1 == 13 && 1-1 == 0x0, 16)
+  let floats = one(0.5 + 1.0 == 1.5 && 12.75 - 0.75 == 12.0, 32)
+  ends + bits + bases + eyes + sums + floats
+}

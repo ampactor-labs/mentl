@@ -1,0 +1,34 @@
+// expect: 63
+// Between `"""` a text stands over several lines. The blanks that every line of it
+// begins with are layout, a line of blanks is an empty line, and a last line that
+// holds the closing quotes alone adds nothing. A line that begins inside a splice
+// is code, so its blanks count for nothing. Each line of the sum is one check.
+fn one(held, bit) = if held { bit } else { 0 }
+
+fn main() = {
+  let name = "Ann"
+  let letter = """
+    Dear {name},
+      {len(name) + 2} of them are "yours".
+
+    A brace is \{ and three quotes are ""\".
+    """
+  let ended = """
+    one
+    two"""
+  let begun = """one
+      two
+    three"""
+  let spliced = """
+    {name}, {if len(name) == 3 {
+"three"
+} else {
+"more"
+}}
+      deep
+    """
+  let whole = "Dear Ann,\n  5 of them are \"yours\".\n\nA brace is \{ and three quotes are \"\"\".\n"
+  let lines = one(letter == whole, 1) + one(ended == "one\ntwo", 2) + one(begun == "one\n  two\nthree", 4)
+  let short = one("""""" == "" && """a "b" c""" == "a \"b\" c", 16) + one("""a\tb""" == "a\tb", 32)
+  lines + one(spliced == "Ann, three\n  deep\n", 8) + short
+}

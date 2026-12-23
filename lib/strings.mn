@@ -13,8 +13,8 @@
 // into the sequence substrate. What remains here is the byte-sequence
 // INSTANCE of each structural leaf (str_eq / str_compare / str_hash — the
 // [byte] cases of the one eq/compare/hash derivation), the text builders
-// (int_to_str, float_to_str, str_unescape), the parse family, and the
-// sorted-string-set vocabulary.
+// (int_to_str, float_to_str), the parse family, and the sorted-string-set
+// vocabulary.
 //
 // SUBSTRATE-HONEST DESIGN per the eight interrogations:
 //   Graph: one sequence kind; the byte face is a projection, never a fork
@@ -223,91 +223,12 @@ fn split_walk(rest: String, sep: String, i: WalkAt, out) = if i >= len(rest) {
   }
 }
 
-// str_unescape — resolve the SYNTAX.md Strings escape codes in a string
-// literal's raw source bytes: \n→LF \r→CR \t→TAB \0→NUL; \xHH→the byte
-// with that two-hex-digit value; \\ \" \{ \} and any other \X → the
-// second byte literally. A lone trailing `\` (no following byte) stays a
-// literal backslash. The lexer projects source bytes → graph bytes, per
-// Hβ.first-light.lexer-string-escape-substrate. Two-pass: count decoded
-// length, then one alloc + byte-store fill. The two-pass IS the
-// O(N²)-bomb avoidance the scan_string comment warns about — a single
-// alloc, no per-byte str_concat. A `\xHH` consumes four source bytes
-// (backslash, x, hex, hex) and decodes to one byte, so the count and fill
-// passes step by four and emit one byte for that form.
-fn str_unescape(s) = {
-  let n = byte_len(s)
-  let dlen = str_unescape_count(s, 0, n, 0)
-  let ptr = bytes_buf(dlen)
-  str_unescape_into(s, 0, n, ptr, 0)
-  str_of_buf(ptr)
-}
-
-// is_hex_byte / hex_val — hex-digit classification and value for the
-// `\xHH` escape. 0-9 → 0..9, A-F → 10..15, a-f → 10..15.
+// Whether a byte is a hexadecimal digit, and the number that such a digit stands
+// for. A letter may be small or large.
 fn is_hex_byte(b) with Pure = b >= 48 && b <= 57 || b >= 65 && b <= 70 || b >= 97 && b <= 102
 
 fn hex_val(b) with Pure =
   if b >= 48 && b <= 57 { b - 48 } else if b >= 65 && b <= 70 { b - 55 } else { b - 87 }
-
-// is_hex_escape — true when source bytes at `i` begin a complete `\xHH`
-// (backslash, x, two hex digits) within the [i, n) window.
-fn is_hex_escape(s, i, n) =
-  i + 3 < n && byte_at(s, i) == 92 && byte_at(s, i + 1) == 120 && is_hex_byte(byte_at(s, i + 2)) && is_hex_byte(byte_at(s, i + 3))
-
-fn str_unescape_count(s, i, n, acc) = if i >= n {
-  acc
-} else if is_hex_escape(s, i, n) {
-  str_unescape_count(s, i + 4, n, acc + 1)
-} else if byte_at(s, i) == 92 && i + 1 < n {
-  str_unescape_count(s, i + 2, n, acc + 1)
-} else {
-  str_unescape_count(s, i + 1, n, acc + 1)
-}
-
-fn str_unescape_into(s, i, n, dest, w) = if i >= n {
-  ()
-} else if is_hex_escape(s, i, n) {
-  let decoded = hex_val(byte_at(s, i + 2)) * 16 + hex_val(byte_at(s, i + 3))
-  store_i8(addr_at(dest, 8 + w), decoded)
-  str_unescape_into(s, i + 4, n, dest, w + 1)
-} else if byte_at(s, i) == 92 && i + 1 < n {
-  let esc = byte_at(s, i + 1)
-  let decoded = if esc == 110 {
-    10
-  } else if esc == 114 {
-    13
-  } else if esc == 116 {
-    9
-  } else if esc == 48 {
-    0
-  } else {
-    esc
-  }
-  store_i8(addr_at(dest, 8 + w), decoded)
-  str_unescape_into(s, i + 2, n, dest, w + 1)
-} else {
-  store_i8(addr_at(dest, 8 + w), byte_at(s, i))
-  str_unescape_into(s, i + 1, n, dest, w + 1)
-}
-
-// str_escape — str_unescape's exact inverse: graph bytes → the source
-// spelling SYNTAX declares (`\n \r \t \\ \" \{ \} \0 \xHH`). The formatter
-// is the parse's inverse, so a string that decoded from any of those must
-// render back to one of them: a raw control byte in canonical source is a
-// render that lost its escape.
-// Two passes over the bytes, both as topology: a pure fold counts the
-// escaped length for the one allocation, then `each` streams every byte's
-// spelling into a `ByteSink` whose write cursor is the handler's state —
-// no walk threads an index (the iteration-shape tier's own law).
-// A control byte with no short spelling renders as `\xHH`, lowercase — the
-// emitter's own data escapes spell hex the same way, from the same glyphs.
-fn str_escape(s) = {
-  let ptr = s |> fold(0, escape_len_acc) |> bytes_buf
-  s |> each(escape_emit) ~> byte_sink(ptr)
-  str_of_buf(ptr)
-}
-
-fn escape_len_acc(acc, b) with Pure = acc + escape_len(b)
 
 // A byte stream landing in a flat buffer: the sink owns the cursor.
 effect ByteSink {
@@ -320,37 +241,6 @@ handler byte_sink(dest) with w = 0 {
     resume() with w = w + 1
   },
 }
-
-// One byte's spelling, streamed: itself, `\` and a letter, or `\xHH`.
-fn escape_emit(b) = {
-  let k = escape_len(b)
-  if k == 1 {
-    emit_byte(b)
-  } else if k == 2 {
-    emit_byte(92)
-    emit_byte(escape_tail(b))
-  } else {
-    emit_byte(92)
-    emit_byte(120)
-    emit_byte(hex_nibble(b / 16))
-    emit_byte(hex_nibble(b))
-  }
-}
-
-// The short escapes: backslash, quote, the splice braces, newline, return,
-// tab, NUL — each two source bytes. Everything else below 32, and 127, is a
-// four-byte `\xHH`; the rest is itself.
-fn escape_len(b) with Pure = if b == 92 || b == 34 || b == 123 || b == 125 || b == 10 || b == 13 || b == 9 || b == 0 {
-  2
-} else if b < 32 || b == 127 {
-  4
-} else {
-  1
-}
-
-// The second byte of a two-byte escape (the letter after the backslash).
-fn escape_tail(b) with Pure =
-  if b == 10 { 110 } else if b == 13 { 114 } else if b == 9 { 116 } else if b == 0 { 48 } else { b }
 
 // The hex digit of a number's last four bits, 0 to 9 and then a to f.
 fn hex_nibble(v) with Pure = {

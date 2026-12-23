@@ -138,30 +138,30 @@ type ModuleEntry = {
 // reach, each after the modules it imports.
 type ProgramWalk = {entries: [ModuleEntry], entry: String, layer: Layer, prelude: Option(String)}
 
-// The walk from the module a person named. It reads files, reports nothing and
-// draws nothing, and it runs in an arena, so everything it worked out on the
-// way is given back when it ends.
-fn program_walked(name: String, resolved) = match prelude_visited() {
-  (walk, prelude) => match visit_module(name, resolved, None, walk) {
-    ((entries, _), entry) => ProgramWalk{entries: list_to_flat(entries), entry, layer: resolved_layer(resolved), prelude},
+// The walk from the module a person named, and from a program on standard input.
+fn program_walked(name: String, resolved) =
+  walk_from(visit_module(name, resolved, None, ??), resolved_layer(resolved))
+
+fn text_walked(text) = walk_from(visit_text(text, ??), User)
+
+// The walk from where `visit` starts. It reads files, reports nothing and draws
+// nothing, and it runs in an arena, so everything it worked out on the way is
+// given back when it ends.
+fn walk_from(visit, layer) = match prelude_visited() {
+  (walk, prelude) => match visit(walk) {
+    ((entries, _), entry) => ProgramWalk{entries: list_to_flat(entries), entry, layer, prelude},
   },
 } ~> arena
 
-// The walk from a program on standard input. Its import lines are followed as
-// a file's are, and the text itself is the last module, named `<stdin>`.
-fn text_walked(text) = match prelude_visited() {
-  (walk, prelude) => match visit_imports(names_imported(text), Some((User, "")), walk) {
-    ((entries, _), imports) => ProgramWalk{
-      entries: list_to_flat(push(
-        entries,
-        ModuleEntry{found: NewText(text), imports, key: "<stdin>", layer: User, name: "<stdin>"}
-      )),
-      entry: "<stdin>",
-      layer: User,
-      prelude,
-    },
+// A program on standard input, visited as a file is: the modules its import lines
+// name first, then the text itself, a module named `<stdin>`.
+fn visit_text(text, walk) = match visit_imports(names_imported(text), Some((User, "")), walk) {
+  ((entries, seen), imports) => {
+    let itself =
+      ModuleEntry{found: NewText(text), imports, key: "<stdin>", layer: User, name: "<stdin>"}
+    ((push(entries, itself), seen), "<stdin>")
   },
-} ~> arena
+}
 
 // Every walk starts from the prelude, so its words stand before any module
 // that speaks them. Where no library can be reached there is none, and a
@@ -244,8 +244,8 @@ fn judged_from(path: String, text: String, mh) = {
   m.file == path && m.text == text
 }
 
-// The names a text's import lines write, read off its tokens. A mistake in the
-// text is reported where the text is parsed, so none is reported here.
+// The names a text's import lines write, read off its tokens. An import that is
+// no import is refused where the module is parsed, so nothing is said here.
 fn names_imported(text) = text |> lex |> import_edges ~> diag_quiet
 
 // The program a command names, held by the context when this returns, with its
@@ -896,7 +896,7 @@ fn segment_read(r, starts, reading, seg) = match reading {
 fn run_opened(r, starts, read, first) = match read {
   [] => (read, first),
   _ => match last(read) {
-    KeptPassage(p) => if statement_ended(r.text, byte_of_line(r.text, starts, first), first) {
+    KeptPassage(p) => if statement_ended(r.text, byte_of_line(r.text, starts, first)) {
       (read, first)
     } else {
       (drop_last(read), p.first)

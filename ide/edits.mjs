@@ -326,4 +326,24 @@ export const edits = {
     TABLE('', 2),
     TABLE('with !Alloc ', 2),
   ],
+  misread: [
+    'fn six() = 6\n\nfn seven() = six() + 1\n\nfn main() = seven()\n',
+    'fn six() = 6 $ + "a"\n\nfn seven() = six() + 1\n\nfn main() = seven()\n',
+    'fn six() = 7 $ + "a"\n\nfn seven() = six() + 1\n\nfn main() = seven()\n',
+    'fn six() = 7 + "a"\n\nfn seven() = six() + 1\n\nfn main() = seven()\n',
+    'fn six() = "7\n\nfn seven() = six() + 1\n\nfn main() = seven()\n',
+    'fn six() = 7\n\nfn seven() = six() + 1\n\nfn main() = seven()\n',
+  ],
+  farquotes: [
+    'fn one() = 1\n\nfn two() = """two\n\nfn three() = 3\n\nfn main() = one()\n',
+    'fn one() = 1\n\nfn two() = """two\n\nfn three() = 3\n\nfn main() = one()\n\nfn last() = """x"""\n',
+    'fn one() = 1\n\nfn two() = """two\n\nfn three() = 3\n\nfn main() = one()\n\nfn last() = "x"\n',
+    'fn one() = 1\n\nfn two() = """two"""\n\nfn three() = 3\n\nfn main() = one()\n\nfn last() = "x"\n',
+  ],
+  misreadkept: [
+    'fn six() = 6\n\nfn label() = "\\d" + six()\n\nfn main() = six()\n',
+    'fn six() = [6]\n\nfn label() = "\\d" + six()\n\nfn main() = len(six())\n',
+    'fn six() = [6]\n\nfn label() = "d" + six()\n\nfn main() = len(six())\n',
+    'fn six() = [6]\n\nfn label() = "d"\n\nfn main() = len(six())\n',
+  ],
 };

@@ -8,7 +8,7 @@
 // the SAME field set / payload / offsets the eq leaf reads, so two values `==`
 // returns true for hash IDENTICALLY (the eq/hash agreement). The control shape:
 //
-//   1. SEED — the FNV-1a offset basis (2166136261), each step
+//   1. SEED — the FNV-1a offset basis (0x811C9DC5), each step
 //      h = (h xor field_hash) * prime (16777619) — the SAME constants str_hash
 //      and cache.mn's hash_source share (one hash family, no divergence).
 //   2. SUM tag-then-payload — mix the tag, then the matched variant's payload.
@@ -55,7 +55,7 @@ fn mix(h, x) = h * 16777619 + x
 // hash control shape: seed with the basis, mix the tag, then (for the
 // fielded variant) mix each payload field — the emit_one_hash_sum_helper shape.
 fn box_hash(b) = {
-  let h0 = mix(2166136261, box_tag(b))
+  let h0 = mix(0x811C9DC5, box_tag(b))
   if box_tag(b) == 0 {
     let h1 = mix(h0, box_fst(b))
     mix(h1, box_snd(b))

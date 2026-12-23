@@ -1,0 +1,25 @@
+// expect: 63
+// A `{` in a string opens a splice, whatever character stands after it, and its
+// code is read as the code around the string is: over several lines, with
+// comments, with records, blocks and strings of its own. A brace that is text is
+// written with a `\` before it. Each line of the sum is one check.
+fn one(held, bit) = if held { bit } else { 0 }
+
+fn main() = {
+  let n = 4
+  let s = "ab"
+  let first = one("{-n}|{ n }|{(n)}|{[1, n]}|{3}|{n}" == "-4|4|4|[1, 4]|3|4", 1)
+  let braces = one("{{x: n}.x}|{!(n == 4)}|\{n\}|{{
+    let m = n + 1
+    m * 2
+  }}" == "4|False|\{n\}|10", 2)
+  let texts = one("{"ab" == s}|{"x{n}y" ++ s}|{"{s}{s}" ++ "\}"}" == "True|x4yab|abab\}", 4)
+  let lines = one("{n // four
+    + 1}|{match n {
+      4 => "four",
+      _ => "other",
+    }}" == "5|four", 8)
+  let tall = one("""{-n}|{ n }|{{x: n}.x}|{"ab" == s}|\{n\}""" == "-4|4|4|True|\{n\}", 16)
+  let held = one(len("\{") == 1 && len("\{{n}\}") == 3 && "{s}" == s, 32)
+  first + braces + texts + lines + tall + held
+}

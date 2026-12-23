@@ -114,44 +114,20 @@ fn kind_eq(a, b) with Pure = a == b
 // at: predicate form of kind_eq for a position-and-expected pair.
 fn at(ref tokens, pos, kind) = kind_eq(kind_at(tokens, pos), kind)
 
-// A comment is graph content attached at the decl / block-statement boundary
-// (parse_stmt / parse_block_body collect-and-attach BEFORE these skips run). At
-// every OTHER position — interior of a match / record / handler-arm list — the
-// comment's home is the enclosing block (SYNTAX.md Comments: "or, with none, the
-// enclosing block"), so the fine-grained list parsers pass over it as layout,
-// exactly as they pass over TNewline. Per-interior-position attachment to the
-// enclosing block is the positive-form refinement Hβ.parser.interior-comment-
-// to-enclosing-block.
-fn skip_ws(ref tokens, pos) = match kind_at(tokens, pos) {
-  TNewline => skip_ws(tokens, pos + 1),
-  TComment(_) => skip_ws(tokens, pos + 1),
-  TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-  | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-  | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-  | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-  | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-  | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TEof => pos,
-}
+// The next token past layout. A comment is layout here: every comment is attached
+// to a node once its statement is parsed, by where it stands
+// (`attach_comment_weave`).
+fn skip_ws(ref tokens, pos) =
+  if is_layout(kind_at(tokens, pos)) { skip_ws(tokens, pos + 1) } else { pos }
 
-// The same walk backward — the dual skip_ws never had, and the reason a
-// statement's extent could not be read off its closing index: that index is one
-// PAST what it closes, and what sits there is usually layout, so joining to
-// `p - 1` reached the following line and the address rendered a one-character
-// slice of it.
+// The same walk backward, and past every `;`: from the token before a
+// construct's end to the last one that is its own.
 fn skip_ws_back(ref tokens, pos) = if pos <= 0 {
   0
+} else if is_layout(kind_at(tokens, pos)) || at(tokens, pos, TSemicolon) {
+  skip_ws_back(tokens, pos - 1)
 } else {
-  match kind_at(tokens, pos) {
-    TNewline => skip_ws_back(tokens, pos - 1),
-    TComment(_) => skip_ws_back(tokens, pos - 1),
-    TSemicolon => skip_ws_back(tokens, pos - 1),
-    TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-    | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-    | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-    | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-    | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TPlus | TMinus | TStar | TSlash
-    | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TEof => pos,
-  }
+  pos
 }
 
 // A construct's extent is the tokens it consumed: its first token's span
@@ -167,20 +143,16 @@ fn upto(tokens, first: ValidSpan, past) -> ValidSpan = {
   if span_valid(whole) { whole } else { first }
 }
 
-fn skip_sep(ref tokens, pos) = match kind_at(tokens, pos) {
-  TSemicolon => skip_sep(tokens, pos + 1),
-  TNewline => skip_sep(tokens, pos + 1),
-  TComment(_) => skip_sep(tokens, pos + 1),
-  TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-  | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-  | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-  | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-  | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TPlus | TMinus | TStar | TSlash
-  | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TEof => pos,
+// The next token past layout and every `;`.
+fn skip_sep(ref tokens, pos) = if is_layout(kind_at(tokens, pos)) || at(tokens, pos, TSemicolon) {
+  skip_sep(tokens, pos + 1)
+} else {
+  pos
 }
 
-// show_token_kind: human-readable name for diagnostics.
-fn show_token_kind(k) with Pure = match k {
+// A token as a message shows it: as it is written, or, where nothing is written,
+// what it stands for.
+fn show_token_kind(k) = match k {
   TFn => "fn",
   TLet => "let",
   TIf => "if",
@@ -200,11 +172,11 @@ fn show_token_kind(k) with Pure = match k {
   TTrue => "true",
   TFalse => "false",
   TIdent(s) => s,
-  TIntLit(_) => "<int>",
-  TFloatLit(_) => "<float>",
+  TIntLit(n) => int_to_str(n),
+  TFloatLit(f) => float_to_str(f),
   TComment(_) => "<comment>",
-  TStringPart(_) => "<string-part>",
-  TStringSplice => "<string-splice>",
+  TStringPart(s) => "\"{str_escape(s)}\"",
+  TStringSplice => "\{",
   // drift-audit: ignore — TokenKind→display-text rendering for diagnostics; not runtime comparison; tracked by Hβ.perf.name-is-handle; token-rendering normalization
   TEqEq => "==",
   TBangEq => "!=",
@@ -708,7 +680,7 @@ fn import_set(passages) = match fold((smap_new(), []), passage_kept, passages) {
 
 fn passage_kept(acc, p: Passage) = match acc {
   (seen, kept) => match fold((seen, []), import_kept, p.stmts) {
-    (seen2, stmts) => (seen2, push(kept, Passage{first: p.first, last: p.last, stmts})),
+    (seen2, stmts) => (seen2, push(kept, Passage{first: p.first, last: p.last, misread: p.misread, stmts})),
   },
 }
 
@@ -816,19 +788,13 @@ fn parse_stmt_form(ref tokens, pos, scope) = match kind_at(tokens, pos) {
   },
 }
 
-// Skip only line separators (newline / semicolon) — NOT comments. collect_comment
-// needs this so the contiguous // run is gathered line-by-line; skip_sep (which
-// passes over comments as layout) would swallow the next comment before the run
-// could fold it in.
-fn skip_seps_only(ref tokens, pos) = match kind_at(tokens, pos) {
-  TSemicolon => skip_seps_only(tokens, pos + 1),
-  TNewline => skip_seps_only(tokens, pos + 1),
-  TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-  | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-  | TComment(_) | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow
-  | TFatArrow | TPlusPlus | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr
-  | TLParen | TRParen | TLBrace | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TPlus
-  | TMinus | TStar | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TEof => pos,
+// The next token past every newline and every `;`. It stops at a comment, for
+// whoever collects one (`collect_comment`) or refuses one where it stands
+// (`operator_comments_refused`).
+fn skip_seps_only(ref tokens, pos) = if at(tokens, pos, TNewline) || at(tokens, pos, TSemicolon) {
+  skip_seps_only(tokens, pos + 1)
+} else {
+  pos
 }
 
 // Concatenate the contiguous // run into one comment String. Exactly ONE
@@ -1158,7 +1124,7 @@ fn parse_one_eff_arg(ref tokens, pos) = match kind_at(tokens, pos) {
   // the literal the AST already holds, folded for value-distinct row equality.
   TIntLit(n) => (EAInt(n), pos + 1),
   TFloatLit(f) => (EAFloat(f), pos + 1),
-  TStringPart(s) => (EAString(s), pos + 1),
+  TStringPart(s) => (EAString(s), plain_text_end(tokens, pos + 1)),
   // A non-literal argument (`Clock(monotonic)`, `Sample(rate)`) is an operand
   // Node — minted into the one graph as a VarRef and carried by HANDLE
   // (EANode), resolved live via graph_node_body (the PExpr-dissolution
@@ -2297,7 +2263,7 @@ fn parse_primary(ref tokens, pos, slot) = {
   match kind_at(tokens, pos) {
     TIntLit(n) => (nexpr(LitInt(n), span), pos + 1),
     TFloatLit(f) => (nexpr(LitFloat(f), span), pos + 1),
-    TStringPart(s) => parse_string_interpolation(tokens, pos + 1, s, span),
+    TStringPart(s) => string_expr(tokens, pos + 1, s, span),
     TTrue => (nexpr(LitBool(true), span), pos + 1),
     TFalse => (nexpr(LitBool(false), span), pos + 1),
     TIdent(name) => {
@@ -2552,94 +2518,99 @@ fn parse_tuple_tail(ref tokens, pos, own buf, count) = {
   }
 }
 
-// String interpolation per SYNTAX.md:1137-1187. Lexer (src/lexer.mn:262-309)
-// tokenizes `"prefix{expr}suffix"` as:
-//   TStringPart("prefix"), TStringSplice, <expr tokens>, TStringPart("suffix")
-// where the closing `}` is consumed by lex_from (no terminator token). Multi-
-// splice strings cascade the same alternation. Plain `"foo"` emits just
-// TStringPart("foo") with no following splice.
-//
-// parse_string_interpolation enters with pos AFTER the first TStringPart and
-// first_chunk holding its content. Loop: if next is TStringSplice, parse the
-// inner expression via parse_expr (terminates naturally at TStringPart, the
-// next non-operator-continuation), consume the next TStringPart for the
-// trailing literal chunk, fold into a str_concat chain.
-//
-// Substrate: desugars to nested CallExpr(VarRef("str_concat"), [a, b]) — no
-// new AST variant. Plain non-interpolated strings stay as bare LitString
-// (single fragment, no splice → loop terminates immediately, returns
-// nexpr(LitString(first_chunk), span)).
-//
-// Per #138 — interpolation is a SEMANTIC AST node (MakeStringExpr)
-// carrying alternating literal-fragments + splice-exprs. The prior
-// eager-str_concat-fold drift committed result shape at parse time;
-// the new form lets infer narrow (Show-able splice check) and the
-// gradient teach constant-foldable splices at the cursor's read.
-//
-// If the lexer emitted no TStringSplice after the literal prefix, the
-// interpolation degenerates to a bare LitString. Adjacent TStringPart tokens
-// are normal for a multi-line `"""..."""` body (the lexer flushes one part
-// per line as it strips the common indent), so coalesce them before
-// deciding whether the string is interpolating.
-fn parse_string_interpolation(ref tokens, pos, first_chunk, start_span) = match consume_string_parts(tokens, pos, first_chunk) {
-  (prefix, p0) => if at(tokens, p0, TStringSplice) {
-    let first_node = nexpr(LitString(prefix), upto(tokens, start_span, p0))
-    let buf = make_list(4)
-    match push_node(buf, 0, first_node) {
-      (b1, c1) => match parse_string_interpolation_loop(tokens, p0, b1, c1) {
-        (final_buf, final_count, final_pos) => (
-          nexpr(MakeStringExpr(slice(final_buf, 0, final_count)), upto(tokens, start_span, final_pos)),
-          final_pos
-        ),
-      },
-    }
-  } else {
-    (nexpr(LitString(prefix), upto(tokens, start_span, p0)), p0)
+// A string's expression. `pos` is the token after its first stretch of text,
+// which is the whole of it where no splice follows. A string with splices holds
+// its parts in turn: a stretch of text, and then, for each splice, what it shows
+// and the stretch after it.
+fn string_expr(tokens, pos, text, span) = if at(tokens, pos, TStringSplice) {
+  match string_parts(tokens, pos, [nexpr(LitString(text), span)]) {
+    (parts, p) => (nexpr(MakeStringExpr(list_to_flat(parts)), upto(tokens, span, p)), p),
+  }
+} else {
+  (nexpr(LitString(text), span), pos)
+}
+
+fn string_parts(tokens, pos, parts) = match splice_part(tokens, pos) {
+  (shown, p) => {
+    let text = nexpr(LitString(unwrap_or(text_at(tokens, p), "")), span_at(tokens, p))
+    let read = parts ++ [shown, text]
+    if at(tokens, p + 1, TStringSplice) { string_parts(tokens, p + 1, read) } else { (read, p + 1) }
   },
 }
 
-// Each fragment spans its own tokens: a splice from its `{` through its `}`,
-// a chunk from where it begins to where it ends.
-fn parse_string_interpolation_loop(ref tokens, pos, own buf, count) = if at(tokens, pos, TStringSplice) {
-  match parse_expr(tokens, pos + 1) {
-    (splice_expr, p2) => {
-      // After the splice expression, the lexer emits TRBrace as the
-      // splice terminator (lexer.mn:230-235). Consume it before looking
-      // for the next TStringPart chunk. Seed parity: $parse_string_expr
-      // expects and skips the terminating `}` at offset+1 past the inner
-      // expression.
-      let p2b = if at(tokens, p2, TRBrace) { p2 + 1 } else { p2 }
-      match consume_string_parts(tokens, p2b, "") {
-        (next_chunk, p3) => {
-          let next_chunk_node = nexpr(LitString(next_chunk), upto(tokens, span_at(tokens, p2b), p3))
-          // γ's splice half: the structural show minted HERE as a
-          // program node, so lower reads a judged handle instead of
-          // minting a placeholder cell per run.
-          match push_node(buf, count, nexpr(ShowExpr(splice_expr), upto(tokens, span_at(tokens, pos), p2b))) {
-            (b1, c1) => match push_node(b1, c1, next_chunk_node) {
-              (b2, c2) => parse_string_interpolation_loop(tokens, p3, b2, c2),
-            },
-          }
-        },
-      }
-    },
+// The splice at `pos`: its one expression as it prints, from its opening brace to
+// the brace that closes it, and the token after that. A splice that holds
+// anything else is refused at its opening brace, since a brace meant as text is
+// the likelier mistake, and stands as empty text.
+fn splice_part(tokens, pos) = {
+  let brace = span_at(tokens, pos)
+  let first = skip_ws(tokens, pos + 1)
+  if at(tokens, first, TRBrace) {
+    splice_misread(tokens, pos, "this one is empty")
+  } else if !opens_expr(kind_at(tokens, first)) {
+    splice_misread(
+      tokens,
+      pos,
+      "`{show_token_kind(kind_at(tokens, first))}` cannot begin its expression"
+    )
+  } else {
+    match parse_expr(tokens, first) {
+      (shown, p) => {
+        let close = skip_ws(tokens, p)
+        if !at(tokens, close, TRBrace) {
+          splice_misread(tokens, pos, "`{show_token_kind(kind_at(tokens, close))}` follows its expression")
+        } else if p == first + 1 && is_some(text_at(tokens, first)) {
+          splice_misread(tokens, pos, "this one holds only a string")
+        } else {
+          (nexpr(ShowExpr(shown), upto(tokens, brace, close + 1)), close + 1)
+        }
+      },
+    }
   }
-} else {
-  (buf, count, pos)
 }
 
-// After a TStringSplice's inner expression, the next token must be one or more
-// TStringPart chunks. More than one chunk is normal in a multi-line
-// `"""..."""` body, where the lexer flushes one part per line. Returns
-// (coalesced_chunk, advanced_pos).
-fn consume_string_parts(ref tokens, pos, acc) = match kind_at(tokens, pos) {
-  TStringPart(s) => consume_string_parts(tokens, pos + 1, acc ++ s),
+fn splice_misread(tokens, pos, why: String) = {
+  let brace = span_at(tokens, pos)
+  report(splice_refused(why, brace))
+  (nexpr(LitString(""), brace), skip_group(tokens, pos, 0))
+}
+
+// The token after a string whose first stretch stands before `pos`.
+fn string_end(tokens, pos) = if at(tokens, pos, TStringSplice) {
+  string_end(tokens, skip_group(tokens, pos, 0) + 1)
+} else {
+  pos
+}
+
+// The same, in a pattern or an effect's argument, where a string is its text and
+// can hold no splice.
+fn plain_text_end(tokens, pos) = {
+  if at(tokens, pos, TStringSplice) {
+    report(splice_refused("none can stand here", span_at(tokens, pos)))
+  }
+  string_end(tokens, pos)
+}
+
+// The text of the token at `pos`, where it is a stretch of a string.
+fn text_at(tokens, pos) = match kind_at(tokens, pos) {
+  TStringPart(text) => Some(text),
   TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
   | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
   | TComment(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
   | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
   | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-  | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => (acc, pos),
+  | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => None,
+}
+
+// Whether a token can begin an expression.
+fn opens_expr(kind) = match kind {
+  TIf | TMatch | THandler | TResume | TOwn | TRef | TTrue | TFalse | TIdent(_) | TIntLit(_)
+  | TFloatLit(_) | TStringPart(_) | TLParen | TLBrace | TLBracket | TMinus | TBang | THole => true,
+  TFn | TLet | TElse | TType | TEffect | TWith | TImport | TWhere | TPure | TComment(_)
+  | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus | TPipeGt
+  | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TRParen | TRBrace | TRBracket | TComma
+  | TDot | TColon | TSemicolon | TPlus | TStar | TSlash | TPercent | TEq | TLt | TGt | TAmp | TPipe
+  | TAt | TNewline | TEof => false,
 }
 
 fn parse_list_literal(ref tokens, pos, start_span) = {
@@ -2724,7 +2695,7 @@ fn pat_atom_end(tokens, pos) = match kind_at(tokens, pos) {
   },
   TIntLit(_) => pos + 1,
   TFloatLit(_) => pos + 1,
-  TStringPart(_) => pos + 1,
+  TStringPart(_) => string_end(tokens, pos + 1),
   TTrue => pos + 1,
   TFalse => pos + 1,
   TLParen => skip_group(tokens, pos, 0),
@@ -3499,7 +3470,7 @@ fn parse_pat(ref tokens, pos) = {
     },
     TIntLit(n) => (npat(PLit(LVInt(n)), start), pos + 1),
     TFloatLit(f) => (npat(PLit(LVFloat(f)), start), pos + 1),
-    TStringPart(s) => (npat(PLit(LVString(s)), start), pos + 1),
+    TStringPart(s) => (npat(PLit(LVString(s)), start), plain_text_end(tokens, pos + 1)),
     TTrue => (npat(PLit(LVBool(true)), start), pos + 1),
     TFalse => (npat(PLit(LVBool(false)), start), pos + 1),
     // A parenthesized pattern groups: `(A | B)` is the alternation, read

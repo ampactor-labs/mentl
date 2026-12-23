@@ -1,20 +1,15 @@
-// expect: 51
+// expect: 59
+// A string with splices is the text it reads as: a splice in the middle, first,
+// several in a row, none at all, and braces that are text, each written with a
+// `\` before it. The sum is 1 + 8 + 16 + 32 + 2.
 fn main(q) = {
   let name = "wheel"
   let s = "the {name} turns"
   let direct = if s == "the wheel turns" { 1 } else { 0 }
-  // "{{ok}}" resolves to the 4 literal bytes {ok} — byte_len proves
-  // the doubling collapsed (6 source bytes → 4 content bytes).
-  let braces = if byte_len("{{ok}}") == 4 { 8 } else { 0 }
+  let braces = if byte_len("\{ok\}") == 4 { 8 } else { 0 }
   let multi = "a{name}b{name}c"
   let multi_ok = if multi == "awheelbwheelc" { 16 } else { 0 }
   let plain = if "no splices here" == "no splices here" { 32 } else { 0 }
-  // leading splice — the parser's empty "" prefix fragment elides at
-  // lower time (both layers identically); content unchanged.
   let edge = if "{name}!" == "wheel!" { 2 } else { 0 }
   direct + braces + multi_ok + plain + edge
 }
-
-// Expected exit 59 (1 + 8 + 16 + 32 + 2): interpolation through the
-// seed builds content-equal strings; {{ }} resolve to literal braces;
-// empty edge fragments elide; plain strings keep the proven path.

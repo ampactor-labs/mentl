@@ -667,12 +667,16 @@ fn audit(entry_module) = analyze_fns(entry_module, audit_project)
 // kept too. Its words are read from the graph this handler stands inside. The
 // counts are read off what is kept, so no reader can hold a count that the
 // reports do not bear out. A context starts with no reports, and a fork with
-// those of the program it stands over.
+// those of the program it stands over. A guess is dropped (`is_guess`).
 handler diagnostics_handler(kept = [], heard = ScopeAll) with banked = kept, scope = heard {
   diag_report(diag, mh) => {
     let made = (diag, mh)
-    if report_heard(scope, made) { said(banked_line(made)) }
-    resume() with banked = push(banked, made)
+    if is_guess(made) {
+      resume()
+    } else {
+      if report_heard(scope, made) { said(banked_line(made)) }
+      resume() with banked = push(banked, made)
+    }
   },
   diag_errors() => resume(banked |> count(report_is_error, ??)),
   diag_narrations() => resume(len(banked) - (banked |> count(report_is_error, ??))),

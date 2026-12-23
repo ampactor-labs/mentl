@@ -3279,8 +3279,9 @@ type Node = Int
 // statements. That is one declaration, with the comments and the blank lines
 // above it. It is several where they share a line, or where a brace left open
 // makes one passage of everything after it. What follows the last declaration is
-// a passage of its own.
-type Passage = {first: Int, last: Int, stmts: [Node]}
+// a passage of its own. `misread` says that something is wrong with the text
+// itself, so what the parser made of it may not be what its author meant.
+type Passage = {first: Int, last: Int, misread: Bool, stmts: [Node]}
 
 fn passage_stmts(p: Passage) = p.stmts
 
@@ -3500,18 +3501,10 @@ type PipeKind
 // region site rather than the escape attempt alone.
 type Region = Region(Int, Span)
 
-// RegionTrack (spec I12) — intercepts alloc sites to tag each value
-// with its originating region; checks values at return sites for
-// escape. Today's effect shape is substrate-prep: arms wire into
-// the Alloc effect surface (which surfaces with full W5 arena
-// semantics and the existing Consume ownership ledger). The
-// region_tracker handler lives in own.mn — region_enter pushes a
-// fresh Region id onto a stack; region_exit pops; tag_alloc stamps
-// the current-top region onto an alloc return; check_escape
-// compares a returned value's region against the ambient region
-// on fn return.
-fn mk_tok(kind, sl, sc, el, ec) = Tok(kind, Span(sl, sc, el, ec))
-
+// What the judgment says of a value's region, which src/own.mn's handler keeps:
+// a function's body opens a region and ends it, each value allocated there is
+// tagged with it, and a value a function returns must not be tagged with a
+// region that has ended.
 effect RegionTrack {
   region_enter(Span) -> Int
   region_exit(Int)
@@ -4648,7 +4641,7 @@ type DiagKind
   // by silently dropping a side (the pre-diagnostic meet licensed a
   // perform under a declared negation, measured 2026-08-08).
   | EDeclaredRowContradiction(String, Span)
-  // the literal as written, then what the scanner could not read of it
+  // a number as it is written, and what is wrong with it
   | EMalformedNumericLiteral(String, String, Span)
   // `!Alias` where the alias's row is not positive-closed (name)
   | ERowAliasNegation(String, Span)
@@ -4946,6 +4939,17 @@ fn diag_stands(edited, report) = match report {
 fn report_is_error(report) = match report {
   (diag, _) => diag_severity(diag) == SError,
 }
+
+// Whether a report is a guess: it stands in a passage whose text was misread, and
+// it is not what the parser said of that text. A passage's text is refused once,
+// where it is wrong, and what the judgment would say of it is dropped.
+fn is_guess(report) = match report {
+  (diag, mh) => match diag_span(diag) {
+    Span(line, _, _, _) => diag_source(diag) != "parser" && any(misread_at(line, ??), passages_at(mh)),
+  },
+}
+
+fn misread_at(line, p: Passage) = p.misread && p.first <= line && line <= p.last
 
 fn diag_span(d) with Pure = match d {
   PExpectedToken(_, s) => s,
@@ -5453,7 +5457,7 @@ fn diag_message(d) with !Mutate = match d {
   ERowAliasCycle(nm, _) => "row alias `{nm}` expands through itself — a row is a finite signed set; name the effects directly",
   EModuleValueCycle(path, _) => "module value cycle: {cycle_path_text(path)} — each initializer runs before main, so no value can read itself through another initializer",
   EDeclaredRowContradiction(nm, _) => "the clause asserts `{nm}` AND `!{nm}` — one row cannot both permit and forbid a name; drop one side",
-  EMalformedNumericLiteral(text, why, _) => "`{text}` is not a number the medium can read: {why}. A literal whose value cannot be read is not a proven value, and the old scanner answered one anyway — it stopped at the offending byte and let the rest become a second token",
+  EMalformedNumericLiteral(text, why, _) => "`{text}` {why}",
   ERowAliasNegation(nm, _) => "`!{nm}` negates a row alias whose row is not positive-closed — the shorthand is sound only over plain unions; name the forbidden effects directly",
   // drift-audit: ignore — diagnostic message string, not a control keyword
   ERecordFieldExtra(field, tn, _) => "record literal has unknown field '{field}' for type {tn}",
@@ -5805,8 +5809,13 @@ fn module_name_of_handle(h) = match graph_node_body(h) {
   },
 }
 
-// A module handle's LAYER, read from its node — the same read as its name,
-// and the same refusal for a handle no module column named.
+// The passages of a module's text, read from its node. The link has none.
+fn passages_at(h) = match graph_node_body(h) {
+  NModule(m) => m.passages,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
+}
+
+// A module handle's layer, read from its node as its name is.
 fn module_layer_of_handle(h) = match graph_node_body(h) {
   NModule(m) => m.layer,
   NLink(l) => l.layer,
