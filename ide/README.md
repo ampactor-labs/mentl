@@ -143,9 +143,11 @@ needs an answer for each one it would reach.
 
 ## The gate
 
-`bash tools/ide-gate.sh` runs three programs side by side and fails when one of
+`bash tools/ide-gate.sh` runs four programs side by side and fails when one of
 them does.
 
+- `python3 tools/contrast.py` measures every pairing of text and ground in the
+  colours against WCAG.
 - `node ide/test-shim.mjs` drives `host.js` over the pinned compiler: a program
   compiled, assembled and run, one that holds a `??` started at each answer,
   the caret, the session's answers compared with a fresh compiler's byte for
@@ -158,6 +160,3 @@ them does.
   every example, keeps an answer and takes it back) and prints one sentence for
   each check saying what it measured. Then a link is opened at its caret, and
   the sound example at a phone's size. It leaves three pictures in `.build`.
-
-`tools/contrast.py` measures every pairing of text and ground in the colours
-against WCAG.

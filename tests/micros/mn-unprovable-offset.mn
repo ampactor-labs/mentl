@@ -1,0 +1,12 @@
+// expect: refuse E_FieldOffsetUnprovable
+// `peek` is kept as a value and never called, so nothing in the program says
+// which other fields its record holds, and the place of slot in it cannot be
+// known. The program is refused, naming the field and the record's type as far
+// as it is known (open-rows.transcript), where a guessed place would read
+// another field.
+fn peek(f) = f.slot
+
+fn main() = {
+  let kept = [peek]
+  len(kept)
+}

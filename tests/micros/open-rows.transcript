@@ -1,0 +1,9 @@
+$ mentl check tests/micros/mn-unprovable-offset.mn
+! lower: E_FieldOffsetUnprovable error: field 'slot' on {slot: a, ...e} — the receiver's row never closed where this is emitted, so there is no slot to read; close the row: annotate the receiver at its Intent Boundary, or give the call site a shape its specialization can key on at tests/micros/mn-unprovable-offset:7:14-7:20
+[exit 1]
+$ mentl query tests/micros/mn-assumed-residual.mn type of pick
+  → (ref u: {zeta: Int, ...}) -> Int
+    Reason: at 7:1-7:38: declared as pick
+$ mentl query tests/micros/mn-findtag.mn type of pick
+  → (ref tags: [{handle: Int, region_id: Int}], ref h: Int) -> Option({handle: Int, region_id: Int}) with Alloc + Address + Memory + MemoryWrite + Diverge
+    Reason: at 4:1-5:39: declared as pick

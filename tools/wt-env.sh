@@ -25,20 +25,16 @@
 # tools/doc-truth.sh refuses any MENTL_ name under tools/, ide/ or .githooks/
 # that this table does not carry.
 #   variable              default                          read by
-#   MENTL_HOME            the checkout holding tools/     install.sh (the shim), verify.sh
-#   MENTL_BOOT            boot/mentl.wasm                  the shim, run-micro.sh, effect-identity-gate.sh, verify.sh
-#   MENTL_WASMTIME        .build/wasmtime, then PATH       wt-env.sh, wasmtime-get.sh, verify.sh
+#   MENTL_HOME            the checkout holding tools/     install.sh (the shim)
+#   MENTL_BOOT            boot/mentl.wasm                  the shim (tools/install.sh)
+#   MENTL_WASMTIME        .build/wasmtime, then PATH       wt-env.sh, wasmtime-get.sh
 #   MENTL_WT_EXTRA        (none)                           wt-env.sh — extra engine flags, e.g. --profile=perfmap
-#   MENTL_RT_LIBS         (set here, never read in)        wt-env.sh, verify.sh, march-gate.sh — the runtime floor's modules
 #   MENTL_BIN_DIR         ~/.local/bin                     install.sh — where the shim is written
 #   MENTL_SPACE_PORT      7397                             the shim's `mentl space`
 #   MENTL_CHROME          the usual names on PATH          ide-gate.sh — the browser leg's Chrome
 #   MENTL_IDE_GATE_PORT   7397                             ide-gate.sh
 #   MENTL_IDE_WASM        boot/mentl.wasm                  ide/test-shim.mjs — the node twin's wheel
-#   MENTL_HEAVY_LOCK      /tmp/mentl-heavy-lock.d          heavy-lock.sh — the machine-wide wheel-scale lock
-#   MENTL_HEAVY_TTL       1800                             heavy-lock.sh — seconds before a stale lock breaks
-#   MENTL_LOCK_OWNER      the checkout's top level         heavy-lock.sh
-#   MENTL_ASM             boot/mentl.wasm                  wt-env.sh, asm-gate.sh — assembler module for wt_asm
+#   MENTL_ASM             boot/mentl.wasm                  wt-env.sh — assembler module for wt_asm
 
 # THE ENGINE IS THE STOCK WASMTIME BINARY, and nothing of Mentl is in it
 # (2026-10-05, L-H — Morgan: no Rust in the codebase, "at all!"). The boot
@@ -111,25 +107,18 @@ fi
 # THE ASSEMBLER IS THE MEDIUM'S OWN (2026-10-06, L-F). `mentl asm`
 # (src/asm.mn) projects the emitter's text to the module's bytes, and
 # writes the module WABT's `wat2wasm --debug-names` writes from the same
-# text, byte for byte, name section included (tools/asm-gate.sh holds it to
-# that on a module of every form the table knows, recorded once, and holds a
-# candidate's projection of the boot's own m2 to the boot's).
+# text, byte for byte, name section included (tools/verify.sh holds it to
+# that on a module of every form the table knows, recorded once).
 # It is the pinned boot that assembles — the compiler that emitted the text
 # is the one that projects it — so every gate, the march and `mentl run`
 # assemble through wt_asm below and WABT is in none of them.
 #
-# The assembler: the pinned boot, or a compiler named by MENTL_ASM (the asm
-# gate points it at a candidate m2 to judge the candidate's own projection).
+# The assembler: the pinned boot, or a compiler named by MENTL_ASM.
 WT_ASM="${MENTL_ASM:-$_wt_root/boot/mentl.wasm}"
 # The feature flags WABT's disassemblers need to read a tail-calling,
 # threaded module — forensic instruments (wasm-objdump at a trap, wasm2wat
 # over a shrunk crucible), never a gate's dependency.
 WABT_FEATURE_FLAGS=(--enable-threads --enable-tail-call)
-
-# MENTL_RT_LIBS — the runtime modules a micro run by run-micro.sh imports (the
-# prelude's closure, which the walk's seed draws on its own; verify.sh names
-# them for the legs that pass a set).
-MENTL_RT_LIBS=(lib/memory.mn lib/strings.mn lib/lists.mn lib/prelude.mn)
 
 # wt_run <wasm> [args…] — run a wasm module under the canonical flags. Stdin/
 # stdout/stderr pass through untouched, so callers pipe the wheel in and capture
@@ -355,61 +344,22 @@ wt_wheel_compile() {
 # ── One compile of the wheel by the boot, kept by key ───────────────────────
 # The boot compiling the wheel writes the same bytes every time, so the result
 # is kept in .build/m2cache under a key of the wheel, the boot and the run
-# flags. Every gate calls wt_m2_ensure and reads it. verify.sh stamps
-# its green verdict keyed on wt_state_key, so the pre-commit hook answers
-# instantly on an unchanged tree instead of re-paying the full gate it just
-# watched pass. Placement into a consumer dir COPIES (never hardlinks — every
+# flags. Every gate calls wt_m2_ensure and reads it.
+# Placement into a consumer dir COPIES (never hardlinks — every
 # tool overwrites its own output paths, and a hardlink would write back into
 # the cache inode). Dissolves with this file at `mentl verify` (the IC cursor
 # makes caching the semantics, not a bolt-on).
 
-# THE FIXTURE DIRECTORIES VERIFY'S LEGS READ — one home (G2). wt_state_key
-# hashes exactly these, and verify.sh refuses any leg that names a tests/
-# directory outside them, so a battery added to a leg without entering the
-# stamp's key is a red verify rather than a stale green. It was a hand list in
-# wt_state_key, and it under-included twice: three directories in 2026-08,
-# and tests/lens/negation from its birth until G2.
-WT_VERIFY_FIXTURE_DIRS=(tests/micros tests/lens/negation tests/syntax tests/floors tests/rows examples/pulse/course examples/pulse/render examples/wasatch)
-wt_verify_fixtures() { find "${WT_VERIFY_FIXTURE_DIRS[@]}" -name '*.mn' 2>/dev/null | LC_ALL=C sort; }
-
-wt_state_key() {  # the gate-relevant tree state, hashed. Over-inclusion is a
-                  # spurious re-run; under-inclusion is the bug — include every
-                  # file whose change can change the verdict.
-  # EVERY fixture directory a verify leg reads belongs here, and three were
-  # missing: tests/syntax (the declared-form battery), tests/rows (the
-  # residual mark) and tests/floors (the unprovable-offset contract). Each
-  # arrived with its leg and none extended this key, so the stamp answered
-  # green for a tree whose battery had grown — measured 2026-08-18 by
-  # mutating a syntax fixture and reading the same hash back. The comment
-  # above already named it: under-inclusion is the bug.
-  # AND THE SCRIPTS ENTER WITHOUT THEIR PROSE (2026-09-15). "Over-inclusion is
-  # a spurious re-run" was written by someone not paying for it: these four
-  # scripts are hashed WHOLE, so adding a COMMENT to verify.sh or a note to
-  # verify-baseline.txt is indistinguishable from moving a threshold, and it
-  # discards a twelve-minute measurement of the compiler's behaviour. It did
-  # exactly that four times in one landing, which is the cadence law broken by
-  # the gate rather than by the hand. A `#` line cannot change what bash
-  # executes and a comment in the baseline cannot change a ceiling, so they are
-  # stripped before hashing — the key reads the CONTRACT (`name: value` lines,
-  # executable lines) and not the prose about it. This is the Carried-Truth Law
-  # at the gate layer: a measurement is re-derived only when its inputs changed,
-  # and prose is not an input.
-  # WHOLE-LINE COMMENTS ONLY, and the first draft of this got it wrong in the
-  # direction the comment above forbids. Stripping TRAILING `#` truncates
-  # `${#arr[@]}` and `${x#prefix}` mid-expression, so two behaviourally
-  # different lines would hash the SAME — under-inclusion, the actual bug,
-  # introduced while fixing over-inclusion. A line that is nothing but a
-  # comment has no such hazard. Fixtures and the wheel stay WHOLE, because a
-  # `.mn` comment IS graph content (SYNTAX §Comments) and can change a verdict.
-  { wt_wheel_digest
-    cat boot/mentl.wasm 2>/dev/null
-    wt_verify_fixtures | xargs cat 2>/dev/null
-    sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' \
-        tools/verify.sh tools/run-micro.sh tools/wt-env.sh \
-        tools/verify-baseline.txt 2>/dev/null
-    printf '%s' "${WT_RUN_FLAGS[*]}"
-  } | sha256sum | cut -d' ' -f1
-}
+# Every battery: a directory whose fixtures each state their contract on their
+# first line, judged by `mentl test` with the host running each module
+# (wt_battery). `mentl land` judges the candidate against all of them before a
+# pin and the boot after it, and the commit hook reads their kept verdicts.
+WT_BATTERIES=(tests/micros tests/frontier tests/frontier/arena
+  tests/frontier/derive-crucible tests/frontier/dsp-crucible
+  tests/frontier/ml-crucible tests/frontier/adaptive-crucible
+  tests/frontier/cfc_demo tests/frontier/cfc-rec tests/frontier/signal-crucible
+  tests/frontier/stats tests/frontier/text tests/syntax tests/proposals
+  tests/teach tests/crown tests/lens/negation native)
 
 wt_m2_key() {  # what the cached boot(wheel) artifact depends on — nothing more
   { wt_wheel_digest; cat boot/mentl.wasm; printf '%s' "${WT_RUN_FLAGS[*]}"; } \
@@ -457,8 +407,8 @@ wt_m2_place() {  # copy the cached m2 trio into a consumer's dir so its
 # The key names INPUTS, never outputs, and an input missing from a key is the
 # one bug this can have (a stale green) — so each caller lists what its leg
 # actually opens, and a directory contributes every file under it. Scripts and
-# the baseline enter without whole-line comments, the rule wt_state_key already
-# settled: prose cannot change what bash executes or what a ceiling is.
+# the baseline enter without whole-line comments: prose cannot change what bash
+# executes or what a ceiling is.
 WT_MEMO_DIR=".build/gate/memo"
 wt_memo_key() {  # wt_memo_key <input>... — a file, a directory, or =literal
   local x

@@ -5,16 +5,8 @@
 # obey gate. A key's history is git's.
 
 # The wheel compiles with no error: the stderr lines matching `E_… error:`
-# in the self-compile (tools/verify.sh, and the march's census gate).
+# in the self-compile (the march's census gate).
 census_errors_max: 0
-
-# The raw filesystem calls stand in lib/fs.mn alone: every other module
-# performs the Filesystem ops (tools/verify.sh's effect seam).
-fs_impl_bypass_max: 0
-
-# The distinct tools/*.sh scripts CLAUDE.md's «The loop» names; it falls when a
-# verb replaces a script (2 -> 0, 2026-10-26: `mentl land` runs board and pin).
-loop_scaffold_refs_max: 0
 
 # The prelude names the desugar mints as string literals in the compiler's
 # modules: the lowering's name-keyed contract with lib/. A change is decided
@@ -36,9 +28,6 @@ selfcompile_line_peak_kb_max: 0
 
 # The candidate's wall time on the wheel, as a percentage of the pinned boot's on the same wheel in the same march (the m3 leg against the m1 leg, the minimum of three each on a breach). The machine's load and the wheel's size move both readings, so the ratio measures the compiler alone.
 selfcompile_wall_pct_max: 103
-
-# Module-level function heads that do not come back as themselves through parse∘render (`mentl query <entry> heads`).
-head_round_trip_max: 0
 
 # The values the verifier cannot place may exceed the pinned boot's count on
 # the same wheel by this many (tools/march.sh, the held count). A landing that

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Focused contracts for the executable-boundary and constrained-hole frontier.
-# These are real assertions, not xfails: the command exits nonzero while any
-# contract is red. Keep separate from verify.sh until the whole board is green.
+# What a fixture's first line and a transcript cannot state yet: what a program
+# prints, a program that a command wrote, two processes over one image, a project
+# outside the repository, an outside program's answer, an editor's exchange. Each
+# leg leaves for a battery when a transcript can hold it (PLAN §11.B, P3).
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

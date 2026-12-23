@@ -2,7 +2,7 @@
 # ═══ Mentl first-light march — the binary-arbiter gate in ONE command ════════
 # boot → m2 → m3 (→ m4), with structured trap / probe reporting, so a
 # diagnostic cycle is a single invocation instead of a hand-typed pipeline.
-# Pairs with tools/verify.sh (micros + census, stamped green).
+# Pairs with tools/verify.sh, which holds the counts and checks no command holds yet.
 #
 #   bash tools/march.sh             # boot → m2 → m3, ASSERT the fixpoint ratchet
 #   bash tools/march.sh --fixpoint  # force the m4 leg even on a clean m2 == m3
@@ -56,131 +56,44 @@ disasm() {  # disasm <in.wasm> → echoes the cached .dis path
   [ -f "$d" ] && [ "$d" -nt "$w" ] || wasm-objdump -d "$w" > "$d" 2>/dev/null
   echo "$d"
 }
-# ── emit_provenance — the pin's MECHANICAL facts, machine-written ────
-# The march HOLDS the sha, the verdict, the generation, the line count
-# and the census at the moment it repins; a human retyping any of them
-# later is the fabrication class (caught live twice — a sha tail
-# completed from memory, CLAUDE.md ⊕). So the march writes them, read
-# from the artifact it just copied, and the AUTHOR writes only the
-# narrative. The unwritten narrative is a literal placeholder, so an
-# unblessed pin is MECHANICALLY visible (doc-truth refuses while it
-# stands) instead of resting on the discipline of remembering.
-# The first executed rung of ledger-as-projection (PLAN §7's own
-# destiny: state as a projection, never a hand-kept prose ledger).
-# The board is captured, never remembered. A pin records EVERY gate it
-# owns — and a gate this march did not run is written `NOT RUN`, because
-# an omission is invisible while a blank is not. Paid for 2026-08-05: the
-# crown (`!E` soundness) went unreported for ELEVEN consecutive ledger
-# entries and a higher-order leak rode the whole arc; the block had
-# recorded census and lines, so nothing on the page was false — the gate
-# had simply stopped being mentioned. emit_provenance runs the three fast
-# soundness gates against the boot it just wrote (crown, proof-exactness,
-# effect-identity); the slow ones report what the caller measured or say
-# NOT RUN. Any red leaves a ‹BOARD RED› marker, which doc-truth refuses
-# exactly as it refuses an unwritten narrative.
-# The gates THIS march ran itself, and the only lines whose verdict may
-# refuse a pin. Kept separate from the caller-reported lines below because a
-# substring test cannot tell a VERDICT from a DESCRIPTION: the ‹BOARD RED›
-# marker used to scan the whole block, so a frontier line that says
-# "born RED, banked as <peer>" — the discipline's own way of recording a
-# measured silent-wrong — blocked its own pin, while "1 red" in lower case
-# sailed through every pin before it. Whether a red frontier LEG blesses a
-# pin is settled by precedent and not by spelling: the standing
-# why-coordinates red has ridden many pins.
-board_self_run() {
-  local out="" name script rc
-  for name in crown proof-exactness effect-identity; do
-    script="tools/${name}-gate.sh"
-    if [ "$name" = crown ]; then wt_battery "$PWD/boot/mentl.wasm" tests/crown >/dev/null 2>&1 && rc="green" || rc="RED"
-    elif [ -x "$script" ]; then
-      if bash "$script" >/dev/null 2>&1; then rc="green"; else rc="RED"; fi
-    else
-      rc="NOT RUN (no $script)"
-    fi
-    out="${out}  - ${name}: ${rc}"$'\n'
-  done
-  printf '%s' "$out"
+# ── What a pin records ───────────────────────────────────────────────
+# The march writes a pin's entry in boot/PROVENANCE.md from what it just
+# measured: the hash, the verdict, the cost, and what two gates say of the new
+# boot itself. A person writes one line, the sentence that says what landed.
+# Until then a placeholder stands in its place, and doc-truth refuses the pin.
+# A red gate leaves ‹BOARD RED›, which doc-truth refuses too, and a gate that did
+# not run is written NOT RUN, since nobody misses a line that is not there.
+board_crown() {  # the programs that must not slip past a `!E`, asked of the boot just written
+  if wt_battery "$PWD/boot/mentl.wasm" tests/crown > /dev/null 2>&1; then echo green; else echo RED; fi
 }
-
-# THE FRONTIER IS RE-DERIVED HERE, NOT ACCEPTED FROM THE CALLER, and this
-# function exists because accepting it shipped a regression. At pin
-# f862677e the caller passed a frontier verdict measured against the PRIOR
-# boot — labelled as such, honestly, and still worthless: the pin block
-# recorded a verdict on a generation that was not the one being blessed, and
-# eleven legs were red on the one that was. The gate itself was never at
-# fault (it exits nonzero on red, and its green stamp exists precisely so a
-# pre-commit gate can demand it ran against this exact wheel) — but that
-# stamp is read by a hook, and a fresh clone has no hooks, so in this
-# environment nothing anywhere refused.
-#
-# So march runs it, after the swap, against the boot it just wrote — the
-# same principle it already applies to m4: the orchestrator re-derives the
-# ground truth rather than committing on another runner's word (CLAUDE.md
-# ⟲). A red frontier marks the board RED and refuses the pin.
 board_frontier() {
-  local gate="tools/frontier-gate.sh" line red
-  [ -x "$gate" ] && [ -f "$gate" ] || { printf '%s' "NOT RUN (no $gate)"; return; }
-  line=$(bash "$gate" --compiler boot 2>&1 | grep -E '^frontier: [0-9]+ pass' | tail -1)
-  [ -n "$line" ] || { printf '%s' "NOT RUN (the gate produced no summary)"; return; }
-  # Any red leg refuses the pin: a leg passes or fails, and none is declared
-  # failing in advance.
-  red=$(printf '%s' "$line" | grep -oE '[0-9]+ red' | head -1 | grep -oE '[0-9]+')
-  if [ -n "$red" ] && [ "$red" -gt 0 ]; then
-    printf '%s' "${line#frontier: } — RED: a leg failed"
-  else
-    printf '%s' "${line#frontier: }"
-  fi
+  local line red
+  line=$(bash tools/frontier-gate.sh --compiler boot 2>&1 | grep -E '^frontier: [0-9]+ pass' | tail -1)
+  [ -n "$line" ] || { echo "NOT RUN (the gate printed no summary)"; return; }
+  red=$(grep -oE '[0-9]+ red' <<<"$line" | grep -oE '[0-9]+')
+  echo "${line#frontier: }$([ "${red:-0}" -gt 0 ] && echo " — RED: a leg failed")"
 }
-
-board_reported() {  # board_reported <frontier line>. verify is the caller's, and
-                    # has to be: it runs doc-truth, which refuses until this pin's
-                    # narrative is written — so it cannot run from inside the
-                    # write of that very block. The frontier is passed in already
-                    # measured, so the gate runs ONCE per pin.
-  printf '%s\n%s' \
-    "  - frontier: $1" \
-    "  - micros+census: ${MARCH_VERIFY:-NOT RUN (run tools/verify.sh)}"
-}
+board_of_pin() { printf '  - crown: %s\n  - frontier: %s\n  - verify: %s' "$(board_crown)" "$(board_frontier)" "${MARCH_VERIFY:-NOT RUN (run tools/verify.sh)}"; }
 
 emit_provenance() {  # emit_provenance <gen> <verdict> <lines> <census>
-  local gen="$1" verdict="$2" lines="$3" census="$4" sha block tmp board redmark
+  local gen="$1" verdict="$2" lines="$3" census="$4" sha head_sha block tmp board redmark=""
   sha=$(sha256sum boot/mentl.wasm | awk '{print $1}')
-  # A PIN THAT DID NOT MOVE WRITES NOTHING (2026-09-26). The narrated head
-  # block already blesses these exact bytes, and the board legs are memoized
-  # by the same bytes, so a second block would record one event twice — the
-  # first byte-identical repin under the memo stacked a copy of the C3(i)
-  # block's sha under a fresh placeholder. The narrated head is the first
-  # sha line outside an unnarrated block.
-  local head_sha
+  board=$(board_of_pin)
+  # A pin that did not move writes nothing, since the entry at the head already
+  # records these bytes. The head is the first entry whose sentence is written.
   head_sha=$(awk '
     /^- source: ‹NARRATIVE UNWRITTEN/ { skip=1 }
     skip && /^---$/ { skip=0; next }
     !skip && /^- boot\/mentl\.wasm  sha256 / { print $4; exit }
   ' boot/PROVENANCE.md)
   if [ "$sha" = "$head_sha" ]; then
-    local frontier_same selfrun_same
-    selfrun_same=$(board_self_run)
-    frontier_same="$(board_frontier)"
-    case "$selfrun_same$frontier_same" in
-      *RED*) printf '%s\n  - frontier: %s\n' "$selfrun_same" "$frontier_same"
-             echo "✗ the pin did not move, and the board is RED on it — the tree changed a gate's inputs; fix that, the boot is not the defect"
-             exit 1 ;;
-    esac
-    echo "· PROVENANCE: the pin did not move (${sha:0:16}… is the narrated head) — the board is green on it, nothing to write"
+    case "$board" in *RED*) printf '%s\n' "$board"
+      echo "✗ the pin did not move, and a gate is red on it: the tree changed what the gate reads. Fix that; the boot is not the defect."
+      exit 1 ;; esac
+    echo "· PROVENANCE: the pin did not move (${sha:0:16}…), and its gates are green: nothing to write"
     return
   fi
-  local selfrun
-  selfrun=$(board_self_run)
-  # $( ) strips the trailing newline board_self_run ends with, so the join
-  # supplies it — without this the last self-run gate and the frontier line
-  # share a line.
-  local frontier
-  frontier="$(board_frontier)"
-  board="${selfrun}"$'\n'"$(board_reported "$frontier")"
-  redmark=""
-  # The self-run gates and the frontier line march derives itself may both
-  # refuse; the caller's verify text may not, being free prose.
-  case "$selfrun$frontier" in *RED*) redmark=$'\n- ‹BOARD RED — a gate above refuses this pin; fix it or restore the prior boot›';; esac
+  case "$board" in *RED*) redmark=$'\n- ‹BOARD RED — a gate above refuses this pin; fix it or restore the prior boot›';; esac
   block=$(cat <<EOF
 - source: ‹NARRATIVE UNWRITTEN — replace this line: what landed, the
   property a person sees, and the verb that shows it›
@@ -241,8 +154,7 @@ BOOT=boot/mentl.wasm
 echo "✓ boot: $BOOT (the pinned fixpoint wheel)"
 
 # The text ratchets first: a count that needs no compiler refuses before one
-# runs (verify --preflight — the quiet gate, the scaffold count, the sugar
-# vocabulary).
+# runs (verify --preflight).
 if [ "${MARCH_REPIN:-0}" = 1 ]; then
   if ! pre=$(bash tools/verify.sh --preflight 2>&1); then
     echo "✗ REPIN REFUSED BEFORE THE m2 LEG: a text ratchet is breached —"
@@ -252,9 +164,8 @@ if [ "${MARCH_REPIN:-0}" = 1 ]; then
 fi
 
 # ── m2: the boot compiler compiles the wheel ──
-# Reads the ONE keyed boot(wheel) artifact (wt_m2_ensure — shared with
-# verify's census and march-gate; .build/m2cache): instant when another
-# gate already compiled this exact state.
+# Reads the ONE keyed boot(wheel) artifact (wt_m2_ensure — shared with every
+# gate; .build/m2cache): instant when another already compiled this state.
 if C=$(wt_m2_ensure); then
   wt_m2_place "$C" "$OUT"
   echo "m2: boot(wheel) via $C — $(wc -l < "$OUT/m2.wat") lines (key $(cut -c1-12 "$C/key"))"
@@ -263,13 +174,9 @@ else
 fi
 echo "✓ m2 assembles ($(stat -c%s "$OUT/m2.wasm") bytes)"
 
-# CHEAPEST FIRST (2026-09-26). A repin judges the candidate's wheel-side
-# invariants — every census ratchet, the contract, syntax, floor and residual
-# batteries, the per-module solo sweep — BEFORE the m3 leg and the board, so a
-# breach refuses in seconds rather than after them. Measured 2026-09-25:
-# verify ran last, and two stray `ref` markers cost a second full board to
-# learn what a text count knew at second one. Its legs are memoized by the
-# bytes they judge, so the full verify after the pin answers from them.
+# Cheapest first: a repin asks verify about the candidate before the m3 leg and
+# the board, so what verify holds refuses in seconds. `mentl land` asked it
+# already, and then its kept answer is read here.
 if [ "${MARCH_REPIN:-0}" = 1 ]; then
   if ! bash tools/verify.sh --wheel > "$OUT/wheel-verify.log" 2>&1; then
     echo "✗ REPIN REFUSED BEFORE THE BOARD: the candidate breaks a wheel-side invariant —"
@@ -278,7 +185,7 @@ if [ "${MARCH_REPIN:-0}" = 1 ]; then
     exit 1
   fi
   echo "✓ wheel-side invariants hold for the candidate (verify --wheel; $OUT/wheel-verify.log)"
-  MARCH_VERIFY="${MARCH_VERIFY:-wheel-side green before the board (verify --wheel); the pinned-boot battery and doc-truth follow the narrative}"
+  MARCH_VERIFY="${MARCH_VERIFY:-green on the candidate (verify --wheel); the documents follow the narrative}"
 fi
 
 if [ -n "${PROBE:-}" ]; then
@@ -499,31 +406,27 @@ probe_m4() {  # 0 when m3 == m4; sets m4rc and m4done
 # The stamp is keyed to the boot sha it measured, exactly as the frontier
 # stamp is, so a later repin invalidates it by construction and state.sh can
 # report its absence as a visible blank.
-# A battery's verdict is a fact of the compiler BYTES (wt-env.sh's memo keys
-# content, never a path) — yet every CLEAN repin re-ran the 404 micros on the
-# bytes verify --wheel had judged minutes before (2 min 24 s of a 12-minute
-# repin, measured 2026-10-13), because the key also hashes the ASSEMBLER and
-# the boot is the assembler. One check stands in for the 404: the new boot
-# assembles m2.wat to the bytes the old one did, so the candidate's verdicts
-# are the new boot's and are re-keyed under it. A boot whose assembler
-# disagrees transplants nothing, and the battery runs as before.
-# The same parity seeds the m2 cache: a CLEAN pin's new boot IS m2, so what
-# wt_m2_ensure would compile the wheel to under it is the verb-parity leg's
-# own output (`compile src/main.mn` through m2), and the battery read the
-# key miss and rebuilt it — 45 s of the fourth S3 pin's repin, measured
-# 2026-10-13 off the build directory's file times. Seeded only when the
-# leg's file IS this march's: a parity memo hit leaves compile.wat as an
-# earlier march wrote it, so the copy is gated on its bytes equalling
-# m3.wat, which every repinning run regenerates; a leg that failed parity
-# refuses the repin below and the restored boot's key never matches.
+# After a clean pin the new boot is the candidate, byte for byte, and every
+# battery already judged those bytes. Their kept verdicts are stored under a
+# key that also names the assembler, which is the boot and has just changed. So
+# one question stands in for running them all again: does the new boot assemble
+# as the old one did? It assembles m2.wat, everything the compiler itself writes,
+# and tests/asm/coverage.wat, every form the assembler knows, and both must come
+# out as before. Then each verdict is kept under the new boot's key too, and
+# `mentl land` reads it back. A boot that assembles differently keeps nothing,
+# and the batteries run.
+# The same answer fills the m2 cache: the new boot is m2, so what it compiles
+# the wheel to is what the verb-parity leg wrote, when that file is this march's
+# (its bytes equal m3.wat).
 transplant_memos() {  # transplant_memos <old-boot> — after the CLEAN copy of m2 over boot/mentl.wasm
   local old="$1" dir leg okey nkey verdict
   wt_asm "$OUT/m2.wat" "$OUT/m2.asm-parity.wasm" 2>/dev/null || return 0
-  if ! cmp -s "$OUT/m2.asm-parity.wasm" "$OUT/m2.wasm"; then
-    echo "· asm parity: the new boot assembles m2.wat to different bytes — the battery re-runs"
+  wt_asm tests/asm/coverage.wat "$OUT/coverage.asm-parity.wasm" 2>/dev/null || return 0
+  if ! cmp -s "$OUT/m2.asm-parity.wasm" "$OUT/m2.wasm" || ! cmp -s "$OUT/coverage.asm-parity.wasm" tests/asm/coverage.wasm; then
+    echo "· asm parity: the new boot assembles to different bytes, so every battery runs again"
     return 0
   fi
-  for dir in tests/micros tests/lens/negation; do
+  for dir in "${WT_BATTERIES[@]}"; do
     leg="battery-${dir//\//_}"
     okey=$(WT_ASM="$old" wt_memo_key_run "$OUT/m2.wasm" "$dir" lib examples)
     verdict=$(wt_memo_hit "$leg" "$okey") || continue
@@ -570,7 +473,7 @@ elif [ "$m3rc" = 0 ]; then
       cp boot/mentl.wasm "$OUT/boot.prev.wasm"
       cp "$OUT/m2.wasm" boot/mentl.wasm
       transplant_memos "$OUT/boot.prev.wasm"
-      if [ "$costok" = 1 ] && [ "$censusok" = 1 ] && [ "$parityok" = 1 ] && bash tools/march-gate.sh --micros > "$OUT/repin-battery.log" 2>&1; then
+      if [ "$costok" = 1 ] && [ "$censusok" = 1 ] && [ "$parityok" = 1 ] && wt_battery boot/mentl.wasm tests/micros > "$OUT/repin-battery.log" 2>&1; then
         # A repin is a new build: the warm-compile images were written by
         # the old one, and their $build_key (table+strings+globals) does
         # NOT move on a body-only change — a key-matching stale image
@@ -611,7 +514,7 @@ elif [ "$m3rc" = 0 ]; then
           # arm's comment) — through the candidate, restore-and-refuse on red.
           cp boot/mentl.wasm "$OUT/boot.prev.wasm"
           cp "$OUT/m3.wasm" boot/mentl.wasm
-          if [ "$costok" = 1 ] && [ "$censusok" = 1 ] && [ "$parityok" = 1 ] && bash tools/march-gate.sh --micros > "$OUT/repin-battery.log" 2>&1; then
+          if [ "$costok" = 1 ] && [ "$censusok" = 1 ] && [ "$parityok" = 1 ] && wt_battery boot/mentl.wasm tests/micros > "$OUT/repin-battery.log" 2>&1; then
             rm -f .build/warm-compile-*.img
             echo "· REPIN (transition): boot ← m3  sha256 $(sha256sum boot/mentl.wasm | cut -c1-16)…  (battery green; blessing m2 here is the trusting-trust mistake this arbitration exists to prevent)"
             emit_provenance m3 "TRANSITION m3 == m4" \

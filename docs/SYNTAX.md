@@ -343,8 +343,10 @@ does not build, the refusal names the binder whose stated fact would settle
 the claim, and nothing is checked on the claim's behalf when the program runs
 (`PLAN.md §4`; decided, not built: T1. Until then the claim is printed and the
 program builds). A claim that is decidably false is refused at the claim site
-(`E_RefinementRejected`). tools/proof-exactness-gate.sh checks all three: a
-hole is refused, an open claim is reported, a suspension runs.
+(`E_RefinementRejected`). Fixtures hold all three: a hole is refused
+(tests/micros/mn-refuse-hole.mn), an open claim is reported
+(tests/frontier/claims-said.transcript), and a suspension runs
+(tests/frontier/mn-partial-hole-executable.mn).
 
 **A call that holds `??` is read by the type its place wants** (`PLAN.md`
 §4㉔; decided, not built: L1c). `unbox(Box(??))` is a `Box` with a missing
@@ -1268,7 +1270,7 @@ fn extend(base: {name: String, ...r}, age: Int) -> {name: String, age: Int, ...r
   ...
 ```
 
-**An open row keys the twin.** The row var is a quantified var like any other: the call site proves the whole field set, so each record shape mints its own specialization and reads its own layout, and `fn width(u: {name: Int, ...}) = u.name + 1` reads `name` at its own offset whatever other fields the caller's record holds (`tests/syntax/record-field-param-open`, `record-field-param-open-two-shapes`, `record-field-through-list`). A row that nothing closes is refused (`tests/floors/mn-unprovable-offset`, where the receiver is main's own parameter). The unseen rest of a record is always a row variable, never an assumed remainder: two open rows meet at one fresh variable both continue into, so a body reading two fields (`fn pick(u) = u.x * 10 + u.y`) still mints one twin per record shape (`tests/micros/mn-row-two-fields-two-shapes.mn`).
+**An open row keys the twin.** The row var is a quantified var like any other: the call site proves the whole field set, so each record shape mints its own specialization and reads its own layout, and `fn width(u: {name: Int, ...}) = u.name + 1` reads `name` at its own offset whatever other fields the caller's record holds (`tests/syntax/record-field-param-open`, `record-field-param-open-two-shapes`, `record-field-through-list`). A row that nothing closes is refused (`tests/micros/mn-unprovable-offset.mn`, where the receiver is main's own parameter). The unseen rest of a record is always a row variable, never an assumed remainder: two open rows meet at one fresh variable both continue into, so a body reading two fields (`fn pick(u) = u.x * 10 + u.y`) still mints one twin per record shape (`tests/micros/mn-row-two-fields-two-shapes.mn`).
 
 ### Nominal record types
 

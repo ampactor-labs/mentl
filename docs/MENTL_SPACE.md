@@ -879,10 +879,11 @@ section gives the actual scope, measured on the built page (`ide/`,
 and which still need named work. Each piece of named work is stated as what it
 will build, together with the place where it attaches. Where a change can be
 tested, its test is shown failing first: any change under `ide/` must pass the
-IDE gate on the staged site (`tools/ide-gate.sh`). It runs the page's host from
-node, has the compiler build itself on V8 and compares the bytes, and opens
-the site in headless Chrome, where the page uses itself as a person does and
-says what each check measured (`ide/checks.js`).
+IDE gate on the staged site (`tools/ide-gate.sh`). It measures every text colour
+on its grounds, runs the page's host from node, has the compiler build itself on
+V8 and compares the bytes, and opens the site in headless Chrome, where the page
+uses itself as a person does and says what each check measured
+(`ide/checks.js`).
 
 ### Served now — the loop the page runs
 

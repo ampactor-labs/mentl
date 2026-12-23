@@ -232,9 +232,11 @@ At commit time `.githooks/pre-commit` runs. Install it with
   `tools/`.
 - It formats each staged file in `src/` and `lib/`, and drift-checks each
   staged `.mn` file.
-- When compiler source is staged, it runs `tools/verify.sh` and requires
-  `.build/frontier-stamp` to equal the boot's hash. Only a passing
-  `tools/frontier-gate.sh` writes that stamp.
+- When compiler source is staged, it runs `tools/verify.sh`, judges every
+  test directory with the boot, and requires `.build/frontier-stamp` to equal
+  the boot's hash. Only a passing `tools/frontier-gate.sh` writes that stamp.
+  A landing pass leaves these answers kept, so after one the hook takes
+  seconds.
 - A commit that changes only documentation runs the obey gate alone, so run
   `bash tools/doc-truth.sh` yourself.
 
@@ -260,11 +262,9 @@ wt_battery "$PWD/.build/probe/m2.wasm" tests/micros   # compiled, run and judged
   exit code below 126, where 134 means a trap. Otherwise the first line names
   the class of error that should refuse it. `mentl query src/main.mn
   "variants Expect"` lists every form a first line can take.
-- Every test directory runs through `wt_battery <compiler> <dir>`: micros,
-  syntax, proposals, teach and frontier, the arena's programs
-  (tests/frontier/arena) and the nine crucible directories beside them,
-  each a battery of its own; `batteries` in tools/state.sh lists all of them, and
-  `mentl land` judges each on the candidate and on the new boot. A battery
+- Every test directory is a battery, run by `wt_battery <compiler> <dir>`.
+  `WT_BATTERIES` in tools/wt-env.sh is the one list of them, and `mentl land`
+  judges each on the candidate and on the new boot. A battery
   runs over a copy of its directory, `lib/` and `examples/` and nothing
   else, and its saved verdict is keyed by those, so a fixture or a
   transcript reads only them: a command on another battery's program
@@ -313,10 +313,10 @@ wt_battery "$PWD/.build/probe/m2.wasm" tests/micros   # compiled, run and judged
   must run through the candidate. A probe (`.build/probe/m2.wat`) can be
   compared only with output of the same binary. Patch probes there, never
   the wheel.
-- `mentl land` runs every gate through the candidate. To run one gate by hand
-  against the candidate, pass `fresh`: `bash tools/proof-exactness-gate.sh
-  fresh`, `bash tools/frontier-gate.sh --compiler fresh`, `wt_battery
-  <candidate> tests/crown`, `MENTL_BOOT=… mentl verify`.
+- `mentl land` runs every check through the candidate. By hand: `bash
+  tools/frontier-gate.sh --compiler fresh`, `wt_battery <candidate>
+  tests/crown`, `MENTL_BOOT=… mentl verify`. `bash tools/verify.sh` always
+  judges the compiler that the tree compiles to.
 
 ## Boxes
 
@@ -400,13 +400,14 @@ order they run.
    the box is rewritten and measured again, and nothing is designed during the
    build.
 4. **Prove it with `mentl land`.** It builds the candidate and checks it
-   cheapest first, stopping at the first failure: `mentl check src/main.mn`;
-   `mentl fmt --check src lib examples`, since on 2026-10-16 the boot's check
-   passed a formatter that dropped every handler arm's comments;
-   `mentl verify`'s bounds; the march's ratchets and fixed point; the test
-   directories; then the crown, proof-exactness, frontier, effect identity,
-   instrument, threads and ide gates. Each result is kept with the exact
-   bytes it checked, so a run after a fix redoes only what the fix changed.
+   cheapest first, stopping at the first failure: `mentl fmt --check src lib
+   examples`, since on 2026-10-16 the boot's check passed a formatter that
+   dropped every handler arm's comments; `tools/verify.sh`, which asks
+   `mentl verify` for the bounds and checks what no command holds yet; the
+   march's limits and fixed point; every test directory beside the frontier
+   gate; and the page. The same function judges the new boot afterwards. Each
+   result is kept with the exact bytes it checked, so a run after a fix redoes
+   only what the fix changed.
    It runs in the background, one compiler-sized run at a time. Read its
    output; never predict it. When a count falls, it stops at the bounds:
    lower that limit, in `src/board.mn` with a dated reason or in

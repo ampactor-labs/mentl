@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The IDE gate checks the browser page (ide/index.html) on the pinned compiler,
-# with three programs that run side by side:
+# with four programs that run side by side:
+#   tools/contrast.py        every text colour on every ground it may stand on
+#                            (ide/tokens.css), in both themes, against WCAG 2
 #   ide/test-shim.mjs        the page's host (ide/host.js) and what it says of a
 #                            run (ide/output.js, ide/choices.js), from node
 #   ide/test-shim.mjs seal   the compiler built by itself on V8, an engine that
@@ -42,11 +44,13 @@ in_browser() {
   return $code
 }
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
+set -o pipefail
+python3 tools/contrast.py | grep -v '^ok ' > "$out/contrast" 2>&1 & contrast=$!
 node ide/test-shim.mjs > "$out/host" 2>&1 & host=$!
 node ide/test-shim.mjs seal > "$out/seal" 2>&1 & seal=$!
 in_browser > "$out/page" 2>&1 & page=$!
 fail=0
-for leg in "host:$host:the page's host, from node" "seal:$seal:the compiler built by itself on V8" "page:$page:the staged site, in headless Chrome"; do
+for leg in "contrast:$contrast:the page's colours, measured" "host:$host:the page's host, from node" "seal:$seal:the compiler built by itself on V8" "page:$page:the staged site, in headless Chrome"; do
   IFS=: read -r name pid title <<<"$leg"
   wait "$pid" || fail=1
   echo "── ide gate · $title ──"; cat "$out/$name"
