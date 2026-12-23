@@ -464,11 +464,10 @@ type LowExpr
   // walk judges a perform inside the init against: that handler is not
   // installed yet while its init runs.
   | LStateInit(Int, Int, Int, LowExpr)
-  // to_string — operand type read at EMIT under the active
-  //   specialization bracket (show_node_of, backends/wasm.mn —
-  //   the one dispatch home; emit_binop_for's altitude)
+  // to_string: the operand's type is read where the code is written, so a
+  // copy of a generic function prints its own type (`value_ty`)
   | LShow(Int, LowExpr)
-  // hash — the same emit-time read (eq/hash agreement in twins)
+  // hash: read the same way
   // Typed terminal for a compiler-created executable-edge invariant. It has no
   // value representation and no recovery arm; emit projects only `unreachable`.
   | LHash(Int, LowExpr)
@@ -596,14 +595,9 @@ type LowPat
   | LPCon(String, TagId, [(Ty, LowPat)])
   // a pattern naming a ctor no declaration proves — infer already reported the miss; the match test is FALSE (no tag exists to compare) and the sub-binders still declare so the dead arm body assembles. Replaces the fabricated tag -1, which violated TagId's own 0..255 refinement — the armed E_RefinementRejected caught it on the wheel the hour the class armed.
   | LPUnresolvedCon(String, [LowPat])
-  // [(elem_ty: Ty, sub_pat: LowPat)]
-  // positional product: each element carries its
-  // proven Ty — a LIVE var handle in a generic
-  // body. (offset, width) project at EMIT through
-  // the bracket-aware channel (slot_repr /
-  // pat_tuple_off), so a twin's instantiation
-  // closes the layout; a lower-time offset bake
-  // would freeze the word floor into the twin
+  // Each part's type beside the pattern that takes it apart. In a generic
+  // function the type is a variable, so where a part stands and how wide it is
+  // are asked where each copy of the function is written (`laid_out`).
   | LPTuple([(Ty, LowPat)])
   | LPLit(LowValue)
   // (element type, prefix pats, optional rest name, the scrutinee's proven
@@ -675,16 +669,14 @@ fn lexpr_handle(e) with Pure = match e {
   LWasiCall(h, _, _) => h,
 }
 
-// to_string / hash are STRUCTURAL nodes (LShow / LHash) — their type
-// dispatch lives at EMIT (show_node_of / hash_node_of, backends/wasm.mn),
-// where the operand's type is read live under whatever specialization
-// bracket is active. Lower used to read the type HERE and bake a renderer
-// NAME into the tree — the one pair of type-directed decisions an emit-time
-// bracket could not re-make (a twin's to_string on its instantiated var
-// rendered the ADDRESS; its hash used the pointer). The reach projections
-// (show_reach_names / hash_reach_names) mirror the same dispatch so the
-// prune keeps what emit will mint.
-//
+// The type of the value an expression answers, its variables followed to the
+// end in the copy being written. An expression that stands for no node of the
+// program answers a word.
+fn value_ty(x) = match lexpr_handle(x) {
+  0 => TInt,
+  h => chase_deep(lookup_ty(h)),
+}
+
 // Hβ.lower.tail-call-mark-pass — rewrite LCall→LTailCall in tail position.
 // Tail position is a structural property: branches of LIf, last stmt of
 // LBlock, arm bodies of LMatch. LHandleWith / LFeedback do NOT
@@ -915,9 +907,8 @@ fn linked_callee(fh, form) = match proof_use() {
 fn lower_named_call(handle, fh, name: String, r_args, lo_args) = if name == "to_string" && len(r_args) == 1 {
   LShow(handle, last(lo_args))
 } else if name == "hash" && len(r_args) == 1 {
-  // hash(x) IS the HASH leaf of the structural fold — dispatched at
-  // EMIT from the node's live type (hash_node_of), never a name baked
-  // here, so a twin's bracket re-answers it (eq/hash agreement).
+  // The operand's type decides how it is hashed, and is read where the code is
+  // written, so a copy of a generic function hashes its own type.
   LHash(handle, last(lo_args))
 } else if name == "tangent_of" {
   // What `d(v)` MEANS under `~> grad(w)` — and only there. The one arm that
@@ -2535,18 +2526,6 @@ fn lower_expr_body(e, handle, span) = match e {
   // handle — the 4818 placeholder mint is dead; emit's show dispatch
   // reads the OPERAND's type exactly as before.
   ShowExpr(inner) => LShow(handle, lower_expr(inner)),
-  // Subscript dispatch at lower-time — the proof becomes the dispatch.
-  // A tuple IS a positional product (L1); indexing it at a CONSTANT is a
-  // field load read live from the proven Ty: lower emits LFieldLoad at the
-  // width-summed prefix-sum to element i (tuple_elem_offset — the SAME fold
-  // records run), the load width is the index handle's own repr
-  // (LFieldLoad reads repr_of(lookup_ty(h)), so an f64 element loads f64).
-  // Bounds are discharged at compile time (the const is in range or the
-  // offset is -1 → the LFieldLoad unprovable floor, never a fabricated 0).
-  // Tuple construction (emit_field_stores_acc) and LPTuple match-bind read
-  // the SAME offset fold — the three move in lock-step (Law 7: a half-
-  // migration mis-offsets an f64 tuple). A genuinely-runtime-variable index,
-  // or a list receiver, stays the runtime list_index call.
   IndexExpr(receiver, index) => lower_index(handle, receiver, index),
   MakeRecordExpr(fields) => LMakeRecord(handle, lower_record_field_values(fields)),
   // A nominal record lowers as a bare record literal does: its type's
@@ -3672,26 +3651,10 @@ fn synthesize_branch_thunk(parent_handle, side_label: String, branch_node, bound
   Err(invariant) => InvalidScheduledBoundary(branch_node, invariant),
 }
 
-// W6 — resolve a field's byte offset from the record's live type.
-// Fields are sorted (field-canonicalize invariants in `effects.mn`), so the
-// field's index in `TRecord(fields)` / `TRecordOpen(fields, _)` maps directly
-// to `4 * idx`. There is NO graceful degrade: if `lookup_ty` returns a
-// non-record type (the receiver's type mis-resolved) or the field is absent,
-// return -1 — the LFieldLoad emit arm guards offset < 0 and emits a LOUD
-// `(unreachable)` with a Located Reason. The former silent `0` read the node's
-// word-0 as the field value (a graph pointer) and wasm.mn's wat_emit dumped the heap:
-// the emit corruption. The ultimate form refuses to guess an offset it cannot
-// prove; the loud trap names the unresolved receiver instead of masking it.
-// The full field set of an OPEN receiver: its row read to its end
-// (record_row_full, the one walk), canonically sorted. None while the rest
-// is still a free variable: the layout sorts over the FULL set, so an offset
-// prefix-summed over a partial set is the wrong-slot class (measured live —
-// a {nodes, ...} demand read offset 0, the receiver's first sorted field),
-// and the unprovable case floors loudly, never a partial sum. The offset
-// read and the twin key read this one answer; they held two until
-// 2026-09-28, because a residual written as the union of two partial sets
-// with nothing standing for the rest had to be trusted by one and refused by
-// the other. That residual no longer exists: the rest is a variable.
+// An open record's fields in the order they are laid out, once its row is known
+// to its end, and None while the rest is still a variable. Where a field stands
+// depends on every field sorted before it, so nothing is answered from a part of
+// the set.
 fn open_record_full_fields(fields, v) = match record_row_full(fields, v) {
   (all, end) => match end {
     RowEndClosed => Some(sort_record_type_fields(all)),
@@ -3699,89 +3662,43 @@ fn open_record_full_fields(fields, v) = match record_row_full(fields, v) {
   },
 }
 
-fn resolve_field_offset(rec_handle, field_name) =
-  record_field_offset(lookup_ty(rec_handle), field_name)
+// A record's fields in the order they are laid out, once its row is known to
+// its end, and None while it is not. A variable, and the rest of an open row,
+// are read through `lookup_ty`, so the body of a generic function answers with
+// the record of the call its copy is written for: the rest is then the fields
+// that call's record holds past the ones the row has learned. A record that a
+// type declares answers with its declaration, read at the type's arguments.
+//
+// Only the head of the type is resolved, since every field a program reads
+// comes through here.
+fn record_full_fields(ty) = match fold_strip(slot_ty(ty)) {
+  TRecord(fields, _) => Some(fields),
+  TRecordOpen(fields, v, _) => match record_row_full(fields, v) {
+    (all, RowEndClosed) => Some(sort_record_type_fields(all)),
+    (all, RowEndFree(rest)) => match lookup_ty(rest) {
+      TRecord(residual, _) => Some(sort_record_type_fields(all ++ residual)),
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+      | TAlias(_, _) | TValue(_) => None,
+    },
+  },
+  TName(name, args, _) => declared_record(name, args),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => None,
+}
 
-// A named field's offset in a record receiver — -1 while the receiver's
-// field set is not whole. The field load and the record pattern both read
-// it, so a field sits where one fold says in both.
-fn record_field_offset(ty, field_name) = match record_full_fields(ty) {
-  Some(full) => field_byte_offset(full, field_name, 0, len(full)),
+// A named field where it stands: how far it is from its record's address, beside
+// the field. None where the record has no such field.
+fn laid_field(name: String, full) =
+  laid_by(field_width, 0, full).parts |> find({ (_, field) => field_named(name, field) })
+
+fn field_offset(name: String, full) = match laid_field(name, full) {
+  Some((at, _)) => at,
   None => -1,
 }
 
-// A record receiver's WHOLE field set, sorted — Some once its row is closed,
-// by the program or by the active twin's instantiation, and None while it is
-// open. A variable and an open row's free end both read through lookup_ty,
-// which is bracket-aware, so a generic body's receiver answers with the
-// instantiation the twin is emitting (a row variable's pair is the residual
-// the site proved past it, spelled after the fields the chain learned — so a
-// pattern's rest binder, whose chain starts past the receiver's named
-// fields, answers with the residual's own layout). A nominal record answers
-// with its declaration. TVar(0) is the no-proof type, never chased.
-fn record_full_fields(ty) = match ty {
-  TVar(h) => if h == 0 {
-    None
-  } else {
-    match lookup_ty(h) {
-      TVar(h2) => if h2 == h { None } else { record_full_fields(TVar(h2)) },
-      t @ (
-        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
-      ) => record_full_fields(t),
-    }
-  },
-  TRecord(fields, _) => Some(fields),
-  TRecordOpen(fields, v, _) => match record_row_full(fields, v) {
-    (all, end) => match end {
-      RowEndClosed => Some(sort_record_type_fields(all)),
-      RowEndFree(t) => match lookup_ty(t) {
-        TRecord(residual, _) => Some(sort_record_type_fields(all ++ residual)),
-        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-        | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-        | TAlias(_, _) | TValue(_) => None,
-      },
-    },
-  },
-  TName(name, _, _) => nominal_record_fields(name),
-  TAlias(_, inner) => record_full_fields(inner),
-  TRefined(base, _) => record_full_fields(base),
-  TInt => None,
-  TFloat => None,
-  TUnit => None,
-  TByte => None,
-  TAddr(_) => None,
-  TList(_, _) => None,
-  TTuple(_, _) => None,
-  TFun(_, _, _, _) => None,
-  TCont(_, _, _, _, _) => None,
-  TReprPin(_, _) => None,
-  TValue(_) => None,
-}
-
-// A field's byte offset is the prefix-sum of repr_width over the canonically-
-// sorted fields preceding it — NOT 4*i. The width is the field's slot width
-// (`slot_repr`): an i32/pointer field is 4, an f64/i64 field is 8, a v128
-// lane field is 16. For an all-i32 record this is exactly 4*i (Law 7
-// byte-identity); a float field genuinely occupies 8 inline bytes.
-fn field_byte_offset(fields, target, i, n) = field_byte_offset_acc(fields, target, i, n, 0)
-
-// field absent — unprovable offset, NOT a silent 0
-fn field_byte_offset_acc(fields, target, i, n, acc) = if i >= n {
-  -1
-} else {
-  match list_index(fields, i) {
-    (name, ty) => {
-      let r = slot_repr(ty)
-      let here = align_for(acc, r)
-      if field_name_eq(name, target) {
-        here
-      } else {
-        field_byte_offset_acc(fields, target, i + 1, n, here + repr_width(r))
-      }
-    },
-  }
+fn field_width(field) = match field {
+  (_, ty) => slot_repr(ty),
 }
 
 // THE WIDTH OF A SLOT whose type is `ty`, read live through `slot_ty`: under
@@ -3828,23 +3745,29 @@ fn align_for(off, r) with Pure = match r {
   RI32 | RI64 | RF64 | RF32 => off,
 }
 
-// tuple_elem_offset — a tuple IS a positional product (L1); element `i`'s byte
-// offset is the prefix-sum of repr_width over the elements 0..i, the IDENTICAL
-// width-summed fold field_byte_offset_acc runs for records. The elements are
-// the TTuple's positional Tys, each read at its slot width (`slot_repr`).
-// For an all-i32 tuple this is exactly 4*i (Law 7); an f64 element genuinely
-// occupies 8 inline bytes. Carried-Truth: construction (emit_field_stores_acc
-// over the tuple elems) and the index/match-bind read the SAME offset fold —
-// they cannot disagree on where element i lives.
-//
-// index out of range — unprovable, NOT a silent 0
-fn tuple_elem_offset(elems, target, i, off) = if i >= len(elems) {
-  -1
-} else {
-  let r = slot_repr(list_index(elems, i))
-  let here = align_for(off, r)
-  if i == target { here } else { tuple_elem_offset(elems, target, i + 1, here + repr_width(r)) }
+// The address below which a word is a constructor that holds nothing, written
+// as its number, and at or above which it is the address of a record. A read
+// of a sum with both kinds compares the value with it. No record stands below
+// it: the string literals start at 65,536, the static closure records follow
+// them, and the heap follows those.
+fn heap_base() with Pure = 4096
+
+// Where a run of parts stands in a record: each part beside how far it is from
+// the record's address, and where the run ends. A part stands past all those
+// before it, and `width` says how wide its slot is, 8 bytes for a Float and 4 for
+// a word. A product's parts start at 0, and a constructor's at 4, after the word
+// that says which constructor it is. Whatever makes a record, reads a part of
+// one, takes one apart by a pattern, or compares, orders, hashes, prints or moves
+// one asks here where the parts stand.
+fn laid_by(width, from, parts) = fold({end: from, parts: []}, placed_part(width, ??, ??), parts)
+
+fn placed_part(width, run, part) = {
+  let repr = width(part)
+  let at = align_for(run.end, repr)
+  {end: at + repr_width(repr), parts: run.parts ++ [(at, part)]}
 }
+
+fn laid_out(from, tys) = laid_by(slot_repr, from, tys)
 
 // Statement lowering: a statement list in its binding runs (`stmt_runs`),
 // each lowered into one buffer of `(buf, count)`.
@@ -4290,7 +4213,7 @@ fn lower_pat_value(bind, p, node, ty, srep, rh) = match p {
   PVar(name) => LPVar(bind(name, ty)),
   PWild => LPWild,
   PLit(v) => LPLit(lower_lit_value(v)),
-  PTuple(sub) => LPTuple(lower_pat_positions(bind, sub, tuple_elem_tys(ty), rh)),
+  PTuple(sub) => LPTuple(lower_pat_positions(bind, sub, map({ (_, t) => t }, product_parts(ty)), rh)),
   // The scrutinee's proven representation rides the TOP list pattern —
   // nested sequences are reached through elements (rep unknown) and stay
   // on the total reader.
@@ -4364,86 +4287,44 @@ fn lower_pat_list(bind, elem, sub, rest, srep, rh) = {
   LPList(elem, lsub, bind_rest(bind, rest), srep)
 }
 
-// The type a record pattern's field has at the receiver: the fields the
-// receiver's row knows, closed or open, or a nominal record's declaration.
-// A field no type names takes the no-proof floor.
-fn record_field_ty(ty, name: String) = match find(field_named(name, ??), record_known_fields(ty)) {
-  Some(f) => match f {
-    (_, t) => t,
-  },
+// The three functions below answer the types at the positions a pattern names
+// in the value it takes apart. The judgment has already held the pattern to
+// the value's type, so a value of any other shape is one whose type nothing
+// reached, and it names no position.
+//
+// A record pattern's field at the value's type: one that no type names is read
+// as a word.
+fn record_field_ty(ty, name: String) = match find(field_named(name, ??), product_parts(ty)) {
+  Some((_, t)) => t,
   None => TVar(0),
 }
 
-// The three projections below read the positions a pattern names beneath
-// its scrutinee. Inference unified the scrutinee with the pattern's own
-// shape before lowering ran, so a type of any other shape here is the
-// no-proof type reaching the pattern from above or a mismatch the judgment
-// already reported; it proves no position. Each is enumerated, so a new
-// type shape is a decision rather than a silent no-proof.
-fn record_known_fields(ty) = match tuple_pat_strip(ty) {
-  TRecord(fs, _) => fs,
-  TRecordOpen(fs, v, _) => match record_row_full(fs, v) {
-    (all, _) => all,
-  },
-  TName(n, _, _) => match nominal_record_fields(n) {
-    Some(declared) => declared,
-    None => [],
-  },
-  TReprPin(_, inner) => record_known_fields(inner),
-  TAlias(_, inner) => record_known_fields(inner),
-  TRefined(inner, _) => record_known_fields(inner),
-  TVar(_) | TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-  | TCont(_, _, _, _, _) | TValue(_) => [],
+// A record's fields, closed, open or declared, and a tuple's parts, each with
+// "" for a name.
+fn product_parts(ty) = match shape_at(ty) {
+  ShProduct(_, fields, _) => fields,
+  ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText | ShSeq(_) | ShSum(_) => [],
 }
 
 fn field_named(name: String, f) = match f {
   (n, _) => field_name_eq(n, name),
 }
 
-fn tuple_elem_tys(ty) = match tuple_pat_strip(ty) {
-  TTuple(elems, _) => elems,
-  TReprPin(_, inner) => tuple_elem_tys(inner),
-  TAlias(_, inner) => tuple_elem_tys(inner),
-  TRefined(inner, _) => tuple_elem_tys(inner),
-  TVar(_) | TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _)
-  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => [],
+fn list_elem_ty(ty) = match shape_at(ty) {
+  ShSeq(elem) => elem,
+  ShText => TByte,
+  ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat | ShProduct(_, _, _) | ShSum(_) => TVar(0),
 }
 
-fn list_elem_ty(ty) = match tuple_pat_strip(ty) {
-  TList(e, _) => e,
-  TReprPin(_, inner) => list_elem_ty(inner),
-  TAlias(_, inner) => list_elem_ty(inner),
-  TRefined(inner, _) => list_elem_ty(inner),
-  TVar(_) | TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _)
-  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => TVar(0),
-}
-
-// A constructor's payload types at the scrutinee — none where no type
-// reached it (the null handle is never chased).
-fn pat_payload_tys(name: String, ty) = match ty {
-  TVar(h) => if h == 0 { [] } else { con_payload_tys_at(name, ty) },
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => con_payload_tys_at(name, ty),
-}
-
-// Strip alias/refinement and chase a top-level TVar to its bound type so a
-// tuple scrutinee typed as `TVar -> TTuple` resolves to its element list.
-// TVar(0), the no-proof type, is never chased.
-fn tuple_pat_strip(ty) = match ty {
-  TVar(h) => if h == 0 {
-    ty
-  } else {
-    match graph_chase(h) {
-      GNode(NBound(inner), _) => tuple_pat_strip(inner),
-      GNode(_, _) => ty,
-    }
+// The types of a constructor's fields, read at the arguments the value's type
+// is applied to.
+fn pat_payload_tys(name: String, ty) = match shape_at(ty) {
+  ShSum(specs) => match find(spec_named(name), specs) {
+    Some((_, _, tys)) => tys,
+    None => [],
   },
-  TAlias(_, inner) => tuple_pat_strip(inner),
-  TRefined(base, _) => tuple_pat_strip(base),
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-  | TValue(_) => ty,
+  ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText | ShSeq(_)
+  | ShProduct(_, _, _) => [],
 }
 
 // A tuple's elements or a constructor's payloads: each sub-pattern paired
@@ -4463,13 +4344,8 @@ fn lower_pat_position(bind, tys, rh, slot) = match slot {
   },
 }
 
-// The two views of one paired list. The walkers that read a payload's OFFSET
-// need the whole type list (the width-summed fold), and the walkers that read
-// a sub-pattern need the patterns; both project from the ONE source LPCon
-// carries, computed at the arm rather than re-read from the env by name — the
-// pairing is where the correctness lives, and these cannot disagree.
-fn ty_of_pairs(pairs) = map(pair_ty, pairs)
-
+// A constructor's or a tuple's pattern holds each part's type beside the pattern
+// applied to the part.
 fn pat_of_pairs(pairs) = map(pair_pat, pairs)
 
 fn pair_ty(pair) = match pair {
@@ -4478,21 +4354,6 @@ fn pair_ty(pair) = match pair {
 
 fn pair_pat(pair) = match pair {
   (_, p) => p,
-}
-
-// One constructor's payload types AT the scrutinee's instantiation — the
-// grounded specs, keyed by the constructor NAME the pattern carries. An
-// unresolved scrutinee answers with no types and the caller floors each slot.
-// The receiver arrives as whatever the pattern's own site holds, which for a
-// match scrutinee is a var the graph has since bound — so the read resolves
-// through chase_deep before stripping, the same fold boundary the eq and show
-// collectors run at their dispatch entry. Without it a `match a` whose `a` is
-// a bound var answered with no specs at all, and every payload floored.
-fn con_payload_tys_at(cname: String, scrutinee_ty) = match find(spec_named(cname), variant_named_specs_at(fold_strip(chase_deep(scrutinee_ty)))) {
-  Some(spec) => match spec {
-    (_, _, tys) => tys,
-  },
-  None => [],
 }
 
 fn lower_lit_value(v) = match v {
@@ -5937,24 +5798,16 @@ fn floor_tys(n) = map(none_of, range(0, n))
 
 fn none_of(_i) = None
 
-// lower_index — `xs[i]` dispatched on the RECEIVER's proven type (the proof IS
-// the dispatch, the ++/== precedent). A TTuple receiver with a CONSTANT index
-// is a positional-product field load: LFieldLoad at the width-summed offset
-// (tuple_elem_offset). Everything else — a list receiver, or a runtime-variable
-// index — stays the genuinely-runtime list_index call. The index's constant-ness
-// is read live from its AST body (NExpr(LitInt n)); a tuple indexed by a non-
-// constant is still a list_index (an open question the type system would refine
-// to ValidIndex, but the const case is the one a positional product answers at
-// compile time).
-fn lower_index(handle, receiver, index) = match lookup_ty(receiver) {
-  TTuple(elems, _) => match graph_node_body(index) {
+// `xs[i]` by the type of what is indexed, whatever name an alias gives it. A tuple
+// indexed by a literal is the load of that part. Everything else is a call of
+// `list_index`.
+fn lower_index(handle, receiver, index) = match shape_at(lookup_ty(receiver)) {
+  ShProduct(_, _, _) => match graph_node_body(index) {
     NExpr(LitInt(n)) => LFieldLoad(handle, lower_expr(receiver), FByIndex(n)),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => lower_index_runtime(handle, receiver, index),
   },
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
-  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => lower_index_runtime(handle, receiver, index),
+  ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText | ShSeq(_) | ShSum(_) => lower_index_runtime(handle, receiver, index),
 }
 
 // A list index lowers to the runtime list_index call. When the judgment proved
@@ -5994,15 +5847,8 @@ fn lower_string_interpolation(handle, lowered_fragments) = {
   // Empty literal fragments (the "" edges the parser keeps for the
   // alternation invariant) elide before the fold — the canonical form
   // is also the efficient form (no str_concat with "" at runtime).
-  // The seed's $lower_make_string elides IDENTICALLY (fixpoint parity).
-  // The structural show arrives PRE-WRAPPED (γ's splice half): the
-  // parser mints ShowExpr around every splice at MakeStringExpr's own
-  // construction, so each fragment here is a literal LConst or an
-  // LShow keyed by its JUDGED program handle — the per-run placeholder
-  // mint died with the wrap fn (the projector divergence dossier's
-  // smaller root). Emit's dispatch is unchanged (String → identity,
-  // Float → float_to_str, word → int_to_str — show_node_of's arms;
-  // the int-splice-empty class stays closed by the wrap's new home).
+  // The parser writes a `ShowExpr` around every splice, so each fragment here
+  // is a literal or an `LShow` at the splice's own node.
   let fragments = filter((f) => !is_empty_lconst_string(f), lowered_fragments)
   if len(fragments) == 0 {
     LConst(handle, LString(""))
@@ -6475,23 +6321,14 @@ fn ls_find_in_order_loop(lst, target: String, i, n) = if i >= n {
   ls_find_in_order_loop(lst, target, i + 1, n)
 }
 
-// ─── Reachability — an executable's emission projects the MAIN-ROOTED
-// subgraph ─────────────────────────────────────────────────────────────
-// The graph never forgot the call edges; emission reads them, so a rung
-// carries only the code it reaches and an uncalled generic's unresolvable
-// fold leaf ($compare_nUNRESOLVED) is never minted. A module with no
-// `main` is a LIBRARY and emits whole (SYNTAX §Top-level program
-// structure).
+// A program holds only the code that `main` reaches. A module with no `main` is a
+// library, and all of it is written.
 //
-// The edges are read at TWO altitudes through ONE walk. Lower's reach
-// constructs by NAME, and it must: a twin is a copy of its base's lowered
-// body, so a base is constructed whatever key its sites project. The
-// emitted reach (emit_reach, backends/wasm.mn) reads the same references
-// once the keys exist, each under the bracket its body is emitted in, and
-// emits only what a live reference reaches. Two walkers carried these
-// edges until 2026-09-28 — one for the names, one for the twin sites — and
-// the second also collected operand handles nothing had read since the
-// worthiness gate was deleted.
+// The references are read twice by the one walk. The lowering builds every function
+// that is named, since a copy of a generic function is made from the function's own
+// lowered body, whatever types the copy is made for. The emitter then reads the
+// same references once those types are known, each under the types of the copy it
+// stands in, and writes only what is still reached.
 type LowRef
   // a reference as a VALUE — what it denotes — and the handle its
   // instantiation is read at: an LGlobal
@@ -6582,12 +6419,8 @@ fn low_refs(acc, expr) = match expr {
   LBinOp(_h, _op, l, r) => low_refs(low_refs(acc, l), r),
   LUnaryOp(_h, _op, x) => low_refs(acc, x),
   LCall(_h, f, args) => low_refs_list(low_refs(acc, f), args),
-  // show/hash contribute the names emit will mint, projected from the SAME
-  // live type read the emit dispatch makes — including the generated
-  // aggregate leaf's interior renderers (the minimal-module
-  // undefined-$int_to_str break, gate mn-aggregate-show).
   LShow(_h, x) => low_refs(fold(acc, name_ref, show_reach_names(x)), x),
-  LHash(_h, x) => low_refs(fold(acc, name_ref, hash_reach_names(x)), x),
+  LHash(_h, x) => low_refs(acc, x),
   LTailCall(_h, f, args) => low_refs_list(low_refs(acc, f), args),
   LReturn(_h, x) => low_refs(acc, x),
   LMakeList(_h, elems) => low_refs_list(acc, elems),
@@ -6708,12 +6541,13 @@ fn field_of(w) = match w {
   (name, _) => name,
 }
 
-// The wide-twin seed, PER ENTRY: a constructed body any of whose sites
-// projects a wide key contributes the runtime family a twin's emission can
-// mint and its floor did not. A dead decl's wide sites seed nothing
-// (nothing will twin for them); the frontier's set discipline absorbs the
-// family's re-arrivals.
-fn wide_seed(refs) = if any(ref_is_wide, refs) { spec_wide_family() } else { [] }
+// A generic function prints its variable as a word, and a copy of it made for
+// a call may print a Float or an address there. A body that calls for such a
+// copy therefore reaches what prints both, since a declaration is lowered only
+// where something reaches it. The walk over the copies themselves then keeps
+// what they do call (`show_reach_names`, read under each copy's types).
+fn wide_seed(refs) =
+  if any(ref_is_wide, refs) { flat_map(shown_by, [ShFloat, ShAddress]) } else { [] }
 
 fn ref_is_wide(r) = match r {
   RefSite(h, c) => !spec_enc_is_floor(twin_site_key(h, c).enc),
@@ -7027,79 +6861,27 @@ fn executable_hole(handle) with !Mutate = match graph_node_body(handle) {
   NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => false,
 }
 
-// The show/hash reach projections — the exact names emit's show_node_of /
-// hash_node_of will mint for this operand's type, plus the generated
-// aggregate leaf's INTERIOR renderers (str_concat rides the runtime
-// contract; int_to_str / float_to_str do not, and the aggregate body calls
-// them directly). sig_has_d reads the fold signature for a float ANYWHERE
-// in the shape — the same one-scan the leaf generators key on.
-fn sig_has_d(sig, i) = if i >= byte_len(sig) {
-  false
-} else if byte_at(sig, i) == 100 {
-  true
-} else {
-  sig_has_d(sig, i + 1)
-}
-
+// The library functions that print what an expression answers: one for each
+// kind of part that holds no parts of its own. The functions written for the
+// types in between call them (backends/folds.mn), so the walk that finds what a
+// module needs names them here, and a program that prints no Float carries
+// nothing that writes one.
 fn show_reach_names(x) = {
-  let ty = fold_strip(lookup_ty(lexpr_handle(x)))
-  match ty {
-    TList(TByte, _) => [],
-    TFloat => ["float_to_str"],
-    TList(_, _) => show_agg_reach(ty),
-    TTuple(_, _) => show_agg_reach(ty),
-    TName(_, _, _) => show_agg_reach(ty),
-    TRecord(_, _) => show_agg_reach(ty),
-    TRecordOpen(_, _, _) => show_agg_reach(ty),
-    TInt | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => ["int_to_str"],
+  let ty = value_ty(x)
+  let ends = match shape_at(ty) {
+    ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => fold_graph([ty], var_as_word).leaves,
+    whole @ (ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText) => [whole],
   }
+  ends |> flat_map(shown_by) |> unique
 }
 
-fn show_agg_reach(ty) = {
-  let sig = fold_sig(ty)
-  if sig_has_d(sig, 0) { ["float_to_str", "int_to_str"] } else { ["int_to_str"] }
-}
-
-fn hash_reach_names(x) = {
-  let ty = fold_strip(lookup_ty(lexpr_handle(x)))
-  match ty {
-    TList(e, _) => {
-      // The seed mirrors hash_node_of's route exactly (the visitor-walk
-      // projection law): a byte face calls $str_hash and a word face
-      // $list_hash. A STRUCTURAL face — a Float's among them — calls its
-      // generated walker, whose interior may reach either runtime hash
-      // depending on nesting, so the family is seeded conservatively (a
-      // name absent from the input dissolves).
-      let face = seq_elem_face(e)
-      if seq_face_structural(face) {
-        ["list_hash", "str_hash"]
-      } else {
-        match face {
-          TByte => ["str_hash"],
-          TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-          | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-          | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => ["list_hash"],
-        }
-      }
-    },
-    TFloat => ["float_to_str", "str_hash"],
-    TRecord(_, _) => hash_agg_reach(ty),
-    TRecordOpen(_, _, _) => hash_agg_reach(ty),
-    TTuple(_, _) => hash_agg_reach(ty),
-    TName(_, _, _) => hash_agg_reach(ty),
-    TInt | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => [],
-  }
-}
-
-fn hash_agg_reach(ty) = {
-  let sig = fold_sig(ty)
-  if sig_has_d(sig, 0) {
-    ["float_to_str", "str_hash", "list_hash"]
-  } else {
-    ["str_hash", "list_hash"]
-  }
+// The library function that writes a value with no parts of its own. Text is
+// written as it is.
+fn shown_by(shape) = match shape {
+  ShWord | ShCode | ShOpen(_) => ["int_to_str"],
+  ShFloat => ["float_to_str"],
+  ShAddress => ["addr_to_str"],
+  ShTag(_) | ShText | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => [],
 }
 
 // ─── Named-generic specialization — monomorphization by repr key ─────────
@@ -7590,28 +7372,21 @@ fn fn_judgment_fresh(d) = match graph_published(d) {
 
 fn spec_site_pairs(h, c) = spec_site_pairs_resolved(c, spec_resolve(lookup_ty(h)))
 
-// A TWIN IS KEYED BY WHAT ITS BASE OBSERVES. A twin is its base's body
-// emitted under an instantiation, and two instantiations emit different bytes
-// only where the body reads a variable's STRUCTURE — a fold leaf over it, a
-// concat, a field load or a record pattern on it, or a callee that reads it.
-// The judgment enters each such read on the variable's cell as a shape
-// demand (`shape_demand`, infer.mn), and instantiation carries a callee's
-// reads into its callers, so the fact is on the cell by the time anything is
-// emitted (`var_read`). Everywhere else a variable is read at its
-// width. So an observed variable keys by its structure (`observed_code`)
-// and every other one by its width's digit, and the substitution the twin is
-// emitted under is the same fact: an observed variable is bound to its type,
-// an unobserved wide one too (its width is read), and an unobserved word
-// stays FREE. A structural read the judgment missed then meets a free
-// variable and floors where the census sees it, rather than reading another
-// instantiation's layout. Keying every structured variable whole, which this
-// replaced, made 3,030 twins of the wheel's generics where the bodies are
-// 975 (measured 2026-09-28): `map` had 192 twins of two bodies.
+// The name of a copy of a generic function, made for the types at one use of it. Two
+// uses need two copies only where the function's body reads what a type is made of:
+// where it compares, orders, hashes or prints a value of the type, joins two of
+// them, reads a field or takes one apart, or calls a function that does. The
+// judgment notes each such read on the type variable's cell (`shape_demand`,
+// infer.mn), and a caller learns what the functions it calls read (`var_read`).
 //
-// An arena's barrier is the third read (`MovedShape`): a store into memory
-// older than an arena carries its value out of the region by its type, so a
-// body whose store can reach such memory reads the class the move needs, and
-// keys by it — where the program opens an arena, and nowhere else.
+// So a variable whose parts are read is named by its type (`observed_code`), and any
+// other by how wide it is. The copy is written under the same facts: a variable
+// that is read or wide is bound to its type, and any other stays free. A read that
+// the judgment missed then meets a free variable, which is refused, and never the
+// layout of another use.
+//
+// A store into memory older than an arena reads one more fact, how the stored value
+// is moved out (`MovedShape`), where the program opens an arena.
 fn twin_key(pairs) = {enc: fold("", twin_enc_step, pairs), pairs: filter(twin_keeps, pairs)}
 
 fn twin_enc_step(acc: String, p) = acc ++ twin_pair_code(p)
@@ -7656,16 +7431,10 @@ fn observed_code(t) = match fold_strip(t) {
 // and keys by its move sig, where a variable the type still holds is opaque
 // and never collides with a word. A variable still free keys at the floor,
 // where the barrier cannot see the type and its entry keeps the region.
-fn moved_code(t) = match fold_strip(t) {
-  TVar(_) => spec_repr_digit(t),
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => match evac_of(t) {
-    EvWord => "w",
-    EvWide => spec_repr_digit(t),
-    EvShape(_) => move_sig(t),
-    EvOpaque => move_sig(t),
-  },
+fn moved_code(t) = match shape_at(t) {
+  ShOpen(_) | ShFloat => spec_repr_digit(t),
+  ShWord | ShTag(_) => "w",
+  ShAddress | ShCode | ShText | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => move_sig(t),
 }
 
 fn twin_keeps(p) = match p {
@@ -7808,87 +7577,6 @@ fn sole_int(args) = match args {
     EAVar(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) | EAType(_) => None,
   },
   [] | [_, _, ..._] => None,
-}
-
-// What carrying a value of a type out of an arena's region needs — the one
-// classification the twin key, the barriers and the exit's leaves all read:
-// nothing for a word (a sentinel included), nothing for a float unless it is
-// boxed in a word slot, a refusal to move a value of a type nothing here can
-// see into, and a move by its shape.
-type Evac = EvWord | EvWide | EvOpaque | EvShape(Shape)
-
-// A shape a leaf moves by: a sequence's element type, a product's field
-// types in layout order, each fielded variant's tag and payload types.
-type Shape = ShSeq(Ty) | ShProduct([Ty]) | ShSum([(Int, [Ty])])
-
-fn evac_of(ty) = match fold_strip(slot_ty(ty)) {
-  TInt => EvWord,
-  TByte => EvWord,
-  TUnit => EvWord,
-  // a word that names memory nothing here can read: the region it
-  // points into stays whole rather than move what it cannot see
-  TAddr(_) => EvOpaque,
-  TFloat => EvWide,
-  TList(e, _) => EvShape(ShSeq(e)),
-  TTuple(es, _) => EvShape(ShProduct(es)),
-  TRecord(fs, pl) => evac_record(record_full_fields(TRecord(fs, pl))),
-  TRecordOpen(fs, v, pl) => evac_record(record_full_fields(TRecordOpen(fs, v, pl))),
-  TName(n, args, pl) => match nominal_record_fields(n) {
-    // A nominal record's fields are read off its declaration, which a type
-    // argument does not ground — a generic one's layout is not known here.
-    Some(fs) => if len(args) == 0 { EvShape(ShProduct(map(field_type_of, fs))) } else { EvOpaque },
-    None => evac_sum(variant_specs_at(TName(n, args, pl))),
-  },
-  TFun(_, _, _, _) => EvOpaque,
-  TCont(_, _, _, _, _) => EvOpaque,
-  TVar(_) => EvOpaque,
-  TAlias(_, inner) => evac_of(inner),
-  TRefined(base, _) => evac_of(base),
-  TReprPin(_, base) => evac_of(base),
-  TValue(_) => EvWord,
-}
-
-// A record moves by its whole sorted field set; one whose fields the row
-// never closed is a layout nothing here can see.
-fn evac_record(full) = match full {
-  Some(fs) => EvShape(ShProduct(map(field_type_of, fs))),
-  None => EvOpaque,
-}
-
-fn field_type_of(field) = match field {
-  (_, t) => t,
-}
-
-// A sum whose variants all carry nothing is a word (its values are the
-// sentinels below heap_base); one with no variants at all is a name nothing
-// here can see.
-fn evac_sum(specs) = if any(variant_fielded, specs) {
-  EvShape(ShSum(specs))
-} else if len(specs) > 0 {
-  EvWord
-} else {
-  EvOpaque
-}
-
-fn variant_fielded(spec) = match spec {
-  (_, payloads) => len(payloads) > 0,
-}
-
-// Whether the exit looks at a value of this class where it is stored: one
-// it moves, or one whose type it cannot see into.
-fn evac_moves(ev) = match ev {
-  EvShape(_) => true,
-  EvOpaque => true,
-  EvWord => false,
-  EvWide => false,
-}
-
-// A float is a pointer only boxed in a word slot.
-fn evac_boxes(ev) = match ev {
-  EvWide => true,
-  EvShape(_) => false,
-  EvOpaque => false,
-  EvWord => false,
 }
 
 // A reference site's key.
@@ -8081,14 +7769,6 @@ fn spec_target_name(h, c) = {
   }
 }
 
-// The wide runtime family a twin's emission can mint that its floor did not
-// (the name show_reach_names contributes at concrete sites): a Float twin
-// renders through float_to_str, while its folds' Float leaves are the
-// emitted walkers' own. Seeded whenever ANY site projects a wide key — a
-// cheap, precise-enough over-approximation in the emit_runtime_contract
-// tradition; a program with no wide instantiation adds nothing.
-fn spec_wide_family() = ["float_to_str"]
-
 // The demand worklist's driver — reachable_from_main takes the PROGRAM
 // (lower_program is its pre-passes) and constructs exactly what emission
 // keeps. The seed builds the always-live set in source order; the frontier
@@ -8212,11 +7892,9 @@ fn reachable_from_main(stmts) = {
 // its module the way an import does; every name below still rides on the
 // module set already carrying it.
 fn emit_runtime_contract() = [
-  "len",
-  "list_compare",
   "list_concat",
-  "list_eq",
   "list_index",
+  "list_index_unchecked",
   "list_set",
   "make_list",
   "make_list_sc",
@@ -8232,16 +7910,9 @@ fn emit_runtime_contract() = [
 // `call $make_list_sc` for a packed element (byte sc 1, f64 sc 2). Both are
 // always-available and tiny (each a one-line wrapper over alloc_list_sc); the
 // pairing keeps the wide literal's allocator reachable without a per-program
-// scan. The float renderer is contributed CONDITIONALLY by low_refs
-// (lower.mn) AT its mint sites — the show/hash nodes (show_reach_names) — so
-// a float-free module drags in nothing.
-// float_to_str is deliberately absent: to_string on a PROVEN float is
-// lower-minted (LGlobal — the walk sees it); only the emit-minted f64
-// show-fold leaf references it blind, and a program reaching that leaf
-// without the proof fails LOUD at assembly (undefined $float_to_str) —
-// the named floor of the m2 call-site result-width frontier
-// (Hβ.m2.callsite-result-width), not a reason to drag the whole float
-// family into every float-free rung.
+// scan. What prints a number, a Float or an address is not in this list: the
+// nodes that print name it (`show_reach_names`), so a program that prints none
+// carries none.
 //
 // Find the index of a string in a list. Returns -1 if not found.
 // target: String is an Intent Boundary (SYNTAX §"The Intent Boundary Rule"):
@@ -8278,61 +7949,6 @@ fn main_param_count() = fold(
   },
   graph_decls_at()
 )
-
-// Insert the runtime-helper state argument UNDER [a, b] on the stack
-// (the W7 calling convention: a Memory-rowed helper takes (state, a, b)).
-// Save-reload through the fn-preamble scratch locals, then push state.
-// ─── The WIDE-VALUE boundary (§5.U at the call layer) ─────────────────
-// A wide value crosses the word-protocol indirect boundary BY REFERENCE:
-// emit_wide_ref spills it to a fresh cell and leaves the address (the word
-// face — "a handle IS a word"); emit_wide_deref cashes a wide result back
-// to its native width. RI32 is the identity. RI64/RF32/RV128 are the same
-// law at their widths; their loud floors stand until a producer exists (no i64/f32/
-// v128 VALUE exists yet — the reprs reach the boundary only through the f64
-// gradient today).
-// seq_elem_face — a sequence ELEMENT's resolved face. The element usually
-// sits behind a bound var (TList(TVar(h)) with h bound to TFloat), and the
-// dispatch arms match STRUCTURE — so the read chases the binding through
-// the same lookup_ty projection every top-level read trusts, then strips.
-// An unbound var stays itself (the word floor). Without this chase the
-// [Float] eq routed to the word list_eq — pointer-comparing the element
-// references, the exact lie the structural derivation forbids.
-fn seq_elem_face(e) = match fold_strip(e) {
-  TVar(h) => match lookup_ty(h) {
-    TVar(h2) => if h2 == h { TVar(h) } else { seq_elem_face(TVar(h2)) },
-    inner @ (
-      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
-    ) => seq_elem_face(inner),
-  },
-  stripped @ (
-    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
-  ) => stripped,
-}
-
-// A sequence element FACE that requires the generated sequence walker
-// ($eq/$compare/$hash_l<sig> — the sequence fold leaves): a product, sum,
-// or nested list, where the word runtime fns would compare/hash the element
-// WORD — pointer identity standing in for structure (the silent fallback the
-// eq law forbids) — and a Float, whose element the walker reads through its
-// reference and orders by the folds' total order. Byte faces stay with
-// their runtime family (str_*); word scalars and the unresolved floor keep
-// the word fns, which ARE value-faithful for single-word elements, a sum
-// with no payload among them. One predicate, three leaf dispatches and the
-// fold collector all read it.
-fn seq_face_structural(face) = match face {
-  TRecord(_, _) => true,
-  TRecordOpen(_, _, _) => true,
-  TTuple(_, _) => true,
-  TName(_, _, _) => !sum_is_tag(face),
-  TList(_, _) => true,
-  TFloat => true,
-  TInt | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
-}
 
 fn ls_find_str_local_loop(lst: [String], target: String, i, n) = if i >= n {
   -1

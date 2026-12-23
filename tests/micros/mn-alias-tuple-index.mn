@@ -1,0 +1,18 @@
+// expect: 15
+// An alias of a tuple is the tuple: an index reads the part it names, a Float at
+// its own width, through one alias or two.
+type Point = (Int, Float)
+
+type Spot = Point
+
+fn first(p: Point) = p[0]
+
+fn second(s: Spot) = s[1]
+
+fn bit(ok, worth) = if ok { worth } else { 0 }
+
+fn main() = {
+  let p: Point = (7, 2.5)
+  let xs = [3, 5]
+  bit(first(p) == 7, 1) + bit(second(p) == 2.5, 2) + bit(p[0] + xs[1] == 12, 4) + bit(p[1] + 1.0 == 3.5, 8)
+}

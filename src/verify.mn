@@ -2698,8 +2698,11 @@ fn contract_part(c, step) = match c {
   },
   TName(tname, args, _) => match step {
     PartTypeArg(k) => if k < len(args) { Some(list_index(args, k)) } else { None },
-    PartCtor(cname, i) => ctor_field_contract(c, cname, i),
-    PartField(name) => named_field_contract(tname, args, name),
+    PartCtor(cname, i) => ctor_field_contract(declared_variants(tname, args), cname, i),
+    PartField(_) => match declared_record(tname, args) {
+      Some(fields) => field_contract(fields, step),
+      None => None,
+    },
     PartIndex(_) | PartElem | PartRest => None,
   },
   TRefined(base, _) => contract_part(base, step),
@@ -2707,33 +2710,14 @@ fn contract_part(c, step) = match c {
   | TValue(_) => None,
 }
 
-// A nominal contract at a constructor's field: the field's declared type with
-// the type's parameters read at the contract's arguments — `Option(Positive)`
-// at `Some`'s field is the Positive refinement (types.mn `variant_named_specs_at`). A
-// value built with `Some` owes it where it is claimed, and a pattern over a
-// value under the contract may assume it.
-fn ctor_field_contract(c, cname: String, i) = match find(spec_named(cname), variant_named_specs_at(c)) {
+// What a declared type states of a constructor's field, its parameters read at
+// the arguments it is applied to: in an `Option` of positive numbers the field
+// of `Some` is a positive number. A value built with `Some` owes that where it
+// is claimed, and a pattern over a value under the contract may assume it. The
+// field of a declared record is read the same way (`field_contract`).
+fn ctor_field_contract(specs, cname: String, i) = match find(spec_named(cname), specs) {
   Some(spec) => match spec {
     (_, _, tys) => if i < len(tys) { Some(list_index(tys, i)) } else { None },
-  },
-  None => None,
-}
-
-// A nominal record's contract at a field: the field's declared type, read
-// along the record's name to its declaration with the type's parameters
-// grounded at the contract's arguments, as a constructor's field is. So a
-// parameter declared `v: Version` assumes at `v.spans` what the declaration
-// states there, where a structural record with that field always did; a
-// name that declares no record states nothing.
-fn named_field_contract(tname: String, args, name) = match published_at(env_resolve_type(tname)) {
-  Some((binding, _, kind)) => match kind {
-    RecordSchemeKind(fields) => match field_contract(fields, PartField(name)) {
-      Some(t) => Some(if len(args) == 0 { t } else { ground_ty(type_params_of(binding), args, t) }),
-      None => None,
-    },
-    FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | TypeVariants(_)
-    | EffectDeclKind(_, _) | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_)
-    | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => None,
   },
   None => None,
 }
@@ -5681,23 +5665,12 @@ fn config_writes(ctx, hd, k) = match graph_node_body(hd) {
 
 fn arm_stores(hd, arms) = arms |> flat_map({ arm => stores_in(hd, arm.body) })
 
-// Whether a node's value is memory a store can reach: a word is not (an
-// integer, a float, a byte, an address, a unit, a nominal type whose variants
-// carry no payload, which is its tag word, and a refinement or an alias of
-// any of these, so a `Node` is a word); every pointer kind is, and so is a
-// value whose type is not yet known.
-fn holds_memory(h) = match graph_chase(h) {
-  GNode(NBound(ty), _) => type_holds_memory(ty),
-  GNode(_, _) => true,
-}
-
-fn type_holds_memory(ty) = match ty {
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TValue(_) => false,
-  TName(_, _, _) => !sum_is_tag(ty),
-  TRefined(base, _) => type_holds_memory(base),
-  TAlias(_, target) => type_holds_memory(target),
-  TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_) | TRecord(_, _) | TRecordOpen(_, _, _)
-  | TReprPin(_, _) | TCont(_, _, _, _, _) => true,
+// Whether a node's value is memory a store can reach. A word is not, whatever
+// name its type has, nor is a bare tag, an address or a Float. A value whose
+// type is not known yet may be.
+fn holds_memory(h) = match shape_at(TVar(h)) {
+  ShWord | ShTag(_) | ShAddress | ShFloat => false,
+  ShCode | ShOpen(_) | ShText | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => true,
 }
 
 // A memory's parts are what its writers put there. A part read off how a

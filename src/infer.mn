@@ -4992,19 +4992,12 @@ fn infer_expr(ref handle) = {
         NExpr(VarRef(type_name)) => match ref_resolve(type_name, head) |> and_then(graph_published) {
           None => report(EMissingVariable("record type: {type_name}", head_span)),
           Some(entry) => match entry {
-            (_, _, kind) => match kind {
-              RecordSchemeKind(declared) => {
+            (scheme, _, kind) => match kind {
+              RecordSchemeKind(stated) => {
+                let (made, declared) = record_at_use(scheme, stated)
                 check_nominal_record_fields(declared, fields, type_name, span)
-                graph_bind(
-                  head,
-                  TName(type_name, [], place_none),
-                  Located(head_span, Inferred("the record type '{type_name}'"))
-                )
-                graph_bind(
-                  handle,
-                  TName(type_name, [], place_none),
-                  Located(span, Inferred("nominal record literal"))
-                )
+                graph_bind(head, made, Located(head_span, Inferred("the record type '{type_name}'")))
+                graph_bind(handle, made, Located(span, Inferred("nominal record literal")))
               },
               FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
               | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
@@ -5068,14 +5061,9 @@ fn infer_expr(ref handle) = {
         // structural fact rather than fabricating a type.
         None => report(EResumeOutsideArm(span)),
       }
-      // State updates: each `with name = expr` EVOLVES the handler state, so the
-      // update's type MUST unify with the state field's type (carried in arm
-      // scope as TVar(init_handle) by bind_handler_state_names). DROPPING them —
-      // as this arm did — leaves the field at ONLY its init type: an empty-list
-      // init stays List(?free), and a later `state_field.field` read on that free
-      // element is exactly the lower_scope ls_push_scope trap (resolve_field_offset
-      // returns -1 → unreachable). Carry the update's type into the field; never
-      // discard what the graph could prove (Carried-Truth).
+      // Each `with name = value` writes the handler's state, so the value's type
+      // unifies with the field's. A state that starts as an empty list learns what
+      // it holds from the values written into it.
       // The field an update writes is the edge its name drew where the handler
       // bound its states (`link_update`); the name's node is the field's cell
       // where the update is written.
@@ -5904,14 +5892,9 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
       },
     }
   } else {
-    // The single-variant record ctor in the ONE application syntax —
-    // `X({...})` (SYNTAX §Constructor calls: same syntax as function calls).
-    // The env binds X to its RESULT (TName under RecordSchemeKind), so the
-    // plain chase below met a non-arrow and every such call mismatched (29
-    // census sites, the tail's biggest root). The ARROW is a VIEW built at
-    // the read — the same view the pattern path already builds (infer_pat's
-    // RecordSchemeKind arm): one view, two readers; the ordinary saturated
-    // machinery does the rest.
+    // A record's name applied to a record, `R({den: 5, n: 1})`. The name is
+    // published at the type it makes, which is no function, so the call is
+    // judged at the function that name is here (`record_ctor_type`).
     match record_ctor_arrow_view(func, cname, span) {
       Some(vh) => {
         infer_call_saturated(args, vh, handle, answer, span, cname)
@@ -5949,30 +5932,33 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
   }
 }
 
-// The record ctor's arrow VIEW, minted at the read — Some(handle bound to
-// TFun([TRecord(declared)], TName(X, ...), Pure)) when the callee's edge
-// reaches a nominal record's constructor, None otherwise. The identical
-// instantiation the pattern path's RecordSchemeKind arm performs; the
-// published scheme stays the RESULT (one home), the arrow exists only as
-// this projection.
+// A record's type where it is used and its fields there, the type's own
+// parameters fresh for the use. So under `type Box = {value: a}` the literal
+// `Box{value: 1}` is a `Box(Int)` beside a `Box(String)`.
+fn record_at_use(scheme, declared) = {
+  let made = instantiate(scheme)
+  let args = type_params_of(Frozen([], made))
+  (
+    made,
+    if len(args) == 0 { declared } else { map(ground_field(type_params_of(scheme), args), declared) }
+  )
+}
+
+// The function a record's name is where it is applied to a record, or takes
+// one apart: from a record of the declared fields to the declared type.
+fn record_ctor_type(scheme, declared) = match record_at_use(scheme, declared) {
+  (made, fields) => TFun(build_ctor_params([TRecord(fields, place_none)], 0), made, mk_ef_pure(), place_none),
+}
+
+// The type a record's name is applied at, in a cell of its own, where the
+// callee's edge reaches a declared record.
 fn record_ctor_arrow_view(func, cname: String, span: ValidSpan) = match callee_binding(func) {
-  Some((scheme, reason, kind)) => match kind {
-    RecordSchemeKind(declared_fields) => match judgment_pair(scheme) {
-      (q, body) => {
-        let view = instantiate(Frozen(
-          q,
-          TFun(build_ctor_params([TRecord(declared_fields, place_none)], 0), body, mk_ef_pure(), place_none)
-        ))
-        let vh = mint(Inferred("record-ctor arrow view of '{cname}'"))
-        graph_bind(vh, view, Located(span, VarLookup(cname, reason)))
-        Some(vh)
-      },
-    },
-    FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
-    | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
-    | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => None,
+  Some((scheme, reason, RecordSchemeKind(declared))) => {
+    let vh = mint(Inferred("record-ctor arrow view of '{cname}'"))
+    graph_bind(vh, record_ctor_type(scheme, declared), Located(span, VarLookup(cname, reason)))
+    Some(vh)
   },
-  None => None,
+  None | Some(_) => None,
 }
 
 // A call's written arguments, each judged against the parameter whose slot
@@ -9334,17 +9320,12 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
         } else {
           type_mismatch(a, b, span, reason)
         },
-        // A nominal RECORD satisfies a structural field demand by its own
-        // declaration, read through the live env edge (RecordSchemeKind —
-        // the same channel the literal check and the ctor arrow view
-        // read). The brand never erases: this side stays TName; only the
-        // demand's field vars and row residual bind. This is what makes
-        // `p.age` on a nominal receiver and a row-polymorphic parameter
-        // (`{name: String, ...}`) accept a nominal record — the canonical
-        // SYNTAX forms; before this arm both falsely mismatched. A CLOSED
-        // structural demand still refuses (exact-shape identity is the
-        // brand's point).
-        TRecordOpen(fb, vb, _) => match nominal_record_fields(na) {
+        // A record of a declared type has the fields its declaration states,
+        // so `p.age` reads one, and a parameter typed `{name: String, ...}`
+        // takes one. Its type stays the declared one: only the fields and the
+        // rest that were asked for are decided. A closed record, `{name:
+        // String}`, is another type and is refused.
+        TRecordOpen(fb, vb, _) => match declared_record(na, aa) {
           Some(declared) => unify_record_open_against_closed(declared, fb, vb, span, reason),
           None => type_mismatch(a, b, span, reason),
         },
@@ -9563,22 +9544,6 @@ fn unify_record_fields_loop(fa, fb, i, n, span: ValidSpan, reason) = if i >= n {
       },
     },
   }
-}
-
-// The nominal record's declared fields, read through the live env edge —
-// the third reader of RecordSchemeKind (the literal check and the ctor
-// arrow view are the other two; one channel, three readers). None for a
-// name that is not a nominal record.
-fn nominal_record_fields(name) = match env_lookup(name) {
-  Some(entry) => match entry {
-    (_, _, kind) => match kind {
-      RecordSchemeKind(declared) => Some(declared),
-      FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
-      | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
-      | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => None,
-    },
-  },
-  None => None,
 }
 
 // AN OPEN ROW MEETS A CLOSED RECORD. The open row is read to its end: every
@@ -10809,17 +10774,14 @@ fn rows_copy_rest(eb, ec, names, span: ValidSpan, reason) = match eb {
   },
 }
 
-// ─── THE ARENA'S STORE CLAIM — a store's target is as old as what it names ──
+// How old the memory is that a store writes.
 //
-// An arena's barrier journals a store into memory older than the arena with
-// the leaf its value moves through, and a variable's leaf is known only in a
-// twin keyed by it, so a store of a variable's value twins its body by the
-// class the move needs (`MovedShape`). Keying EVERY store that way was the
-// first form (2026-10-03), and it twinned the prelude for buffers no arena
-// outlives — `map` 117 times, `fold` 102, the list substrate 152 each — until
-// the emission's growth ate the whole of what the arenas reclaimed. A store
-// needs the leaf only where its TARGET can be older than an arena open at the
-// store, and that is a fact the graph carries along the value's edges:
+// A store into memory older than an open arena is noted in the arena's journal,
+// with the way its value is moved out when the arena ends. Where the value's type
+// is a variable that way is known only in a copy of the function made for the type
+// (`MovedShape`), and a copy for every type at every store would make a program
+// many times larger. So a store asks for one only where its target can be older
+// than an arena open at the store, which the graph says along the target's edges:
 //   - a target the scope allocated — `alloc`, a literal, a call whose result
 //     is fresh — owes nothing;
 //   - a declared function's PARAMETER is its callers' question: the function
@@ -15209,30 +15171,15 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
         pat_is_value(pat, handle)
         each(infer_pat_unknown_part(??, span), sub_pats)
       },
-      // ConstructorScheme bindings carry one of two ty shapes:
-      //   nullary  → TName(type_name, args)         — bind scrutinee to it
-      //   fielded  → TFun(params, TName(...), Pure) — bind scrutinee to RETURN,
-      //                                                 sub_pats to PARAMS.
-      // A nominal record's entry (RecordSchemeKind) binds the bare TName —
-      // the construction view for `Pri{...}` literals, no arrow. Its
-      // ctor-PATTERN view is the single-field arrow
-      // `Pri : TRecord(declared) → TName`: rebuild the arrow AROUND the
-      // scheme's body so ONE instantiate substitutes both halves, and the
-      // shared TFun path below binds scrutinee + the sub-pattern. (The
-      // seed's kind-132 arm has read this view since the m2 march; the
-      // wheel lagged its own seed — every `let Pri(pa) = a` lost pa.)
-      // FnScheme bindings reaching here are user-level matches on a
-      // plain function value — degenerate but harmless; bind the
-      // scrutinee to the looked-up type and skip sub-pat plumbing.
+      // A constructor with fields is a function to its type, so the value
+      // matched has the type it answers and the sub-patterns its parameters.
+      // One with none is its type. A declared record's name takes the record
+      // apart that it is applied to (`record_ctor_type`). Any other name binds
+      // the value to the name's type and leaves its sub-patterns alone.
       Some(entry) => match entry {
         (scheme, reason, kind) => {
           let ty = match kind {
-            RecordSchemeKind(declared_fields) => match judgment_pair(scheme) {
-              (q, body) => instantiate(Frozen(
-                q,
-                TFun(build_ctor_params([TRecord(declared_fields, place_none)], 0), body, mk_ef_pure(), place_none)
-              )),
-            },
+            RecordSchemeKind(declared) => record_ctor_type(scheme, declared),
             FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
             | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
             | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => instantiate(scheme),
@@ -15985,7 +15932,7 @@ fn pat_is_catch_all(pat) = match pat_of(pat) {
 // a refinement or a pin; empty for every other shape and for a nominal
 // record, which registers none.
 fn sum_roster(ty) = match ty {
-  TName(name, _, pl) => variant_named_specs_at(TName(name, [], pl)),
+  TName(name, _, _) => declared_variants(name, []),
   TAlias(_, base) => sum_roster(base),
   TRefined(base, _) => sum_roster(base),
   TReprPin(_, base) => sum_roster(base),
@@ -18767,7 +18714,7 @@ fn value_parts(ty) = match ty {
   TTuple(es, _) => refined_parts(es |> enumerate |> map(index_step_of)),
   TRecord(fs, _) => refined_parts(fs |> map(field_step)),
   TRecordOpen(fs, _, _) => refined_parts(fs |> map(field_step)),
-  TName(n, _, pl) => refined_parts(zip(variant_named_specs_at(TName(n, [], pl)), variant_named_specs_at(ty)) |> flat_map(argument_fields)),
+  TName(n, args, _) => refined_parts(zip(declared_variants(n, []), declared_variants(n, args)) |> flat_map(argument_fields)),
   TAlias(_, inner) => value_parts(inner),
   TRefined(base, _) => value_parts(base),
   TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TReprPin(_, _)
@@ -19917,10 +19864,10 @@ fn register_type_constructors(type_name, variants, decl) = {
       if single_record {
         ()
       } else {
-        // Registered BEFORE the ctors so a same-named single-variant ctor
-        // (type Instant = Instant(Int)) SHADOWS this entry for value-position
-        // resolution — the kind-filtered env_lookup_variants walk is the one
-        // reader that reaches past the shadow (the KIND IS THE NAMESPACE).
+        // The type is declared before its constructors, so where a
+        // constructor has the type's name, as in `type Instant =
+        // Instant(Int)`, the name in an expression is the constructor. A
+        // reader that means the type asks `env_lookup_declared`.
         env_extend(
           type_name,
           Frozen(qhandles, result_ty),
@@ -20070,18 +20017,12 @@ fn quantify_ctor_ty(ty, qmap, owner) = match ty {
       },
     }
   } else if len(args) == 0 {
-    // A capitalized nullary name resolves through the env edge its type
-    // declaration drew (§2 follow-the-edge): a transparent / refined
-    // alias binds as its LIVE TAlias, so unification sees through it and
-    // fold_strip / repr_of reach the base scalar. Binding the raw
-    // syntactic TName instead minted a nominal sum-compare for a refined
-    // Int — $compare_nValidOffset tag-compared byte POSITIONS ≥ heap_base,
-    // so m3's lexer cut every input at 4096 bytes (2026-07-09). A nominal
-    // record / ADT / not-yet-declared name stays TName: its identity IS
-    // nominal; only a TAlias-bodied entry is transparent. The read is the
-    // TYPE-position lookup: an effect decl may share the name (`effect
-    // Sample` + `type Sample`), and the plain newest-entry read would let
-    // the effect shadow the alias — the kind is the namespace.
+    // A capitalized name with no arguments is read through the edge its
+    // declaration drew. An alias is bound as the alias, so whoever reads the
+    // type sees the one it stands for. A record's name, a sum's and one that
+    // nothing has declared yet each stay a name. The lookup asks for a type,
+    // since an effect may share the name (`effect Sample` beside
+    // `type Sample`).
     (named_type(name, env_resolve_type(name)), qmap)
   } else {
     match quantify_ty_list(args, qmap, owner) {
@@ -20190,12 +20131,11 @@ fn link_written(c) = {
 // by SYNTAX's case rule, and `!` says that an operation never returns.
 fn is_type_name(name) = name != "!" && !is_var_spelling(name)
 
-// The declaration a type name denotes: an alias or a nominal record, else a
-// sum type's variants — the kind is the namespace, so an effect or a
-// constructor of the name never answers.
+// The declaration a type's name means: an alias or a record, and otherwise a
+// sum. An effect or a constructor of the name is never what is meant.
 fn type_decl_named(name: String) = match env_resolve_type(name) {
   Some(d) => Some(d),
-  None => env_resolve_variants(name),
+  None => env_resolve_declared(name),
 }
 
 // A capitalized name standing alone: an alias binds as its TAlias, so

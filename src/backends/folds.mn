@@ -1,0 +1,695 @@
+// backends/folds.mn — the code that compares, orders, hashes and prints a
+// value by its parts, and moves one out of an arena.
+//
+// `==`, `<`, `hash` and a splice in a string each ask one question of a value,
+// and a value that has parts answers through them. For each type a program asks
+// a question of, this module writes one function for that question, `$eq_…`,
+// `$compare_…`, `$hash_…` or `$show_…`, named by the type (`fold_sig`). What
+// the parts are is read in one place, `shape_at` (types.mn), so the four
+// questions agree on what a value is made of, and two equal values hash alike.
+// The functions that move a value out of an arena read its parts there too.
+//
+// A type whose parts lead back to it, as a tree's do, is walked by a loop. One
+// function serves every type on the way round, and what a level still has to do
+// waits on a stack in memory, so a value may nest as deep as memory holds.
+import lower
+
+import strings
+
+import types
+
+// The four questions. The first two are asked of two values at once.
+type FoldOp = FoldEq | FoldCompare | FoldHash | FoldShow
+
+fn fold_name(op) = match op {
+  FoldEq => "eq",
+  FoldCompare => "compare",
+  FoldHash => "hash",
+  FoldShow => "show",
+}
+
+fn fold_operands(op) = match op {
+  FoldEq | FoldCompare => ["$a", "$b"],
+  FoldHash | FoldShow => ["$a"],
+}
+
+// What one question needs: the functions to write, by the types each walks,
+// whether they meet a Float, and the types whose parts never end.
+type FoldWork = {endless: [Ty], floats: Bool, groups: [TypeGroup], op: FoldOp}
+
+// Whether a type of this shape gets a function of its own for a question. A
+// sum whose constructors hold nothing is a number, which prints as a name.
+fn fold_written(op, shape) = match shape {
+  ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => true,
+  ShTag(_) => op == FoldShow,
+  ShWord | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText => false,
+}
+
+// What a module's code does with a value as a whole: it asks one of the four
+// questions of it, at the place its handle names, or an arena's exit may have
+// to move it.
+type ValueUse = UseAsks(FoldOp, Int, Ty) | UseMoves(Ty)
+
+// What a question asked of a value of this type calls for: nothing where a
+// machine instruction or a function of the library answers it.
+fn fold_demand(op, h, ty) = match shape_at(ty) {
+  ShFloat => if op == FoldHash { [UseAsks(op, h, ty)] } else { [] },
+  shape @ (
+    ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShText | ShSeq(_) | ShProduct(_, _, _)
+    | ShSum(_)
+  ) => if fold_written(op, shape) { [UseAsks(op, h, ty)] } else { [] },
+}
+
+// Everything the questions a module asks call for, each question once.
+fn fold_plan(uses) = [FoldEq, FoldCompare, FoldHash, FoldShow] |> flat_map(fold_work(uses, ??))
+
+fn asked_of(op, use) = match use {
+  UseAsks(question, _, ty) => if question == op { [ty] } else { [] },
+  UseMoves(_) => [],
+}
+
+fn fold_work(uses, op) = match flat_map(asked_of(op, ??), uses) {
+  [] => [],
+  roots => {
+    let g = fold_graph(roots, var_as_word)
+    [
+      FoldWork{
+        endless: g.grows,
+        floats: op != FoldShow && any(is_float, g.leaves),
+        groups: fold_groups(op, g.groups),
+        op,
+      }
+    ]
+  },
+}
+
+// Where a program asks a question of a value whose parts never end, since its
+// type holds a larger one of its own name at every level, as `Nest(a)` does
+// when it holds a `Nest([a])`. No function can read all of such a value. Each
+// place comes with what it asks and the type that grows.
+fn endless_asks(plan, uses) =
+  if any({ work => len(work.endless) > 0 }, plan) { flat_map(endless_ask, uses) } else { [] }
+
+fn endless_ask(use) = match use {
+  UseAsks(op, h, ty) => match fold_graph([ty], var_as_word).grows {
+    [grown, ..._] => [
+      (
+        h,
+        "{asked_words(op)} a value of type {show_type(ty)} reads all its parts, and they never end: a `{declared_name(grown)}` holds a larger `{declared_name(grown)}` at every level. Declare `{declared_name(grown)}` so that what it holds of itself has its own type"
+      )
+    ],
+    [] => [],
+  },
+  UseMoves(_) => [],
+}
+
+fn asked_words(op) = match op {
+  FoldEq | FoldCompare => "comparing",
+  FoldHash => "hashing",
+  FoldShow => "printing",
+}
+
+fn is_float(shape) = match shape {
+  ShFloat => true,
+  ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShText | ShSeq(_) | ShProduct(_, _, _)
+  | ShSum(_) => false,
+}
+
+// The groups of types that one function each walks. A tail leaves nothing to do
+// at the level it stands in, except to a printing, which still owes the text
+// that closes the level.
+fn fold_groups(op, groups) = {
+  let written =
+    groups |> filter({ group => any({ (_, ty) => fold_written(op, shape_at(ty)) }, group.members) })
+  if op == FoldShow { written |> map({ group => {...group, waits: group.cyclic} }) } else { written }
+}
+
+// Whether some function keeps work on the stack, which the module then holds.
+fn folds_wait(plan) = plan |> any({ work => any({ group => group.waits }, work.groups) })
+
+// A part's type among the ones a function walks, or None where the part is
+// asked through a function of its own.
+fn member_at(group: TypeGroup, ty) = if group.cyclic {
+  let name = fold_sig(ty)
+  enumerate(group.members) |> find_map({ (place, (member, _)) => if member == name { Some(place) } else { None } })
+} else {
+  None
+}
+
+// The text a printing writes around the parts of a value: before each, and
+// behind the last.
+type FoldWords = {before: [String], close: String}
+
+fn words_around(open: String, fields: [(String, Ty)], close: String) = match map(name_before, fields) {
+  [] => FoldWords{before: [], close: "{open}{close}"},
+  [first, ...more] => FoldWords{before: ["{open}{first}"] ++ map({ name => ", {name}" }, more), close},
+}
+
+// A field's name stands before it. A part that has no name has nothing there.
+fn name_before(field) = match field {
+  ("", _) => "",
+  (name, _) => "{name}: ",
+}
+
+// A record prints as it is written, `R{den: 5, n: 1}`, behind its type's name
+// where one declares it, and a tuple as `(5, 1)`.
+fn product_words(name: String, fields) = match fields {
+  [("", _), ..._] => words_around("(", fields, ")"),
+  _ => words_around("{name}\{", fields, "\}"),
+}
+
+fn ctor_words(ctor: String, tys) = if len(tys) == 0 {
+  words_around(ctor, [], "")
+} else {
+  words_around("{ctor}(", map({ ty => ("", ty) }, tys), ")")
+}
+
+// Every piece of text the printings of a module write, for its data section.
+fn printed_words(plan) =
+  plan |> flat_map({ work => if work.op == FoldShow { [""] ++ flat_map(group_words, work.groups) } else { [] } })
+
+fn group_words(group: TypeGroup) =
+  group.members |> flat_map({ (_, ty) => shape_words(shape_at(ty)) })
+
+fn shape_words(shape) = match shape {
+  ShProduct(name, fields, _) => words_of(product_words(name, fields)),
+  ShSum(specs) => flat_map({ (_, ctor, tys) => words_of(ctor_words(ctor, tys)) }, specs),
+  ShTag(ctors) => map({ (_, ctor) => ctor }, ctors),
+  ShSeq(_) => ["[", ", ", "]"],
+  ShWord | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText => [],
+}
+
+fn words_of(words: FoldWords) = words.before ++ [words.close]
+
+// The instruction or the call that asks a question of one part, or "" where the
+// part is its own answer: a number's hash is the number, and text prints as it
+// stands. Inside a value a Float is ordered whole (`fold_helpers`).
+fn fold_head(op, ty) = {
+  let shape = shape_at(ty)
+  if fold_written(op, shape) {
+    "call ${fold_name(op)}_{fold_sig(ty)} (local.get $__state)"
+  } else {
+    match op {
+      FoldEq => match shape {
+        ShFloat => "call $float_same",
+        ShText => library_call("str_eq"),
+        ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => "i32.eq",
+      },
+      FoldCompare => match shape {
+        ShFloat => "call $float_order",
+        ShAddress => "call $address_order",
+        ShText => library_call("str_compare"),
+        ShWord | ShTag(_) | ShCode | ShOpen(_) | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => "call $word_order",
+      },
+      FoldHash => match shape {
+        ShFloat => "call $float_hash",
+        ShText => library_call("str_hash"),
+        ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => "",
+      },
+      FoldShow => shown_by(shape) |> map(library_call) |> join(""),
+    }
+  }
+}
+
+fn library_call(name: String) = "call ${vocab_symbol(name)} (local.get $__state)"
+
+fn asked(head: String, operands: String) = if head == "" { operands } else { "({head} {operands})" }
+
+// What a walk does with the answer about one part. Two parts that differ settle
+// the whole, a hash is mixed in, and text goes behind what is written so far.
+fn part_taken(op, answer: String) = match op {
+  FoldEq => "(if (i32.eqz {answer}) (then (br $out (i32.const 0))))",
+  FoldCompare => "(if (local.tee $r {answer}) (then (br $out (local.get $r))))",
+  FoldHash => "(local.set $h (i32.mul (i32.xor (local.get $h) {answer}) (i32.const 16777619)))",
+  FoldShow => "(local.set $s ({library_call("str_concat")} (local.get $s) {answer}))",
+}
+
+// A piece of the text a printing writes. The other questions write none.
+fn worded(op, text: String) =
+  if op == FoldShow && text != "" { part_taken(op, literal_address(text)) } else { "" }
+
+fn literal_address(text: String) = "(i32.const {string_offset(text)})"
+
+// A part read off the record that `v` names, or off the list it names at `$i`.
+// A list hands over the address of a Float.
+fn field_read(at, ty, v: String) = "({repr_load_op(slot_repr(ty))} offset={at} (local.get {v}))"
+
+fn element_read(ty, v: String) = {
+  let element = "({library_call("list_index_unchecked")} (local.get {v}) (local.get $i))"
+  if is_float(shape_at(ty)) { "(f64.load {element})" } else { element }
+}
+
+fn part_asked(op, ty, read) =
+  part_taken(op, asked(fold_head(op, ty), fold_operands(op) |> map(read) |> join(" ")))
+
+// A part whose type the function walks takes the place of the value it was read
+// from, and the loop goes round.
+fn part_entered(op, group: TypeGroup, place, read) = {
+  let values = fold_operands(op) |> map({ v => "(local.set {v} {read(v)})" }) |> join("")
+  let kind = if len(group.members) > 1 { "(local.set $k (i32.const {place}))" } else { "" }
+  let from = if group.waits { "(local.set $i (i32.const 0))" } else { "" }
+  "{values}{kind}{from}(br $step)"
+}
+
+// What a level still has to do waits on the stack: which of the types it is,
+// its values and the part it goes on at.
+fn left_waiting(op, place, next: String) = {
+  let second = if len(fold_operands(op)) > 1 { "(local.get $b)" } else { "(i32.const 0)" }
+  "(call $fs_push (i32.const {place}) (local.get $a) {second} {next})"
+}
+
+// A jump to one of several pieces of code. Each stands behind the block that
+// its label names, so leaving the block enters it, and each ends by leaving for
+// somewhere else.
+fn switched(targets: [String], index: String, cases) = {
+  let blocks = cases |> reverse |> map({ (label, _) => "(block {label} " }) |> join("")
+  let codes = cases |> map({ (_, code) => "){code}" }) |> join("")
+  "{blocks}(br_table {join(" ", targets)} (local.get {index})){codes}"
+}
+
+fn switched_in_order(label: String, codes) = {
+  let cases = enumerate(codes) |> map({ (i, code) => ("${label}{i}", code) })
+  switched(map({ (name, _) => name }, cases), "${label}", cases)
+}
+
+// A run of parts in order. The walk leaves the run at a part it enters and
+// comes back to it at the part behind, which `$i` then names, so the run is cut
+// into pieces there.
+type FoldRun = {codes: [String], open: String}
+
+fn run_text(op, group, place, from, tys, words: FoldWords) = {
+  let parts = zip(laid_out(from, tys).parts, tail_marked(tys))
+  let run =
+    zip(words.before, parts) |> fold(FoldRun{codes: [], open: ""}, run_part(op, group, place, ??, ??))
+  match run.codes ++ ["{run.open}{worded(op, words.close)}(br $pop)"] {
+    [code] => code,
+    codes => switched_in_order("i", codes),
+  }
+}
+
+fn run_part(op, group, place, run: FoldRun, part) -> FoldRun = match part {
+  (word, ((at, ty), (_, tail))) => {
+    let read = field_read(at, ty, ??)
+    let open = "{run.open}{worded(op, word)}"
+    match member_at(group, ty) {
+      None => FoldRun{codes: run.codes, open: "{open}{part_asked(op, ty, read)}"},
+      Some(inside) => if tail && op != FoldShow {
+        FoldRun{codes: run.codes, open: "{open}{part_entered(op, group, inside, read)}"}
+      } else {
+        let left = left_waiting(op, place, "(i32.const {len(run.codes) + 1})")
+        FoldRun{codes: run.codes ++ ["{open}{left}{part_entered(op, group, inside, read)}"], open: ""}
+      },
+    }
+  },
+}
+
+// What is done once for each value, and not again when the walk comes back to
+// it.
+fn started(group: TypeGroup, text: String) =
+  if group.waits && text != "" { "(if (i32.eqz (local.get $i)) (then {text}))" } else { text }
+
+// Two values at one address are one value.
+fn same_value(op) = match op {
+  FoldEq | FoldCompare => "(if (i32.eq (local.get $a) (local.get $b)) (then (br $pop)))",
+  FoldHash | FoldShow => "",
+}
+
+fn member_text(op, group, place, ty) = match shape_at(ty) {
+  ShProduct(name, fields, _) => "{started(group, same_value(op))}{run_text(op, group, place, 0, map({ (_, t) => t }, fields), product_words(name, fields))}",
+  ShSum(specs) => sum_text(op, group, place, specs),
+  ShTag(ctors) => sum_text(op, group, place, map({ (tag, ctor) => (tag, ctor, []) }, ctors)),
+  ShSeq(elem) => seq_text(op, group, place, elem),
+  ShWord | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText => "",
+}
+
+// Which constructor a value is: the word itself for one that holds nothing, and
+// the first word of the record for one with fields.
+fn tag_read(v: String) =
+  "(select (local.get {v}) (i32.load (local.get {v})) (i32.lt_u (local.get {v}) (i32.const {heap_base()})))"
+
+// A sum answers by its constructor first, then by that constructor's fields.
+// Past the start two values have one constructor, and it is one with fields,
+// since two values without any would have been one value.
+fn sum_text(op, group, place, specs) = {
+  let start = match op {
+    FoldEq | FoldCompare => "{same_value(op)}{part_taken(op, asked(fold_head(op, TInt), "(local.get $t) {tag_read("$b")}"))}",
+    FoldHash => part_taken(op, "(local.get $t)"),
+    FoldShow => "",
+  }
+  let walked = filter({ (_, _, tys) => op == FoldShow || len(tys) > 0 }, specs)
+  let cases =
+    walked |> map({ (number, ctor, tys) => ("$v{number}", run_text(op, group, place, 4, tys, ctor_words(ctor, tys))) })
+  let targets =
+    specs |> map({ (number, _, tys) => if op == FoldShow || len(tys) > 0 { "$v{number}" } else { "$pop" } })
+  let codes = if len(cases) == 0 { "" } else { switched(targets ++ ["$pop"], "$t", cases) }
+  "(local.set $t {tag_read("$a")}){started(group, start)}{codes}"
+}
+
+// A sequence answers by its length and by each element in turn. An order walks
+// to the end of the shorter one, which comes first where nothing differs.
+fn seq_text(op, group, place, elem) = {
+  let read = element_read(elem, ??)
+  let next = "(i32.add (local.get $i) (i32.const 1))"
+  let count = match op {
+    FoldCompare => "(select (i32.load (local.get $a)) (i32.load (local.get $b)) (i32.lt_s (i32.load (local.get $a)) (i32.load (local.get $b))))",
+    FoldEq | FoldHash | FoldShow => "(i32.load (local.get $a))",
+  }
+  let begun = match op {
+    FoldEq => "{same_value(op)}{part_taken(op, "(i32.eq (local.get $n) (i32.load (local.get $b)))")}",
+    FoldCompare => same_value(op),
+    FoldHash => part_taken(op, "(local.get $n)"),
+    FoldShow => worded(op, "["),
+  }
+  let ended = match op {
+    FoldCompare => part_taken(op, "(call $word_order (i32.load (local.get $a)) (i32.load (local.get $b)))"),
+    FoldShow => worded(op, "]"),
+    FoldEq | FoldHash => "",
+  }
+  let between = if op == FoldShow { "(if (local.get $i) (then {worded(op, ", ")}))" } else { "" }
+  let start = "(local.set $n {count}){started(group, begun)}"
+  let step = "(if (i32.ge_s (local.get $i) (local.get $n)) (then {ended}(br $pop))){between}"
+  match member_at(group, elem) {
+    None => "{start}(loop $each {step}{part_asked(op, elem, read)}(local.set $i {next})(br $each))",
+    Some(inside) => "{start}{step}{left_waiting(op, place, next)}{part_entered(op, group, inside, read)}",
+  }
+}
+
+// One function for each type, or one for the types that lead to each other,
+// with a way in for each.
+fn fold_group_text(op, group: TypeGroup) = match group.members {
+  [] => "",
+  [(name, ty)] => fold_function(
+    op,
+    "${fold_name(op)}_{name}",
+    "",
+    walk_text(op, group, member_text(op, group, 0, ty))
+  ),
+  members @ [(first, _), ..._] => {
+    let walk = "${fold_name(op)}s_{first}"
+    let codes = enumerate(members) |> map({ (place, (_, ty)) => member_text(op, group, place, ty) })
+    let values = fold_operands(op) |> map({ v => "(local.get {v})" }) |> join(" ")
+    let ways = enumerate(members) |> map({
+      (place, (name, _)) => fold_function(
+        op,
+        "${fold_name(op)}_{name}",
+        "",
+        "(call {walk} (local.get $__state) (i32.const {place}) {values})"
+      ),
+    })
+    "{fold_function(op, walk, " (param $k i32)", walk_text(op, group, switched_in_order("k", codes)))}{join("", ways)}"
+  },
+}
+
+fn fold_function(op, symbol: String, kind: String, body: String) = {
+  let values = fold_operands(op) |> map({ v => " (param {v} i32)" }) |> join("")
+  let locals =
+    ["$h", "$i", "$n", "$r", "$s", "$t", "$top0"] |> map({ v => " (local {v} i32)" }) |> join("")
+  "  (func {symbol} (param $__state i32){kind}{values} (result i32){locals} {body})\n"
+}
+
+// The walk of one value. Leaving `$pop` ends the value at hand. The walk then
+// goes on with what waits on the stack, or answers: two values that never
+// differed are equal and in order, and a hash or a text is whole. Two parts
+// that differ answer at once, by leaving `$out`.
+fn walk_text(op, group: TypeGroup, kinds: String) = {
+  let resumed = if group.waits {
+    "(if (i32.gt_s (global.get $fs_top) (local.get $top0)) (then {waiting_taken(op, group)}(br $step)))"
+  } else {
+    ""
+  }
+  let (begun, answer) = match op {
+    FoldEq => ("", "(i32.const 1)"),
+    FoldCompare => ("", "(i32.const 0)"),
+    FoldHash => ("(local.set $h (i32.const 2166136261))", "(local.get $h)"),
+    FoldShow => ("(local.set $s {literal_address("")})", "(local.get $s)"),
+  }
+  let value = "(block $pop {kinds}){resumed}{answer}"
+  let round = if group.cyclic { "(loop $step (result i32) {value})" } else { value }
+  let whole = "(block $out (result i32) {round})"
+  if group.waits {
+    "(local.set $top0 (global.get $fs_top)){begun}(local.set $r {whole})(call $fs_leave (local.get $top0))(local.get $r)"
+  } else {
+    "{begun}{whole}"
+  }
+}
+
+fn waiting_taken(op, group: TypeGroup) = {
+  let kind = if len(group.members) > 1 { "(local.set $k (i32.load (local.get $t)))" } else { "" }
+  let second =
+    if len(fold_operands(op)) > 1 { "(local.set $b (i32.load offset=8 (local.get $t)))" } else { "" }
+  "(local.set $t (call $fs_pop)){kind}(local.set $a (i32.load offset=4 (local.get $t))){second}(local.set $i (i32.load offset=12 (local.get $t)))"
+}
+
+// The functions every type shares. Inside a value a Float is ordered whole: its
+// bits with every NaN made one, and with a negative number's turned over, order
+// as signed numbers, so a NaN equals itself and stands above every number, and
+// -0.0 stands below 0.0.
+fn fold_helpers(plan) = {
+  let floats = plan |> filter({ work => work.floats }) |> map({ work => float_helper(work.op) })
+  let key = if len(floats) == 0 { "" } else { float_key_text() }
+  let orders = if any({ work => work.op == FoldCompare }, plan) {
+    "{order_text("$word_order", "i32", "s")}{order_text("$address_order", "i32", "u")}"
+  } else {
+    ""
+  }
+  "{key}{join("", floats)}{orders}"
+}
+
+fn float_key_text() =
+  "  (func $float_key (param $f f64) (result i64) (local $bits i64) (local.set $bits (i64.reinterpret_f64 (local.get $f))) (select (i64.const 9221120237041090560) (i64.xor (local.get $bits) (i64.shr_u (i64.shr_s (local.get $bits) (i64.const 63)) (i64.const 1))) (f64.ne (local.get $f) (local.get $f))))\n"
+
+// A hash mixes the low half of the number by the prime before the high half
+// joins it. The two halves of -0.0's are all ones, and would cancel.
+fn float_helper(op) = match op {
+  FoldEq => "  (func $float_same (param $a f64) (param $b f64) (result i32) (i64.eq (call $float_key (local.get $a)) (call $float_key (local.get $b))))\n",
+  FoldCompare => "{order_text("$key_order", "i64", "s")}  (func $float_order (param $a f64) (param $b f64) (result i32) (call $key_order (call $float_key (local.get $a)) (call $float_key (local.get $b))))\n",
+  FoldHash => "  (func $float_hash (param $f f64) (result i32) (local $key i64) (local.set $key (call $float_key (local.get $f))) (i32.xor (i32.mul (i32.wrap_i64 (local.get $key)) (i32.const 16777619)) (i32.wrap_i64 (i64.shr_u (local.get $key) (i64.const 32)))))\n",
+  FoldShow => "",
+}
+
+// 1, 0 or -1, as the first of two numbers stands above, at or below the second.
+fn order_text(symbol: String, width: String, sign: String) =
+  "  (func {symbol} (param $a {width}) (param $b {width}) (result i32) (i32.sub ({width}.gt_{sign} (local.get $a) (local.get $b)) ({width}.lt_{sign} (local.get $a) (local.get $b))))\n"
+
+// The stack that holds what a walk leaves for later. An entry is four words:
+// which of its types the value is, its values and the part it goes on at. Every
+// instance has a home area for it, allocated where its life starts, below every
+// mark an arena can take, so no arena reclaims it under a walk. A value nested
+// deeper than the home holds moves the stack to the heap, twice as large each
+// time. When the outermost walk ends, the stack goes home, and the larger
+// blocks are given back where nothing was allocated behind them, which a walk
+// that answers a number never does.
+fn fold_stack_text(spawns) = {
+  let own_run =
+    if spawns { "(i32.ge_u (global.get $fs_lo) (global.get $seg_base))" } else { "(i32.const 1)" }
+  let globals =
+    ["$fs_home", "$fs_base", "$fs_cap", "$fs_top", "$fs_lo"] |> map({ g => "  (global {g} (mut i32) (i32.const 0))\n" }) |> join("")
+  let pushes =
+    "  (func $fs_push (param $k i32) (param $a i32) (param $b i32) (param $i i32) (local $e i32) (if (i32.ge_u (global.get $fs_top) (global.get $fs_cap)) (then (call $fs_grow))) (local.set $e (i32.add (global.get $fs_base) (i32.shl (global.get $fs_top) (i32.const 4)))) (i32.store (local.get $e) (local.get $k)) (i32.store offset=4 (local.get $e) (local.get $a)) (i32.store offset=8 (local.get $e) (local.get $b)) (i32.store offset=12 (local.get $e) (local.get $i)) (global.set $fs_top (i32.add (global.get $fs_top) (i32.const 1))))\n"
+  let pops =
+    "  (func $fs_pop (result i32) (global.set $fs_top (i32.sub (global.get $fs_top) (i32.const 1))) (i32.add (global.get $fs_base) (i32.shl (global.get $fs_top) (i32.const 4))))\n"
+  let grows =
+    "  (func $fs_grow (local $n i32) (local.set $n (call $alloc (i32.shl (global.get $fs_cap) (i32.const 5)))) (memory.copy (local.get $n) (global.get $fs_base) (i32.shl (global.get $fs_top) (i32.const 4))) (if (i32.eqz (global.get $fs_lo)) (then (global.set $fs_lo (local.get $n)))) (global.set $fs_base (local.get $n)) (global.set $fs_cap (i32.shl (global.get $fs_cap) (i32.const 1))))\n"
+  let leaves =
+    "  (func $fs_leave (param $top0 i32) (local $hi i32) (global.set $fs_top (local.get $top0)) (if (i32.and (i32.eqz (local.get $top0)) (i32.ne (global.get $fs_lo) (i32.const 0))) (then (local.set $hi (i32.add (global.get $fs_base) (i32.shl (global.get $fs_cap) (i32.const 4)))) (if (i32.and (i32.eq (global.get $heap_ptr) (local.get $hi)) {own_run}) (then (memory.fill (global.get $fs_lo) (i32.const 0) (i32.sub (local.get $hi) (global.get $fs_lo))) (global.set $heap_ptr (global.get $fs_lo)))) (global.set $fs_base (global.get $fs_home)) (global.set $fs_cap (i32.const {fold_home_entries()})) (global.set $fs_lo (i32.const 0)))))\n"
+  "{globals}{pushes}{pops}{grows}{leaves}"
+}
+
+// How many entries the home area holds, and its size.
+fn fold_home_entries() = 256
+
+fn fold_home_bytes() = 16 * fold_home_entries()
+
+// The home area made, where an instance starts.
+fn fold_home_text() =
+  "    (global.set $fs_home (call $alloc (i32.const {fold_home_bytes()})))\n    (global.set $fs_base (global.get $fs_home))\n    (global.set $fs_cap (i32.const {fold_home_entries()}))\n"
+
+// How an arena's exit, which backends/wasm.mn writes, takes a value out of the
+// arena. A number stays as it is. A Float in its own field does too, but a slot
+// of a list can hold the address of one, and that one moves. A value with parts
+// moves by the function written for its type. A value whose parts nothing can
+// see, an address or a function, cannot be moved, so the arena keeps its whole
+// region where such a value stands inside it.
+type Move = StaysPut | MovesFloat | MovesBy(String) | KeepsRegion
+
+fn move_of(ty) = match shape_at(ty) {
+  ShWord | ShTag(_) => StaysPut,
+  ShFloat => MovesFloat,
+  ShAddress | ShCode | ShOpen(_) => KeepsRegion,
+  ShText | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => MovesBy(move_sig(ty)),
+}
+
+// Whether a value held in its own field may point into an arena.
+fn is_pointing(move) = match move {
+  MovesBy(_) | KeepsRegion => true,
+  StaysPut | MovesFloat => false,
+}
+
+fn any_pointing(tys) = any({ ty => is_pointing(move_of(ty)) }, tys)
+
+// What an exit that may have to move a value of this type calls for: a function
+// where the value has parts.
+fn move_demand(ty) = match move_of(ty) {
+  MovesBy(_) => [UseMoves(ty)],
+  StaysPut | MovesFloat | KeepsRegion => [],
+}
+
+// Every type that the exits of a module's arenas may move, with the parts of
+// each, once under its name and in the order they are found.
+fn movers(uses) = match flat_map(moved_from, uses) {
+  [] => [],
+  roots => {
+    let g = fold_graph(roots, var_as_opaque)
+    let types = g.groups |> flat_map({ group => group.members })
+    let grown = map(move_sig, g.grows)
+    take(1, flat_map(text_mover, g.leaves)) ++ flat_map(type_mover(grown, ??), types)
+  },
+}
+
+fn moved_from(use) = match use {
+  UseMoves(ty) => [ty],
+  UseAsks(_, _, _) => [],
+}
+
+fn text_mover(shape) = match shape {
+  ShText => [(move_sig(TList(TByte, place_none)), shape)],
+  ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat | ShSeq(_) | ShProduct(_, _, _)
+  | ShSum(_) => [],
+}
+
+// A record whose row is still open has parts that nothing can see, and a type
+// that grows at every level has no end to its parts. Each is moved as a value
+// that holds code is: it keeps the region.
+fn type_mover(grown, node) = match node {
+  (name, ty) => match shape_at(ty) {
+    ShTag(_) => [],
+    ShProduct(_, _, RowEndFree(_)) => [(name, ShCode)],
+    shape @ (
+      ShWord | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText | ShSeq(_) | ShProduct(_, _, _)
+      | ShSum(_)
+    ) => [(name, if any({ g => g == name }, grown) { ShCode } else { shape })],
+  },
+}
+
+// Whether a copy of the value points to anything that has to move after it.
+fn mover_scans(mover) = match mover {
+  (_, shape) => match shape {
+    ShText | ShSeq(_) => true,
+    ShProduct(_, fields, _) => any_pointing(map({ (_, ty) => ty }, fields)),
+    ShSum(specs) => any({ (_, _, tys) => any_pointing(tys) }, specs),
+    ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat => false,
+  },
+}
+
+// A type's mover, which the exit knows by its number, is two functions.
+// `$evac_…` answers where the copy of a value stands: the value itself where it
+// is outside the region, the copy a first visit made, or a new one. `$scan_…`
+// moves what a copy points to.
+fn mover_text(number, mover) = match mover {
+  (name, shape) => {
+    let scan = if mover_scans(mover) { number } else { 0 }
+    match shape {
+      ShText => sequence_moved(name, scan, TByte),
+      ShSeq(elem) => sequence_moved(name, scan, elem),
+      ShProduct(_, fields, _) => {
+        let tys = map({ (_, ty) => ty }, fields)
+        "{evac_function(name, "", copy_made(laid_out(0, tys).end, scan))}{scan_function(name, scan, "", fields_moved(0, tys))}"
+      },
+      ShSum(specs) => sum_moved(name, scan, specs),
+      ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat => evac_function(name, "", "(call $ar_opaque (local.get $p))(local.get $p)"),
+    }
+  },
+}
+
+fn evac_function(name: String, locals: String, body: String) =
+  "  (func $evac_{name} (param $p i32) (result i32){locals} (if (i32.eqz (call $ar_young (local.get $p))) (then (return (local.get $p))))(if (call $ar_fwd (local.get $p)) (then (return (i32.load (local.get $p))))){body})\n"
+
+fn scan_function(name: String, scan, locals: String, body: String) = if scan == 0 {
+  ""
+} else {
+  "  (func $scan_{name} (param $t i32) (result i32) (local $v i32){locals} {body}(i32.const 0))\n"
+}
+
+// A copy of so many bytes, which the function with this number scans later.
+fn copy_made(bytes, scan) = copy_of("(i32.const {bytes})", scan)
+
+fn copy_of(bytes: String, scan) = "(call $ar_copy (local.get $p) {bytes} (i32.const {scan}))"
+
+fn fields_moved(from, tys) =
+  laid_out(from, tys).parts |> map({ (at, ty) => slot_moved("$t", at, ty, false) }) |> join("")
+
+// One slot of a copy. Where its value stands inside the region the value moves,
+// and the slot takes the address the copy will have once the region is gone.
+fn slot_moved(base: String, at, ty, in_list) = match move_of(ty) {
+  StaysPut => "",
+  MovesFloat => if in_list { pointer_moved(base, at, "$ar_box8") } else { "" },
+  MovesBy(name) => pointer_moved(base, at, "$evac_{name}"),
+  KeepsRegion => "(call $ar_opaque (i32.load offset={at} (local.get {base})))",
+}
+
+fn pointer_moved(base: String, at, mover: String) =
+  "(local.set $v (i32.load offset={at} (local.get {base})))(if (call $ar_young (local.get $v)) (then (i32.store offset={at} (local.get {base}) (i32.sub (call {mover} (local.get $v)) (global.get $ar_delta)))))"
+
+// A constructor with fields is a record behind its number, so each has a size
+// and slots of its own. One without fields is a number below every record and
+// never comes here.
+fn sum_moved(name: String, scan, specs) = {
+  let held = filter({ (_, _, tys) => len(tys) > 0 }, specs)
+  let sizes = held |> map({
+    (tag, _, tys) => {
+      let copy = copy_made(laid_out(4, tys).end, if any_pointing(tys) { scan } else { 0 })
+      ("$v{tag}", "(return {copy})")
+    },
+  })
+  let slots =
+    held |> map({ (tag, _, tys) => ("$v{tag}", "{fields_moved(4, tys)}(return (i32.const 0))") })
+  let targets =
+    (specs |> map({ (tag, _, tys) => if len(tys) > 0 { "$v{tag}" } else { "$none" } })) ++ ["$none"]
+  let chosen = {
+    (v, cases) => "(local.set $tag (i32.load (local.get {v})))(block $none {switched(targets, "$tag", cases)})",
+  }
+  "{evac_function(
+    name,
+    " (local $tag i32)",
+    "{chosen(("$p", sizes))}(global.set $ar_abort (i32.const 1))(local.get $p)"
+  )}{scan_function(name, scan, " (local $tag i32)", chosen(("$t", slots)))}"
+}
+
+// A sequence is a record of one of four kinds, told apart by its second word:
+// its elements side by side, a sequence and one more element, two sequences, or
+// a view of another. The word also says how wide an element is, and only a slot
+// as wide as a word can hold an address.
+fn sequence_moved(name: String, scan, elem) = {
+  let word = {
+    v => "(local.set $word (i32.load offset=4 (local.get {v})))(local.set $kind (i32.and (local.get $word) (i32.const 15)))",
+  }
+  let width = "(call $ar_stride (i32.shr_u (local.get $word) (i32.const 4)))"
+  let element = slot_moved("$at", 0, elem, true)
+  let flat = copy_of(
+    "(i32.add (i32.const 8) (i32.mul (i32.load (local.get $p)) {width}))",
+    if element == "" { 0 } else { scan }
+  )
+  let grown = copy_of("(i32.add (i32.const 12) {width})", scan)
+  let in_words = {
+    text => if element == "" {
+      ""
+    } else {
+      "(if (i32.eqz (i32.shr_u (local.get $word) (i32.const 4))) (then {text}))"
+    },
+  }
+  let each_one =
+    in_words("(local.set $left (i32.load (local.get $t)))(local.set $at (i32.add (local.get $t) (i32.const 8)))(block $done (loop $each (br_if $done (i32.eqz (local.get $left))){element}(local.set $at (i32.add (local.get $at) (i32.const 4)))(local.set $left (i32.sub (local.get $left) (i32.const 1)))(br $each)))")
+  let last_one = in_words("(local.set $at (i32.add (local.get $t) (i32.const 12))){element}")
+  let is_kind = { k => "(i32.eq (local.get $kind) (i32.const {k}))" }
+  let part = { at => pointer_moved("$t", at, "$evac_{name}") }
+  let moves =
+    "{word("$p")}(if {is_kind(0)} (then (return {flat})))(if {is_kind(1)} (then (return {grown}))){copy_made(16, scan)}"
+  let scans =
+    "{word("$t")}(if {is_kind(0)} (then {each_one}(return (i32.const 0)))){part(8)}(if {is_kind(1)} (then {last_one}(return (i32.const 0))))(if {is_kind(3)} (then {part(12)}))"
+  "{evac_function(name, " (local $word i32) (local $kind i32)", moves)}{scan_function(
+    name,
+    scan,
+    " (local $word i32) (local $kind i32) (local $left i32) (local $at i32)",
+    scans
+  )}"
+}

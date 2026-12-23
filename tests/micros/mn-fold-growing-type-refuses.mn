@@ -1,0 +1,12 @@
+// expect: refuse E_InstantiationDepth
+// A `Nest(Int)` holds a `Nest([Int])`, which holds a `Nest([[Int]])`, and so on. No
+// function can read every part of such a value, so comparing, hashing and printing
+// one are each refused where they stand, and the refusal names the type that grows.
+type Nest = End | Nest(a, Nest([a]))
+
+fn main() = {
+  let same = Nest(1, End) == Nest(1, End)
+  let key = hash(Nest(1, End))
+  let text = "{Nest(1, Nest([2], End))}"
+  if same && key > 0 { len(text) } else { 0 }
+}

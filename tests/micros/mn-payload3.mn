@@ -1,18 +1,8 @@
 // expect: refuse E_FieldOffsetUnprovable
-// EXPECTATION TRUED TWICE. 2026-07-25 (the resolved-or-loud offset
-// landing): the old banked value was the PARTIAL-SET offset read — the
-// arm's demanded {beta | rho} summed offsets over {beta} alone, so .beta
-// read offset 0, the receiver's first SORTED field (alpha); the full set
-// resolves through the row residual or floors LOUDLY. This arm's rho is
-// genuinely free — the op param is polymorphic across performs, so no
-// install's key closes it — and the floor trapped at run time (134).
-// 2026-09-28 (R0″): the floor is said at the settle point and the compile
-// refuses with zero bytes, where it had trapped.
-// Rung 3: the element must flow through HANDLER STATE — put writes the record
-// into the slot list; get reads it back. This is map_collector's buf, minus
-// iterate/f/count. If state's element type flows from list_set's value, slot :
-// [record], last(slot) : record, .beta = 2. If the state stays [free]
-// (re-derived at the decl, not read live from the arm), it traps.
+// A record is stored into a handler's state by one operation and handed back by
+// another. The state's list starts with elements nobody named a type for, so nothing
+// says which fields the record handed back has, and reading `beta` off it is refused:
+// where a field stands depends on every field before it.
 effect Probe {
   put(x)
   get() -> a
@@ -28,4 +18,4 @@ fn run() with Probe + Memory + Alloc = {
   get()
 }
 
-fn main(q) = (run() ~> hold).beta
+fn main() = (run() ~> hold).beta

@@ -1,0 +1,5 @@
+$ mentl check tests/micros/mn-fold-growing-type-refuses.mn
+! lower: E_InstantiationDepth error: comparing a value of type Nest(Int) reads all its parts, and they never end: a `Nest` holds a larger `Nest` at every level. Declare `Nest` so that what it holds of itself has its own type at tests/micros/mn-fold-growing-type-refuses:8:14-8:42
+! lower: E_InstantiationDepth error: hashing a value of type Nest(Int) reads all its parts, and they never end: a `Nest` holds a larger `Nest` at every level. Declare `Nest` so that what it holds of itself has its own type at tests/micros/mn-fold-growing-type-refuses:9:13-9:31
+! lower: E_InstantiationDepth error: printing a value of type Nest(Int) reads all its parts, and they never end: a `Nest` holds a larger `Nest` at every level. Declare `Nest` so that what it holds of itself has its own type at tests/micros/mn-fold-growing-type-refuses:10:15-10:40
+[exit 1]

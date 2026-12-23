@@ -1,93 +1,30 @@
-// expect: 47
-// COMPARE gate — the structural fold's ORDERING leaf: total `<`/`>`/`<=`/`>=`
-// over aggregates (records / tuples / sums) from ONE 3-way fold.
-//
-// The ultimate form (what the WHEEL now emits): a `<` (or `>`/`<=`/`>=`) on an
-// aggregate operand is a CALL to the generated recursive 3-way $compare_<sig>
-// helper (emit_one_compare_helper / emit_one_compare_sum_helper,
-// src/backends/wasm.mn) returning -1/0/1, then a sign test the op selects
-// (`<` → `< 0`). The helper's CONTROL SHAPE, which this micro proves:
-//
-//   1. SCALAR sign — a word/payload field orders by sign-of-difference
-//      (lt ⇒ -1, gt ⇒ 1, else 0): a TOTAL order, never a Bool that loses the
-//      "equal so far, keep going" signal a field-wise fold needs.
-//   2. SUM tag-then-payload — compare tags first (sign of the tag difference);
-//      EQUAL tags descend that variant's payload (the matched variant's fields).
-//   3. PRODUCT/PAYLOAD short-circuit — the FIRST non-equal field decides the
-//      order; on a tie recurse to the next field. A nested aggregate field
-//      re-enters the leaf (the same $compare_<sig>, finite on the value).
-//
-// SEED-ERA NOTE (superseded — the seed was deleted 2026-07-10; the DIRECT
-// `a < b` upgrade is available verification work): the era's block was the
-// seed (its compare leaf
-// lags the wheel — it would pointer-compare two distinct heap addresses). So
-// the micro proves the helper's control shape in seed-supported constructs
-// (match-destructure + the 3-way sign), the same proxy discipline
-// mn-struct-eq-sum uses. When the seed catches up, this becomes the direct
-// `a < b` assertion — named peer: Hβ.fold.compare-sum-seed-value-gate.
-//
-// Expected exit 47: lt(8) + eq0(0... see below) + payload(16) + tie-recur(23).
+// expect: 63
+// `<`, `<=`, `>` and `>=` order every value that can be compared. A sum orders by
+// the place of its constructor in the declaration, then by what it holds. A record
+// orders by its fields in the order of their names, a tuple from left to right and a
+// list element by element, a shorter list before the longer one it begins. The first
+// part that differs decides.
+type Move = Step(Int, Int) | Jump(Float) | Rest
 
-type Pair
-  = MkPair(Int, Int)
-  | Nil
+fn bit(ok, worth) = if ok { worth } else { 0 }
 
-// box_tag / box_payload mirror $compare_nPair's i32.load offset=0 / offset=4+4i.
-fn pair_tag(p) = match p {
-  MkPair(_, _) => 0,
-  Nil          => 1,
-}
+// The two values are ordered, and all four operators agree on it.
+fn before(a, b) =
+  a < b && a <= b && b > a && b >= a && !(b < a) && !(b <= a) && !(a > b) && !(a >= b)
 
-fn pair_fst(p) = match p {
-  MkPair(a, _) => a,
-  Nil          => 0,
-}
+// The two are neither before nor after each other.
+fn level(a, b) = a <= b && b <= a && !(a < b) && !(b < a)
 
-fn pair_snd(p) = match p {
-  MkPair(_, b) => b,
-  Nil          => 0,
-}
-
-// sign — the scalar leaf: -1/0/1 (the emit_word_sign_compare select shape).
-fn sign(a, b) = if a < b { 0 - 1 } else if a > b { 1 } else { 0 }
-
-// The compare control shape: tag-then-payload, field-wise short-circuit on the
-// FIRST non-zero field compare (the emit_cmp_*_chain shape).
-fn pair_compare(p, q) = {
-  let tp = pair_tag(p)
-  let tq = pair_tag(q)
-  let ts = sign(tp, tq)
-  if ts != 0 {
-    ts                               // tags differ → tag order decides
-  } else {
-    if tp == 0 {
-      // MkPair — compare fst first; non-zero decides, else compare snd.
-      let c0 = sign(pair_fst(p), pair_fst(q))
-      if c0 != 0 { c0 } else { sign(pair_snd(p), pair_snd(q)) }
-    } else {
-      0                              // both Nil — equal
-    }
-  }
-}
-
-fn main(arg) = {
-  let a = MkPair(1, 5)
-  let b = MkPair(1, 9)               // ties on fst, b greater on snd
-  let c = MkPair(2, 0)               // greater on fst (first field decides)
-  let n = Nil                        // greater tag (1 > 0)
-
-  // 1. payload short-circuit: a < b decided by snd (5 < 9), fst tied.
-  let lt_snd  = if pair_compare(a, b) < 0 { 8 }  else { 0 }
-  // 2. first-field decides: a < c by fst (1 < 2), snd irrelevant.
-  let lt_fst  = if pair_compare(a, c) < 0 { 16 } else { 0 }
-  // 3. tag order: MkPair(_) < Nil (tag 0 < 1).
-  let lt_tag  = if pair_compare(a, n) < 0 { 1 }  else { 0 }
-  // 4. equal: a <= a and not a < a (the 3-way 0 sign-tests correctly).
-  let eq_le   = if pair_compare(a, a) <= 0 { 4 }  else { 0 }
-  let eq_nlt  = if pair_compare(a, a) < 0 { 0 }   else { 2 }
-  // 5. ge / gt mirror: c > a, n >= a.
-  let gt_ok   = if pair_compare(c, a) > 0 { 8 }   else { 0 }
-  let ge_ok   = if pair_compare(n, a) >= 0 { 8 }  else { 0 }
-
-  lt_snd + lt_fst + lt_tag + eq_le + eq_nlt + gt_ok + ge_ok   // 8+16+1+4+2+8+8 = 47
+fn main() = {
+  let by_part = bit(
+    before(Step(1, 5), Step(1, 9)) && before(Step(1, 9), Step(2, 0)) && before(Jump(0.5), Jump(1.5)),
+    1
+  )
+  let by_place = bit(before(Step(9, 9), Jump(0.0)) && before(Jump(9.0), Rest), 2)
+  let same =
+    bit(level(Step(1, 5), Step(1, 5)) && level(Rest, Rest) && level({a: 1, b: [2]}, {a: 1, b: [2]}), 4)
+  let records = bit(before({a: 1, b: 9}, {a: 2, b: 0}) && before({a: 1, b: "x"}, {a: 1, b: "y"}), 8)
+  let tuples = bit(before((1, 0.5), (1, 1.5)) && before((1, 9.5), (2, 0.5)), 16)
+  let lists = bit(before([1], [1, 2]) && before([1, 2, 3], [2]) && before([[1], [2]], [[1], [3]]), 32)
+  by_part + by_place + same + records + tuples + lists
 }

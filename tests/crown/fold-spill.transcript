@@ -1,0 +1,8 @@
+$ mentl check tests/crown/leak-fold-spill-second-variable.mn
+! effects: E_EffectMismatch error: quiet is declared `with !Alloc`, which does not allow Alloc, and quiet uses Alloc: at tests/crown/leak-fold-spill-second-variable:10:44, a value handed to `same` at tests/crown/leak-fold-spill-second-variable:10:1-10:54
+[exit 1]
+$ mentl check tests/crown/leak-fold-spill-through-record.mn
+! effects: E_EffectMismatch error: same is declared `with !Alloc`, which does not allow Alloc, and same uses Alloc: at tests/crown/leak-fold-spill-through-record:8:45, the operator == at tests/crown/leak-fold-spill-through-record:8:1-8:51
+! effects: E_EffectMismatch error: before is declared `with !Alloc`, which does not allow Alloc, and before uses Alloc: at tests/crown/leak-fold-spill-through-record:10:47, the operator < at tests/crown/leak-fold-spill-through-record:10:1-10:52
+! effects: E_EffectMismatch error: key is declared `with !Alloc`, which does not allow Alloc, and key uses Alloc: at tests/crown/leak-fold-spill-through-record:12:33, a value handed to `hash` at tests/crown/leak-fold-spill-through-record:12:1-12:40
+[exit 1]

@@ -1,25 +1,18 @@
 // expect: 42
-// String-carrying aggregates, pinned before the TString dissolution
-// (A.4 step 1): a record field and an ADT payload compare, render, and
-// hash through the byte faces — the routes the dead-arm deletions and
-// the mint flip must preserve. [String] SHOW renders elements as text.
-// [String] element == is deliberately NOT pinned here: at concrete
-// sites it word-compares today (list_eq's element loop; the twins heal
-// only generic bodies) — a pre-existing class the dissolution must not
-// canonize, banked in the plan with its decision.
+// A text inside a record, a constructor or a list is read as text: compared by its
+// bytes, hashed by them and written as its letters.
 type Tag = Named(String) | Anon
 
 fn main() = {
-  let a = {name: "ada", n: 1}
-  let b = {name: "ada", n: 1}
-  let c = {name: "bob", n: 1}
+  let a = {n: 1, name: "ada"}
+  let b = {n: 1, name: "a" ++ "da"}
+  let c = {n: 1, name: "bob"}
   let t1 = Named("x")
-  let t2 = Named("x")
+  let t2 = Named("x" ++ "")
   let t3 = Named("y")
-  if a == b && a != c
-    && t1 == t2 && t1 != t3
-    && hash(t1) == hash(t2)
-    && to_string(a) == to_string(b)
-    && to_string(["ada", "bob"]) == to_string(["ada", "bob"])
-  { 42 } else { 1 }
+  if a == b && a != c && t1 == t2 && t1 != t3 && ["ada", "bob"] == ["a" ++ "da", "bob"] && hash(t1) == hash(t2) && to_string(a) == "\{n: 1, name: ada\}" && to_string(["ada", "bob"]) == "[ada, bob]" {
+    42
+  } else {
+    1
+  }
 }

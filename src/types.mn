@@ -24,25 +24,14 @@ type Ty
   = TInt
   | TFloat
   | TUnit
-  // the packed sequence ELEMENT-slot leaf: a
-  //   byte VALUE is a word (repr RI32, arithmetic
-  //   is Int), but its SLOT stride in a packed
-  //   sequence is 1 — so [byte] (TList(TByte),
-  //   the §4① String) folds distinctly from
-  //   [Int] and lowers to load_i8/store_i8. The
-  //   value/slot split is the novel move: Rust's
-  //   u8 conflates them. Dead vocabulary until
-  //   String = TList(TByte) (the RI64/RF32
-  //   gradient-arm precedent — a trigger, not a
-  //   new scalar).
+  // A byte, the element of a String. On its own it is a word, and arithmetic on
+  // it is an Int's. In a list it takes one byte, so a String is stored packed.
   | TByte
-  // the ADDRESS: a word that names memory, what `alloc` and the raw
-  //   memory ops answer. A word in every machine respect (repr RI32,
-  //   compared by identity, ordered unsigned) and not a number — its
-  //   arithmetic is `addr_at`, never `+`. The type is what tells an
-  //   arena's exit the word points somewhere, so a young one found where
-  //   the exit looks keeps the region instead of dangling (lower.mn's
-  //   evac_of).
+  // An address: a word that names a place in memory, as `alloc` and the raw
+  // memory operations answer one. It is compared by identity, ordered without a
+  // sign and moved by `addr_at`, never by `+`. Its type tells an arena's exit
+  // that the word points somewhere, so an exit that finds one into the memory it
+  // would give back keeps that memory.
   //
   // The last part of an address and of each of the seven constructors below
   // whose value is a pointer is the PLACE: the handle of the cell that says
@@ -119,69 +108,91 @@ fn ref_is_constructor(r) = match graph_ref_decl(r) {
   None => false,
 }
 
-// ─── The variant specs AT AN INSTANTIATION ───────────────────────────
+// What a value of a type is made of, its aliases, refinements and pins read
+// through. Everything that walks a value by its parts asks this one question:
+// the functions that compare, order, hash and print a value, an arena's exit,
+// a record's layout and the claims on a field.
 //
-// The DECLARED payload types with the type's own parameters replaced by the
-// arguments the graph proved at this use. `Some`'s declared payload is the
-// quantified var `a`, and every emit-side reader that took the declaration at
-// its word then compared, rendered, hashed and laid out a payload it could not
-// see. MEASURED 2026-09-18, three faces of the one read:
-//   `Some(BInt(7)) == Some(BInt(7))`  answered FALSE — the payload compared by
-//                                     address, while the monomorphic
-//                                     `BInt(7) == BInt(7)` was right
-//   `"{Some(BInt(7))}"`               rendered `Some(1048584)` — the address
-//   `let a = Some(1.5)`               never assembled: the binder's local was
-//                                     declared at the declared width and read
-//                                     at the proven one (`unknown local $v.f64`)
-// The first two are silent and the third is loud, which is the usual order:
-// the loud one is the same defect with a width behind it.
-//
-// A type with NO arguments grounds to itself, so every monomorphic ADT reads
-// exactly what it read before and the emit does not move for it.
-//
-// The same read is a CONTRACT's at its constructor's fields: `Option(Positive)`
-// grounds `Some`'s payload to the Positive refinement, which is what a value built with
-// `Some` owes where it is claimed and what a pattern over it may assume
-// (verify.mn's contract_part). It lives here, below lowering, because the
-// judgment reads it too.
-//
-// This is not a second copy of infer.mn's subst_ty. That one FRESHENS — every
-// quantified var to a fresh var of its own domain — and its mapping is
-// var→var precisely because it serves ROW vars too, which have no `Ty` form.
-// This one GROUNDS, var→Ty, over the type arguments a nominal application
-// carries. Forcing the two into one walk would need a sum over codomains on
-// the compiler's hottest path to buy nothing; they are two operations.
-fn variant_specs_at(applied) = map(drop_variant_name, variant_named_specs_at(applied))
+// `ShTag` is a sum whose constructors hold nothing, so a value is its
+// constructor's number. `ShCode` is a function or a continuation. `ShOpen` is
+// a variable that nothing has bound, by its root. A product holds the name of
+// the type that declares it, or "" where none does, then its fields in the
+// order they are laid out, a tuple's with "" for a name, and whether its row
+// is closed. A sum holds each constructor's number, its name and its fields.
+type Shape
+  = ShWord
+  | ShTag([(Int, String)])
+  | ShAddress
+  | ShCode
+  | ShOpen(Int)
+  | ShFloat
+  | ShText
+  | ShSeq(Ty)
+  | ShProduct(String, [(String, Ty)], RowEnd)
+  | ShSum([(Int, String, [Ty])])
 
-fn drop_variant_name(spec) = match spec {
-  (t, _, tys) => (t, tys),
-}
-
-// A nominal type whose variants carry no payload is its tag word: a nullary
-// constructor builds its declaration index and nothing else, so the
-// structural fold at such a type is the word's own compare, and a sequence
-// of them is a sequence of words.
-fn sum_is_tag(applied) = match variant_specs_at(applied) {
-  [] => false,
-  specs => specs |> all({ (_, tys) => tys == [] }),
-}
-
-// The same read carrying each variant's constructor NAME — show prints it.
-fn variant_named_specs_at(applied) = match applied {
-  TName(name, args, _) => match env_lookup_variants(name) {
-    Some(entry) => match entry {
-      (binding, _r, kind) => match kind {
-        TypeVariants(specs) => if len(args) == 0 { specs } else { map(ground_variant_spec(type_params_of(binding), args), specs) },
-        FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_)
-        | EffectDeclKind(_, _) | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_)
-        | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => [],
-      },
-    },
-    None => [],
+fn shape_at(ty) = match fold_resolve(ty) {
+  TInt | TByte | TUnit | TValue(_) => ShWord,
+  TFloat => ShFloat,
+  TAddr(_) => ShAddress,
+  TFun(_, _, _, _) | TCont(_, _, _, _, _) => ShCode,
+  TVar(h) => ShOpen(h),
+  TList(elem, _) => if ty_is_byte(elem) { ShText } else { ShSeq(elem) },
+  TTuple(elems, _) => ShProduct("", map({ t => ("", t) }, elems), RowEndClosed),
+  TRecord(fields, _) => ShProduct("", fields, RowEndClosed),
+  TRecordOpen(fields, v, _) => match record_row_full(fields, v) {
+    (all, end) => ShProduct("", field_canonicalize(all), end),
   },
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-  | TAlias(_, _) | TValue(_) => [],
+  TName(name, args, _) => declared_shape(name, args),
+  TAlias(_, inner) | TRefined(inner, _) | TReprPin(_, inner) => shape_at(inner),
+}
+
+fn ty_is_byte(ty) = match fold_resolve(ty) {
+  TByte => true,
+  TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+}
+
+fn declared_shape(name: String, args) = match declared_kind(name, args) {
+  Some(TypeVariants(specs)) => if all({ (_, _, tys) => len(tys) == 0 }, specs) {
+    ShTag(map({ (tag, ctor, _) => (tag, ctor) }, specs))
+  } else {
+    ShSum(specs)
+  },
+  Some(RecordSchemeKind(fields)) => ShProduct(name, fields, RowEndClosed),
+  None | Some(_) => ShCode,
+}
+
+// What the sum or the record declared under a name holds, the type's
+// parameters read at the arguments it is applied to: the field of `Some` is
+// an `Int` in an `Option(Int)`, and one with a range in an `Option(Positive)`.
+// An effect, an alias or a constructor of the same name is not what a type
+// means by it.
+fn declared_kind(name: String, args) = match env_lookup_declared(name) {
+  Some((binding, _, kind)) => Some(if len(args) == 0 { kind } else { ground_kind(type_params_of(binding), args, kind) }),
+  None => None,
+}
+
+fn ground_kind(params, args, kind) = match kind {
+  TypeVariants(specs) => TypeVariants(map(ground_variant_spec(params, args), specs)),
+  RecordSchemeKind(fields) => RecordSchemeKind(map(ground_field(params, args), fields)),
+  FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
+  | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | HandlerChainKind(_) | ValueScheme
+  | PrimitiveKind(_) => kind,
+}
+
+// The constructors of a declared sum, each its number, its name and its
+// fields; none for any other name.
+fn declared_variants(name: String, args) = match declared_kind(name, args) {
+  Some(TypeVariants(specs)) => specs,
+  None | Some(_) => [],
+}
+
+// The fields of a declared record, in the order they are laid out.
+fn declared_record(name: String, args) = match declared_kind(name, args) {
+  Some(RecordSchemeKind(fields)) => Some(fields),
+  None | Some(_) => None,
 }
 
 // The variants of the type a constructor belongs to, from the type's own
@@ -196,7 +207,7 @@ fn ctor_roster(cname: String) = match env_lookup(cname) {
 // (bare for a nullary constructor, the return of its arrow for a fielded one).
 fn roster_of_result(ty) = match ty {
   TFun(_, ret, _, _) => roster_of_result(ret),
-  TName(t, _, _) => variant_named_specs_at(TName(t, [], place_none)),
+  TName(t, _, _) => declared_variants(t, []),
   TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TRecord(_, _)
   | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _)
   | TValue(_) => [],
@@ -497,9 +508,7 @@ fn repr_of(ty) with Pure = match ty {
   TValue(_) => RI32,
 }
 
-// repr_width — the byte width of a representation class, by ADT match
-// (never `== 4`/`== 8` — drift mode 8). STEP 1's resolve_field_offset
-// prefix-sums this over a record's sorted fields; RV128 lanes pad to 16.
+// How many bytes a value held this way takes.
 fn repr_width(r) with Pure = match r {
   RI32 => 4,
   RI64 => 8,
@@ -519,14 +528,8 @@ fn repr_is_wide(r) with Pure = match r {
   RV128 => true,
 }
 
-// stride_of — the byte STRIDE of a sequence's element SLOT, the axis below
-// repr_of. A TByte element packs 1 byte (the §4① String's byte face; a byte
-// VALUE stays a word, but its slot is 1); every other element occupies a full
-// repr_width slot. This is where "the proof becomes the dispatch" lands for
-// sequence access: list_index/list_set/alloc_list read stride_of(elem) to emit
-// load_i8 vs load_i32 and to size the buffer — the packed/word distinction the
-// String=[Byte] unification rides. Dead until the element-repr-dispatched leaf
-// reads it (the RI64/RF32 gradient-arm precedent — a trigger, not a live path).
+// How many bytes an element's slot takes in its list. A byte is packed into one,
+// and every other element takes what a value of its type takes.
 fn stride_of(elem_ty) with Pure = match elem_ty {
   TByte => 1,
   TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
@@ -571,29 +574,16 @@ fn repr_wat(r) with Pure = match r {
   RV128 => "v128",
 }
 
-// ─── The structural FOLD's shared skeleton: strip + signature ─────────────
-// ==/compare/hash/show/pack/unpack are ONE fold over the five node-kinds; the
-// LEAF is the only degree of freedom. fold_strip and fold_sig are the two
-// type-level reads EVERY leaf shares, so they live here — the type ontology's
-// home — not in any single backend (the eq leaf was the first reader; show /
-// compare / hash / pack join it, reading the SAME structural name). This is the
-// Carried-Truth home: a type's fold-signature is a property OF THE TYPE.
-//
-// fold_strip — alias-strip / refinement-unwrap FIRST (TAlias->inner,
-// TRefined->base), structurally identical to repr_of's prologue. A Port-style
-// (= Int) folds as Int; a Sample-style (= Float where ..) folds as Float. The
-// predicate is erased at runtime, so the leaf reads the underlying value.
-// ─── ArithOperand — what arithmetic can do with an operand, off its type ──
-// The ONE classification the judgment reads at the operator and at the one
-// writer of a gated cell (NumericGate), and the emit reads under the twin
-// bracket. A word carries the instruction at its repr; a variable is
-// unproven HERE and carries its handle out, so the judgment can gate the
-// cell it names; everything else is an aggregate the value ontology gives
-// no arithmetic — the operands are addresses, and `{x: 1} * {x: 2}`
-// multiplied them with zero diagnostics until 2026-09-27
-// (Hβ.emit.arith-on-aggregate-is-pointer-arith). A user type's arithmetic
-// arrives as a numeric projection's rules
-// (Hβ.lower.ad-is-a-demanded-projection), never as pointer arithmetic.
+// The instructions that read and write a slot of a width. A field is written
+// at the width it is read at.
+fn repr_load_op(r) = "{repr_wat(r)}.load"
+
+fn repr_store_op(r) = "{repr_wat(r)}.store"
+
+// What arithmetic can do with an operand, read off its type. A number takes part. A
+// type not known yet names its cell, so the judgment can watch what enters it
+// (`NumericGate`). Anything else is held by its address, and arithmetic on it has no
+// meaning.
 type ArithOperand = AoWord | AoUnproven(Int) | AoAggregate
 
 fn arith_operand_class(ty) = match ty {
@@ -618,76 +608,61 @@ fn arith_operand_class(ty) = match ty {
   TValue(_) => AoAggregate,
 }
 
+// A type with its aliases, its refinements and its width pins read through: the type
+// that says what a value is made of. How wide a pinned value is stays with the pin
+// (`repr_of`).
 fn fold_strip(ty) with Pure = match ty {
   TAlias(_, inner) => fold_strip(inner),
   TRefined(base, _) => fold_strip(base),
-  // Identity is the base's; the WIDTH rides repr_of's own TReprPin arm
-  // (annotation, not type — §4①). When a wide-int producer lands, band D's
-  // fold_sig-reads-repr decision reopens here (a pinned-i64 field must not
-  // share the i32 "i" helpers) — today RF64-on-Float is the one live pin
-  // and its sig equals the base's.
   TReprPin(_, base) => fold_strip(base),
-  // §4①: a String folds AS its byte-sequence, so fold_sig on it derives "lb" ==
-  // fold_sig(TList(TByte)) and a String field and a [byte] field share the one
-  // generated `$eq_<sig>`/`$hash_<sig>`/`$show_<sig>` helpers at sig "lb" —
-  // the eq/hash-divergence footgun unsayable.
   TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
   | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => ty,
 }
 
-// fold_sig — a deterministic structural name for a type: the dedup key and the
-// generated helper-name suffix (the SAME suffix every leaf's $<leaf>_<sig> uses).
-// Two types share a sig iff they fold identically (the same structural-eq the
-// cursor derives for records — the proof IS the name). Alias/refinement-stripped
-// first, like every other fold-through.
-fn fold_sig(ty) = sig_of(ty, "i")
+// A type's name as a piece of a symbol, its aliases, refinements and pins read
+// through. The function that compares, orders, hashes or prints a type is
+// named by it, and so is a copy of a generic function made for the type. Two
+// types with one name must be walked alike, so an applied type's name holds
+// its arguments' names too, a byte is not named as an `Int` is, and neither is
+// an address.
+//
+// What a type variable is called depends on who asks. Where code is written, a
+// variable still free is a word (`var_as_word`). To an arena's exit it is a
+// value nothing can see into (`var_as_opaque`), so the code that moves an
+// `[(Int, a)]` is never the code that moves an `[(Int, Int)]`. To the
+// judgment, which still learns what it is, it is itself (`var_by_root`).
+fn fold_sig(ty) = sig_of(ty, var_as_word)
 
-// The name of what an arena's exit moves: a variable the type still holds is
-// OPAQUE, never a word. A leaf moving `[(Int, a)]` shares nothing with the one
-// moving `[(Int, Int)]` — the first must refuse a young value in its second
-// field, the second never looks — and a twin keyed by a move is keyed the same
-// way. The word reading shared them, and the exit left a pointer behind in the
-// region it zeroed (2026-10-03: the compiler's own judgment trapped reading a
-// demand list the exit had reclaimed).
-fn move_sig(ty) = sig_of(ty, "o")
+fn move_sig(ty) = sig_of(ty, var_as_opaque)
 
-fn sig_of(ty, var_sig: String) = match fold_strip(ty) {
+fn var_as_word(_h) with Pure = "i"
+
+fn var_as_opaque(_h) with Pure = "o"
+
+fn var_by_root(h) = "v{int_to_str(h)}"
+
+fn sig_of(ty, named) = match fold_resolve(ty) {
   TInt => "i",
   TFloat => "d",
   TUnit => "u",
-  // packed 1-byte slot — distinct from "i" so
-  //   [byte] and [Int] never share a fold helper
   TByte => "b",
-  // an address orders unsigned and moves opaque — never "i"'s helpers
   TAddr(_) => "a",
-  // unresolved handle — a word to every fold leaf, opaque to a move
-  TVar(_) => var_sig,
-  TList(elem, _) => "l{sig_of(elem, var_sig)}",
-  // Nominal — the name carries identity, AND the arguments carry the rest of
-  // it. This arm read `"n{n}"` and dropped `args` until 2026-09-18; its
-  // comment said "name carries identity", which is true of a nullary nominal
-  // type and false of an applied one. `Option(Int)`, `Option(String)` and
-  // `Option(Boxed)` shared ONE generated helper, which therefore could not
-  // know which it served and compared, rendered and hashed its payload as a
-  // word — an ADDRESS for anything boxed. Every sibling arm here already
-  // folds its payload; this one now does too, so each instantiation names
-  // its own leaf, exactly as total monomorphization twins a function per the
-  // types its call sites prove. A type with no arguments renders as it always
-  // did, so every monomorphic ADT keeps its helper name.
-  TName(n, args, _) => if len(args) == 0 { "n{n}" } else { "n{n}{sig_list(args, var_sig)}_" },
-  TTuple(elems, _) => "t{sig_list(elems, var_sig)}_",
-  TRecord(fs, _) => "r{sig_fields(fs, var_sig)}_",
-  TRecordOpen(fs, _, _) => "r{sig_fields(fs, var_sig)}_",
-  // closure — folds at the function leaf
+  TVar(h) => named(h),
+  TList(elem, _) => "l{sig_of(elem, named)}",
+  TName(n, args, _) => if len(args) == 0 { "n{n}" } else { "n{n}{sig_list(args, named)}_" },
+  TTuple(elems, _) => "t{sig_list(elems, named)}_",
+  TRecord(fs, _) => "r{sig_fields(fs, named)}_",
+  // An open record is named by every field its row has learned, and by the
+  // variable its rest still is.
+  TRecordOpen(fs, v, _) => match record_row_full(fs, v) {
+    (all, RowEndClosed) => "r{sig_fields(field_canonicalize(all), named)}_",
+    (all, RowEndFree(rest)) => "r{sig_fields(field_canonicalize(all), named)}{named(rest)}_",
+  },
   TFun(_, _, _, _) => "fn",
-  // continuation pointer — a word here
-  // fold_strip already removed TAlias/TRefined; reaching them is impossible.
   TCont(_, _, _, _, _) => "k",
-  TAlias(_, inner) => sig_of(inner, var_sig),
-  TRefined(base, _) => sig_of(base, var_sig),
-  TReprPin(_, base) => sig_of(base, var_sig),
-  // an instance's value names its twin: two rates are two specializations
+  // an instance's value names its copy: two rates are two copies
   TValue(a) => "v{value_sig(a)}",
+  TAlias(_, inner) | TRefined(inner, _) | TReprPin(_, inner) => sig_of(inner, named),
 }
 
 // The value an instance dimension holds, as a name fragment: a scalar by its
@@ -710,15 +685,14 @@ fn bytes_hex(s) = fold("", byte_hex, s)
 fn byte_hex(acc, b) =
   "{acc}{str_of_single_byte(hex_nibble(b / 16))}{str_of_single_byte(hex_nibble(b))}"
 
-fn sig_list(elems, var_sig: String) = fold("", sig_elem(var_sig, ??, ??), elems)
+fn sig_list(elems, named) = fold("", sig_elem(named, ??, ??), elems)
 
-fn sig_elem(var_sig: String, acc: String, t) = "{acc}_{sig_of(t, var_sig)}"
+fn sig_elem(named, acc: String, t) = "{acc}_{sig_of(t, named)}"
 
-fn sig_fields(fields: [(String, Ty)], var_sig: String) =
-  fold("", sig_field(var_sig, ??, ??), fields)
+fn sig_fields(fields: [(String, Ty)], named) = fold("", sig_field(named, ??, ??), fields)
 
-fn sig_field(var_sig: String, acc: String, field) = match field {
-  (name, ty) => "{acc}_{name}{sig_of(ty, var_sig)}",
+fn sig_field(named, acc: String, field) = match field {
+  (name, ty) => "{acc}_{name}{sig_of(ty, named)}",
 }
 
 // A RECORD ROW READ TO ITS END: every field its chain has learned, and what
@@ -748,23 +722,30 @@ fn record_row_full(fields, v) = match graph_chase(v) {
   },
 }
 
-// THE STRUCTURAL FOLD'S GRAPH. A derived fold (`==`, compare, hash, show) descends a value by its type: a
-// product's fields in order, a variant's payloads at its instantiation, a
-// sequence's elements. A part whose type is an aggregate is a fold of its
-// own, and the last field of a product or of a variant is the one a fold
-// continues into with nothing left to do at the level it leaves — its TAIL.
-// So where a fold keeps work pending in memory is a property of this graph:
-// a part that is not a tail and leads back to the type it was taken from,
-// anywhere the type reaches. The judgment reads it to charge that memory to
-// the row, and the emitter to build one machine per cycle of it.
+// A value is compared, ordered, hashed and printed by its parts, and its type
+// says how. The last field of a product or of a constructor is entered with
+// nothing left to do at the level it stands in: it is the TAIL. A part that is
+// no tail, and that leads back to the type it was taken from, leaves something
+// to do at every level the value nests. That waits in memory, so comparing two
+// trees performs `Alloc` and comparing two lists of numbers does not. Both are
+// facts about the types alone. The judgment reads them to charge that memory
+// to a row, and the emitter to write one function for the types that hold each
+// other (backends/folds.mn).
+//
+// A type still open decides nothing by itself, so its variables are named.
 type FoldSpill = SpillNever | SpillAlways | SpillOpen([Int])
 
 // A type with its aliases, refinements and pins stripped and its bound
-// variables followed; a variable nothing binds is its root.
+// variables followed; a variable nothing binds is its root. `TVar(0)` stands
+// where the lowering knows no type, and there is no cell to follow.
 fn fold_resolve(ty) = match fold_strip(ty) {
-  TVar(h) => match graph_chase(h) {
-    GNode(NBound(t), _) => fold_resolve(t),
-    GNode(_, _) => TVar(graph_chase_handle(h)),
+  TVar(h) => if h == 0 {
+    TVar(0)
+  } else {
+    match graph_chase(h) {
+      GNode(NBound(t), _) => fold_resolve(t),
+      GNode(_, _) => TVar(graph_chase_handle(h)),
+    }
   },
   t @ (
     TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
@@ -773,175 +754,147 @@ fn fold_resolve(ty) = match fold_strip(ty) {
   ) => t,
 }
 
-// The parts a fold descends from a type, each with whether it is the tail.
-// An open record's fields are laid out once its row closes, so none is known
-// to be its last, and the rest of its row is a part the fold will read.
-fn fold_parts(ty) = match fold_resolve(ty) {
-  TRecord(fields, _) => tail_marked(map({ (_, t) => t }, fields)),
-  TRecordOpen(fields, v, _) => match record_row_full(fields, v) {
-    (all, end) => {
-      let parts = map({ (_, t) => (t, false) }, all)
-      match end {
-        RowEndFree(rest) => push(parts, (TVar(rest), false)),
-        RowEndClosed => parts,
-      }
-    },
-  },
-  TTuple(elems, _) => tail_marked(elems),
-  t @ TName(_, _, _) => flat_map({ (_, payloads) => tail_marked(payloads) }, variant_specs_at(t)),
-  TList(elem, _) => [(elem, false)],
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _)
-  | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => [],
+// The parts of a shape, each with whether it is the tail. An open row is laid
+// out once it closes, so none of its fields is known to be the last, and the
+// rest of the row is a part like the others.
+fn shape_parts(shape) = match shape {
+  ShProduct(_, fields, RowEndClosed) => tail_marked(map({ (_, t) => t }, fields)),
+  ShProduct(_, fields, RowEndFree(rest)) => map({ (_, t) => (t, false) }, fields) ++ [(TVar(rest), false)],
+  ShSum(specs) => flat_map({ (_, _, tys) => tail_marked(tys) }, specs),
+  ShSeq(elem) => [(elem, false)],
+  ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText => [],
 }
 
 fn tail_marked(tys) = enumerate(tys) |> map({ (i, t) => (t, i + 1 == len(tys)) })
 
-// Whether a resolved type is a node of the graph: an aggregate whose fold
-// can reach another aggregate. A sum with no payload is its tag word, and a
-// sequence of words or bytes reaches nothing.
-fn fold_node(t) = match t {
-  TRecord(_, _) | TRecordOpen(_, _, _) | TTuple(_, _) => true,
-  TName(_, _, _) => !sum_is_tag(t) && len(variant_specs_at(t)) > 0,
-  TList(elem, _) => match fold_resolve(elem) {
-    TVar(_) => true,
-    e @ (
-      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
-    ) => fold_node(e),
-  },
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _)
-  | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+// Types that lead to each other by their parts, each with its name. `cyclic`
+// says that a part of one leads back to it. `waits` says that some part inside
+// the group is no tail, so walking a value leaves something to do at every
+// level it nests.
+type TypeGroup = {cyclic: Bool, members: [(String, Ty)], waits: Bool}
+
+// The types some roots reach by their parts. `groups` holds every type with
+// parts of its own, and every sum that is a bare tag, once and under its name
+// (`sig_of`). `leaves` holds the shapes of the parts that are in no group.
+// `grows` holds a type that comes back below itself larger every time, as
+// `Nest([a])` does inside `Nest(a)`. Its parts never end, so the walk stops
+// there. `open` belongs to the walk: the groups it stands inside, the nearest
+// first, each with whether a tail led into it.
+type FoldGraph = {groups: [TypeGroup], grows: [Ty], leaves: [Shape], open: [(TypeGroup, Bool)]}
+
+fn fold_graph(roots, named) = {
+  let met = wmap_new(64)
+  let start = FoldGraph{groups: [], grows: [], leaves: [], open: []}
+  fold(start, part_walked(named, met, [], ??, ??), map({ t => (t, false) }, roots))
 }
 
-// What a fold over a type keeps pending: nothing, work in memory wherever the
-// value nests deep enough, or what the types its free variables are bound to
-// decide. The graph a type reaches is a declaration's own, so a walk past
-// any declared type's size is a type growing with every level, and is read
-// as pending work.
-fn fold_spill(ty) = match fold_resolve(ty) {
-  TVar(h) => SpillOpen([h]),
-  t @ (
-    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
-  ) => if fold_node(t) {
-    match fold_discover([t], 0, [t], smap_add(smap_new(), sig_of(t, "v"), 0), wmap_new(64), []) {
-      (nodes, adj, vars) => if len(nodes) > 256 || fold_graph_spills(adj, len(nodes)) {
-        SpillAlways
-      } else if len(vars) == 0 {
-        SpillNever
+// One part of the type being read, with everything it leads to. `met` holds
+// the name of every type the walk has read, under the name's hash. `above`
+// holds the declared types the part stands below, the nearest first: each with
+// its name, how deep its application is written, and how often it has come back
+// written deeper than it was. A type that grows comes back deeper without end.
+// Any other stops at what its declarations write, so a name that has come back
+// deeper more than eight times grows.
+fn part_walked(named, met, above, g: FoldGraph, part) -> FoldGraph = match part {
+  (ty, tail) => match shape_at(ty) {
+    leaf @ (ShWord | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText) => {...g, leaves: g.leaves ++ [leaf]},
+    shape @ (ShTag(_) | ShSeq(_) | ShProduct(_, _, _) | ShSum(_)) => {
+      let name = sig_of(ty, named)
+      if is_met(met, name) {
+        {...g, open: came_back(g.open, name, tail)}
       } else {
-        SpillOpen(unique(vars))
-      },
-    }
-  } else {
-    SpillNever
-  },
-}
-
-// The graph a type reaches, walked from it in the order its nodes are found:
-// each node's parts enter it by their signature, the node's edges are keyed
-// by its place in that order, a free variable a part reaches is collected,
-// and the walk ends when no node is left unread.
-fn fold_discover(queue, k, nodes, keys, adj, vars) = match queue {
-  [] => (nodes, adj, vars),
-  [n, ...rest] => if len(nodes) > 256 {
-    (nodes, adj, vars)
-  } else {
-    match fold(([], vars, nodes, keys), fold_part_edge, fold_parts(n)) {
-      (out, vars2, nodes2, keys2) => fold_discover(rest ++ drop(len(nodes), nodes2), k + 1, nodes2, keys2, wmap_add(adj, k, out), vars2),
-    }
-  },
-}
-
-fn fold_part_edge(acc, part) = match acc {
-  (out, vars, nodes, keys) => match part {
-    (pt, tail) => match fold_resolve(pt) {
-      TVar(h) => (out, push(vars, h), nodes, keys),
-      r @ (
-        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
-      ) => if fold_node(r) {
-        let k = sig_of(r, "v")
-        match smap_get(keys, k) {
-          Some(j) => (push(out, (j, tail)), vars, nodes, keys),
-          None => (push(out, (len(nodes), tail)), vars, push(nodes, r), smap_add(keys, k, len(nodes))),
+        wmap_add(met, str_hash(name), name)
+        let group = TypeGroup{cyclic: false, members: [(name, ty)], waits: false}
+        let entered = {...g, open: [(group, tail)] ++ g.open}
+        let declared = declared_name(ty)
+        let depth = written_depth(ty)
+        let climbs = match find({ (n, _, _) => n == declared }, above) {
+          Some((_, was, times)) => if depth > was { times + 1 } else { times },
+          None => 0,
         }
-      } else {
-        acc
-      },
+        let below = if declared == "" { above } else { [(declared, depth, climbs)] ++ above }
+        let read = if climbs > 8 {
+          {...entered, grows: g.grows ++ [ty]}
+        } else {
+          fold(entered, part_walked(named, met, below, ??, ??), shape_parts(shape))
+        }
+        group_closed(name, read)
+      }
     },
   },
 }
 
-// The graph over a given set of types — one emitted fold family — keyed by
-// their fold signatures: a part outside the set is a leaf of it.
-fn fold_adjacency(tys) = {
-  let keys = smap_build(enumerate(tys) |> map({ (i, t) => (fold_sig(t), i) }))
-  enumerate(tys) |> fold(wmap_new(64), adjacency_entry(keys, ??, ??))
-}
+fn is_met(met, name: String) = wmap_get_all(met, str_hash(name)) |> any({ n => n == name })
 
-fn adjacency_entry(keys, adj, member) = match member {
-  (i, t) => wmap_add(adj, i, fold_member_edges(keys, t)),
-}
-
-// A node's edges, each its target and whether it is the tail.
-fn part_edges(adj, u) = match wmap_get(adj, u) {
-  Some(edges) => edges,
-  None => [],
-}
-
-fn fold_member_edges(keys, t) = fold_parts(t) |> flat_map({
-  (pt, tail) => match smap_get(keys, fold_sig(pt)) {
-    Some(j) => [(j, tail)],
-    None => [],
+// The walk met a type again. Where it still stands inside that type, every
+// group from there on is one group, since each of its types leads to the
+// others.
+fn came_back(open: [(TypeGroup, Bool)], name: String, tail) = match enumerate(open) |> find({ (_, (group, _)) => group_holds(name, group) }) {
+  None => open,
+  Some((at, (outer, by_tail))) => {
+    let inner = take(at, open)
+    let joined = TypeGroup{
+      cyclic: true,
+      members: outer.members ++ (reverse(inner) |> flat_map({ (group, _) => group.members })),
+      waits: !tail || outer.waits || any({ (group, by) => group.waits || !by }, inner),
+    }
+    [(joined, by_tail)] ++ drop(at + 1, open)
   },
-})
-
-// Whether some part that is not a tail leads back to the type it was taken
-// from: the fold keeps that type's remaining parts in memory while it walks
-// the part, as deep as the value nests.
-fn fold_graph_spills(adj, n) = {
-  let reach = fold_reach_sets(adj, n)
-  range(0, n) |> any({ u => part_edges(adj, u) |> any({ (v, tail) => !tail && fold_reaches(reach, v, u) }) })
 }
 
-// Every node's reach, keyed by the node: the nodes a walk along its parts
-// arrives at, itself among them only through a cycle.
-fn fold_reach_sets(adj, n) = range(0, n) |> fold(wmap_new(64), reach_entry(adj, ??, ??))
+fn group_holds(name: String, group) = any({ (n, _) => n == name }, group.members)
 
-fn reach_entry(adj, reach, u) =
-  wmap_add(reach, u, fold_reach_from(adj, part_edges(adj, u) |> map({ (v, _) => v }), wmap_new(64)))
-
-// Whether node `u` is in node `v`'s reach.
-fn fold_reaches(reach, v, u) = match wmap_get(reach, v) {
-  Some(set) => fold_reached(set, u),
-  None => false,
+// The walk has read every part of the type with this name. Its group is whole
+// unless a part led back to a type further out.
+fn group_closed(name: String, g: FoldGraph) -> FoldGraph = match g.open {
+  [(group, _), ...outer] => match group.members {
+    [(first, _), ..._] => if first == name { {...g, groups: g.groups ++ [group], open: outer} } else { g },
+    [] => g,
+  },
+  [] => g,
 }
 
-fn fold_reach_from(adj, stack, seen) = if len(stack) == 0 {
-  seen
-} else {
-  let u = last(stack)
-  match wmap_get(seen, u) {
-    Some(_) => fold_reach_from(adj, drop_last(stack), seen),
-    None => fold_reach_from(
-      adj,
-      fold(drop_last(stack), push_part_target, part_edges(adj, u)),
-      wmap_add(seen, u, 1)
-    ),
-  }
+// The name a type was declared under, or "".
+fn declared_name(ty) = match fold_resolve(ty) {
+  TName(name, _, _) => name,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => "",
 }
 
-fn push_part_target(stack, edge) = match edge {
-  (v, _) => push(stack, v),
+// How deep a type is written: 0 for `Int`, 1 for `[Int]`, 2 for `[(Int, Int)]`.
+// A function is 0, since a name says nothing of what one takes.
+fn written_depth(ty) = match fold_resolve(ty) {
+  TList(elem, _) => 1 + written_depth(elem),
+  TTuple(tys, _) | TName(_, tys, _) => 1 + deepest(tys),
+  TRecord(fields, _) | TRecordOpen(fields, _, _) => 1 + deepest(map({ (_, t) => t }, fields)),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _)
+  | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => 0,
 }
 
-fn fold_reached(set, u) = match wmap_get(set, u) {
-  Some(_) => true,
-  None => false,
+fn deepest(tys) = tys |> map(written_depth) |> fold(0, max)
+
+// Whether walking a value of a type keeps something in memory: never, wherever
+// the value nests, or as the types its variables come to be decide.
+fn fold_spill(ty) = match shape_at(ty) {
+  ShWord | ShTag(_) | ShAddress | ShCode | ShFloat | ShText => SpillNever,
+  ShOpen(h) => SpillOpen([h]),
+  ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => {
+    let g = fold_graph([ty], var_by_root)
+    if len(g.grows) > 0 || any({ group => group.waits }, g.groups) {
+      SpillAlways
+    } else {
+      match flat_map(open_root, g.leaves) {
+        [] => SpillNever,
+        open => SpillOpen(unique(open)),
+      }
+    }
+  },
+}
+
+fn open_root(shape) = match shape {
+  ShOpen(h) => [h],
+  ShWord | ShTag(_) | ShAddress | ShCode | ShFloat | ShText | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => [],
 }
 
 // ─── Ownership (spec 02 · spec 07) ─────────────────────────────────
@@ -3967,8 +3920,8 @@ effect EnvRead {
   // The newest binding whose declaration is a TYPE (an alias or a nominal
   // record), past any later declaration of another kind under the name.
   env_resolve_type(name: String) -> Option(Int)
-  // The newest binding whose declaration carries a type's variants.
-  env_resolve_variants(name: String) -> Option(Int)
+  // The newest binding whose declaration is a sum or a record.
+  env_resolve_declared(name: String) -> Option(Int)
   // Every declaration bound to a name, the first bound first, those that a
   // newer one hides among them.
   env_declarations(name: String) -> [Int]
@@ -3988,10 +3941,7 @@ fn published_at(od) = match od {
   None => None,
 }
 
-fn env_lookup_variants(name: String) = match env_resolve_variants(name) {
-  Some(d) => graph_published(d),
-  None => None,
-}
+fn env_lookup_declared(name: String) = published_at(env_resolve_declared(name))
 
 // The library's declaration of a name that the compiler itself calls, as
 // `xs[i]` calls `list_index`: the first one bound to the name. The library is
@@ -4783,9 +4733,9 @@ type DiagKind
   // and the word reading the emit would fall to is a lie for anything but a
   // word. Said at the settle point beside its row sibling
   | EShapeUnprovable(String, Span)
-  // a reference past the twin cap: a recursion instantiates a generic at a
-  // type that grows with every call and a body on the chain reads that
-  // structure, so past eight levels no specialization is left to read it
+  // a type that grows without end, in one of two ways: a function that calls
+  // itself at a larger type each time, and reads a value of it, or a value
+  // compared, hashed or printed whose type holds a larger one of its own name
   | EInstantiationDepth(String, Span)
   // arithmetic on a product, sum, sequence, function, continuation or unit,
   // which has no meaning: the number that was asked for, the type that stands
@@ -5503,7 +5453,7 @@ fn diag_message(d) with !Mutate = match d {
   EUnresolvedHole(h, _) => hole_text(h),
   EFieldOffsetUnprovable(why, _) => "{why} — the receiver's row never closed where this is emitted, so there is no slot to read; close the row: annotate the receiver at its Intent Boundary, or give the call site a shape its specialization can key on",
   EShapeUnprovable(why, _) => "{why} — the operand's type is still a variable where this is emitted, so nothing proves the shape the read needs, and reading it as a word is a lie for anything but a word; prove the operand: give the call site a shape its specialization can key on, or name the type at its Intent Boundary",
-  EInstantiationDepth(why, _) => "{why} — the recursion instantiates it at a type that grows with every call and a body on the chain reads that structure, so the medium specializes eight levels deep and refuses the ninth rather than read it as a word; keep the type the recursion reads from growing",
+  EInstantiationDepth(why, _) => why,
   EArithOnAggregate(asked, ty, s) => "`{binop_to_str(asked.op)}` on {show_type(ty)}{number_asked_at(asked, s)} — arithmetic on an address, or on a product, sum, sequence, function, continuation or unit, has no meaning: the operands are addresses, and the result would be arithmetic on where the values live, never on the values. A number is a word (Int, Float, Byte); give this operand one, read the field you meant, or move an address with addr_at",
   EHandlerChainShape(why, _) => why,
 }

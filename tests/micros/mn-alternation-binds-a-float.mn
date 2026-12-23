@@ -1,0 +1,34 @@
+// expect: 15
+// Each branch of an alternation can name the Float it stands for, inside a
+// constructor and where the alternation is the whole pattern. The grouped spelling,
+// `x @ (1.0 | 2.0)`, answers the same, and so do two constructors that each name a
+// Float they hold.
+type Side = Left(Float) | Right(Int, Float) | Neither
+
+fn inside(o) = match o {
+  Some(x @ 1.0 | x @ 2.0) => x + 0.5,
+  Some(_) | None => 0.0,
+}
+
+fn whole(v: Float) = match v {
+  x @ 1.0 | x @ 2.0 => x + 0.5,
+  _ => 0.0,
+}
+
+fn grouped(v: Float) = match v {
+  x @ (1.0 | 2.0) => x + 0.5,
+  _ => 0.0,
+}
+
+fn either(s) = match s {
+  Left(x) | Right(_, x) => x,
+  Neither => 0.0,
+}
+
+fn bit(ok, worth) = if ok { worth } else { 0 }
+
+fn main() = {
+  let some = bit(inside(Some(2.0)) == 2.5 && inside(Some(3.0)) == 0.0, 1)
+  let plain = bit(whole(1.0) == 1.5 && whole(3.0) == 0.0 && grouped(1.0) == whole(1.0), 2)
+  some + plain + bit(either(Left(1.5)) == 1.5, 4) + bit(either(Right(7, 2.5)) == 2.5, 8)
+}

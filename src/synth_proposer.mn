@@ -205,11 +205,10 @@ fn enumerate_typed(target_ty, allowed_effects, context) = match target_ty {
   TCont(_, _, _, _, _) => one_continuation_candidate(context),
   // A byte-element list IS String (the canonical alias's inner) — a
   // String-typed hole proposes string literals, never list literals.
-  TList(elem, _) => match seq_elem_face(elem) {
-    TByte => enumerate_string_literals(context),
-    TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => enumerate_list_candidates(elem, context),
+  TList(elem, _) => if ty_is_byte(elem) {
+    enumerate_string_literals(context)
+  } else {
+    enumerate_list_candidates(elem, context)
   },
   TTuple(elems, _) => enumerate_tuple_candidates(elems, context),
   // an instance's value is no hole's type: nothing proposes into it
@@ -2192,8 +2191,8 @@ fn divergence_of_terms(nodes, target_ty) = match first_row_split(nodes) {
 }
 
 fn divergence_by_denotation(nodes, target_ty) = {
-  let denotations = map(candidate_denotation([]), nodes)
-  if any(denotation_unread, denotations) {
+  let denotations = nodes |> map(candidate_denotation([]))
+  if denotations |> any({ d => d == None }) {
     // A survivor that is not a constant at all makes this a choice
     // between structures, and the domain has nothing to say about it —
     // unless every survivor is a nullary constructor of the target: those
@@ -2209,21 +2208,18 @@ fn divergence_by_denotation(nodes, target_ty) = {
         names => DivHeld(names, distinct_denotations(denotations)),
       },
     }
-  } else if denotations_alike(denotations) {
-    DivName
   } else {
-    DivValue(distinct_denotations(denotations), ty_domain(target_ty))
+    // Survivors that all stand for one constant are one value under several
+    // names. Otherwise the question asks between the values.
+    match distinct_denotations(denotations) {
+      [_] => DivName,
+      values => DivValue(values, ty_domain(target_ty)),
+    }
   }
 }
 
-// The values the survivors denote, each once, in rank order — what a value
-// question asks between.
-fn distinct_denotations(ds) = fold([], add_denotation, ds)
-
-fn add_denotation(acc, d) = match d {
-  Some(v) => if any({ x => denotes_value(v, Some(x)) }, acc) { acc } else { push(acc, v) },
-  None => acc,
-}
+// The constants the survivors stand for, each once, in the order of their rank.
+fn distinct_denotations(ds) = ds |> flat_map({ Some(v) => [v], None => [] }) |> unique
 
 // The name of a survivor that refers to a value the program holds, a
 // reference that is not a constructor; nothing for every other survivor.
@@ -2313,42 +2309,6 @@ fn candidate_denotation(seen, node) = match zero_arg_callee_decl(node) {
     }
   },
   None => node_const(node),
-}
-
-fn denotation_unread(d) with Pure = match d {
-  None => true,
-  Some(_) => false,
-}
-
-// Every survivor reading as one constant. The comparison is asked about the
-// LitValues THEMSELVES, never about the `Option` around them: a polymorphic
-// sum's payload compares by ADDRESS today, so `Some(x) == Some(y)` answers
-// false for structurally equal payloads — measured 2026-09-18, one
-// $eq_nOption helper serving every instantiation because `fold_sig` folds
-// `TName(n, args)` to the bare name and the declared payload type is the
-// quantified var (`Hβ.eq.polymorphic-sum-payload-is-pointer-eq`,
-// tests/frontier/mn-eq-polymorphic-sum.mn). LitValue's own payloads are
-// ground — Int, Float, String, Bool — so this compare is the total
-// structural one, and it stays right when that peer closes.
-//
-// The element pin is an Intent Boundary (the concat precedent above): the
-// list arrives through `map`, whose element identity the graph cannot prove
-// at the compare site, and the twin keys on what the author states once.
-fn denotations_alike(ds: [Option(LitValue)]) = match head(ds) {
-  None => false,
-  Some(first) => all(denotes_value(first), rest(ds)),
-}
-
-// The pins are the Intent Boundary the comparison needs: `denotes_value` is
-// partially applied into `all`, so the element identity the caller states
-// does not reach the closure's own parameters, and an unpinned `==` here
-// would fall to the word compare the unprovable-comparison census counts.
-// The author states the identity once; both operands are then ground and the
-// compare is the total structural one (PLAN's pointer-eq-on-names class, the
-// same remedy its own entry names).
-fn denotes_value(first: LitValue, d: Option(LitValue)) = match d {
-  None => false,
-  Some(v) => v == first,
 }
 
 // An integer as the source writes it: a negative one is the negation of its

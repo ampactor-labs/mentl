@@ -11,7 +11,7 @@ census_errors_max: 0
 # The prelude names the desugar mints as string literals in the compiler's
 # modules: the lowering's name-keyed contract with lib/. A change is decided
 # and moved in the same commit.
-desugar_vocabulary: 46
+desugar_vocabulary: 44
 
 # The ownership markers the wheel's source authors; inference grades the
 # rest, so each falls as a marker becomes a fact the judgment derives.
@@ -36,4 +36,4 @@ unplaced_over_boot_max: 0
 
 # The nodes the medium mints to judge `fn main() = 7` — the prelude a trivial
 # program links, never its layout (tools/frontier-gate.sh, the cost facet).
-prelude_floor_nodes_max: 10965
+prelude_floor_nodes_max: 10932

@@ -1,0 +1,17 @@
+// check: accepted
+// CROWN sound twin of leak-fold-spill-through-record: this record leads back to its
+// own type through its last field alone, so the walk goes round in one loop and
+// keeps nothing.
+type Line = {name: String, next: Option(Line)}
+
+fn same(a: Line, b: Line) with !Alloc = a == b
+
+fn before(a: Line, b: Line) with !Alloc = a < b
+
+fn key(a: Line) with !Alloc = hash(a)
+
+fn main() = {
+  let last = Line{name: "b", next: None}
+  let first = Line{name: "a", next: Some(last)}
+  if same(first, first) && before(first, last) && key(first) != key(last) { 1 } else { 0 }
+}

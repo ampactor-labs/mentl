@@ -1,0 +1,12 @@
+// check: refuse E_EffectMismatch
+// CROWN: a comparison of two values that hold two type variables pays for both.
+// `same` compares a pair of lists. Handed a list of trees as the second, it keeps
+// pending work in memory, so `quiet` cannot promise that it never allocates.
+// Expect E_EffectMismatch.
+type Tree = Leaf | Node(Tree, Int, Tree)
+
+fn same(x: ([a], [b]), y: ([a], [b])) = x == y
+
+fn quiet(p: ([Int], [Tree])) with !Alloc = same(p, p)
+
+fn main() = if quiet(([1], [Leaf])) { 1 } else { 0 }

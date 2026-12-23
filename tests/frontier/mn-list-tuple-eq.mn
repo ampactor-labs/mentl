@@ -1,14 +1,7 @@
 // expect: 42
-// The sequence-of-struct fold leaves' eq faces (registered frontier
-// leg; RED on the pre-leaf boot: exit 7): structural == over a
-// sequence whose element is a
-// PRODUCT (top-level and record-field), a NESTED LIST, and
-// COMPUTED strings (literal interning masked the [String] face — two
-// "ab" literals share one data-section pointer, so only runtime-built
-// bytes expose the pointer compare). Before the generated walkers,
-// every structural element face fell to $list_eq's per-element word
-// compare — pointer identity standing in for structural equality, the
-// exact silent fallback SYNTAX's eq law forbids.
+// Two lists are equal when their elements are, and an element is read as what it is:
+// a tuple, a list or a text. The lists are built apart, one of the texts while the
+// program runs, so two of them share no memory.
 fn main() = {
   let top = if [(1, 2, 3)] == [(1, 2, 3)] { 1 } else { 0 }
   let field = {

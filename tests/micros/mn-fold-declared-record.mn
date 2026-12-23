@@ -1,0 +1,19 @@
+// expect: 63
+// Two records of one declared type are compared, ordered, hashed and printed by
+// every field they have. The first fields of these two agree, so a read that
+// stopped there would find them equal. A record that no type declares prints
+// every field with its name.
+type R = {den: Int, n: Int}
+
+fn bit(ok, worth) = if ok { worth } else { 0 }
+
+fn main() = {
+  let a = R{den: 5, n: 1}
+  let b = R{den: 5, n: 2}
+  let compared = bit(a != b && a == R{den: 5, n: 1}, 1) + bit(a < b && !(b < a), 2)
+  let hashed = bit(hash(a) != hash(b) && hash(a) == hash(R{den: 5, n: 1}), 4)
+  let kept = bit(unique([a, b, a]) == [a, b], 8)
+  let printed =
+    bit("{a}" == "R\{den: 5, n: 1\}", 16) + bit("{{den: 5, n: 1}}" == "\{den: 5, n: 1\}", 32)
+  compared + hashed + kept + printed
+}

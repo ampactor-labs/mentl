@@ -1,0 +1,18 @@
+// expect: 92
+// A declared record with a type parameter leaves its arena as any record does. Each
+// of the two moves out with the list it holds, and the rest of the region, some 500
+// KB, is given back. The arena keeps no region whole.
+import arena
+
+type Box = {n: Int, value: a}
+
+fn first(n) = range(0, 4000) |> map({ x => x * 2 }) |> take(n)
+
+fn made() = [Box{n: 10, value: first(10)}, Box{n: 2, value: first(2)}] ~> arena
+
+fn main() = {
+  let boxes = made()
+  let after = range(0, 2000) |> map({ x => x + 7 }) |> sum
+  let total = boxes |> map({ box => sum(box.value) }) |> sum
+  if after > 0 && arena_stat(ArKept) == 0 && arena_stat(ArFreed) > 400 { total } else { 1 }
+}

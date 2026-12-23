@@ -1,0 +1,8 @@
+// check: accepted
+// CROWN sound twin of leak-fold-spill-second-variable: a pair of plain lists is
+// compared in a loop that keeps nothing for later, so the promise holds.
+fn same(x: ([a], [b]), y: ([a], [b])) = x == y
+
+fn quiet(p: ([Int], [String])) with !Alloc = same(p, p)
+
+fn main() = if quiet(([1], ["a"])) { 1 } else { 0 }

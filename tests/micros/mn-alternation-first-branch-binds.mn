@@ -1,0 +1,19 @@
+// expect: 13
+// Where two branches of an alternation match one value, the names come from the
+// first, as they would if each branch were an arm of its own. Here the first branch
+// matches the pair and the list, and only the second matches the last pair.
+fn one(p) = match p {
+  (x, _) | (_, x) => x,
+}
+
+fn of_list(xs) = match xs {
+  [x, _] | [_, x] => x,
+  [_, ..._] | [] => 0,
+}
+
+fn past(p) = match p {
+  (x, 0) | (0, x) => x,
+  (_, _) => 0,
+}
+
+fn main() = one((1, 2)) + of_list([3, 4]) + past((0, 9))

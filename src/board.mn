@@ -59,7 +59,7 @@ fn no_roots() = RootCounts({instance: 0, open: 0, param: 0, result: 0})
 // nothing says that the host hands `main` its arguments as strings, and a result
 // where it is a hole's, a spawned task's or a parameter's (R4).
 fn battery_root_bounds() -> [(String, RootCounts)] = [
-  ("tests/micros", RootCounts({instance: 9, open: 2, param: 76, result: 5})),
+  ("tests/micros", RootCounts({instance: 9, open: 2, param: 64, result: 4})),
   ("tests/frontier", RootCounts({instance: 28, open: 0, param: 9, result: 3})),
   ("tests/crown", RootCounts({instance: 0, open: 2, param: 7, result: 0})),
   ("tests/syntax", RootCounts({instance: 0, open: 0, param: 4, result: 0})),
@@ -119,7 +119,7 @@ fn board_bounds() = [
   Bound({ceiling: 0, question: QCensus(CsEta)}),
   // Function literals that perform an effect. Most stand where a name, or a call
   // with a `??`, would do.
-  Bound({ceiling: 104, question: QCensus(CsEffectfulLambda)}),
+  Bound({ceiling: 102, question: QCensus(CsEffectfulLambda)}),
   // A `_` arm that answers zero.
   Bound({ceiling: 0, question: QCensus(CsWildcardZero)}),
   // A failure hidden behind a value.
@@ -154,16 +154,16 @@ fn board_bounds() = [
   // The bounds left open where a read or a cut is called by name, as in
   // `list_index(xs, i)` or `slice(xs, a, b)` (`mentl query src/main.mn "census
   // call-claims"`).
-  Bound({ceiling: 557, question: QCensus(CsCallClaim)}),
+  Bound({ceiling: 533, question: QCensus(CsCallClaim)}),
   // The places whose `Trap` reaches the row of `main` while no claim stands there
   // (`mentl query src/main.mn "census silent-trap"`). Most call a library function
   // that stops on something no claim states. Places in a handler's arms are not
   // counted (PLAN §7).
-  Bound({ceiling: 668, question: QCensus(CsSilentTrap)}),
+  Bound({ceiling: 602, question: QCensus(CsSilentTrap)}),
   // The arenas whose exit keeps what it cannot read, since the body applies a
   // function nothing names, writes memory nothing names, or calls a member of its
   // own group before what that member stores is known (`ArenaRoots`).
-  Bound({ceiling: 22, question: QCensus(CsArenaUnknown)}),
+  Bound({ceiling: 17, question: QCensus(CsArenaUnknown)}),
   // The arenas whose every store reaches a handler's state. Their exits keep
   // nothing more than they must, and each store still pays for its journal entry.
   Bound({ceiling: 0, question: QCensus(CsArenaState)}),
@@ -191,12 +191,12 @@ fn board_bounds() = [
   Bound({ceiling: 0, question: QRootsUnder("examples", CsRootResult)}),
   // The functions that thread an index through their own call, where a stage over
   // the list belongs (`mentl query src/main.mn "census iteration"`).
-  Bound({ceiling: 345, question: QCensus(CsIterationCostume)}),
+  Bound({ceiling: 313, question: QCensus(CsIterationCostume)}),
   // The match arms that list three or more constructors with only `_` for their
   // arguments (`mentl query src/main.mn "census wildcard-roster"`). A constructor
   // added to a sum must be added to each of them. A default that answers the empty
   // value (PLAN §4⑪), a record or an edge takes their place.
-  Bound({ceiling: 1293, question: QCensus(CsWildcardRoster)}),
+  Bound({ceiling: 1286, question: QCensus(CsWildcardRoster)}),
   // The cells the parser made and the judgment never bound (`mentl query
   // src/main.mn ghosts`).
   Bound({ceiling: 0, question: QGhosts}),
@@ -214,15 +214,15 @@ fn board_bounds() = [
   // A path that names no file.
   Bound({ceiling: 0, question: QCensus(CsProseClass(PcPathNoFile))}),
   // A commit's hash. History is git's.
-  Bound({ceiling: 31, question: QCensus(CsProseClass(PcCommit))}),
+  Bound({ceiling: 30, question: QCensus(CsProseClass(PcCommit))}),
   // A numbered citation of the archived specifications.
   Bound({ceiling: 16, question: QCensus(CsProseClass(PcSpecCitation))}),
   // How something was, where a comment says how it is.
-  Bound({ceiling: 30, question: QCensus(CsProseClass(PcLifecycle))}),
+  Bound({ceiling: 28, question: QCensus(CsProseClass(PcLifecycle))}),
   // The words of the compiler that first built this one.
-  Bound({ceiling: 49, question: QCensus(CsProseClass(PcArchaeology))}),
+  Bound({ceiling: 46, question: QCensus(CsProseClass(PcArchaeology))}),
   // A drawn line. `mentl fmt` is to remove them (PLAN §11.5).
-  Bound({ceiling: 218, question: QCensus(CsProseClass(PcBanner))}),
+  Bound({ceiling: 202, question: QCensus(CsProseClass(PcBanner))}),
   // A marker that keeps the drift check from reading the line below it. One leaves
   // when the check reads the shape of the code where it reads its text today.
   Bound({ceiling: 73, question: QCensus(CsProseClass(PcSilencer))}),

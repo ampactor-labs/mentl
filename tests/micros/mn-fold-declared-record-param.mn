@@ -1,0 +1,33 @@
+// expect: 63
+// A declared record with a type parameter is read at the type it is used with, and
+// a function that is handed two of them compares them the same way. One function
+// that takes any two records compares each shape it is handed by that shape's own
+// fields. The type is written as `Box(Int)` where a signature names it.
+type Box = {n: Int, value: a}
+
+fn bit(ok, worth) = if ok { worth } else { 0 }
+
+fn same(a, b) = a == b
+
+fn boxed(value: Int) -> Box(Int) = Box{n: 1, value}
+
+fn opened(b: Box(Int)) -> Int = b.value + b.n
+
+fn main() = {
+  let numbers =
+    bit(Box{n: 1, value: 1} != Box{n: 1, value: 2} && Box{n: 1, value: 1} == Box{n: 1, value: 1}, 1)
+  let texts = bit(Box{n: 1, value: "a"} < Box{n: 1, value: "b"}, 2)
+  let handed = bit(
+    same(Box{n: 1, value: [1]}, Box{n: 1, value: [1]}) && !same(Box{n: 1, value: 0.5}, Box{n: 1, value: 1.5}),
+    4
+  )
+  let shapes =
+    bit(!same({x: 1, y: 2}, {x: 1, y: 3}) && !same({x: 1, y: "a", z: 2.5}, {x: 1, y: "a", z: 3.5}), 8)
+  let printed = bit(
+    "{Box{n: 2, value: "hi"}} {Box{n: 2, value: (1, 2.5)}}" == "Box\{n: 2, value: hi\} Box\{n: 2, value: (1, 2.5)\}",
+    16
+  )
+  let written =
+    bit(opened(boxed(6)) == 7 && boxed(6) == Box{n: 1, value: 6} && boxed(6) != boxed(7), 32)
+  numbers + texts + handed + shapes + printed + written
+}

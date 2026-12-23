@@ -1,0 +1,37 @@
+// expect: 63
+// Records can hold records of their own type, through a list, through a
+// constructor's record and through another declared type. Each such value is
+// compared, ordered, hashed and printed to its last part.
+type Folder = {files: [Folder], name: String}
+
+type Chain = End | Link({head: Int, tail: Chain})
+
+type Left = {n: Int, other: Option(Right)}
+
+type Right = {other: Option(Left), text: String}
+
+fn bit(ok, worth) = if ok { worth } else { 0 }
+
+fn differ(a, b) = a != b && a < b && !(b < a) && hash(a) != hash(b)
+
+fn main() = {
+  let folder = {
+    last => Folder{files: [Folder{files: [], name: "a"}, Folder{files: [], name: last}], name: "top"},
+  }
+  let chain = { last => Link({head: 1, tail: Link({head: last, tail: End})}) }
+  let pair =
+    { last => Left{n: 1, other: Some(Right{other: Some(Left{n: last, other: None}), text: "t"})} }
+  let folders = bit(differ(folder("b"), folder("c")) && folder("b") == folder("b"), 1)
+  let chains = bit(differ(chain(2), chain(3)) && chain(2) == chain(2), 2)
+  let pairs = bit(differ(pair(2), pair(3)) && pair(2) == pair(2), 4)
+  let folder_text = bit(
+    "{folder("b")}" == "Folder\{files: [Folder\{files: [], name: a\}, Folder\{files: [], name: b\}], name: top\}",
+    8
+  )
+  let chain_text = bit("{chain(2)}" == "Link(\{head: 1, tail: Link(\{head: 2, tail: End\})\})", 16)
+  let pair_text = bit(
+    "{pair(2)}" == "Left\{n: 1, other: Some(Right\{other: Some(Left\{n: 2, other: None\}), text: t\})\}",
+    32
+  )
+  folders + chains + pairs + folder_text + chain_text + pair_text
+}

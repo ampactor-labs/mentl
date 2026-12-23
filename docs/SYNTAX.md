@@ -2615,7 +2615,7 @@ handler arm arguments.
 | `PTuple`            | `(a, b, c)`                       | positional binds   |
 | `PList(prefix, rest)` | `[a, b, c]`, `[head, ...rest]`, `[_, ..._]` | positional prefix + optional rest |
 | `PRecord`           | `{name, age}`, `{name: n, ...r}`  | field punning + rest |
-| `PAlt`              | `pat_1 \| pat_2 \| ...`            | matches if any branch matches; no variable bindings inside alternatives |
+| `PAlt`              | `pat_1 \| pat_2 \| ...`            | matches if any branch matches; every branch binds the same names |
 | `PAs`               | `name @ pat`, `name @ (p1 \| p2)` | binds `name` to whole value AND destructures via `pat`; over a parenthesized alternation, under any branch |
 
 ### Examples
@@ -2751,6 +2751,10 @@ match v {
 ```
 
 When branches bind different names, the error is `E_PatternAlternationBindingMismatch`, and it shows the conflict. When the same name has incompatible types, the same diagnostic shows the type conflict.
+
+Where more than one branch matches a value, the names come from the first, as
+they would if each branch were an arm of its own: `match (1, 2) { (x, _) | (_, x)
+=> x }` is 1 (tests/micros/mn-alternation-first-branch-binds.mn).
 
 **An alternation can stand wherever a pattern can**: in an arm, a
 constructor's payload (`W(Dot | Line(_))`), a record field
@@ -2956,6 +2960,12 @@ is refused at the sink before the program runs (§«Refinement types»,
 `to_string` structurally from the spliced node's inferred type. This follows
 the precedent of `++` and `==`, where the proof decides the dispatch, so
 there is no `Show` trait bound.
+
+**A value prints as Mentl writes it, and a text prints as its bare letters.**
+`"{[1, 2]} {(1, "a")} {Some(2.5)}"` prints `[1, 2] (1, a) Some(2.5)`. A record
+prints its fields in the order of their names, behind the name of its type where a
+type declares it: `R{den: 5, n: 1}`, and `{den: 5, n: 1}` where none does
+(tests/micros/mn-show-fold.mn, mn-fold-declared-record.mn).
 
 **A `{` opens a splice, whatever character follows it.** The splice's code is
 read as the code around the string is, to the `}` that closes it: over several
@@ -3328,7 +3338,7 @@ of its element width can hold stops the run there saying memory is
 exhausted. That is the
 allocator's own stop, an operation of `Alloc` and not of `Trap`, so a list
 doubled by `++` 28 times under `with !Trap` checks clean and its run stops
-with "trap: memory is exhausted at lists:580:74", where the length passed
+with "trap: memory is exhausted at lists:519:74", where the length passed
 (tests/micros/mn-list-concat-past-memory-stops.mn). `list_set` traps
 at an index outside its list, where a store past the end would overwrite
 the next allocation. Each check is in the primitive's own body, so an
@@ -3358,7 +3368,7 @@ claim where the pipe stands: `mentl check` prints "verify: pending
 partiality 0 <= 5 && 5 <= 9 && 9 <= len(xs) at
 tests/micros/mn-pipe-cut-keeps-its-check:5:19-5:40", and on a list of three
 the cut keeps the primitive's check and stops the run ("trap: a
-precondition failed at lists:442:57").
+precondition failed at lists:360:57").
 
 A bound that a parameter takes from every call, such as `0 <= i` where each
 call passes `0` or `i + 1`, is read after the judgment
@@ -3823,7 +3833,7 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 | `E_ShapeUnprovable` | a comparison, a show, a hash or a `++` whose operand is still a type variable where it is emitted. Nothing proves the shape the read needs, and the one-word read it would fall back to compares addresses, which is wrong for anything but a word. Reported at the settle point beside its row sibling | `MaybeIncorrect` | prove the operand: give the call site a shape its specialization can key on, or name the type at its Intent Boundary |
 | `E_HandlerChainShape` | a handler chain (`handler NAME = h1 ~> h2`, §«Handler chains») with the wrong shape: a member that is not a handler or a chain, a member that leads back to the chain, on its own or through another chain, a member whose argument declares anything (a function, a handler, a type, an import), or the chain installed with arguments of its own (a chain carries no config; its members do). Each is judged at the declaration or the install, never at lowering (tests/micros/mn-handler-chain-shape-refuses.mn, mn-handler-chain-names-itself.mn) | `MaybeIncorrect` | name a handler at the member; move the declaration beside the chain; install the chain bare and give the member its config |
 | `E_OpShadowsPrimitive` | an effect op declared with a word primitive's name (`floor`, `float_to_int`, …): the primitive is the judgment's own declaration, and an op of its name would answer some calls of it and not others (§«Partiality») (tests/micros/mn-op-shadows-primitive.mn) | `MaybeIncorrect` | name the op for what it answers |
-| `E_InstantiationDepth` | a reference eight instantiations deep in a recursion whose type grows with every call, reaching a callee that reads the growing structure (a comparison, a show, a field, or a number). Monomorphization cannot specialize without bound, and the ninth level would read the structure as a word, so the settle point refuses there. A wide value that nothing reads crosses the word protocol boxed and back, and is accepted | `Unspecified` | recurse over a type that keeps its shape, or leave the growing part unread |
+| `E_InstantiationDepth` | a reference eight instantiations deep in a recursion whose type grows with every call, reaching a callee that reads the growing structure (a comparison, a show, a field, or a number). Monomorphization cannot specialize without bound, and the ninth level would read the structure as a word, so the settle point refuses there. A wide value that nothing reads crosses the word protocol boxed and back, and is accepted. The class also covers a value that is compared, ordered, hashed or printed and whose type holds a larger one of its own name at every level, as `type Nest = End \| Nest(a, Nest([a]))` does, since no function could read all its parts (tests/micros/mn-fold-growing-type-refuses.mn) | `Unspecified` | recurse over a type that keeps its shape, or leave the growing part unread; declare a type so that what it holds of itself has its own type |
 | `E_ModuleValueCycle` | module value initializers that reach each other along reference edges, directly or through functions they call. Every module value initializes before `main` in dependency order, so a cycle has no valid initialization order. The refusal stands at the reference that closes the cycle and names every step of the path (`a -> read_b -> b -> a`). A function that calls itself, and a value whose initializer is a function that names the value, are no cycle (tests/micros/mn-module-let-cycle-through-fn.mn, mn-module-let-cycle-refuses.mn, mn-module-let-self-cycle.mn, mn-module-let-two-name-each-other.mn, mn-module-let-names-itself.mn) | `Unspecified` | break the cycle by turning one value into a function or removing the mutual dependency |
 
 ### Gradient narration (teaching surfaces)

@@ -1,0 +1,17 @@
+// check: refuse E_EffectMismatch
+// CROWN: a tree built of declared records is a tree. A folder holds a list of
+// folders and then its name, so comparing, ordering or hashing two of them keeps
+// the names for later in memory, and a promise never to allocate is refused.
+// Expect E_EffectMismatch.
+type Folder = {files: [Folder], name: String}
+
+fn same(a: Folder, b: Folder) with !Alloc = a == b
+
+fn before(a: Folder, b: Folder) with !Alloc = a < b
+
+fn key(a: Folder) with !Alloc = hash(a)
+
+fn main() = {
+  let top = Folder{files: [], name: "top"}
+  if same(top, top) && !before(top, top) && key(top) == key(top) { 1 } else { 0 }
+}

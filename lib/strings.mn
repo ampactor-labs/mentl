@@ -53,10 +53,10 @@ fn str_eq_loop(a: String, b: String, i: WalkAt) -> Bool = if i >= len(a) || i >=
   str_eq_loop(a, b, i + 1)
 }
 
-// str_eq — byte-exact equality: the [byte] INSTANCE of the one structural
-// `==` derivation (SYNTAX §Equality). Surface `==` on strings lowers HERE
-// (emit_eq_for_ty's byte-sequence arm) — pointer comparison is unsayable.
-// The name survives for the runtime's own walkers; user code writes `==`.
+// Whether two texts hold the same bytes. `==` between two texts calls this, and
+// so does a comparison of two values that hold texts, since equal texts can
+// stand at two addresses. The library's own walkers call it by name, and a
+// developer writes `==`.
 fn str_eq(a: String, b: String) -> Bool = {
   let la = byte_len(a)
   let lb = byte_len(b)
@@ -942,12 +942,16 @@ fn str_slice_from_list_loop(ref lst, dest, i, n) = if i >= n {
   str_slice_from_list_loop(lst, dest, i + 1, n)
 }
 
-// parse_int_base and parse_int_base_loop lived here, taking a base as an
-// Int in {2, 8, 10, 16} and re-deriving from three hand-written byte
-// ranges what the lexer's scanner had already proved. Where the two
-// classifiers disagreed the loop answered 0 — the fabrication its own
-// comment named and deferred to a refinement that never came. The value
-// now accumulates in the single scan that proves it (src/lexer.mn,
-// base_digit over the NumBase ADT), so there is no second walk to correct
-// and no string to refine.
-
+// An address as the number it names, which has no sign: memory runs to 4 GB, so
+// the word of an address past 2 GB reads as a negative Int. Half of such a word
+// is an Int again, a fifth of the half is every digit but the last, and the
+// last is what is left.
+fn addr_to_str(a) = {
+  let word = addr_word(a)
+  if word < 0 {
+    let tens = i32_shr_u(word, 1) / 5
+    "{tens}{word - tens * 10}"
+  } else {
+    int_to_str(word)
+  }
+}

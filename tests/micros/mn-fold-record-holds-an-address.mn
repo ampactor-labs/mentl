@@ -1,0 +1,18 @@
+// expect: 15
+// An address in a record's field is read as an address: two are equal when they name
+// one place, the later place is the greater, and it prints as the number it names.
+import memory
+
+type Spot = {at: Addr, n: Int}
+
+fn bit(ok, worth) = if ok { worth } else { 0 }
+
+fn main() = {
+  let p = alloc(8)
+  let q = alloc(8)
+  let spot = Spot{at: p, n: 1}
+  let equal = bit(spot == Spot{at: p, n: 1} && spot != Spot{at: q, n: 1}, 1)
+  let ordered = bit(spot < Spot{at: q, n: 0}, 2)
+  let hashed = bit(hash(spot) == hash(Spot{at: p, n: 1}) && hash(spot) != hash(Spot{at: q, n: 1}), 4)
+  equal + ordered + hashed + bit("{spot}" == "Spot\{at: {p}, n: 1\}", 8)
+}

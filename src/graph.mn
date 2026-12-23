@@ -3388,19 +3388,8 @@ handler lookup_ty_graph with spec_pairs = [], spec_enc = "" {
     } else {
       match kind {
         NBound(t) => resume(t),
-        // An error hole / free var resumes TVar(h) — CARRY THE HANDLE. The
-        // prior TName("ERROR_HOLE")/TName("UNRESOLVED") sentinels fabricated
-        // a NOMINAL type for a node the graph proves is unresolved: every
-        // downstream type-directed read then trusted the lie — the eq
-        // dispatch minted a structural-sum helper $eq_nUNRESOLVED that read
-        // a raw Int operand as a variant pointer (memory at address 44100 as
-        // a tag word). TVar(h) is the truth: repr_of reads the word floor,
-        // fold_sig reads "i", eq reads word identity — the honest
-        // productive-under-error floor at every consumer, no second sentinel
-        // channel. (A quantified var's == at a GENERIC body is word identity
-        // by the same floor; the type-directed eq for a generic operand at
-        // its instantiated width is the evidence-passing band —
-        // Hβ.emit.generic-boundary-repr-coercion.)
+        // A node the judgment gave up on answers as the variable it is, which
+        // says that its type is not known.
         NErrorHole(_) => resume(TVar(h)),
         // A free var read at lower is NOT an error — it is a legal quantified
         // parameter of a reachable generic declaration (generalize's Forall is

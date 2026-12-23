@@ -1,0 +1,31 @@
+// expect: 63
+// A declared record is read by all its fields wherever it stands: in a list, in a
+// tuple, in another record, declared or not, in a constructor and in an option. A
+// Float, a text and a list in its fields are each read as what they are.
+type R = {gain: Float, label: String, steps: [Int]}
+
+type Outer = {inner: R, tag: Int}
+
+type Part = Silence | Tone(R)
+
+fn bit(ok, worth) = if ok { worth } else { 0 }
+
+fn made(gain, label, last) = R{gain, label: "a" ++ label, steps: [1, last]}
+
+fn differ(a, b) = a != b && a < b && !(b < a) && hash(a) != hash(b)
+
+fn main() = {
+  let a = made(0.5, "b", 2)
+  let b = made(0.5, "b", 3)
+  let c = made(0.5, "c", 2)
+  let lists = bit(differ([a], [b]) && [a] == [made(0.5, "b", 2)], 1)
+  let tuples = bit(differ((a, 7), (b, 7)) && differ((1, a), (1, c)), 2)
+  let records =
+    bit(differ(Outer{inner: a, tag: 1}, Outer{inner: b, tag: 1}) && differ({r: a}, {r: c}), 4)
+  let sums = bit(differ(Tone(a), Tone(b)) && differ(Some(a), Some(c)) && Silence < Tone(a), 8)
+  let gains = bit(differ(a, made(1.5, "b", 2)), 16)
+  let printed = "{Outer{inner: a, tag: 1}} {[Tone(b), Silence]}"
+  let wanted =
+    "Outer\{inner: R\{gain: 0.5, label: ab, steps: [1, 2]\}, tag: 1\} [Tone(R\{gain: 0.5, label: ab, steps: [1, 3]\}), Silence]"
+  lists + tuples + records + sums + gains + bit(printed == wanted, 32)
+}

@@ -1,0 +1,6 @@
+// expect: 9
+// The one Float this program prints stands inside a constructor. Printing the
+// constructor brings the library's text of a Float into the program with it.
+type Level = Quiet | Loud(Float)
+
+fn main() = len("{Loud(1.5)}")

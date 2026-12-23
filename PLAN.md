@@ -30,8 +30,9 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `8664a10c6e16` (pin 703, R7: every character of a program is read
-  as what it is, or refused where it stands, once), on wasmtime 36.0.17.
+- The pin is `9f78e758b462` (pin 704, F16: what a value is made of is read in
+  one place, so records compare, order, hash and print by every field), on
+  wasmtime 36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -53,11 +54,9 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: two records of a declared type compare, order, hash
-  and print by every field they have, where today only the first one counts
-  (F16). Then a wrong proof is closed, by which a record made from another one
-  takes on a declared type with a field nobody asked about (T5). Three changes
-  to how Mentl is written follow. `match` leaves (R9), the five
+- What is being built now: a wrong proof is closed, by which a record made from
+  another one takes on a declared type with a field nobody asked about (T5).
+  Three changes to how Mentl is written follow. `match` leaves (R9), the five
   operators share one level (R10), and one default arm replaces the long lists
   of names (R11). Then come the memory landings K7b and K7c, and numbers that
   never wrap (F15).
@@ -1280,7 +1279,8 @@ union-find, the forking handlers) · `types` (the metaschema: `Ty`, `Reason`,
 · `lexer`, `parser` (the text boundary) · `infer` (the judgment, the one
 writer) · `env` (the scope) · `intern` · `own` (ownership grades) · `verify`
 (refinements, the value walk, obligations) · `egraph` · `derive` (derivative
-readings) · `lower`, `backends/wasm` (the projection to WAT) · `asm` (WAT to
+readings) · `lower`, `backends/wasm` (the projection to WAT) · `backends/folds` (the
+functions that compare, order, hash, print and move a value) · `asm` (WAT to
 bytes) · `driver` (the module DAG and layers) · `pipeline` (handler stacks,
 diagnostics) · `format` · `query`, `cursor`, `cursor_transport`, `space`,
 `mentl` (the reads: the facets, the eight aspects, the View, the gradient) ·
@@ -1340,34 +1340,6 @@ the landing that closes it.
   over `type Job = {cmd: Trusted, n: Int}` and `fn run_job(j: Job) =
   exec(j.cmd)`, `run_job({...Job{cmd: "ls", n: 1}, cmd: read_cmd()})` checks
   clean and hands `exec` the untrusted string (§11.B, T5).
-- Two records of one declared type are compared, ordered and hashed by their
-  first field alone, and they print as nothing. The whole program, on pin 703
-  (2026-12-23):
-
-  ```
-  import io
-
-  type R = {den: Int, n: Int}
-
-  fn main() = {
-    let a = R{den: 5, n: 1}
-    let b = R{den: 5, n: 2}
-    print_string("{a == b} {a < b} {hash(a) == hash(b)} {len(unique([a, b]))} [{a}] {{den: 5, n: 1}}\n")
-    0
-  }
-  ```
-
-  It checks clean and prints `True False True 1 [] {den: 51}`, where `False
-  True False 2 [R{den: 5, n: 1}] {den: 5, n: 1}` is right. A record that no
-  type declares is compared by every field, and what it prints loses every
-  comma and every name but the first. The code that compares, orders, hashes
-  and prints takes a declared name for a list of constructors, and a record has
-  none. Three types beside these do not build. Printing a value of `type Chain
-  = End | Link({head: Int, tail: Chain})` stops the compiler at its own module
-  with "no function named `$fs_push`", and so does printing one of `type Level
-  = Quiet | Loud(Float)` in a program that prints no other Float, with "no
-  function named `$strings.float_to_str`". Comparing two values of `type Nest =
-  End | Nest(a, Nest([a]))` was still compiling after 90 seconds (§11.B, F16).
 - An `Int` is 32 bits wide, and arithmetic that needs more wraps around with
   nothing said. The whole program, on pin 702 (2026-12-23):
 
@@ -1937,7 +1909,7 @@ the landing that closes it.
   `rest` and `last` of a list that may be empty; a cut (`slice`, `str_slice`)
   whose bounds nothing states; and `trim`, `parse_int` and `smap_get`, which
   read by an index that no guard proves (§11.B, T1c with R1b). `mentl query
-  src/main.mn "census silent-trap"` counts 668 places (pin 703), where pin
+  src/main.mn "census silent-trap"` counts 602 places (pin 704), where pin
   699 counted 958.
 - No census shape counts a list walk written by hand in place of a stage,
   nor a let-chain, so a landing can lower one of the board's counts by
@@ -1981,17 +1953,23 @@ the landing that closes it.
   300, passed where a byte is wanted, is left pending where the same
   constant written in place is refused, since a call's answers are read
   as values it may take (a scratch program, 2026-11-12; §11.3).
-- Three programs that cannot trap are refused under `!Trap`, because the
+- Four programs that cannot trap are refused under `!Trap`, because the
   guard a callee's parameter carries is paid where it need not be. A
   let's claim that was proven is still read as owed: `let k: Positive =
   5`, then `inv(k)` over `fn inv(d: Positive) = 100 / d`, pays `Trap` at
-  the call. A span does not say which operands it was computed from: `fn
-  back(pos: ValidOffset) = at([4, 5], pos - 0)` pays `at`'s guard inside
-  `back` whatever its caller proves. And a guard belongs to one parameter,
+  the call. So is a declared answer that was proven: `cut("abc", past(1))`
+  over `fn past(n: Int) -> Offset = if n < 0 { 0 } else { n }` pays the
+  guard of `fn cut(s: String, from: Offset) = if from <= byte_len(s) {
+  str_slice(s, from, byte_len(s)) } else { "" }`, with `type Offset = Int
+  where 0 <= self` (2026-12-23, pins 703 and 704). A span does not say
+  which operands it was computed from: `fn back(pos: ValidOffset) =
+  at([4, 5], pos - 0)` pays `at`'s guard inside `back` whatever its caller
+  proves. And a guard belongs to one parameter,
   so it cannot say that either of two preconditions would do: in `fn
   two(q: ValidOffset, r: ValidOffset, p) = if q <= p && r <= p { at([4,
   5], p) } else { 0 }` the guard goes to `r`, and a caller that proves `q`
-  alone is refused (three scratch programs, 2026-11-14; §11.3).
+  alone is refused (the other three are scratch programs of 2026-11-14;
+  §11.3).
 - A guard an arm writes over its handler's own state is not read as a
   fact. Inside an arm, `if 0 <= at && at < len(bytes) { byte_at(bytes,
   at) }` over the state field `at` is left pending, and the same guard
@@ -2737,6 +2715,48 @@ the landing that closes it.
   2026-12-11 that a body declares no handler (§4㉙). What falls short is
   the refusal: six diagnostics, the last advising the author to install
   the handler they wrote (§11.B, R2).
+- A correct program is refused where an empty list or `None` is handed to a
+  function that prints what it holds. The whole program, on pins 703 and 704
+  (2026-12-23):
+
+  ```
+  import io
+
+  fn shown(xs) = match xs {
+    [] => "nothing",
+    [x, ..._] => "{x}",
+  }
+
+  fn main() = {
+    print_string("{shown([])}\n")
+    0
+  }
+  ```
+
+  `mentl check` answers E_ShapeUnprovable at the `{x}`, since nothing says what
+  the list's elements are, and `nothing` is right: no element is ever read.
+  `"{shown([])} {shown([1])}"` is refused the same way, and so is `shown(None)`
+  over `match o { None => "nothing", Some(x) => "{x}" }` (§11.3).
+- A record of a declared type prints without its name where the code knows it by
+  its fields alone. The whole program, on pin 704 (2026-12-23):
+
+  ```
+  import io
+
+  type R = {den: Int, n: Int}
+
+  fn bumped(r) = {...r, n: 7}
+
+  fn main() = {
+    let made = bumped(R{den: 5, n: 1})
+    print_string("{made} {R{den: 5, n: 7}} {made == R{den: 5, n: 7}}\n")
+    0
+  }
+  ```
+
+  It prints `{den: 5, n: 7} R{den: 5, n: 7} True`. So does a value that a
+  pattern names, `whole @ {den: _}`, over a parameter with no type written
+  (§11.B, T5).
 - The refusal of `xs >< f` for a function that no `fn` declares does not
   say what to write. SYNTAX's rule is that a function held by a parameter
   is written as a literal, `xs >< { x => f(x) }`. Written bare, a
@@ -2875,6 +2895,11 @@ the landing that closes it.
   comments that carry coordinates, commit hashes, spec citations, lifecycle
   prose, archaeology, banners and silencers, and none of those counts is
   falling (§11.5).
+- 17 fixtures in tests/micros keep notes about a first compiler that could not
+  compile the feature they are named for, and some of them work the feature's
+  answer out in arithmetic and never use it, so they pass whatever it does.
+  `mn-expect-recover.mn` is named for how the parser goes on after a mistake,
+  and adds 1 to a number (2026-12-23; §11.B, H6).
 - `tools/doc-truth.sh` checks the pin, the verbs and scripts the documents
   name, their labels, every `§` they cite and the token enumeration's
   count. Nothing checks a number or a "today" sentence in a document
@@ -3082,54 +3107,7 @@ measured, and what must be measured before their box is exact.
 Morgan asked on 2026-12-23 for the best order of the work. R9 to R11 rewrite
 most of the compiler's source, and the formatter does the writing. So they
 stand before the landings that edit the same lines by hand. T5 stands before
-them because it is a wrong proof in plain code, and F16 stands before T5
-because T5 reads the one place where F16 puts a declared record's fields, and
-its tests compare and print records.
-
-- F16. What a value is made of is read in one place, and comparing, ordering,
-  hashing, printing and an arena's exit all read it there.
-  - What a person sees. §7's program over `R` prints what is right. A declared
-    record prints as it is written, `R{den: 5, n: 1}`. `Chain` and `Level`
-    print. A comparison over `Nest` is refused, naming the type that grows.
-  - Why it fails today. A declared record and a declared sum are both a
-    `TName`, and `variant_named_specs_at` (src/types.mn) answers that a record
-    has no constructors. The four operations each walk a type in their own code
-    (src/backends/wasm.mn, 2,271 lines), and an arena's exit walks it once more
-    (`evac_of`, src/lower.mn). The words a printing writes are listed twice,
-    where they are laid in the data and where they are written, and the two
-    lists differ.
-  - The form. `shape_at(ty) -> Shape` (src/types.mn) says which of §4①'s kinds
-    a value is, with its parts: a word, a bare tag, an address, code, a type
-    still open, a Float, text, a sequence and its element, a product and its
-    fields in the order they are laid out, or a sum and each constructor's
-    fields. A name is looked up once, whether it declares a record or a sum,
-    and its parameters are read at the type's arguments. `nominal_record_fields`
-    (src/infer.mn), `named_field_contract` (src/verify.mn), and the `Evac` and
-    `Shape` of src/lower.mn leave.
-  - A new module, src/backends/folds.mn, writes the functions that compare,
-    order, hash and print. One table says how each operation takes a part: a
-    Float by its total order, text through the library, a word by the machine,
-    and a part with parts of its own through the function of its type. One
-    emitter writes those functions, whether a type holds itself or not. One
-    function gives the words a printing writes, and both readers ask it.
-    `list_eq`, `list_compare` and `list_hash` leave lib/lists.mn, since only the
-    emitter calls them.
-  - It reads a type at its site, which the caret's `Query` line prints, and a
-    declared record's fields at its name, where a literal that leaves one out
-    is refused today. The pin carries both.
-  - Edge cases, each a fixture: a record in a list, a sum, a record and an
-    option; a Float, text and an address in a field; one body that compares
-    records of two shapes; a declared record with a type parameter; a tree of
-    records; a chain that runs through a record; two types that hold each other.
-  - It refuses a comparison, a printing or a hash of a type that is still open
-    (`E_ShapeUnprovable`, as today) and one of a type that grows at every level
-    (`E_InstantiationDepth`), where the compile does not end today.
-  - It leaves alone every answer that is right today: a hash keeps its number,
-    except a Float's on its own, which is the hash of its text today and is the
-    hash it has inside a list afterwards. A unit still prints `0`.
-  - The code that leaves pays for the code that comes.
-  - Proved by those fixtures, the transcript of what each prints, and `mentl
-    land`.
+them because it is a wrong proof in plain code.
 
 - T5. A record that takes on a declared type has every field asked. §7's first
   program checks clean and divides by zero. The form: the end of a record's row
@@ -3151,6 +3129,11 @@ its tests compare and print records.
     (`make(p).pos` over `fn make(p) -> Rec`), where the same read off a parameter
     typed `Rec` is proven. Once every way to build a `Rec` claims its fields, the
     first may rely on the declared type as the second does (§11.3).
+  - A value prints the name of its type wherever it is printed (§7, "What a
+    person meets").
+  - `list_eq`, `list_compare` and `list_hash`, at the end of lib/lists.mn, leave.
+    The compiler writes such walks itself (src/backends/folds.mn), and only the
+    pin before that one calls these three.
 - R9. `match` leaves the language (§4㊴). Measured on pin 702: `s |> { Dot =>
   0, Line(n) => n }` and `match s { Dot => 0, Line(n) => n }` run to one answer
   and neither allocates, and the two compile to modules that differ. On pin 703
@@ -3523,7 +3506,15 @@ K7. A value's place is a part of its type, and the walks that guess it
    by a stack of regions, and whose class `E_RegionEscape` no fixture raises.
    The check is
    MENTL_MEMORY.md's: the self-compile's journal count falls and the line
-   peak does not rise. Tests: F3d's program and its twin.
+   peak does not rise. Tests: F3d's program and its twin, and a buffer that
+   passes a step answering either the value it was handed or a copy with one
+   field changed. With `type Bag = {items: [Int], wrong: [String]}`, `fn
+   put_in(x, bag: Bag) -> Bag = {...bag, items:
+   list_set(list_extend_to(bag.items, 1), 0, x)}` and `fn said_in(what: String,
+   bag: Bag) -> Bag = if len(bag.wrong) > 0 { bag } else { {...bag, wrong:
+   [what]} }`, the walk places what `bag |> put_in(1)` writes in the parameter,
+   and says of `bag |> said_in("a") |> put_in(1)` that it "writes memory nothing
+   names" (`mentl query FILE "claim of NAME"`, 2026-12-23).
 
 #### Stage 3 · A number is the whole number, and a list states its facts
 
@@ -3838,12 +3829,12 @@ F11. A list's facts are stated once, where they are formed, so the
   field is paired with the list as a value (§7). The form reads the type of
   what stands there, judged once. Fixtures in tests/syntax, one for each.
 - F5. A module is a scope (§11.4's first part).
-- R4. `main` is decided whole. The board counts 97 fixtures whose `main`
-  takes a parameter of a type nothing decides and 8 whose result is a
+- R4. `main` is decided whole. The board counts 85 fixtures whose `main`
+  takes a parameter of a type nothing decides and 7 whose result is a
   variable nothing decides (`battery_root_bounds`, src/board.mn). The
   parameter is the host's `[String]`; a root whose result stays a variable
   is refused or decided, by the rule Morgan chooses (the opening screen).
-  First measurement: how many of the 97 read it as something else.
+  First measurement: how many of the 85 read it as something else.
 
 #### Stage 7 · The gates and the loop at the keyboard, beside the stages above
 
@@ -3868,7 +3859,10 @@ These share no reads with the chain, so each lands when its box is exact.
   the same for two processes over one image; a project folder outside the
   repository; a form for the legs that compare with an outside program, a
   warm image, the terminal's live line or an LSP exchange; and, for the
-  relocation pins, K1 and K3.
+  relocation pins, K1 and K3. A transcript of a session also states how many
+  bytes the session kept, to the byte. That number moves with the compiler's own
+  node numbers, so two to four transcripts are written again at most landings,
+  and the box says how the line is held without its number.
 - P4. A document's quoted output is run again by a command that fails when
   the pin prints something else and rewrites the quote on request (§11.5).
 - P7. The board holds the five operators: census shapes for a let-chain and
@@ -3890,6 +3884,16 @@ These share no reads with the chain, so each lands when its box is exact.
   a contract quotes a node number; how a fixture that declares a library's
   name is refused; and how the witness, propose, teach and transcript steps
   run inside a fork.
+- H6, a host box. A fixture uses the feature it is named for. The 17 in
+  tests/micros that §7 counts are `mn-cli-dispatch`, `mn-diag-projection`,
+  `mn-effarg-node`, `mn-effname-pure`, `mn-egraph-saturate`,
+  `mn-expect-recover`, `mn-fanout-persist`, `mn-fanout-simd`,
+  `mn-felt-live-read`, `mn-ic-epoch-fixpoint`, `mn-intent-from-node`,
+  `mn-labeled-args`, `mn-multishot`, `mn-negation-poly`, `mn-ownership-infer`,
+  `mn-param-destructure` and `mn-refine-narrow`. Each is written again as a
+  program that uses its feature, or deleted where another fixture already does,
+  and its comment says what it tests. First measurement: which of the 17 use the
+  feature at all.
 - R8. Every token of a program is read, or refused where it stands, once. Each
   program §7 lists under "the parser passes over" checks clean on pin 703, and
   `len([1 2])` is refused with 4 errors, `match (1 2) { (a, b) => a }` with 14.
@@ -4679,6 +4683,13 @@ among these, since gates and sessions read exit codes: `query` on an unknown
 question, `where` on a name nothing declares, and `check` on an empty file
 or a directory each fail with a nonzero exit, and `mentl test` prints the
 library's open obligations once.
+Two more were found on 2026-12-23. `mentl query FILE reports` answers "→ 0
+report(s)" for a program that `mentl check` refuses while it plans the module, as
+it does a printing of a type still open. And `mentl fmt` leaves a correct file
+unwritten where each branch of an alternation gives the value one name, `x @ 1.0
+| x @ 2.0 => x + 0.5`: it writes the group, `x @ (1.0 | 2.0)`, which means the
+same, and then counts the second `x` as a name it lost
+(tests/micros/mn-alternation-binds-a-float.mn).
 A dropped value
 is reported (`Hβ.infer.statement-value-is-dropped-silently`). A block's
 non-final statement whose value is a function is refused

@@ -1,0 +1,16 @@
+// expect: 107
+// A pattern reads a part however deep it stands: here past nine links of a chain,
+// and inside nine pairs.
+type Chain = End | Link(Int, Chain)
+
+fn ninth(c) = match c {
+  Link(_, Link(_, Link(_, Link(_, Link(_, Link(_, Link(_, Link(_, Link(n, _))))))))) => n,
+  Link(_, _) | End => 0,
+}
+
+fn chain(n) = if n == 0 { End } else { Link(n, chain(n - 1)) }
+
+fn main() = {
+  let (((((((((a, _), _), _), _), _), _), _), _), _) = (((((((((7, 1), 1), 1), 1), 1), 1), 1), 1), 1)
+  ninth(chain(108)) + a
+}
