@@ -699,16 +699,17 @@ fn parse_program(ref tokens) = {
   }
 }
 
-// A module's imports are a SET of edges: the parse keeps the first statement
-// naming each module and reports every later one at its own node
-// (`E_DuplicateImport`, armed) — a second line drawing an edge that exists
-// is a form that makes no graph, SYNTAX principle 2's rejected redundancy.
-// The statement leaves the tree, so `mentl fmt`'s render is the lift. Read
-// per MODULE (infer.mn's parse_one_module), the unit an import list belongs to: a
-// concatenated blob — the march's wheel, a battery's `libs ++ src` — repeats
-// every file's imports because it is many modules spelled as one text.
-fn import_set(stmts) = match fold((smap_new(), []), import_kept, stmts) {
+// A module imports another once. The first line that names a module draws the
+// edge, and each later one is reported where it stands (`E_DuplicateImport`) and
+// leaves its passage, so `mentl fmt` writes the import once.
+fn import_set(passages) = match fold((smap_new(), []), passage_kept, passages) {
   (_, kept) => kept,
+}
+
+fn passage_kept(acc, p: Passage) = match acc {
+  (seen, kept) => match fold((seen, []), import_kept, p.stmts) {
+    (seen2, stmts) => (seen2, push(kept, Passage{first: p.first, last: p.last, stmts})),
+  },
 }
 
 fn import_kept(acc, stmt) = match acc {
@@ -4034,10 +4035,7 @@ fn free_vars_expr(e, h, bound) = match e {
   LitBool(_) => [],
   LitUnit => [],
   VarRef(name) => if free_vars_contains(bound, name) { [] } else { [(name, h)] },
-  BinOpExpr(op, l, r) => free_uses_merge(
-    binop_callee_uses(op, h, bound),
-    free_uses_merge(collect_free_uses(l, bound), collect_free_uses(r, bound))
-  ),
+  BinOpExpr(_, l, r) => free_uses_merge(collect_free_uses(l, bound), collect_free_uses(r, bound)),
   UnaryOpExpr(_, inner) => collect_free_uses(inner, bound),
   CallExpr(f, args) => free_uses_merge(collect_free_uses(f, bound), free_vars_list(args, bound)),
   IfExpr(c, t, e) => free_uses_merge(
@@ -4047,22 +4045,12 @@ fn free_vars_expr(e, h, bound) = match e {
   BlockExpr(stmts, final_e) => match free_vars_stmts(stmts, bound, []) {
     (frees, bound_after) => free_uses_merge(frees, collect_free_uses(final_e, bound_after)),
   },
-  MatchExpr(scrut, arms) => {
-    let uses = free_uses_merge(collect_free_uses(scrut, bound), free_vars_match_arms(arms, bound))
-    if arms_cut_list_rest(arms, 0) {
-      free_uses_merge(callee_use(h, bound, list_rest_callee()), uses)
-    } else {
-      uses
-    }
-  },
+  MatchExpr(scrut, arms) => free_uses_merge(collect_free_uses(scrut, bound), free_vars_match_arms(arms, bound)),
   MakeListExpr(elems) => free_vars_list(elems, bound),
   MakeTupleExpr(elems) => free_vars_list(elems, bound),
-  MakeStringExpr(fragments) => free_uses_merge(callee_use(h, bound, interpolation_callee()), free_vars_list(fragments, bound)),
+  MakeStringExpr(fragments) => free_vars_list(fragments, bound),
   ShowExpr(inner) => collect_free_uses(inner, bound),
-  IndexExpr(receiver, index) => free_uses_merge(
-    callee_uses(subscript_callees(), h, bound),
-    free_uses_merge(collect_free_uses(receiver, bound), collect_free_uses(index, bound))
-  ),
+  IndexExpr(receiver, index) => free_uses_merge(collect_free_uses(receiver, bound), collect_free_uses(index, bound)),
   MakeRecordExpr(flds) => free_vars_record_fields(flds, bound),
   RecordUpdateExpr(base, flds) => free_uses_merge(collect_free_uses(base, bound), free_vars_record_fields(flds, bound)),
   NamedRecordExpr(_, flds) => free_vars_record_fields(flds, bound),
@@ -4117,24 +4105,10 @@ fn free_vars_state_updates(updates, bound) = fold(
   updates
 )
 
-// H6: exhaustive Stmt enumeration. Type/effect declarations and imports
-// contribute no value-level free vars. Named explicitly so new Stmt
-// variants decide their cfv behavior.
-//
-// THIS WALK IS THE JUDGMENT'S DAG, not only closure capture. stmt_frees →
-// scc_groups orders every decl callee-first from what this returns, so a
-// statement kind that answers [] here is a decl with no recorded callees,
-// free to judge before the things it calls. The handler arm answered []
-// under a comment that was true for capture (a handler decl never sits
-// inside a lambda) and false for the DAG — measured 2026-09-17 as the
-// single-pass cut's m4 trap: graph_handler judged before
-// emitfns_index_build, its arm's reference resolved against the placeholder
-// skeleton, the call site's type never mirrored the callee's open-record
-// scheme, no twin was minted, and the table dispatched the base body's
-// floor. The two-pass final was blind to it because the trial had published
-// every scheme first (PLAN §11's "forward-reference table carried by
-// shadow" — this is the carrier). The graph's own reverse edge knew the
-// reference the whole time; two homes for one fact, disagreeing.
+// The names a statement uses and does not declare. A closure captures by them,
+// and the judgment is ordered by them: a declaration is judged after those it
+// uses. So a kind of statement that answers none here is judged before what it
+// calls, whose type is then only a sketch.
 fn free_vars_stmt(s, bound) = match s {
   LetStmt(_, expr, _) => collect_free_uses(expr, bound),
   // A function's parameters bind its body, as a lambda's do. They read as
@@ -4184,53 +4158,6 @@ fn free_vars_handler_arms(arms, bound) = fold(
 
 fn free_vars_list(nodes, bound) =
   fold([], (acc, node) => free_uses_merge(acc, collect_free_uses(node, bound)), nodes)
-
-// The primitives a sugar node calls, as uses at the node — the same rule a
-// written reference obeys (a name the scope binds is not free), so the
-// judgment's order, reachability and capture all read one walk.
-fn callee_uses(names, h, bound) = flat_map(callee_use(h, bound, ??), names)
-
-fn callee_use(h, bound, n: String) = if free_vars_contains(bound, n) { [] } else { [(n, h)] }
-
-fn binop_callee_uses(op, h, bound) = match binop_kind(op) {
-  BKConcat => callee_use(h, bound, concat_callee()),
-  BKArith => [],
-  BKCmp => [],
-  BKBool => [],
-}
-
-// Whether any arm of a match binds a list's rest in its pattern — the rest
-// is cut by `list_rest_callee`, a callee of the match. Every walk of the
-// match asks this, so it reads by position and builds nothing
-// (`Hβ.lower.install-record-in-the-frame` prices a derived fold's install).
-fn arms_cut_list_rest(arms, i) =
-  i < len(arms) && (arm_cuts_list_rest(list_index(arms, i)) || arms_cut_list_rest(arms, i + 1))
-
-fn arm_cuts_list_rest(arm) = match arm {
-  (pat, _) => pat_cuts_list_rest(pat),
-}
-
-fn pat_cuts_list_rest(pat) = match pat_of(pat) {
-  PList(subs, rest) => rest_names_a_binder(rest) || pats_cut_list_rest(subs, 0),
-  PCon(_, subs) => pats_cut_list_rest(subs, 0),
-  PTuple(subs) => pats_cut_list_rest(subs, 0),
-  PRecord(flds, _) => fields_cut_list_rest(flds, 0),
-  PAs(_, inner) => pat_cuts_list_rest(inner),
-  PAlt(branches) => pats_cut_list_rest(branches, 0),
-  PVar(_) => false,
-  PWild => false,
-  PLit(_) => false,
-}
-
-fn pats_cut_list_rest(pats, i) =
-  i < len(pats) && (pat_cuts_list_rest(list_index(pats, i)) || pats_cut_list_rest(pats, i + 1))
-
-fn fields_cut_list_rest(flds, i) =
-  i < len(flds) && (field_cuts_list_rest(list_index(flds, i)) || fields_cut_list_rest(flds, i + 1))
-
-fn field_cuts_list_rest(fld) = match fld {
-  (_, sub) => pat_cuts_list_rest(sub),
-}
 
 fn rest_names_a_binder(rest) = match rest {
   Some(r) => match pat_of(r) {
@@ -4351,15 +4278,20 @@ fn free_vars_merge(a, b) = if len(b) == 0 {
 
 fn free_vars_contains(lst, s) = any((x) => x == s, lst)
 
-// The union of two use lists, keyed by NAME: a name already in `a` keeps
-// the handle `a` saw it with, so a use list names each free variable once,
-// at its first reference, in the order `free_vars_merge` keeps names — which
-// is what keeps the names half of the answer unchanged — and flat, as that
-// union is.
+// The union of two use lists. What `a` already holds keeps the node `a` saw it
+// at, so a list holds each free variable once, at its first reference, in the
+// order `free_vars_merge` keeps names. The union is flat, as that one is.
 fn free_uses_merge(a, b) = if len(b) == 0 {
   a
 } else {
-  list_to_flat(list_concat(a, filter({ (name, _) => !free_uses_contains(a, name) }, b)))
+  list_to_flat(list_concat(a, filter({ use => !any(same_use(use, ??), a) }, b)))
+}
+
+// Two uses are of one variable where they write one name and it reaches one
+// declaration. One name reaches two inside a function that installs a handler
+// chain: what the chain's members name is the chain's, and the rest its own.
+fn same_use(a, b) = match (a, b) {
+  ((name, h), (other, g)) => name == other && graph_ref_decl(h) == graph_ref_decl(g),
 }
 
 fn free_uses_contains(uses, name: String) = any({ (n, _) => n == name }, uses)

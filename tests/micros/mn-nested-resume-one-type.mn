@@ -1,0 +1,18 @@
+// expect: refuse E_TypeMismatch
+// The function inside the arm answers what the rest of the program answers when
+// it is resumed. That is one type, and here it is an Int, so the arm cannot join
+// it to text.
+effect Ask {
+  ask(Int) -> Int
+}
+
+handler wrong {
+  ask(n) => {
+    fn go() = resume(n)
+    let text = go() ++ "ab"
+    let _ = len(text)
+    go()
+  },
+}
+
+fn main() = (ask(2) + 1) ~> wrong

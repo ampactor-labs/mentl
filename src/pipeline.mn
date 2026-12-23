@@ -73,157 +73,64 @@ import verify
 // Read top-to-bottom: source flows DOWN through `|>`; handlers wrap
 // OUTWARD through `~>`. Outermost handler is the sandbox boundary.
 //
-// THE ANALYSIS-CORE ORDER LAW (the one home — infer_context below is
-// its single instantiation; every inference-reaching chain installs the
-// bracket), inner to outer:
+// THE COMPILER'S CONTEXT holds one program: its graph, the names in scope, the
+// reports its judgment made and the table every name is read through. The
+// process installs it once, where src/main.mn runs a command, so a command asks
+// for its program by name (`driver_link`) and never says which graph holds it. A
+// command that judges many programs, as a battery does, or a second one beside
+// its own, as a rename does, installs a context around each.
 //
-//   affine_ledger / region_tracker — the analysis ledgers, innermost:
-//     arms are pure state over the ops inference performs
-//     (consume/borrow, region tags). A claim's verdict is no ledger's:
-//     it is written at its node in the graph.
-//   lookup_ty_graph — the GraphRead → LookupTy bridge: its arms read
-//     the graph, so graph_handler sits outer to it.
-//   env_handler before graph_handler — env arms read the graph outer
-//     to them.
-//   diagnostics_handler outer — graph_bind's occurs-check report
-//     fires FROM a graph arm (graph.mn); the outer placement counts it
-//     independent of dispatch tier.
-//   intern_table OUTERMOST — the lex-name intern. It must sit OUTSIDE
-//     diagnostics_handler because the report arm renders its message
-//     live (diag_message → show_effrow → eff_name_str → intern_name_of),
-//     and an arm's performs resolve OUTER to its own install (the
-//     world-as-value R2 law) — an inner intern would leave the render
-//     with no handler. Its own arms perform nothing but substrate ops,
-//     so nothing needs to sit outside it; every identifier and every
-//     EffName handle in the bracket resolves through this one instance,
-//     and a nested bracket's own outermost intern keeps its isolation.
-//
-// The fn-shaped bracket was REFUTED once (2026-07-23, the mint-time
-// evidence snapshot: a thunk's ops faulted where its creation site
-// lacked installs) and became ADMISSIBLE the same night when the
-// world-as-value arc's R2 made every evidence-tier perform resolve
-// through the live install chain — a computation performs in the world
-// where it is CALLED. The bracket is that arc's first wheel-internal
-// consumer; the three mn-world-* frontier legs gate the semantics it
-// rests on.
-//
-// The bracket is a NAMED HANDLER CHAIN (SYNTAX §«Handler chains», S3
-// 2026-10-13): a route installs it as `body ~> infer_context`, and the install
-// becomes these members' installs at the judgment, innermost first —
-// verb-specific handlers chain INSIDE it, so their ops resolve
-// innermost-first, and the intern table is its outermost member, born
-// holding the medium's vocabulary. Until S3 the bracket was a function
-// taking the body as a THUNK (a closure minted and called per route — 23
-// of the wheel's lambdas on 2026-09-20), because a `~>` chain had no name.
-// NO schedule handler is here or at the dispatch
-// boundary: the wheel's spine is sequential by artifact (a schedule
-// installs lexically at the fanout it schedules — main.mn's dispatch
-// comment carries the why). Nested installs stay isolating — a voice
-// consult's compile_source brackets fresh instances inside a session's
-// bracket (handler state is per-install).
-//
-// Compile and check judge the link a module's name draws (driver_compile_entry,
-// driver_link), and so does the document an editor opens (src/lsp.mn): the
-// driver reads every module of the link via FS and judges them as one
-// program; within-run incrementality IS the epoch cursor (§2 cached-cursor
-// mode), and cross-run skip is the image-persist peer
-// (Hβ.persist.module-image-cache).
-// The bank keeps every report the judgment makes as the fact it carried, so
-// any reader inside the judgment's world (the reports facet, the Lens,
-// tighten, a battery's refuse contract) reads what the judgment said.
-handler infer_context = judgment_ledgers ~> lookup_ty_graph ~> env_handler(env_root()) ~> no_state_walked ~> graph_handler(root_version()) ~> diag_bank ~> diagnostics_handler ~> intern_table
+// A member's arms perform in the members outside it, and that sets the order.
+// Inner to outer: the affine ledger and the region tracker, which read the
+// graph and names and report what they refuse; the type lookup and the scope,
+// which read the graph; the reports, whose words are read from the graph and
+// the table; and then the graph and the table of words, which ask nothing of
+// the others.
+handler infer_context = judgment_ledgers ~> lookup_ty_graph ~> env_handler(env_root()) ~> no_state_walked ~> diagnostics_handler ~> graph_handler(root_version()) ~> intern_table
 
-// The LOWERING/EMIT stack's one home — infer_context's peer on the far side
-// of the cursor. Every route that lowers installs exactly this: string_table
-// (compile-time interned string offsets), mentl_default, lower_scope,
-// lower_handler_stack_ctx (the lexical evidence fence's own stack),
-// arm_state_ctx, spec_registry. A caller supplies only its SINK and its
-// filesystem/persist prefix, because that is the only part that ever differs.
+// What lowering and emission keep while they write one module: the strings'
+// places, the lines already named, the scopes, the installs around the code
+// being lowered, the arm being lowered, and the copies made so far. Every
+// command that lowers installs exactly this, over the program its context
+// holds. Where the module's text goes is not here. The caller installs that:
+// standard output for a compile, a file for the march, a string for an answer.
 //
-// The allocation strategy (emit_memory_bump, or emit_memory_audited where a
-// planned unit is emitted) is NOT in this chain. Its arm performs `wat_emit`, and
-// an arm's performs resolve OUTER of its own install — so a strategy
-// installed here wrote to whatever sink enclosed this chain, and every route
-// that installs its sink inside the body (a march's file, a battery's host
-// buffer, the MCP judge's fd) had the strategy asking a handler that was not
-// there. The row said so: WasmOut re-added at this tee reached the executable
-// root on every lowering route, and the root gate's one-row read refused the
-// wheel (2026-09-27). The strategy installs where the emitter ALLOCATES,
-// inside whatever sink is live there: each per-fn bracket beside its own
-// `wat_to_string` (backends/wasm.mn), the init lets' bracket, and the fold
-// leaves' emission in `emit_planned`. One home per fact — the emitter owns how
-// it allocates — and the sink is the caller's alone.
-//
-// It exists because its absence was already paid for: seven routes
-// hand-copied this chain, `mentl march`'s copy omitted
-// lower_handler_stack_ctx, and lower_frame_fence_push's perform hit the
-// unhandled floor on every march the verb ran — the wheel unable to judge
-// its own generation while tools/march.sh, which the board actually calls,
-// stayed green. A chain with one home cannot lose a handler to a copy.
+// How the emitted module allocates is not here either. That handler writes
+// text itself, so it is installed inside the text's own handler, where the
+// emitter writes each function (src/backends/wasm.mn).
 handler emit_context = string_table ~> line_registry ~> lower_scope ~> lower_handler_stack_ctx ~> arm_state_ctx([], OneShot, None) ~> spec_registry ~> derived_registry ~> arena_registry ~> emit_site_module
 
-// A route that LOWERS installs both stacks, emit inside analysis, and that
-// nesting order is itself a fact — so it has one home too rather than being
-// re-derived at every lowering route: a chain whose members are the two
-// chains. Analysis-only routes (query, the single-source check) keep
-// infer_context alone; they have nothing to lower and installing an emit
-// stack over them would be inert ceremony. Check plans a whole executable
-// as compile does (`planned_as_compiled`), so it installs the emit stack
-// for that plan.
+// Both, for a program that is judged and lowered in a context of its own.
 handler compile_context = emit_context ~> infer_context
 
-// `driver_compile_entry` judges the link ONCE, and compile lowers the program
-// its node holds — no second fs_read, no re-judgment (Carried-Truth: the
-// program is proven once and read live, never re-derived).
+// `mentl compile FILE`: the program judged once, or read back from the last
+// compile's analysis, then lowered and written to the text's handler. Answers
+// the command's exit code.
 fn compile(entry_module) = {
   driver_compile_entry(entry_module)
   compile_remainder()
-} ~>
-// The emit SINK is the caller's install, never this chain's: compile_run
-// streams to stdout (wat_stdout), run_run streams to the executor
-// (wat_to_host) — one compile graph, the handler swap IS the verb. A sink
-// baked in here would shadow every outer install and leave `run` unable to
-// redirect its own product.
-// the warm-start cache (driver_compile_entry)
-persist_to_disk ~>
-// image_resume's refusal policy (probe-guarded)
-fail_exit ~> compile_context
+} ~> emit_context
 
-// THE EXECUTABLE GATE (§0's "nothing executes unproven" at its honest scope).
-// Runs BETWEEN reachability and the first byte — wat_stdout streams every
-// emit immediately, so the refusal must precede the first one; refusing here
-// leaves stdout with ZERO WAT bytes. Four reads, one law each:
-//   AN ERROR REFUSES. The judgment is productive under error at the walk (a
-//   mismatch binds an error hole and the walk goes on, so ten mismatches are
-//   ten reports), and every error it reported withholds the module. The
-//   count is the one the diagnostics handler keeps, read live.
-//   HOLES REFUSE. An authored value-position hole surviving in the
-//   reachable set (the value-holes COLUMN read — call-arg holes became
-//   partial params, pipe holes were spliced/unnoted, so survival IS
-//   value-position; the reach publishes only the holes of what it keeps,
-//   so a dead entry's hole never refuses) reports
-//   E_UnresolvedHole at its authored span and the compile exits 1 —
-//   diagnostics on stderr, no module. Typed absence is not a value.
-//   HONEST DEBT SURFACES — and compiles. V_Pending is the sound-incomplete
-//   NORMAL state (§4/§5: undecidable residue accrues, never assume-true);
-//   the wheel's own self-compile carries obligations that are structurally
-//   undecidable without the SMT handler swap, so refusing on pending would
-//   refuse the medium itself (the fleet's measured refutation of the
-//   blanket form). The open claims project one summary diagnostic; the
-//   per-claim projections stay query/edit surfaces.
-//   THE PLAN SETTLES. A clean judgment is planned (`emit_plan`), and the
-//   plan's settle point says every floor the module would carry — an offset,
-//   a shape or a specialization it cannot prove where the body is emitted,
-//   a boundary lowering could not build — so a floor refuses here too,
-//   before the byte that would have carried it.
-// `check` never routes here: it admits holes and errors, so it plans only a
-// whole program (`planned_as_compiled`) and says what that plan refuses;
-// only an EXECUTABLE refuses to exist around a hole.
-// gate_reads — the gate LAW's judge half, one home for its three policies:
-// the CLI compile (refuse + proc_exit, one process one verdict),
-// battery_compile (batch: count and continue), and the mcp judge (serve:
-// verdict as data, the server outlives every refusal). The reports land
-// before the error count is read — the teaching precedes the tally it feeds.
+// THE GATE stands between a judged program and the first byte of its module, so
+// a program that is refused writes nothing. Four reads decide.
+//
+// An error refuses. The judgment goes on past a mistake, so one run says them
+// all, and the count is read off the reports it made.
+//
+// An open hole refuses, at the place its author wrote it, where the code that
+// holds it can run. Code that nothing calls refuses nothing, and an argument
+// left open in a call is a function and no hole.
+//
+// A claim that nothing decided is said, and the program still builds. That it
+// refuses too is decided and not built.
+//
+// The module's plan refuses a layout, a shape or a copy of a function that it
+// cannot prove where the code would be written.
+//
+// `mentl check` admits a hole, so it plans only a whole program
+// (`planned_as_compiled`). This half reads the judgment, and a compile, a
+// battery and the agent gate all ask it: the first ends with the verdict, and
+// the others go on to the next program.
 fn gate_reads() = {
   report_verify_debt(owed_claims())
   let refused = diag_errors()
@@ -261,11 +168,11 @@ fn gated_plan(lowered) = {
 // performs it: a host fault, never a verdict on the program.
 type Artifact = ArtifactRefused | ArtifactWritten(m)
 
-// The gate carried to a file, for the routes that write one rather than
-// stream to stdout: the module is streamed to `path` through wat_to_file, so
-// its text is never held whole, and each segment is written through the
-// Filesystem capability.
-fn gated_write(lowered, path) = match gated_plan(lowered) {
+// The program the context holds, lowered and gated, and its module written to
+// `path` where the gate lets it through: the route of every verb that writes a
+// file of its own. The text is streamed there and never held whole, and it goes
+// through the Filesystem effect, so a filesystem kept in memory answers for it.
+fn gated_link(path) = match link_program() |> saturate_pass |> lower_program |> reachable_from_main |> gated_plan {
   Withheld(_) => ArtifactRefused,
   Planned(plan) => {
     let stream = fs_create(path)
@@ -277,47 +184,13 @@ fn gated_write(lowered, path) = match gated_plan(lowered) {
   },
 }
 
-// One module judged and gated as every compile judges one: its link walked
-// from its path (the import DAG plus the prelude edge), the program lowered,
-// and the gate's law applied, with the artifact streamed to `wat_path` only
-// when every claim is proven. The audience sets what the register narrates:
-// the battery hears every module, the gate the proposal's own layer. The
-// answer is one record of facts: what the compile left, how many errors it
-// reported, the reports the judgment banked, the scope they were heard in, and
-// the program's own open claims, whoever hears them. Each claim is rendered
-// here as `mentl check` prints it, since a claim names its module by a node
-// only this judgment's graph holds. The lines a verdict prints (`heard_lines`)
-// and the classes a contract compares (`report_classes`) are projections of
-// that record, so a caller renders only what it reads, and the battery and the
-// MCP gate are two readers of one law. Every file the gate reads and writes
-// goes through the Filesystem capability, so a filesystem that keeps files in
-// memory answers all of them.
-fn gated_compile(module: String, wat_path, audience) =
-  gated_record(module, wat_path, audience) ~> compile_context
-
-// The same compile for a reader that says everything itself: the reports and
-// the open claims are kept in the record, and none is printed as it is made.
-fn gated_quietly(module: String, wat_path) =
-  gated_record(module, wat_path, Unheard) ~> emit_context ~> quiet_context
-
-fn gated_record(module: String, wat_path, audience) = {
-  driver_link_scoped(module, audience)
-  // What the root holds is read where the judgment ends, before the
-  // lowering reports anything, so a battery counts what `mentl query`
-  // counts for the same program.
-  let root = root_read()
-  let left =
-    link_program() |> saturate_pass |> lower_program |> reachable_from_main |> gated_write(??, wat_path)
-  {
-    errors: diag_errors(),
-    left,
-    pending: debt_heard(owed_claims(), own_scope()) |> map(debt_text),
-    reports: diag_banked(),
-    root,
-    scope: diag_scope_of(),
-    traps: trap_lines(),
-  }
-}
+// One program judged in a context of its own, and `work` done there, where the
+// graph it was judged into stands. A battery's fixture, a proposal of the agent
+// gate and a program of a directory are each judged so. `work` is handed the
+// node of the module named, or None where its file cannot be read, and what it
+// answers is all that leaves.
+fn judged_apart(module: String, audience, work) =
+  driver_link_scoped(module, audience) |> work ~> compile_context
 
 // The scope of the program's own modules: the layer its link was entered for.
 fn own_scope() = match graph_link() {
@@ -325,29 +198,25 @@ fn own_scope() = match graph_link() {
   None => ScopeNone,
 }
 
-// The CLI's refusal: say the count when there are errors, and exit 1 with
-// nothing on stdout.
-fn refuse_to_emit(refused) = {
+// The open claims of the program's own modules, whoever hears them, each in the
+// line that says it.
+fn own_debt() = debt_heard(owed_claims(), own_scope()) |> map(debt_text)
+
+// A module withheld: how many errors withheld it, where any did, and the
+// command's exit code.
+fn withheld_said(refused) = {
   if refused > 0 { said("mentl: {int_to_str(refused)} error(s), so nothing was built\n") }
-  proc_exit(1)
+  1
 }
 
-// The compile's projection half — everything after the analyzed graph.
-// ONE home: the cold path, the warm path, and the resume verb all run
-// exactly this remainder over the program the graph's link holds (a
-// restored image's included), so the three routes cannot drift. Under the whole-link
-// scope it says where the heap stands when saturation ends, when the
-// lowering's pre-passes end, when lowering ends, when the module is planned
-// and when it is written, beside the judgment's own line, then the arenas'
-// census, so the compile's cost reads as six phases rather than one peak,
-// and what its extents reclaimed as one count — the emit's share was
-// found by exactly these marks (2026-09-28: two quadratic dedups, 120MB),
-// the plan's by the one added when the allocation audit joined it, and the
-// reach walk's by the two added when the cost ratchet refused a landing
-// whose declarations had grown 3 MB and whose lowering had grown 90
-// (2026-09-30: the path-local wide-sequence type walk).
-// The steps it reaches are the compile's to say while they run; the live line
-// ends with the planning, before a byte of the module is written to its sink.
+// A compile from where the judgment ends: the program the context holds is
+// lowered, gated and written, whether it was judged just now, read back from a
+// saved analysis or held by a session. Answers the command's exit code. Where
+// every module's reports are heard, it says beside the judgment's own line
+// where the heap stands at each step's end, and last what the arenas gave back,
+// so a rise in the compile's cost shows at the step that rose. The steps are
+// said while they run, and the live line ends before the first byte of the
+// module is written.
 fn compile_remainder() = {
   phase("saturating")
   let sat = saturate_pass(link_program())
@@ -367,10 +236,11 @@ fn compile_remainder() = {
       emit_planned(plan)
       heap_line("when the module is written")
       arena_line()
+      0
     },
     Withheld(refused) => {
       arena_line()
-      refuse_to_emit(refused)
+      withheld_said(refused)
     },
   }
 }
@@ -434,12 +304,6 @@ fn alloc_free_name(name: String, h) = match graph_node_body(h) {
   | NRow(_) | NParam(_) => [],
 }
 
-fn heap_line(at: String) = match diag_scope_of() {
-  ScopeAll => said("heap: {heap_mark()} byte(s) {at}\n"),
-  ScopeNone => (),
-  ScopeProject(_) => (),
-}
-
 // The arenas' census for the whole compile — every exit the judgment's
 // groups, the lowering's declarations and the emitted reach's demands made,
 // and every arena a suspended computation left — read where the compile
@@ -479,55 +343,26 @@ fn column_size_text(size) = match size {
   HandleCount(name, n) => "{name} {int_to_str(n)}",
 }
 
-// `mentl resume <img>` — the image IS the process: swap it in and run
-// the compile remainder over the program the restored link holds, the
-// source not required to exist (the projection rode the image — the absence
-// is the proof). The chain mirrors compile's: the pre-swap fs/fail ops
-// resolve through it, the executable gate's static demands ground in it,
-// and every post-swap dispatch walks the RESTORED world regardless.
+// `mentl resume <img>`: the image becomes the process, and the compile goes on
+// over the program the restored graph holds, whose source need not exist. After
+// the image is in place every operation is answered by the handlers it holds.
 fn resume_image(img_path) = {
   said("warm: restoring the persisted image\n")
   image_resume(img_path)
   compile_remainder()
-} ~> persist_to_disk ~> fail_exit ~> compile_context
+} ~> emit_context
 
-// The program on stdin is an entry: its import lines draw the DAG the walk
-// follows, as a file's do (`driver_text_scoped`), and every module of the
-// link narrates, as the stdin route always has.
+// `mentl < FILE`: the program on standard input is an entry as a file is, its
+// import lines followed the same way, and every module's reports are heard.
 fn compile_stdin() = {
   driver_text_scoped(read_stdin(), Census)
   compile_remainder()
-} ~> compile_context
+} ~> emit_context
 
-// pipeline_check returns its own ERROR COUNT, because it owns the handler that
-// does the counting (the diagnostics_handler at the foot of this chain).
-//
-// The read has to live HERE, and finding that out cost a build: check_run tried
-// to read diag_errors() from its own outer install and always got 0. That is
-// innermost-wins working exactly as documented — every report performed inside
-// this chain is caught by THIS handler, so the outer one never sees them and its
-// tally is honestly zero. The count and the counter are one handler; a reader
-// outside the install is reading a different ledger.
-//
-// Check runs the same analyses as compile, so it installs the whole core:
-// every inference-reaching chain does, and infer_context is that law as one
-// home.
+// `mentl check`: what the judgment reports, what a compile would refuse beyond
+// it, and nothing written. Answers how many errors that is. The reports heard
+// are those of the named module's own layer, each at its own module.
 fn pipeline_check(entry_module) = {
-  // Check reads the SAME one-namespace weave every other driver verb
-  // reads (compile / at / edit — driver_entry_with_ranges): whole-program
-  // truth, one span space. The old per-module walk (driver_check) inferred
-  // each module against only the layers already installed, so prelude's
-  // own body missed the substrate vocabulary its layer supplies —
-  // E_MissingVariable noise on a clean program. The per-module env
-  // overlay (Hβ.driver.per-module-env-overlay) is that walk's sequenced
-  // refinement; until it lands, the weave IS the check.
-  //
-  // THE PROJECT IS THE UNIT (G2): every module of the entry's layer narrates,
-  // each report once at its own module. The entry-scoped register this read
-  // through hid eight refuted `own` markers in graph, infer and lexer behind
-  // a check that said zero, because it reported the entry alone; the
-  // whole-link register that replaced it printed the library's prose at a
-  // user's six-line program.
   driver_link_scoped(entry_module, Project)
   // A claim the verifier could not prove is said here as compile says it,
   // so a refinement the program states is never left unproven in silence.
@@ -547,7 +382,7 @@ fn pipeline_check(entry_module) = {
     None => (),
   }
   diag_errors()
-} ~> mentl_default ~> infer_context
+} ~> mentl_default
 
 fn planned_as_compiled() =
   link_program() |> saturate_pass |> lower_program |> reachable_from_main |> plan_whole ~> emit_context
@@ -569,46 +404,25 @@ fn plan_whole(lowered) = {
 fn hole_said(h) =
   said("verify: {hole_text(h)} at {module_name_of_handle(graph_module_of(h))}:{show_span(graph_span_of(h))}\n")
 
+// `mentl query FILE QUESTION`. A file that cannot be read holds no program to
+// ask about, so the question is refused and never answered with nothing found.
 fn query(entry_module, question) = match query_judged(entry_module, query_render(question, ??)) {
   None => {
-    // The ENTRY never joined the weave (E_MissingModule already reported at
-    // the walk): there is no judged source to project, and a confident
-    // answer over the empty weave is the silent-fallback class
-    // (Hβ.query.unreadable-source-refusal — the census printed "0 sites"
-    // for a file the judge could not read). Productive-under-error stays for
-    // JUDGED files; a missing entry refuses the question itself.
     said("mentl query: no source to project — {entry_module} never joined the weave\n")
     1
   },
   Some(_) => 0,
 }
 
-fn query_render(question, m: String) = query_text(question, m) |> print
+fn query_render(question, m: String) =
+  print("{ask(parse_query_string(m, question)) |> render_query_result}\n")
 
-// The answer to a question as the query verb says it: the rendered result
-// and the end of its line. The cold verb prints it, and the resident session
-// answers it on its wire.
-fn query_text(question, m: String) =
-  "{ask(parse_query_string(m, question)) |> render_query_result}\n"
-
-// The entry judged and read: `read` runs over the judged graph, inside the
-// chain that judged it, and None says the entry never joined the weave.
-//
-// COLD by the swap-crossing law (Hβ.session.resident-verbs — the measured
-// refutation is in the §7 ledger): a mid-verb image restore kills every
-// pre-swap heap value — the caller's own argv strings, the chain's own
-// handler records — and survives only by allocation coincidence. The warm
-// form for the projection verbs is the RESIDENT SESSION (the image as the
-// session's own memory, no swap — the named peer carries the measured
-// constraints); fresh derivation here IS the sound form for a per-process
-// verb. The link's judgment — `driver_link` is the ONE discovery home,
-// because a module judged SOLO is judged without its layer's vocabulary (the
-// per-module-env-overlay residue) and every query over it runs against a
-// partially-broken env.
+// What `read` answers over the named program, or None where its file cannot be
+// read.
 fn query_judged(entry_module: String, read) = match driver_link(entry_module) {
   None => None,
   Some(_) => Some(read(entry_module)),
-} ~> query_context ~> mentl_default ~> arm_state_ctx([], OneShot, None) ~> spec_registry ~> infer_context
+} ~> question_context
 
 // How deep a walk reads: the directory's own entries, or its whole tree.
 type Reach = Level | Tree
@@ -661,12 +475,6 @@ fn mn_walk(dir, reach, suffix: String, names, i, acc) = if i >= len(names) {
   }
 }
 
-// The judgment's chain for a program whose reports are COUNTED, never said:
-// `infer_context` with the register replaced by the quiet handler, so what
-// the program reports is banked for the reader that asked and reaches no
-// terminal.
-handler quiet_context = judgment_ledgers ~> lookup_ty_graph ~> env_handler(env_root()) ~> no_state_walked ~> graph_handler(root_version()) ~> diag_bank ~> diag_quiet ~> intern_table
-
 // THE OWED QUESTION'S ANSWER: every program under the directory judged on a
 // chain of its own inside an arena, and owed at one site — its first
 // error's, else its first open claim's, else its own first line when it
@@ -712,6 +520,11 @@ handler written_back_by_asking {
 // MCP transport — installs this name and never the query handler bare.
 handler query_context = query_default ~> owed_by_judging ~> written_back_by_asking
 
+// What a question about a program is worked out with: the questions' own
+// answers, the gradient, and the copies a layout is read under. The program
+// itself is the context's.
+handler question_context = query_context ~> mentl_default ~> arm_state_ctx([], OneShot, None) ~> spec_registry
+
 // A program is owed where the medium stops being able to judge it clean: an
 // error its judgment or its plan's settle reports anywhere in its link —
 // a floor, a threaded branch refused, an effect no handler answers — since
@@ -726,41 +539,36 @@ fn owed_unjoined(m: String) = [(m, span_zero())]
 
 fn owed_judged() = {
   let lowered = reachable_from_main(lower_program(saturate_pass(link_program())))
-  match filter(report_is_error, diag_banked()) {
-    [] => {
-      let _ = emit_plan(lowered)
-      ()
-    },
-    [_, ..._] => (),
+  if diag_errors() == 0 {
+    let _ = emit_plan(lowered)
+    ()
   }
-  match filter(report_is_error, diag_banked()) {
-    [first, ..._] => [report_site(first)],
-    [] => match filter(claim_heard(diag_scope_of(), ??), owed_claims()) {
-      [ob, ..._] => [debt_site(ob)],
+  match filter(report_is_error, program_reports()) {
+    [first, ..._] => [report_place(first)],
+    [] => match filter(claim_heard(own_scope(), ??), owed_claims()) {
+      [claim, ..._] => [claim_place(claim)],
       [] => [],
     },
   }
 }
 
-// One program of a directory judged on a chain of its own inside an arena:
-// `unjoined` answers a module that never joins the weave, and `read` is asked
-// once its judgment ends. The owed question and the roots question read
+// One program of a directory judged apart, inside an arena, and none of its
+// reports said: `unjoined` answers a module whose file cannot be read, and `read`
+// is asked once its judgment ends. The owed question and the roots question read
 // every program through this one judging.
 fn program_judged(path: String, unjoined, read) = {
   let m = str_slice(path, 0, byte_len(path) - 3)
-  match driver_link(m) {
-    None => unjoined(m),
-    Some(_) => read(),
-  }
-} ~> emit_context ~> quiet_context ~> arena
+  judged_apart(m, Unheard, { None => unjoined(m), Some(_) => read() })
+} ~> arena
 
 // One program's answer to a SITE facet, kept to the program's own module —
-// what `mentl query <dir> …` asks of each program in a directory, since the
-// library every program links would otherwise answer once per program. None
-// is an entry that never joined the weave; Some(None) a facet that answers
-// something other than located sites, which has no meaning across programs.
+// what `mentl query <dir> …` asks of each program in a directory, each in a
+// context of its own, since the library every program links would otherwise
+// answer once per program. None is a program whose file cannot be read;
+// Some(None) a facet that answers something other than located sites, which has
+// no meaning across programs.
 fn query_sites(entry_module: String, question) =
-  query_judged(entry_module, own_sites_of(question, ??))
+  query_judged(entry_module, own_sites_of(question, ??)) ~> infer_context
 
 fn own_sites_of(question, m: String) = own_sites(ask(parse_query_string(m, question)), m)
 
@@ -771,30 +579,6 @@ fn own_sites_of(question, m: String) = own_sites(ask(parse_query_string(m, quest
 // directory as it does for one program.
 fn own_sites(answer, m) = noted_answer(sites_in(m, answer))
 
-// The diagnostic bank keeps every report its install encloses, as the
-// structured fact the report carried: the kind, the module it is about,
-// and the message rendered when it fired. Every reader of reports reads
-// it — the page's Lens paints the kinds, `mentl tighten` and the field read
-// the tightenings, the battery's refuse contract reads the classes, and the
-// mcp verdict reads the lines (each a pure projection of a fact) — so no
-// reader parses the stderr text the root handler prints, and no second
-// collector keeps a copy. Every report re-performs outward from the arm,
-// which is sound because an arm's own performs resolve in the INSTALL's
-// world (the deep-handler law): they reach the bracket's
-// diagnostics_handler and never re-enter this bank.
-handler diag_bank with banked = [] {
-  diag_report(diag, msg, dmod, dlayer) => {
-    diag_report(diag, msg, dmod, dlayer)
-    resume() with banked = push(banked, (diag, msg, dmod, dlayer))
-  },
-  diag_errors() => // The errors are the ones kept here, so a gate reads the same count whether
-  // the register beneath prints the reports or not.
-  resume(banked |> count(report_is_error, ??)),
-  diag_narrations() => resume(diag_narrations()),
-  diag_banked() => resume(banked),
-  diag_forget(gone) => resume() with banked = filter(diag_outside(gone, ??), banked),
-}
-
 // The tightenings the judgment banked, read off the bank: T_OverDeclared
 // already IS a proposal (the diagnostic carries the declared row, the
 // proven body row, the fn name and the decl span, MachineApplicable), and
@@ -802,11 +586,10 @@ handler diag_bank with banked = [] {
 // clause's residue — so `mentl tighten`, the frontier field and the View
 // read the same candidates live. The MODULE rides each candidate: the verb
 // edits a FILE, and a local span names a line without naming which file's.
-fn tightenables() = fold([], tightening_of, diag_banked())
+fn tightenables() = program_reports() |> fold([], tightening_of)
 
-fn tightening_of(acc, entry) = match entry {
-  (TOverDeclared(declared, used, name, span), _, dmod, _) => push(acc, (declared, used, name, span, dmod)),
-  (TRowInventory(declared, used, name, span), _, dmod, _) => push(acc, (declared, used, name, span, dmod)),
+fn tightening_of(acc, report) = match report {
+  (TOverDeclared(declared, used, name, span) | TRowInventory(declared, used, name, span), mh) => push(acc, (declared, used, name, span, module_name_of_handle(mh))),
   _ => acc,
 }
 
@@ -814,76 +597,39 @@ fn tightening_of(acc, entry) = match entry {
 // an authored `own` no path consumes, released by `mentl tighten` to the
 // grade the inference reads from use (PLAN §4⑤ — if the developer has to
 // think about it, the inference failed). (parameter, decl span, module).
-fn own_releases() = fold([], own_release_of, diag_banked())
+fn own_releases() = program_reports() |> fold([], own_release_of)
 
-fn own_release_of(acc, entry) = match entry {
-  (TOwnUnconsumed(name, span), _, dmod, _) => push(acc, (name, span, dmod)),
+fn own_release_of(acc, report) = match report {
+  (TOwnUnconsumed(name, span), mh) => push(acc, (name, span, module_name_of_handle(mh))),
   _ => acc,
 }
 
-// A gated compile's reports as the root handler printed them, in report
-// order — the text an mcp verdict carries: every error, and the narrations
-// the register's scope heard, so the verdict says what `mentl check` says.
-fn heard_lines(judged) =
-  judged.reports |> filter(bank_heard(judged.scope, ??)) |> map(banked_line) |> str_concat_all
-
-fn bank_heard(scope, entry) = match entry {
-  (diag, _, _, dlayer) => diag_severity(diag) == SError || scope_hears(scope, diag, dlayer),
-}
-
-fn banked_line(entry) = match entry {
-  (diag, msg, dmod, _) => diag_line(diag, msg, dmod),
-}
-
 // A banked report under the reports facet's header, as the check prints it.
-fn report_line(entry) = match entry {
-  (diag, msg, dmod, _) => "\n{diag_text(diag, msg, dmod)}",
+fn report_line(report) = "\n{report_text(report)}"
+
+// The classes of the program's reports, in the order they are said: what a
+// fixture that must be refused states, so that no contract rests on a word of
+// the message.
+fn banked_classes() = program_reports() |> map(banked_class)
+
+fn banked_class(report) = match report {
+  (diag, _) => diag_code(diag),
 }
 
-// Reports' CLASSES, in report order — what a refuse contract compares,
-// never a substring of rendered prose: a gated compile's, or the bank's as
-// it stands.
-fn report_classes(reports) = map(banked_class, reports)
+// `mentl audit` and `mentl teach`: what `projection` says of the declarations
+// of the module a person named, or exit 1 where its file cannot be read.
+fn analyze_fns(entry_module, projection) = match named_program(entry_module) {
+  None => 1,
+  Some(_) => {
+    link_entry_decls() |> projection |> print
+    0
+  },
+} ~> question_context
 
-fn banked_classes() = report_classes(diag_banked())
+// "-" is the program on standard input.
+fn named_program(name: String) =
+  if name == "-" { driver_text_scoped(read_stdin(), Project) } else { driver_link(name) }
 
-fn banked_class(entry) = match entry {
-  (diag, _, _, _) => diag_code(diag),
-}
-
-// analyze_fns — the shared analysis-verb cursor: load+check the module,
-// run one composed `projection(ast) -> String`, print. audit and teach
-// ARE this cursor at two projections — the check handler chain and the
-// load → project → print skeleton lived twice, byte-identical but for
-// the projection (Carried-Truth: one home now). query stays separate:
-// it ASKS a question, not a per-fn walk.
-fn analyze_fns(entry_module, projection) = {
-  // "-" is the stdin contract (the bare compile's own path); anything else
-  // derives THE LINK — the same `driver_link` the check verb, the address,
-  // `fmt` and the resident session read — and the projection reads the
-  // declarations of the module named (`link_entry_decls`). A SECOND
-  // discovery route is what this replaced, and what it cost is why there is
-  // exactly one: per-module solo checks judged without their layer's
-  // vocabulary (the per-module-env-overlay residue), measured 2026-07-30
-  // flooding E_MissingVariable on True/len/list_index from any out-of-tree
-  // directory and accruing junk debt the session leg's cold side then
-  // reported as the fixture's own.
-  if entry_module == "-" {
-    driver_text_scoped(read_stdin(), Project)
-  } else {
-    driver_link(entry_module)
-  }
-  projection(link_entry_decls()) |> print
-} ~>
-// The judgment's bank, which the audit projection reads for the tightenings
-// per decl, is infer_context's own.
-mentl_default ~> arm_state_ctx([], OneShot, None) ~> spec_registry ~> infer_context
-
-// The pure projection pair — audit and teach as `ast -> String`, the ONE
-// home the CLI verb and the resident session's tool both call (the
-// address_project law at the analysis verbs): the CLI derives an ast
-// then projects; the session projects the living ast it already holds.
-// Transport stays the caller's — analyze_fns prints, the session banks.
 fn teach_project(ast) = {
   let tights = tightenables()
   map_fn_stmts(ast, (name, handle) => (name, teach_gradient(handle))) |> render_gradients(tights)
@@ -916,44 +662,37 @@ fn teach(entry_module) = analyze_fns(entry_module, teach_project)
 
 fn audit(entry_module) = analyze_fns(entry_module, audit_project)
 
-// Where every report reaches stderr and is tallied: the sandbox boundary,
-// outermost in every route. The message arrives rendered at the report
-// boundary (diag_report_at, types.mn), so the arm composes the printed line
-// from the kind (diag_line), a pure read.
-handler diagnostics_handler with errors = 0, narrations = 0, scope = ScopeAll {
-  diag_report(diag, msg, dmod, dlayer) => // The message arrives MADE (rendered at the report boundary, in the
-  // reporter's own world) — this arm's projections (severity, the line,
-  // the register's scope) are pure ctor/string reads, so the arm's row
-  // carries no graph or intern demand and its residual stays clean through
-  // every install. The tally IS the projection continued: the exit code and
-  // the emit gate read it.
-  if diag_severity(diag) == SError {
-    // An error renders in EVERY scope — a broken claim anywhere in the
-    // weave changes the answer's validity; the register never silences it.
-    said(diag_line(diag, msg, dmod))
-    resume() with errors = errors + 1
-  } else {
-    // Narration is the register's business: ScopeAll (the census paths)
-    // prints everything; ScopeProject renders the modules of the entry's
-    // own layer — the developer's project, never the library beneath it.
-    // The comparison is on the layer the report CARRIES, read off the
-    // module node by the writer, not on a name or a line range.
-    //
-    // The count is every narration ONCE: ScopeNone is the discovery parse's
-    // duplicate copy, which the weave parse reports again where it can be
-    // placed, so it is neither printed nor counted; a narration the project
-    // register scoped away still counts, because the board reads the link.
-    if scope_hears(scope, diag, dlayer) { said(diag_line(diag, msg, dmod)) } else { () }
-    match scope {
-      ScopeNone => resume(),
-      ScopeAll | ScopeProject(_) => resume() with narrations = narrations + 1,
-    }
+// THE REPORTS a judgment makes. Each is kept, and said there and then where the
+// scope hears its module; one that was not said can be said later, since it is
+// kept too. Its words are read from the graph this handler stands inside. The
+// counts are read off what is kept, so no reader can hold a count that the
+// reports do not bear out. A context starts with no reports, and a fork with
+// those of the program it stands over.
+handler diagnostics_handler(kept = [], heard = ScopeAll) with banked = kept, scope = heard {
+  diag_report(diag, mh) => {
+    let made = (diag, mh)
+    if report_heard(scope, made) { said(banked_line(made)) }
+    resume() with banked = push(banked, made)
   },
-  diag_errors() => resume(errors),
-  diag_narrations() => resume(narrations),
+  diag_errors() => resume(banked |> count(report_is_error, ??)),
+  diag_narrations() => resume(len(banked) - (banked |> count(report_is_error, ??))),
+  diag_banked() => resume(banked),
+  diag_forget(edited) => resume() with banked = filter(diag_stands(edited, ??), banked),
   diag_scope(sc) => resume() with scope = sc,
   diag_scope_of() => resume(scope),
 }
+
+// Work done in a fork that is always dropped: a command that a session runs over
+// the program it holds, or a program judged with an answer written in it. The
+// work reads the program below it, and what it writes ends with it. A report it
+// makes is said as it is made, beside those the program has already, and the
+// ledgers stand inside that, since they report too.
+fn in_fork(work) = {
+  let kept = diag_banked()
+  match forked(fork_seed(), () => work() ~> judgment_ledgers ~> diagnostics_handler(kept)) {
+    (answer, _, _) => answer,
+  }
+} ~> judgment_core
 
 // THE COMPILE'S STDERR, ONE WRITER (PLAN §11, the compile says where it is).
 // Every line the compile says and every step it reaches arrives here. Where

@@ -174,7 +174,9 @@ fn map(f: a -> b, xs: [a]) -> [b] =
 
 **The case rule is the declaration**: lowercase identifiers in type
 position can only be type parameters (nominal types are capitalized),
-so there is no declaration list to write or keep in sync. Type
+so there is no declaration list to write or keep in sync. A capitalized
+name that nothing in the module's reach declares is refused where it is
+written (`E_MissingVariable`, tests/micros/mn-type-name-resolves.mn). Type
 parameters are inferred at call sites. **No turbofish, and no angle
 brackets anywhere.** Call:
 ```
@@ -399,7 +401,7 @@ subject is not a chain datum), or the signature breaks the law. In that case
 the fix is to change the signature, never to add decoration at N call sites.
 The standard vocabulary follows the law: `map(f, xs)` · `filter(p, xs)` ·
 `each(f, xs)` · `fold(init, f, xs)` · `take(n, xs)` · `drop(n, xs)` ·
-`any/all/find/count(p, xs)`.
+`any/all/find/count(p, xs)` · `sort_by(key, xs)`.
 
 **The stage of `each` answers `()`.** An iteration for effect drops its
 stage's value by definition, so a stage that answers anything else is a value
@@ -458,6 +460,8 @@ A nested `fn name(params) = body` is a declaration scoped to its block. Consecut
 **A binder shadows its name for its own scope and no further.** A `let` in a block, a pattern in a match arm, a pipe stage's parameter, a recurrence's prior and a binding inside the recurrence body each hide the same name while their scope is open, and the hidden binding is read again, unchanged, once it closes: `fn f(x) = { let y = { let x = 5; x + 1 }; x + y }` answers `f(100) = 106`. Two binders of one name are two values at their own widths, never one storage place. A parameter's ownership grade is read from its own uses, the references whose edge reaches it, never from a shadowing binder's uses (`fn shadowed(xs) = { let xs = 5; xs + xs }` grades its unread parameter by its uses, not its spelling).
 
 **At module scope there is nothing to shadow, and a `let` bound to a function literal is the declaration**: the parser turns `let inc = (x) => x + 1` into `fn inc(x) = x + 1`, which is recursive, generalized and emitted as the symbol its callers call directly, and `mentl fmt` writes it as `fn`. An arm-list literal bound at module scope, `let pick = { Some(v) => v, None => 0 }`, is a declaration too and keeps its spelling, because its one parameter is minted by the literal and never appears on the page. An annotated module let keeps its annotation's constraint and stays a value, and a module value holding a closure (`let add3 = make_adder(3)`) is called through that closure.
+
+**A value has one type, and every use of its name reads that type.** A module value, a parameter and a local are each one value, so what one use decides about the type holds at every other use, inside a function nested there as well. Only a function is read at a type of its own at each use. In tests/crown/leak-shared-callbacks.mn one function stores a callback that performs `E` into the module's list `hooks`, and another, declared `with !E`, calls what the list holds. `mentl check` refuses it, whichever of the two functions stands first. In tests/micros/mn-nested-fn-outer-type.mn a nested function hands back its enclosing function's parameter, and one call of it is used as a number and the next as a list, which is refused too.
 
 ---
 
@@ -2303,10 +2307,13 @@ installs into the graph at the install node, once. Each member is
 instantiated at the reference as a copy of its subtree, as a row alias's
 terms are copied where a signature reads them, so a config argument is
 evaluated per install, and a handler's instance and answer belong to that
-install. The installs are nested over the body, and the install's node is
-registered again as the outermost of them. Every reader after the judgment
-reads the graph and finds the installs that the author would have written
-out. The formatter writes `~> judgment` back, since the install node is
+install. A name in a member means what it means where the chain is declared,
+whatever the installing function calls its own: `both = fixed(k) ~> two` hands
+`fixed` the module's `k` inside a function whose parameter is `k` as well
+(tests/micros/mn-chain-member-names.mn). The installs are nested over the
+body, and the install's node is registered again as the outermost of them.
+Every reader after the judgment reads the graph and finds the installs that
+the author would have written out. The formatter writes `~> judgment` back, since the install node is
 bound with the reference its author wrote (`ChainInstall`), whose edge
 reaches the chain, and `refs of judgment` counts the install.
 
@@ -2315,8 +2322,14 @@ A chain has no config of its own: `~> judgment(x)` is
 neither, or a member whose argument declares anything (a function, a
 handler, a type or an import, found by `member_declarations` walking the
 argument), is rejected at the declaration with the same class, whether or not
-anything installs the chain. This error stops compilation: no part of a
-malformed chain compiles (tests/micros/mn-handler-chain-shape-refuses.mn).
+anything installs the chain. So is a member that leads back to the chain, on
+its own or through another chain, since what such a name installs has no end:
+under `handler both = one ~> both`, `mentl check` says "the chain `both` leads
+back to itself through its member `both`"
+(tests/micros/mn-handler-chain-names-itself.mn,
+mn-handler-chain-loops-through-another.mn). This error stops compilation: no
+part of a malformed chain compiles
+(tests/micros/mn-handler-chain-shape-refuses.mn).
 The declaration installs nothing and is printed on one line, with its
 members joined by ` ~> `.
 
@@ -3776,7 +3789,7 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 | `E_UnresolvedHole`    | compiling an executable whose reachable emitted tree carries an authored value-position `??` (§«Partial application»: a hole is productive for check and edit, never an executable value; a parameter-product `??` is an executable suspension and runs). Raised by the executable gate between reachability and emit, with a nonzero exit, zero WAT bytes, and the authored weave span on the diagnostic | `HasPlaceholders` | fill the hole (accept a Synth survivor) or suspend it into a parameter product |
 | `E_FieldOffsetUnprovable` | a field read or a record pattern whose receiver's row never closed where the body is emitted: with no field set, there is no slot. Reported at the settle point. The plan's emitted reach asks it of every body under the bracket that body is emitted in, a base at the floor and a twin under its own pairs, before the gate reads the ledger, so the compile exits 1 with zero WAT bytes (`tests/micros/mn-payload3.mn`) | `MaybeIncorrect` | close the receiver's row: annotate it at its Intent Boundary, or give the call site a shape its specialization can key on |
 | `E_ShapeUnprovable` | a comparison, a show, a hash or a `++` whose operand is still a type variable where it is emitted. Nothing proves the shape the read needs, and the one-word read it would fall back to compares addresses, which is wrong for anything but a word. Reported at the settle point beside its row sibling | `MaybeIncorrect` | prove the operand: give the call site a shape its specialization can key on, or name the type at its Intent Boundary |
-| `E_HandlerChainShape` | a handler chain (`handler NAME = h1 ~> h2`, §«Handler chains») with the wrong shape: a member that is not a handler or a chain, a member whose argument declares anything (a function, a handler, a type, an import), or the chain installed with arguments of its own (a chain carries no config; its members do). All three are judged at the declaration or the install, never at lowering (tests/micros/mn-handler-chain-shape-refuses.mn) | `MaybeIncorrect` | name a handler at the member; move the declaration beside the chain; install the chain bare and give the member its config |
+| `E_HandlerChainShape` | a handler chain (`handler NAME = h1 ~> h2`, §«Handler chains») with the wrong shape: a member that is not a handler or a chain, a member that leads back to the chain, on its own or through another chain, a member whose argument declares anything (a function, a handler, a type, an import), or the chain installed with arguments of its own (a chain carries no config; its members do). Each is judged at the declaration or the install, never at lowering (tests/micros/mn-handler-chain-shape-refuses.mn, mn-handler-chain-names-itself.mn) | `MaybeIncorrect` | name a handler at the member; move the declaration beside the chain; install the chain bare and give the member its config |
 | `E_OpShadowsPrimitive` | an effect op declared with a word primitive's name (`floor`, `float_to_int`, …): the primitive is the judgment's own declaration, and an op of its name would answer some calls of it and not others (§«Partiality») (tests/micros/mn-op-shadows-primitive.mn) | `MaybeIncorrect` | name the op for what it answers |
 | `E_InstantiationDepth` | a reference eight instantiations deep in a recursion whose type grows with every call, reaching a callee that reads the growing structure (a comparison, a show, a field, or a number). Monomorphization cannot specialize without bound, and the ninth level would read the structure as a word, so the settle point refuses there. A wide value that nothing reads crosses the word protocol boxed and back, and is accepted | `Unspecified` | recurse over a type that keeps its shape, or leave the growing part unread |
 | `E_ModuleValueCycle` | module value initializers that reach each other along reference edges, directly or through functions they call. Every module value initializes before `main` in dependency order, so a cycle has no valid initialization order. The refusal stands at the reference that closes the cycle and names every step of the path (`a -> read_b -> b -> a`). A function that calls itself, and a value whose initializer is a function that names the value, are no cycle (tests/micros/mn-module-let-cycle-through-fn.mn, mn-module-let-cycle-refuses.mn, mn-module-let-self-cycle.mn, mn-module-let-two-name-each-other.mn, mn-module-let-names-itself.mn) | `Unspecified` | break the cycle by turning one value into a function or removing the mutual dependency |

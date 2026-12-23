@@ -1,0 +1,199 @@
+// session.mn — one process holds one program, and answers every command from it.
+//
+// `mentl session` reads commands from its input, one on each line, and answers
+// each as the command line does. What a command prints goes to standard output,
+// what it says beside that goes to standard error, and one last line there says
+// its exit code. The program a command names is judged once and held. The next
+// command that names it, or a place in one of its files, is answered from the
+// graph that is already there, and after an edit only what the edit changed is
+// judged again. A command that names another program ends the extent that holds
+// the first, which gives its memory back, and starts one for the second.
+//
+// The agent gate (src/mcp.mn) serves its tools from a program held the same way.
+// Which program a command is about is the grammar's to say (`command_about`),
+// and how a command is run is the entry's: src/main.mn hands it here as `run`.
+import arena
+
+import cli
+
+import driver
+
+import io
+
+import lists
+
+import memory
+
+import pipeline
+
+import strings
+
+import types
+
+// What a line of a host's input came to. A command was answered: its exit code,
+// and what was judged again before it ran. The line asked for no command. Its
+// command is about a program that is not held: the program's name, and the line.
+// The input has ended.
+type LineCame = CameAnswered(Int, Option((Int, Int))) | CamePlain | CameElsewhere(String, String) | CameLast
+
+// A server of commands over the program named to it, over this folder's `main`,
+// or over none where the folder has no `main`. A name that leads to no file is
+// refused.
+fn serve_lines(verb: String, greeting: String, line_served, target) = {
+  let entry = unwrap_or(target, "main")
+  let found = driver_module_path(entry) != None
+  if target != None && !found {
+    said("mentl {verb}: `{entry}` resolves to no file here — name the project's main file, mentl {verb} <path>, or run it in the project's folder\n")
+    1
+  } else {
+    said(greeting)
+    programs_held(line_served, if found { Some(entry) } else { None }, None)
+    0
+  }
+}
+
+// The programs that a host's lines are about, held one at a time, each in an
+// extent of its own. `line_served` answers the line it is given, or the next one
+// it reads. A line about another program ends the extent and opens the next.
+fn programs_held(line_served, program, line) = match held_lines(line_served, program, line) ~> infer_context ~> arena {
+  None => (),
+  Some((name, again)) => programs_held(line_served, Some(name), Some(again)),
+}
+
+// The program is judged with its reports said by no one, since each command
+// says them as it would in a process of its own.
+fn held_lines(line_served, program, line) = {
+  program |> held_quietly
+  lines_served(line_served, line)
+}
+
+fn held_quietly(program) = match program {
+  Some(name) => {
+    driver_link_scoped(name, Unheard)
+    ()
+  },
+  None => (),
+}
+
+// The lines answered over one program, each in an arena, so what a line leaves
+// behind is what it taught the program and nothing it only computed on the way.
+fn lines_served(line_served, line) = {
+  let before = heap_mark()
+  match line_served(line) ~> arena {
+    CameLast => None,
+    CameElsewhere(name, again) => Some((name, again)),
+    CamePlain => lines_served(line_served, None),
+    CameAnswered(exit, judged) => {
+      said(answered_line(exit, addr_diff(heap_mark(), before), judged))
+      lines_served(line_served, None)
+    },
+  }
+}
+
+// The last line of an answer, which is the session's own. A host reads the
+// command's exit code from it.
+fn answered_line(exit: Int, kept: Int, judged) =
+  "session: exit {exit}, {kept} bytes kept{again_said(judged)}\n"
+
+fn again_said(judged) = match judged {
+  Some((declarations, modules)) => ", {int_to_str(declarations)} declaration(s) in {int_to_str(modules)} module(s) judged again",
+  None => "",
+}
+
+// One command answered over the program held, or handed back with the program it
+// is about. A command reads a fork of the program, which ends with the command,
+// so nothing it writes while it lowers a module or tries an answer reaches the
+// next one. An edit runs on the program itself, which keeps the edge it draws.
+fn command_served(run, parsed, line: String) = match command_about(parsed) {
+  AboutProgram(name) => about_held(run, parsed, line, name, held_program, in_fork),
+  AboutPlace(name) => about_held(run, parsed, line, name, held_module, in_fork),
+  AboutEdit(name) => about_held(run, parsed, line, name, held_module, { work => work() }),
+  AboutNothing => CameAnswered(ran_apart(run, parsed), None),
+  AboutImage => {
+    said("mentl session: an image becomes the whole process, so run `mentl resume` at the command line\n")
+    CameAnswered(1, None)
+  },
+}
+
+// What an edit changed is judged again before the command asks. A name that
+// leads to no file is about no program, and the command says so itself.
+fn about_held(run, parsed, line, name: String, held, over) = {
+  let judged = link_current()
+  if held(name) != None {
+    CameAnswered(over(() => ran(run, parsed)), judged)
+  } else if driver_module_path(name) == None {
+    CameAnswered(ran_apart(run, parsed), judged)
+  } else {
+    CameElsewhere(name, line)
+  }
+}
+
+// A command that brings what it reads with it holds nothing of the program's.
+fn ran_apart(run, parsed) = ran(run, parsed) ~> infer_context
+
+// A failure ends the command that met it and leaves the session running.
+fn ran(run, parsed) = run(parsed) ~> fail_said
+
+// `mentl session [path]`: a line holds a command's words with a tab between
+// them, so a word may hold spaces. An empty line, or the input's end, ends it.
+fn session_run(run, target) = serve_lines(
+  "session",
+  "mentl session: one command on each line, a tab between its words; an empty line ends it\n",
+  session_line(run, ??),
+  target
+)
+
+fn session_line(run, line) = match next_line(line) {
+  "" => CameLast,
+  words => command_served(run, words |> session_argv |> parse_cli_args, words),
+}
+
+// The line already read, or the next one. A host that ends its lines with \r\n
+// leaves the \r, which is no part of the line.
+fn next_line(line) = match line {
+  Some(again) => again,
+  None => strip_cr(read_stdin_line()),
+}
+
+fn strip_cr(line) = {
+  let n = byte_len(line)
+  if n > 0 && byte_at(line, n - 1) == 13 { str_slice(line, 0, n - 1) } else { line }
+}
+
+// A tab after the last word leaves an empty word, dropped here.
+fn session_argv(line) = {
+  let parts = split("\t", line)
+  let words = if len(parts) > 0 && byte_len(last(parts)) == 0 { drop_last(parts) } else { parts }
+  ["mentl"] ++ words
+}
+
+// The streams a host tells apart when it shows a command's words as text: what
+// the command prints, a module it writes there, what it says beside that, what
+// it reads from its input, and the files that change between two of its reads.
+type Stream = Printed | Emitted | SaidBeside | Taken | Laid
+
+type SaidPiece = SaidPiece(Stream, String)
+
+effect WordsBank {
+  piece_kept(piece: SaidPiece)
+  pieces_taken() -> [SaidPiece]
+}
+
+// A command's words kept in order, for a host that shows them as text: a
+// transcript, or the answer to an agent. A step's progress is dropped, as a
+// reader of a pipe never sees it.
+handler words_bank with pieces = [] {
+  print(text) => resume() with pieces = push(pieces, SaidPiece(Printed, text)),
+  wat_emit(_) => resume() with pieces = push(pieces, SaidPiece(Emitted, "[module]\n")),
+  said(text) => resume() with pieces = push(pieces, SaidPiece(SaidBeside, text)),
+  linked(_) => resume(),
+  parsing(_) => resume(),
+  judging(_, _, _) => resume(),
+  phase(_) => resume(),
+  step_ended() => resume(),
+  piece_kept(piece) => resume() with pieces = push(pieces, piece),
+  pieces_taken() => resume(pieces),
+}
+
+// The words of every stream, one after another.
+fn words_said(pieces) = pieces |> map({ SaidPiece(_, text) => text }) |> str_concat_all

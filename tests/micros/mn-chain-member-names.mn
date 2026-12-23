@@ -1,0 +1,48 @@
+// expect: 96
+// A name in a handler chain's member means what it means where the chain is
+// declared, whatever the function that installs the chain calls its own. `both`
+// hands `fixed` the module's `k`, so `taken` reads 5 from `ask`, never its own
+// argument, and so do the functions `before` and `after` make, which hold a `k`
+// of their own as well. What an argument binds for itself stays its own, as in
+// `doubled`. `looped` and `f` call each other, and `f`'s parameter has the name
+// of the chain's second member.
+effect Ask {
+  ask() -> Int
+}
+
+effect Tell {
+  tell() -> Int
+}
+
+handler fixed(n) {
+  ask() => resume(n),
+}
+
+handler two {
+  tell() => resume(2),
+}
+
+let k = 5
+
+fn plain(n) = ask() + tell() + n ~> both
+
+fn taken(k) = ask() + tell() + k ~> both
+
+fn inside(a) = ask() + tell() + a ~> doubled
+
+fn before(k) = { x => (ask() + tell() ~> both) + x + k }
+
+fn after(k) = { x => x + k + (ask() + tell() ~> both) }
+
+fn f(two) = if two == 0 { 4 } else { ask() + tell() + two ~> looped }
+
+handler both = fixed(k) ~> two
+
+handler doubled = fixed({
+  let a = k
+  a * 2
+}) ~> two
+
+handler looped = fixed(f(0)) ~> two
+
+fn main() = plain(1) + taken(10) + inside(8) + f(9) + before(10)(1) + after(10)(1)

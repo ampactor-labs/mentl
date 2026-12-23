@@ -7,10 +7,10 @@ $ mentl query tests/proposals/written-back.mn written-back
     at 12:29  s  asked, the author's text among the proven
     at 16:42  s  written back
     at 17:15  v  asked, the author's text first
-    at 24:6  show_speed(s)  asked, the author's text first
-    at 24:17  s  asked, the author's text first
     at 21:11  Meters(100.0)  filled with Meters(??)
     at 22:11  Seconds(9.58)  filled with Seconds(??)
     at 23:11  speed(d, t)  written back
     at 23:17  d  written back
     at 23:20  t  written back
+    at 24:6  show_speed(s)  asked, the author's text first
+    at 24:17  s  asked, the author's text first

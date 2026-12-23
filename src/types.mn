@@ -1,37 +1,23 @@
-// types.mn — THE vocabulary of Mentl
+// types.mn — the words the compiler's modules share.
 //
-// Every ADT the compiler names. Every effect signature every module
-// shares. This file is bedrock — it imports one library module, the
-// indexed maps (lib/imap.mn), for the column a graph version carries and
-// the slot-word presence test; every other module imports it. Its surface
-// is the narrowest possible surface that empowers every peer.
+// Every type the compiler names, every effect its modules share, and what each
+// of them says to a person: how a type, a row, a reason and a report are
+// printed. Every other module imports this one. It imports the arena, the
+// indexed maps (lib/imap.mn), for the column a graph version carries and the
+// test of an absent slot, and the row algebra (effects.mn), since a row is
+// printed as what it amounts to when it is read (`render_row`). The algebra
+// imports this module for the row's type.
 //
-// ─── The empowerment contract ──────────────────────────────────────
-// types.mn owns ONLY shared vocabulary. Every foreign-owned ADT lives
-// at its natural owner:
+// A type variable, `TVar`, holds a node of the graph, and what is known of it
+// is read there. Nothing is ever substituted into a type.
 //
-//   graph.mn (spec 00)   → chase / occurs / the versioned columns / graph_handler
-//   effects.mn (spec 01) → row algebra (normalize / subsumes / unify)
-//   clock.mn (spec 11)   → Clock / Tick / Sample / Deadline
-//   own.mn (spec 07)     → affine_ledger handler arms, escape check
-//   verify.mn (spec 02)  → each claim decided and its verdict written at its node
-//   mentl.mn (spec 09)   → Capability / Context + Teach + Synth
-//                          + mentl_default (the Annotation a suggestion
-//                          carries, and the Teaching it answers with, live
-//                          here beside the CursorView that reads them)
-//   query.mn (spec 08)   → Question / QueryResult + query_default handler
-//
-// TVar(id) is a HANDLE into Graph. There is no apply(subst, ty).
-// Graph chase (perform graph_chase) replaces any subst-apply pattern.
-// The graph IS the subst.
-//
-// HEAP_BASE = 4096 — substrate invariant (HB / nullary-sentinel).
-// The bump allocator's $heap_ptr starts at 1048576 (1 MiB).
-// Sentinel values for nullary ADT variants live in [0, HEAP_BASE);
-// every heap allocation is ≥ HEAP_BASE. Mixed-variant match
-// dispatch in backends/wasm.mn uses this threshold to discriminate
-// sentinel from pointer. Bool is the canonical example:
-// `type Bool = False | True` — False=0, True=1, both sentinels.
+// A constructor without fields is a small number, its place among its type's
+// constructors, and everything in memory has an address of 4096 or more. So a
+// match tells the two apart by the size of the word: `False` is 0, `True` is 1.
+import arena
+
+import effects
+
 import imap
 
 type Ty
@@ -1408,11 +1394,10 @@ type SchemeKind
   // cache-serialized — live-only; cross-file handler caching reconstructs them
   // from the decl, peer Hβ.cache.handler-decl-from-source, post-L1.)
   | TypeVariants([(TagId, String, [Ty])])
-  // A HANDLER CHAIN's entry (`handler NAME = h1 ~> h2`): the chain node the
-  // declaration holds, read at every `~> NAME` install, which becomes its
-  // members' installs there (infer.mn's chain_of). The members are
-  // references to the declaration's own nodes, never copies — the install
-  // instantiates them where it stands.
+  // A handler chain (`handler NAME = h1 ~> h2`): the node its declaration holds,
+  // read at every `~> NAME`, which becomes the installs of its members there
+  // (chain_of, src/infer.mn). The members are the declaration's own nodes, and
+  // the install copies them where it stands.
   | HandlerChainKind(Node)
   // A VALUE binding — a let, a pattern variable, a handler arm's argument
   // or state field: a name for a value computed at run time, never a
@@ -2014,12 +1999,13 @@ type ArenaRoots = OpensNoArena | RootsUnknown(UnplacedWrite) | RootsFree | Roots
 // names. The caret at the `~>` and `census arena-unknown` say it in words.
 type UnplacedWrite = WritesUnnamed(Int) | AppliesParameter(Int, Int) | CallsMember(Int, Int) | StoresBeyond(Int)
 
-// An edge arriving at a declaration, held at the declaration's handle: a
-// reference the judgment linked to it, a node whose comment names it in
-// backticks, or a call the judgment proved applies it — through a local
-// that holds it, a branch's tail or a pipe's stage as much as directly. A
-// hole holds the claims that wait on it the same way: each claim the verifier
-// left open because its reading reached the hole.
+// An edge arriving at a node, held at the node's handle: a reference the
+// judgment linked to a declaration, a node whose comment names one in
+// backticks, or a call the judgment proved applies one, through a local that
+// holds it, a branch's tail or a pipe's stage as much as directly. The last
+// kind is a claim whose verdict was read through the node, and changes with
+// it: a hole the claim waits on, a declaration whose calls it was read
+// through, or an operation whose handlers it was.
 type InEdge = UseBy(Int) | MentionBy(Int) | AppliedAt(Int) | AwaitedBy(ClaimAt)
 
 // The memory a value may be, as the verifier reads it: the binders, calls and
@@ -2354,14 +2340,12 @@ type BinOpKind
   // ++
   | BKConcat
 
-// The primitives the sugar CALLS: `++` calls the sequence concat, every seam
-// of an interpolation the byte-sequence concat that pins its operands to
-// String, `xs[i]` calls `list_index`, and a list pattern that binds its rest
-// (`[head, ...rest]`) cuts the rest as a slice. They are the construct's
-// callees exactly as f is the callee of `f(x)`: the judgment links the
-// sugar's node to the primitive and charges its row, the lowering reads the
-// edge, and the free-name walk draws the edges its callee-first order needs,
-// all from these homes.
+// The library functions that the language's own forms call: `++` calls
+// `list_concat`, a string with splices joins its parts with `str_concat`,
+// `xs[i]` calls `list_index`, and a list pattern that binds its rest
+// (`[head, ...rest]`) cuts it with `slice`. The judgment links the form's node
+// to the function (`vocabulary_decl`) and charges the function's row there,
+// and the lowering calls what the edge reaches.
 fn concat_callee() with Pure = "list_concat"
 
 fn interpolation_callee() with Pure = "str_concat"
@@ -2371,13 +2355,22 @@ fn interpolation_callee() with Pure = "str_concat"
 // TRAP) — what the lowering performs, so what the judgment charges.
 fn subscript_callee(proven) with Pure = if proven { "list_index_unchecked" } else { "list_index" }
 
-fn subscript_callees() = [subscript_callee(false), subscript_callee(true)]
-
 fn list_rest_callee() with Pure = "slice"
 
 // The cut beneath the slice's bounds check, whose row a bound rest pays: its
 // pattern's own length test is the slice's precondition.
 fn list_rest_cut() with Pure = "slice_raw"
+
+// Every library function that one of the forms above calls. A form names none of
+// them, so the names in a statement do not say that it calls one.
+fn form_callees() = [
+  concat_callee(),
+  interpolation_callee(),
+  subscript_callee(true),
+  subscript_callee(false),
+  list_rest_cut(),
+  list_rest_callee()
+]
 
 // What an explicit call of a sequence primitive calls where the judgment
 // proved its face's claim: the read's traversal beneath its bounds check, the
@@ -2484,12 +2477,22 @@ type ShapeRead = WholeShape | OuterShape | MovedShape
 // to decides it: one that can spill binds the cell to `Alloc`, one that
 // cannot leaves it free for the exit to drop, and one holding variables
 // hands the demand on to them.
+//
+// A held cell is part of the type of a name bound outside some functions
+// that read it: a module value, or a parameter or a local around a nested
+// function. Every reader of that name reads one value, so the cell means one
+// type at all of them, and no function inside the name's scope quantifies
+// it. The demand names the scope: the module's node, or the block that
+// declares the nested functions. A cell that a module value's initializer
+// left open names the value's statement as well, and that statement carries
+// the demand too, naming the cell.
 type TypeDemand
   = DemandNumber(NumericGate)
   | DemandShape(ShapeRead)
   | DemandLacks([String])
   | DemandCopy(Int, Int, [String])
   | DemandSpill(Int)
+  | DemandHeld(Int)
 
 // Every graph node and every unification records a Reason. Mentl's
 // teach_why (spec 09) walks this DAG. Full provenance falls out.
@@ -2857,15 +2860,14 @@ type ViewAt = {col: Int, line: Int, module: String, span: Span}
 // subject: the ring is empty and the field holds every hole and every
 // gradient position, ranked, each with its own ring — the work queue the
 // terminal prints with the Ledger's obligations and tightenings. The Lens
-// is the bank's own facts, each the report as it fired (the kind, its
-// message, its module); the lead sentence the page prints over them is a
-// projection of that fact, never a fact of its own.
+// is the program's reports, each its kind and its module's node; the
+// sentence the page prints over one is read from its kind.
 type View = {
   at: ViewAt,
   canvas: Canvas,
   field: [FieldFact],
   ledger: [LedgerFact],
-  lens: [(DiagKind, String, String, Layer)],
+  lens: [(DiagKind, Int)],
   refs: Found,
   ring: [RingFact],
 }
@@ -3041,10 +3043,10 @@ fn count_lines_from(ref s, n, i, acc) = if i >= n {
 
 // The byte each line of `s` starts at, line 1 first: each starts one past the
 // end of the line before it. A reader finding many lines of one text finds each
-// in one step.
+// in one step. The lines themselves are given back.
 fn line_starts(s) = match lines(s) |> fold((0, []), line_started) {
   (_, starts) => list_to_flat(starts),
-}
+} ~> arena
 
 fn line_started(seen, line) = match seen {
   (at, starts) => (at + len(line) + 1, starts ++ [at]),
@@ -3083,13 +3085,6 @@ fn span_join(a, b) -> ValidSpan = match a {
 fn span_eq(a, b) with Pure = match a {
   Span(asl, asc, ael, aec) => match b {
     Span(bsl, bsc, bel, bec) => asl == bsl && asc == bsc && ael == bel && aec == bec,
-  },
-}
-
-// Two spans that begin at one position.
-fn span_start_eq(a, b) with Pure = match a {
-  Span(asl, asc, _, _) => match b {
-    Span(bsl, bsc, _, _) => asl == bsl && asc == bsc,
   },
 }
 
@@ -3279,22 +3274,37 @@ fn token_span(t) with Pure = match t {
 // live chase through LookupTy, never a cached Ty field.
 type Node = Int
 
+// What the lexer reads of a module's text in one go, and what the parser made of
+// it: the first of its lines, the line its code ends on, and its top-level
+// statements. That is one declaration, with the comments and the blank lines
+// above it. It is several where they share a line, or where a brace left open
+// makes one passage of everything after it. What follows the last declaration is
+// a passage of its own.
+type Passage = {first: Int, last: Int, stmts: [Node]}
+
+fn passage_stmts(p: Passage) = p.stmts
+
+// A module's top-level statements, in the order its text writes them.
+fn decls_of(m) = flat_map(passage_stmts, m.passages)
+
 type NodeBody
   = NExpr(Expr)
   | NStmt(Stmt)
   | NPat(Pat)
   // Hazel marked hole — inference populates with reason
   | NHole(Int)
-  // A module: one source file, and every node of it born inside it. decls:
-  // its top-level declarations, in the order its text writes them. text: the
-  // text its parse read, which every span of the module indexes. imports:
-  // the module nodes its import lines reach, drawn where the driver's walk
-  // resolved them, so no reader re-resolves a spelling. layer: the root the
-  // walk found it under — the user's own folder, the library or the
-  // compiler. path: the name its importer spelled; file: where it was read
-  // from, which is its identity, so two files one name spells are two
-  // modules.
-  | NModule({decls: [Node], file: String, imports: [Node], layer: Layer, path: String, span: Span, text: String})
+  // A module: one source file, and every node of it born inside it. text: the
+  // text its parse read, which every span of the module indexes, and whose
+  // extent is the node's own span. passages: that text as it was read, with the
+  // statements read from it (`decls_of`).
+  // imports: its import lines, each the name written and the module it
+  // reached, or none where no file answered the name. The driver's walk
+  // resolves each name once and draws the edge, so no reader looks a name up
+  // again. layer: the root the walk found it under (the user's own folder, the
+  // library or the compiler). path: the name its importer spelled. file: where
+  // it was read from, which is its identity, so two files one name spells are
+  // two modules.
+  | NModule({file: String, imports: [(String, Option(Node))], layer: Layer, passages: [Passage], path: String, text: String})
   // The link: the program a person asked for — the module they named, the
   // prelude every module speaks without an import line, and every module
   // the walk from the two reached, in the order the walk judged them. A
@@ -3628,16 +3638,11 @@ type Stmt
   // arms:   each its parameter nodes, its body and the node naming its op
   // Per Hβ.first-light.handler-config-state-substrate (2026-05-06):
   // config + state extracted at parse time; bound in arm scope at infer + lower
-  // `handler NAME = h1 ~> h2(cfg) ~> h3` — a HANDLER CHAIN: the name and the
-  // composition it names, a `~>` tree whose leaves are handler references or
-  // handler applications (SYNTAX §«Handler declarations»). A composition is a
-  // value by the reasoning that makes a named row a `type`, so naming one
-  // needs no new form. An install `body ~> NAME` becomes the installs of the
-  // members, innermost first, by ONE graph write at the install node
-  // (infer.mn's infer_chain_install): each member is instantiated there — a
-  // copy of its subtree, as a row alias's terms are copied where a signature
-  // reads them — so every reader after the judgment sees the installs the
-  // author would have spelled, and the formatter writes the name back
+  // `handler NAME = h1 ~> h2(cfg) ~> h3`: the name, and the `~>` tree it names,
+  // whose leaves are handlers, bare or applied to their configuration. Where the
+  // name is installed, the judgment writes the installs of its members, innermost
+  // first, each a copy of its subtree (src/infer.mn). So every later reader sees
+  // the installs written out, and the formatter writes the name back
   // (`ChainInstall`).
   | HandlerChainStmt(String, Node)
   | ExprStmt(Node)
@@ -3966,15 +3971,14 @@ type Env = Env([(String, Binding, Reason, SchemeKind, Int)])
 effect EnvRead {
   // The declaration a name denotes in scope, the newest binding first.
   env_resolve(name: String) -> Option(Int)
-  // The declaration a name denotes at the link's own scope, below every
-  // scope the judgment has open: where a sugar's callee resolves, since
-  // `xs[i]` calls the language's index whatever a local binds.
-  env_resolve_linked(name: String) -> Option(Int)
   // The newest binding whose declaration is a TYPE (an alias or a nominal
   // record), past any later declaration of another kind under the name.
   env_resolve_type(name: String) -> Option(Int)
   // The newest binding whose declaration carries a type's variants.
   env_resolve_variants(name: String) -> Option(Int)
+  // Every declaration bound to a name, the first bound first, those that a
+  // newer one hides among them.
+  env_declarations(name: String) -> [Int]
   env_snapshot() -> Env
 }
 
@@ -3996,10 +4000,23 @@ fn env_lookup_variants(name: String) = match env_resolve_variants(name) {
   None => None,
 }
 
+// The library's declaration of a name that the compiler itself calls, as
+// `xs[i]` calls `list_index`: the first one bound to the name. The library is
+// linked before any program, so what a program declares under such a name
+// changes nothing that a form of the language calls.
+fn vocabulary_decl(name: String) = match env_declarations(name) {
+  [d, ..._] => Some(d),
+  [] => None,
+}
+
+fn is_vocabulary(d, name: String) = vocabulary_decl(name) == Some(d)
+
 effect EnvWrite {
-  // A declaration entering scope: its facts published at its handle, its
-  // name bound to it.
-  env_extend(name: String, scheme: Binding, reason: Reason, kind: SchemeKind, decl: Int)
+  // A name bound to a declaration. It is bound once, where the declaration
+  // enters the scope, and binding it again changes nothing: which declaration a
+  // name means follows the order they entered in, never the order they were
+  // judged in. What the judgment learns of one later is published at its node.
+  env_bind(name: String, decl: Int)
   env_scope_enter()
   env_scope_exit()
   // A replaced statement's declarations leaving the scope: every live entry
@@ -4007,9 +4024,13 @@ effect EnvWrite {
   // resolves to what it resolved to before the statement declared it, or to
   // nothing. Performed between judgments, where no scope is open.
   env_retract(name: String, stmt: Int)
-  // A kept fork's entry adopted into this instance: the name bound to its
-  // declaration, whose facts the graph keep merged already.
-  env_adopt(name: String, decl: Int)
+}
+
+// A declaration entering the scope: what is known of it published at its node,
+// and its name bound to it.
+fn env_extend(name: String, scheme: Binding, reason: Reason, kind: SchemeKind, decl: Int) = {
+  graph_publish(decl, scheme, reason, kind)
+  env_bind(name, decl)
 }
 
 // An env instance's view: its entries — the buffer, the count that freezes
@@ -4018,33 +4039,44 @@ effect EnvWrite {
 // graph reads through the versions below it (`Version`).
 type EnvView = {below: Option(EnvView), buf: [(String, Int)], count: Int, index: [[(String, Int)]]}
 
-// The fork's env surface. Both ops are armed on env_handler and answer by
-// instance: the view of the instance the perform reaches, and the entries
-// it holds (what a keep adopts below it). A separate effect — not new
-// EnvRead ops — so no other handler's arm set grows.
+// What the scope's instance holds, asked of the instance the perform
+// reaches: the view a fork stands on, the entries a kept fork hands to the
+// instance below it, and the names around a block. It is an effect of its
+// own, so a handler that answers only lookups by name needs no arm for it.
 effect BranchEnv {
   env_base_view() -> EnvView
   // The instance's own entries, each a name bound to its declaration.
   env_entries() -> [(String, Int)]
+  // The entries of the scopes open now: a declaration's own names, its
+  // parameters first, without the module's.
+  env_locals() -> [(String, Int)]
 }
 
-// The lex-name intern (§5.O layer 1) — an identifier's canonical String
-// instance, handle, and keyword classification, resolved ONCE per unique
-// name. lex_from performs it at every identifier; a repeat occurrence is a
-// hash probe returning the SAME String pointer — zero allocation, zero
-// keyword compares (the row carries the kind, classified at first sight).
-// Handle 0 is reserved = absent. A word is interned at the text boundary,
-// where a person typed it, or born in every table as the medium's own
-// vocabulary (src/intern.mn), so a fork reads the table it stands over
-// through a view and mints nothing: `intern_table_view` hands a fork the
-// table as it stands. Handled by intern_table (src/intern.mn), outermost in
-// the analysis core; the op vocabulary declares here, the lowest module
-// every performer imports.
+// A name a program writes, as the table of words holds it (src/intern.mn): the
+// one String that stands for it, its handle, and the keyword it is, where it is
+// one. Handle 0 is no word's.
+type WordRow = (String, Int, Option(TokenKind))
+
+// The table: its rows by the word's hash, each word's String at its handle, and
+// the next handle.
+type WordTable = ([[WordRow]], [String], Int)
+
+// What the compiler asks of the table of words. A name is looked up where a
+// person typed it, and every later question about it is a question about its
+// handle. The table is every context's outermost member, since the graph, the
+// reports and the judgment all read names.
 effect Intern {
-  intern_span(String, Int, Int) -> (String, Int, Option(TokenKind))
-  intern_str(String) -> Int
+  // The word that stands in a text between two places, a new row where the
+  // table has none.
+  intern_span(String, Int, Int) -> WordRow
   intern_name_of(Int) -> String
-  intern_table_view() -> ([[(String, Int, Option(TokenKind))]], [String], Int)
+  // The table, and the words met above it where a fork asks.
+  intern_table_view() -> (WordTable, [WordRow])
+}
+
+// The handle of a whole String.
+fn intern_str(s) = match intern_span(s, 0, byte_len(s)) {
+  (_, handle, _) => handle,
 }
 
 // The Read/Write split IS the "one writer" invariant. Inference
@@ -4114,14 +4146,7 @@ effect GraphRead {
   // answers about a program that no longer exists — measured 2026-10-02,
   // the proposer offering `main()` at a hole main calls, after one edit.
   graph_node_current(Int) -> Bool
-  // the current module node read from a file — the latest parse of it,
-  // read where the registration happened. None when no module was read from
-  // the file: a caller refuses rather than guessing. It is what makes
-  // `mentl <file>:<line>` an address: naming the file resolves ONCE here,
-  // and every downstream comparison is a word compare against that handle
-  graph_module_now(file: String) -> Option(Int)
-  // the link the graph holds — the program the latest derivation judged —
-  // or None before any derivation
+  // the link: the program the graph holds, or None before it holds one
   graph_link() -> Option(Int)
   // resolve a node's parse-attached comment prose from the parallel comment weave (empty string if absent); the Why engine / formatter / cursor project it
   graph_comment_at(Int) -> String
@@ -4144,8 +4169,8 @@ effect GraphRead {
   // reverse call graph a reader follows where it would otherwise scan the
   // graph for call nodes (the gradient's bracket).
   graph_applies_of(decl: Int) -> [Int]
-  // What the judgment published about a declaration, newest first: its
-  // scheme, the reason it was bound and its kind (`env_extend` writes it).
+  // What the judgment last published about a declaration, read at its node: its
+  // scheme, the reason it was bound and its kind (`graph_publish`).
   graph_published(decl: Int) -> Option((Binding, Reason, SchemeKind))
   graph_decls_at() -> [Int]
   // The value holes of the executable — the holes the reach's kept
@@ -4205,14 +4230,17 @@ effect GraphRead {
   // THE VERDICTS' read (PLAN §11.10): every claim decided at this node and
   // what was decided of it, in the order the verdicts were written.
   graph_verdicts_of(Int) -> [(ClaimAt, ClaimVerdict)]
-  // The claims that wait on a hole: its in-edges from the claims the verifier
-  // left open because their reading reached it. An answer for the hole is
-  // asked these claims and no others.
-  graph_awaits_of(hole: Int) -> [ClaimAt]
-  // Every verdict this instance wrote, at a node the program still holds, in
-  // the order of the nodes. At a root instance, which no version seeds, that
-  // is every claim of the program; in a fork it is what the fork decided and
-  // nothing the versions below already held.
+  // The claims whose verdict was read through a place (`AwaitedBy`). An answer
+  // for a hole is asked the claims noted there, an edit that calls a
+  // declaration from a new place asks those noted at it again, and an edit of
+  // a handler judges again the code of those noted at an operation it answers.
+  graph_awaits_of(place: Int) -> [ClaimAt]
+  // Every claim of the program as it stands, with its verdict, in the order of
+  // the nodes. A fork holds the program below it with what it wrote over it.
+  graph_verdicts_held() -> [(ClaimAt, ClaimVerdict)]
+  // The verdicts this instance wrote itself, at nodes the program still holds,
+  // in the same order: in a fork, what the fork decided and nothing that the
+  // versions below it already held.
   graph_verdicts_written() -> [(ClaimAt, ClaimVerdict)]
   // The arena-roots column's read, by the install's handle: the emitter's
   // exit, the census and the caret read what may root an arena's extent.
@@ -4259,18 +4287,12 @@ fn is_module(h) = match graph_node_body(h) {
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => false,
 }
 
-// THE ROW WRITES ARE THEIR OWN EFFECT because they have two handlers with
-// two jobs: graph.mn's graph_handler answers them RAW, and effects.mn's row_gate,
-// installed innermost at every judgment chain, answers them JUDGED — a bind
-// or a finalize is checked against every gate its target cell carries and
-// the gates ride the value's free terminals before the raw write is
-// forwarded outward. That is LENS §2.3 lemma (i)'s premise ("every writer
-// refuses a violating write and pushes as stated") as a fact of an
-// install's extent rather than of a wrapper each writer remembers to call:
-// inside a judgment a raw row write is unsayable, since the perform reaches
-// the judged handler first. One effect for both jobs would make either
-// handler partial (`E_HandlerInexhaustive`); a capability of its own is the
-// form (2026-09-30, A7).
+// The row writes are an effect of their own because two handlers answer
+// them. graph.mn's graph_handler writes the cell. infer.mn's row_gate, which
+// every judgment runs under, first checks the row against what its cell
+// owes, hands what the cell owes on to the row's own cells, and then
+// forwards the write. So no judgment can write a row unchecked, since its
+// perform reaches row_gate first.
 effect RowWrite {
   graph_bind_row(Int, EffRow, Reason)
   // the decl-exit REPLACE — inf_exit_fn publishing the frame's accumulated row as the fn's verdict. Distinct from graph_bind_row BY OP because the two writes have different algebra: a teaching bind on an already-bound row cell JOINS (the row is a join-semilattice; joins commute, so N caller branches teaching one cell converge to the same value in any order — LVars' law), while the finalization REPLACES (the frame's accumulation is the decl's own total, already containing everything taught)
@@ -4390,21 +4412,11 @@ effect GraphWrite {
   // boundary write, never speculative: the arm traps while a version is
   // open rather than store a fact outside the version a restore reverts to.
   graph_accept_note(String, Span, String, Reason)
-  // THE WRITE GUARD'S REFUSALS, STORED BY THE ARM AND REPORTED BY THE BODY.
-  // graph_bind's occurs belt cannot report where it stands: a diagnostic
-  // performed from inside an arm resolves OUTER of its own install, so it
-  // sails past any capture bracket installed deeper — which is exactly
-  // where speculation installs one. Measured: infer_fn_speculative's
-  // poly_capture saw only body-raised T_OverDeclared, never the refusal it
-  // retries on, so held_has_poly was false and the Mycroft fragment never
-  // ran (Hβ.diag.an-arms-report-escapes-an-inner-capture).
-  //
-  // So the arm STORES the refused fact with its module — the module node's
-  // HANDLE, so the drain reports AT it and reads its name and layer where
-  // every other report does (report_at) — and inference DRAINS it at the
-  // judgment boundary, where the report is rendered in the body's world and
-  // every bracket that should see it does. Same shape as the holes pair
-  // above, one concern over: an arm may note, only the body may narrate.
+  // The binds the graph refused since the last drain, each a report still to be
+  // made. A bind that would close a cycle is refused inside the graph's own
+  // handler, and what a handler's arm performs reaches only the handlers outside
+  // its install, never one inside it that holds an attempt's reports. So the arm
+  // keeps the refusal, and the judgment takes it and reports it where it stands.
   graph_guard_drain() -> [(DiagKind, Int)]
   // THE ROW NOTE (C5): what a construct charges, noted on the node that
   // charges it — the frame join's per-node twin, written by the same
@@ -4450,9 +4462,9 @@ effect GraphWrite {
   // claims are said where it stands. A column of the version, so a fork's
   // verdicts go with it and a dropped fork leaves none behind.
   graph_verdict_note(Int, (ClaimAt, ClaimVerdict))
-  // A claim left open, entered among the in-edges of a hole its reading
-  // reached. A column of the version, so a fork's edges go with it.
-  graph_await_note(hole: Int, claim: ClaimAt)
+  // A claim entered once among the in-edges of a place its verdict was read
+  // through. A column of the version, so a fork's edges go with it.
+  graph_await_note(place: Int, claim: ClaimAt)
   // The arena-roots column's write: the judgment notes, at the install node
   // of each `~>` that opens an arena, what may root its extent, a column of
   // the version so a restored judgment's answer goes with it.
@@ -4782,53 +4794,30 @@ type DiagKind
   // type that grows with every call and a body on the chain reads that
   // structure, so past eight levels no specialization is left to read it
   | EInstantiationDepth(String, Span)
-  // arithmetic on a product, sum, sequence, function, continuation or unit —
-  // no meaning the value ontology gives it. Judged at the operator when the
-  // operand is bound and at the one writer when a gated cell is bound later
-  // (NumericGate), so `mentl check` refuses it; the emit multiplied the two
-  // ADDRESSES with zero diagnostics until 2026-09-27
-  | EArithOnAggregate(String, Span)
+  // arithmetic on a product, sum, sequence, function, continuation or unit,
+  // which has no meaning: the number that was asked for, the type that stands
+  // there and where it met it. Judged at the operator when the operand's type is
+  // known, and otherwise where the type enters the cell the demand waits at
+  | EArithOnAggregate(NumericGate, Ty, Span)
   // a handler chain (`handler NAME = h1 ~> h2`) with the wrong shape: a member
   // that is not a handler or another chain, a member whose arguments declare
   // a function or a handler, or the chain installed with arguments of its
   // own (a chain carries no config; its members do). The sentence names which
   | EHandlerChainShape(String, Span)
 
-// report takes ONE DiagKind — the structured fact. The handler PROJECTS
-// every surface (source/code/kind/message/span/applicability) from it.
-// !Diagnostic gates the handler, not the effect.
+// The judgment, the lowering and the emitter report through this effect. A
+// report is what is wrong, as its kind, and the node of the module it is about,
+// and nothing else is kept of it. Its words, its line, its module's name and
+// the layer that module was found in are read from those two when they are
+// asked for (`report_text`). So the words of a report say what the program says
+// at the moment they are read, whatever was judged since it was made.
 effect Diagnostic {
-  // (kind, MESSAGE, the MODULE it is about). The message is the one part
-  // of a report that reads the graph, so it is rendered once, at the
-  // PERFORM boundary (the `report` fn below), in the reporter's own world
-  // where graph and intern are live, never in an arm. An arm's performs
-  // resolve OUTER of its own install (the world law), so an arm-side
-  // diag_message chases a graph that is not in its world — the
-  // render-chases-wrong-instance class, and the row truth of it (the
-  // handler residual carrying GraphRead + Intern past every bracket to
-  // main's root) is what the root-row gate refused. Everything else a
-  // report says is a pure read of the kind (diag_line), so an arm that
-  // prints composes its line from what it was handed, and an arm that
-  // banks keeps what it was handed — a fact replayed after a join or read
-  // after a rollback says what it said when it fired. The module rides the
-  // report because the register's arm is deliberately graph-free — its row
-  // rides every install — so it cannot look the module up itself, and a
-  // local span cannot name a file (two modules both have a line 8). The
-  // module's LAYER rides beside its name for the same reason: the project
-  // register compares it with the entry's, and the arm may not read the node.
-  diag_report(DiagKind, String, String, Layer)
-  // The two live reads of the ledger the handler already keeps. The exit code
-  // and the emit gate were both RE-DERIVING this as 0 — the handler saw every
-  // diagnostic, printed it, and threw the severity away, so `mentl check` on a
-  // missing module printed E_MissingModule and exited 0. Carried-Truth at the
-  // instrument: the handler knows; nobody read it.
-  //
-  // every SError seen: `check`'s exit code, and the emit gate's verdict.
+  diag_report(DiagKind, Int)
+  // how many errors were reported: the exit code of `mentl check`, and what
+  // the gate before the emitter asks
   diag_errors() -> Int
-  // every report that is NOT an error — warnings and teachings — counted in
-  // every scope, whether the register rendered it or not. The board's
-  // project line: the wheel carries zero diagnostics over every module it
-  // links, and a narration the render scoped away still counts.
+  // how many reports are no errors, heard or not: the board holds the
+  // compiler's own source to none
   diag_narrations() -> Int
 }
 
@@ -4855,19 +4844,10 @@ effect Progress {
   step_ended()
 }
 
-// What an edit replaced in one module, as the generation boundary's clear
-// reads it: the whole module, by its name, or the top-level statements a
-// session judges again, as the line spans they stood at in the text the
-// replaced judgment read. A report made there goes with them, and everything
-// else in the module stands. A claim made there needs no clear: the graph
-// marks the replaced nodes, and no read of a claim reaches one.
-type Replaced = ReplacedModule(String) | ReplacedExtents(String, [Span])
-
-// Whether a report made at `span` in the module named `dmod` went with what
-// an edit replaced. The bank keys its reports by the module's name.
-fn report_replaced(dmod: String, span, gone) = match gone {
-  ReplacedModule(name) => name == dmod,
-  ReplacedExtents(name, extents) => name == dmod && span_in_extents(span, extents),
+// Whether a report made at `span` in the module `mh` stands after an edit of one
+// module, which is given by its node and the lines the edit keeps.
+fn report_stands(mh: Int, span, edited) = match edited {
+  (changed, kept) => changed != mh || span_in_extents(span, kept),
 }
 
 fn span_in_extents(span, extents) = match span {
@@ -4878,58 +4858,47 @@ fn line_in_extent(line, extent) = match extent {
   Span(a, _, b, _) => a <= line && line <= b,
 }
 
-// The diagnostic bank's reads (its handler is the pipeline's, a member of
-// the judgment's own world): every report the judgment makes, kept as the
-// structured fact the report carried, and the generation boundary's clear
-// for what an edit replaced, so a stale generation's reports never shadow
-// the current truth while a statement outside the cone keeps its own.
+// The reports a program has: each one its judgment made, and what an edit
+// replaced taken out, so that a report on text that is gone never stands beside
+// one on the text that is there. A claim made there needs no clearing, since the
+// graph marks the nodes an edit replaced and no read of a claim reaches one.
 effect DiagBank {
-  // every report since the last forget, as the report carried it: the kind,
-  // its message, its module and the module's layer
-  diag_banked() -> [(DiagKind, String, String, Layer)]
-  diag_forget([Replaced])
+  // every report since the last forget: its kind and its module's node
+  diag_banked() -> [(DiagKind, Int)]
+  // the reports of each module given go, but for those on the lines beside it
+  diag_forget([(Int, [Span])])
 }
 
-// The render REGISTER (SYNTAX: how much surfaces is the gradient reading
-// relevance at the cursor — the same law at the diagnostic surface). A
-// user-target compile scopes NARRATION to the file the user asked about:
-// ScopeAt(start, nlines) is the target module's weave range, and a
-// warning whose span falls outside it is the substrate's own business —
-// partly weave-relative besides (a solo-weave judgment names
-// T_OverDeclared on wheel fns the wheel census holds clean, and comment
-// refs that resolve in the full wheel miss in a lib-only namespace), so
-// it is not even a truth about the shipped source. ERRORS ALWAYS RENDER
-// — a broken substrate changes the answer's validity and scoping never
-// silences it. The census paths (compile_stdin, the march) never perform
-// the op, so the wheel judging itself stays ScopeAll byte-for-byte.
-// ScopeNone: narration admits nowhere — the DISCOVERY phase, where the
-// DAG walk parses each module only to read its imports and the weave
-// parse re-reports every shape with weave spans (pre-register, each
-// warning printed TWICE: once per parse, the discovery copy in
-// file-local coordinates no range can place). Errors still render in
-// every scope, discovery included.
-// ScopeProject(layer) is the PROJECT: the modules of the entry's own layer
-// narrate, each report once at its own module, and a module of another
-// layer — the library under a user's program, the compiler under a library
-// module checked alone — is heard by the board (the count is every
-// narration, whatever the register prints) and never by the developer who
-// named one file. It replaced two registers on 2026-10-12: ScopeModule(name)
-// narrowed to ONE module, so a developer checking main.mn never saw their
-// own helper's teaching and the wheel's "zero diagnostics" was measured on
-// main.mn alone (G2's eight refuted `own` markers); ScopeLink widened to the
-// whole link, so a six-line program's `mentl check` printed the runtime
-// library's prose. The layer rides each report from its writer (report_at
-// reads it off the module node) because this register's arm is graph-free.
+// Whose reports are said. `ScopeAll` says every module's, as the board and the
+// march hear them. `ScopeProject` says those of one layer, the layer of the
+// module a person named, so a person who checks a file of six lines is told
+// nothing about the library beneath it. `ScopeNone` says nothing at all: the
+// reports are kept, for a reader that says them itself. What is kept is every
+// report, whatever is said.
 type DiagScope = ScopeAll | ScopeNone | ScopeProject(Layer)
 
-// Whether the register prints a report under a scope: an error in every
-// scope, a narration where the scope hears its module's layer. The register
-// reads it as it prints and the reports facet as it answers, so what a check
-// prints and what the facet lists are one set.
-fn scope_hears(scope, diag, dlayer) = diag_severity(diag) == SError || match scope {
+// Whether a report is said under a scope. Where anything is said, an error is,
+// whichever module it stands in, since it changes what every answer is worth.
+fn report_heard(scope, report) = match scope {
   ScopeAll => true,
   ScopeNone => false,
-  ScopeProject(layer) => dlayer == layer,
+  ScopeProject(layer) => match report {
+    (diag, mh) => module_layer_of_handle(mh) == layer || diag_severity(diag) == SError,
+  },
+}
+
+// What a report says, on one line: the part of the compiler that made it, its
+// class, whether it refuses the program, its words, and where it stands. A line
+// and a column name no file by themselves, so the module stands before them.
+fn report_text(report) with !Mutate = match report {
+  (diag, mh) => "{diag_source(diag)}: {diag_code(diag)} {diag_kind(diag)}: {diag_message(diag)} at {module_name_of_handle(mh)}:{show_span(diag_span(diag))}",
+}
+
+fn banked_line(report) = "{report_text(report)}\n"
+
+// Where a report stands: its module's name and the span its kind carries.
+fn report_place(report) = match report {
+  (diag, mh) => (module_name_of_handle(mh), diag_span(diag)),
 }
 
 // Where a module was found, by the root that resolved it (src/driver.mn
@@ -4941,57 +4910,41 @@ fn scope_hears(scope, diag, dlayer) = diag_severity(diag) == SError || match sco
 // open obligations a run's summary counts. The link root takes the entry's.
 type Layer = User | Lib | Compiler
 
-// Who a route's register prints for: the census (the board, the march, the
-// stdin compile — every narration of every module), the project — the
-// modules of the entry's layer, which the weave reads off the entry once the
-// walk has resolved it, so a route names the audience and never a module —
-// or no one: a judgment its caller reads through a bank, as a rename reads
-// its judgment of the program it would write. Errors render for every
-// audience.
+// Who a command's reports are for, which it says where it asks for its program:
+// everyone who reads the whole link, the person who named a module of it, or
+// no one, when the command reads the reports itself. The link turns it into a
+// scope, since only the link knows the layer the named module was found in.
 type Audience = Census | Project | Unheard
 
-// Armed on the root diagnostics_handler only (the register lives where
-// the render lives); a separate effect so the quiet trial, the branch
-// collector, and tighten's forwarder keep their arm sets untouched (the
-// BranchDiag precedent). The DAG driver performs it once, after the
-// concatenation fold places the entry and before any parse — so every
-// user-target chain is scoped at one home and no narration predates the
-// range.
+// The scope in force, set where a program is linked. The lines the compiler
+// says beside its reports, such as an open claim or the size of its heap, read
+// it too, so a person hears them exactly where they hear the reports.
 effect DiagRegister {
   diag_scope(DiagScope)
-  // The scope read — the register's live value, for the compiler's own
-  // INSTRUMENTS (the movers report, the per-obligation debt lines): raw
-  // eprint channels that predate the register and carried the
-  // maintainer's whole diagnosis onto every user's first run (~28
-  // stderr lines on a hello-world, six audit reports converging on it).
-  // Each instrument applies the register's own law to its lines: the
-  // movers block is never about the user's file, so it prints only
-  // under ScopeAll; a debt line carries a span, so it renders exactly
-  // when that span is in scope — a user's OWN pending obligation is
-  // their teaching surface and still renders, while the wheel's
-  // (types.mn spans on a hello-world) stays the census channel's. The
-  // march, the census, and the battery never perform diag_scope, so
-  // the maintainer keeps every line. Errors and warnings never route
-  // here — they ride diag_report, where the register's own arms scope
-  // them with errors always rendering.
   diag_scope_of() -> DiagScope
+}
+
+// How many bytes the compile holds as one of its steps ends, said where every
+// module's reports are, for the march and the board to read. The number is
+// exact: it goes up at an allocation and down at an arena's exit and nowhere
+// else, so two runs over the same bytes print the same line.
+fn heap_line(at: String) = match diag_scope_of() {
+  ScopeAll => said("heap: {heap_mark()} byte(s) {at}\n"),
+  ScopeNone | ScopeProject(_) => (),
 }
 
 // ─── The catalog AS projections of the DiagKind constructors ───────────
 // `mentl diagnostics` walks these. No hand-maintained code registry —
 // the constructor IS the identity; source/code/kind/applicability/message
 // are READS of it.
-// A banked report survives a forget unless an edit replaced what made it:
-// its module whole, or the statement whose extent holds it. Read by every
-// bank — the root's and a fork's collector — so a forget filters each where
-// it holds its reports.
-fn diag_outside(gone, entry) = match entry {
-  (diag, _, dmod, _) => !any(report_replaced(dmod, diag_span(diag), ??), gone),
+// Whether a kept report stands after the edits a forget names. Every handler
+// that keeps reports reads it.
+fn diag_stands(edited, report) = match report {
+  (diag, mh) => all(report_stands(mh, diag_span(diag), ??), edited),
 }
 
-// A held report that is an error — the tally every bank keeps.
-fn report_is_error(entry) = match entry {
-  (d, _, _, _) => diag_severity(d) == SError,
+fn report_is_error(report) = match report {
+  (diag, _) => diag_severity(diag) == SError,
 }
 
 fn diag_span(d) with Pure = match d {
@@ -5072,7 +5025,7 @@ fn diag_span(d) with Pure = match d {
   EFieldOffsetUnprovable(_, s) => s,
   EShapeUnprovable(_, s) => s,
   EInstantiationDepth(_, s) => s,
-  EArithOnAggregate(_, s) => s,
+  EArithOnAggregate(_, _, s) => s,
   EHandlerChainShape(_, s) => s,
 }
 
@@ -5156,7 +5109,7 @@ fn diag_source(d) with Pure = match d {
   EFieldOffsetUnprovable(_, _) => "lower",
   EShapeUnprovable(_, _) => "lower",
   EInstantiationDepth(_, _) => "lower",
-  EArithOnAggregate(_, _) => "infer",
+  EArithOnAggregate(_, _, _) => "infer",
   EHandlerChainShape(_, _) => "infer",
 }
 
@@ -5240,7 +5193,7 @@ fn diag_arm(d) with Pure = match d {
   EFieldOffsetUnprovable(_, _) => OnQuery,
   EShapeUnprovable(_, _) => OnQuery,
   EInstantiationDepth(_, _) => OnQuery,
-  EArithOnAggregate(_, _) => OnQuery,
+  EArithOnAggregate(_, _, _) => OnQuery,
   EDuplicateImport(_, _) => OnTeach,
   EResumeOfNever(_, _, _) => OnEffects,
   EHandlerChainShape(_, _) => OnEffects,
@@ -5325,7 +5278,7 @@ fn diag_code(d) with Pure = match d {
   EFieldOffsetUnprovable(_, _) => "E_FieldOffsetUnprovable",
   EShapeUnprovable(_, _) => "E_ShapeUnprovable",
   EInstantiationDepth(_, _) => "E_InstantiationDepth",
-  EArithOnAggregate(_, _) => "E_ArithOnAggregate",
+  EArithOnAggregate(_, _, _) => "E_ArithOnAggregate",
   EHandlerChainShape(_, _) => "E_HandlerChainShape",
 }
 
@@ -5354,7 +5307,7 @@ fn diag_severity(d) with Pure = match d {
   TOwnAcrossReplay(_, _) => SWarning,
   VPending(_, _) => SVerificationPending,
   EVerifyUnencodable(_) => SVerificationPending,
-  PExpectedToken(_, _) | PCommentInChain(_) | PUnexpectedToken(_, _) | EArithOnAggregate(_, _)
+  PExpectedToken(_, _) | PCommentInChain(_) | PUnexpectedToken(_, _) | EArithOnAggregate(_, _, _)
   | EDerivativeUnreachable(_, _) | EUseAfterMove(_, _) | PUnclosedConstruct(_, _)
   | EOrphanHandlerAttach(_) | EEffArgNotLiteral(_) | EInternalInvariant(_, _)
   | ETypeMismatch(_, _, _, _) | ETypeArityMismatch(_, _, _) | EConstructorArity(_, _, _, _)
@@ -5415,7 +5368,7 @@ fn diag_applicability(d) with Pure = match d {
   EFieldOffsetUnprovable(_, _) => MaybeIncorrect,
   EShapeUnprovable(_, _) => MaybeIncorrect,
   EInstantiationDepth(_, _) => Unspecified,
-  EArithOnAggregate(_, _) => Unspecified,
+  EArithOnAggregate(_, _, _) => Unspecified,
   ERefinementRejected(_, _, _) => Unspecified,
   EVerifyUnencodable(_) => Unspecified,
   ETypeMismatch(_, _, _, _) => Unspecified,
@@ -5547,9 +5500,13 @@ fn diag_message(d) with !Mutate = match d {
   EFieldOffsetUnprovable(why, _) => "{why} — the receiver's row never closed where this is emitted, so there is no slot to read; close the row: annotate the receiver at its Intent Boundary, or give the call site a shape its specialization can key on",
   EShapeUnprovable(why, _) => "{why} — the operand's type is still a variable where this is emitted, so nothing proves the shape the read needs, and reading it as a word is a lie for anything but a word; prove the operand: give the call site a shape its specialization can key on, or name the type at its Intent Boundary",
   EInstantiationDepth(why, _) => "{why} — the recursion instantiates it at a type that grows with every call and a body on the chain reads that structure, so the medium specializes eight levels deep and refuses the ninth rather than read it as a word; keep the type the recursion reads from growing",
-  EArithOnAggregate(why, _) => "{why} — arithmetic on an address, or on a product, sum, sequence, function, continuation or unit, has no meaning: the operands are addresses, and the result would be arithmetic on where the values live, never on the values. A number is a word (Int, Float, Byte); give this operand one, read the field you meant, or move an address with addr_at",
+  EArithOnAggregate(asked, ty, s) => "`{binop_to_str(asked.op)}` on {show_type(ty)}{number_asked_at(asked, s)} — arithmetic on an address, or on a product, sum, sequence, function, continuation or unit, has no meaning: the operands are addresses, and the result would be arithmetic on where the values live, never on the values. A number is a word (Int, Float, Byte); give this operand one, read the field you meant, or move an address with addr_at",
   EHandlerChainShape(why, _) => why,
 }
+
+// Where a number was asked for, when that is not where the refusal stands.
+fn number_asked_at(asked: NumericGate, refused) =
+  if asked.span == refused { "" } else { ", demanded at {show_span(asked.span)}" }
 
 // A hole (`??`) the program still carries, said with the three commands that
 // answer it at its own file, line and column: the caret there shows what the
@@ -5813,77 +5770,23 @@ effect Consume {
   consume_log() -> [(String, Span)]
 }
 
-// The line a report prints: its text and the line end.
-fn diag_line(diag, msg: String, dmod: String) with !Mutate = "{diag_text(diag, msg, dmod)}\n"
-
-// diag_text — the text a report prints, one home: a pure read of the kind
-// around the message the report carried, so any arm can print it and none
-// re-renders the graph-reading part; the register prints it as a line and
-// the reports facet lists it under its header. Sequenced projections, then
-// ONE splice-of-vars line: a single 5-splice interpolation mis-rendered the
-// LAST splice when an earlier splice's evaluation allocated (the
-// shared-scratch clobber class, §9); a splice list of pre-built values has
-// nothing to clobber.
-// THE ADDRESS IS (MODULE, SPAN) — the same law the census site line and the
-// refs facet answer to. `at 4479:38` names a line in NO FILE, and `src` does
-// not rescue it: src is the PHASE (`infer`, `parser`), not the module, so a
-// diagnostic about main.mn reads `parser: … at 148:32` and the reader greps to
-// find out whose line 148 that was. The module was already carried — report
-// reads it live and hands it to every arm, whose own comment says the module
-// "rides along unread" — so this was a rendered fact one parameter from being
-// an address. Measured 2026-09-14 by a representation probe whose ~135 type
-// errors named lines in fifteen different files and no file at all.
-fn diag_text(diag, msg: String, dmod: String) with !Mutate = {
-  let src = diag_source(diag)
-  let code = diag_code(diag)
-  let kindw = diag_kind(diag)
-  let sp = show_span(diag_span(diag))
-  "{src}: {code} {kindw}: {msg} at {dmod}:{sp}"
-}
-
-// A diagnostic AT a node: the module is the node's own column read
-// (graph_module_of, total by construction), never the cursor's ambient
-// position. That distinction is the whole reason this boundary exists in
-// this form. The ambient module is right exactly while a
-// walk is inside one file — the parse — and wrong the moment a walk spans the
-// program: emit visits every reachable fn in table order, so "the module in
-// force" is wherever the walk happens to be, and under the driver's
-// ScopeModule register a report attributed that way filters out as another
-// file's business. Measured on the driver path: a program with a field-offset
-// floor compiled to an EMPTY stderr and trapped at the instruction that admits
-// it, while the blob path (no scope) printed the class all along — a gate green
-// on a chain the developer never runs.
+// A report about a node, which stands in the module the node was read from. A
+// walk over the whole program, such as the emitter's, is in no one module, so
+// it reports this way.
 //
-// The target this is one step toward, ripple measured 2026-09-17: DiagKind's
-// 65 constructors each COPY a Span out of a handle their report site had in
-// hand (§11's provenance face, the same defect Reason carries). The copy
-// deletes when the constructor carries the handle and span/module are both
-// column reads; what gates that is the parser's 17 sites, which report at a
-// token span and leave the hole to their caller, so recovery must change
-// before they can report at a node. Until then this takes the handle and the
-// diag keeps its span.
-fn report_at(h, diag) = {
-  let m = graph_module_of(h)
-  diag_report_at(diag, module_name_of_handle(m), module_layer_of_handle(m))
-}
+// The kind still holds a copy of the span. The parser reports at a token, before
+// the node that will hold it is made, so a kind cannot hold a node instead.
+fn report_at(h, diag) = diag_report(diag, graph_module_of(h))
 
-// The parse-phase form: a report inside the module being parsed, where the
-// module in force IS the right one because the parser never leaves a file.
-// Defined as report_at at the module node — the module attributes itself, so
-// this is the same read — and NOT a second boundary: a site that has a node
-// reports at it, and a site that reaches for this instead of its handle after
-// the parse is reporting from the wrong place.
-fn report(diag) = report_at(graph_module_current(), diag)
+// A report in the module being read, where no node is in hand: the parser's, and
+// the judgment's while it stands in one statement.
+fn report(diag) = diag_report(diag, graph_module_current())
 
-// The one place a report is rendered: its message, once, here in the
-// reporter's own world, where the graph and the intern are live, riding the
-// op beside its kind and its module. Every arm downstream composes its line
-// from those (diag_line), and buffers, tallies or prints it without reading
-// the graph, so no diagnostic arm depends on where the graph is installed.
-// The module is read once and rides beside the message, so the line an arm
-// prints and the scope it registers cannot drift apart into two answers
-// about one report.
-fn diag_report_at(diag, dmod, dlayer) = diag_report(diag, diag_message(diag), dmod, dlayer)
+// A rule of the compiler's own that does not hold, found where no node of the
+// program is in hand, so it is about the program as a whole and stands at its
+// link.
+fn invariant_broken(text: String) =
+  diag_report(EInternalInvariant(text, span_zero()), unwrap_or(graph_link(), graph_module_current()))
 
 // A module handle's own name, read from its node: a module's, or the link's
 // for what is born or reported before any module is read. Any other node
@@ -6444,7 +6347,7 @@ fn render_row_suffix(row) with !Mutate = match ty_row_face() {
       if len(head) == 0 && len(written) == 0 { "" } else { " with {join(" + ", head ++ written)}" }
     },
   },
-  FaceInferred => match row {
+  FaceInferred => match resolve_row(row) {
     EfRow([], [], EtClosed) => "",
     // Every effect may cross: the row states no constraint, and no
     // clause spells that — a type with no `with` is unconstrained.
@@ -6528,8 +6431,10 @@ fn eff_named(name, h) = match name {
 // The triple, as SYNTAX writes a row: presents joined with `+`, the absent
 // set as `!X` terms, each open tail by its name; an empty closed row is
 // Pure. A negation stands for "anything but", so `!E` is the whole of an
-// EtAll row and no Any is ever spelled.   // drift-audit: ignore — human-facing rendering string for diagnostics/show; not an effect-keyed lookup; tracked by Hβ.perf.name-is-handle; effect-rendering normalization
-fn render_row(row) with !Mutate = match row {
+// EtAll row and no Any is ever spelled. The row is read whole first, so a tail
+// that has since been bound says its effects among the others, less what the
+// installs on its way absorb.   // drift-audit: ignore — human-facing rendering string for diagnostics/show; not an effect-keyed lookup; tracked by Hβ.perf.name-is-handle; effect-rendering normalization
+fn render_row(row) with !Mutate = match resolve_row(row) {
   EfRow(p, a, t) => {
     let head = render_row_head(p, a)
     match t {

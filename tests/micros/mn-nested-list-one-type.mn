@@ -1,0 +1,12 @@
+// expect: refuse E_TypeMismatch
+// The two inner functions share `outer`'s list, so the list holds the Int that
+// put stores, and what get reads there is no text.
+fn outer(n) = {
+  let cells = make_list(1)
+  fn get() = cells[0]
+  fn put(x: Int) = list_set(cells, 0, x)
+  put(n)
+  len(get() ++ "ab")
+}
+
+fn main() = outer(3)

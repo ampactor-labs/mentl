@@ -1,0 +1,13 @@
+// expect: refuse E_TypeMismatch
+// `put` stores an Int into the module's list, so what `get` reads there is an
+// Int, and joining it to text is refused.
+let table = make_list(1)
+
+fn get() = table[0]
+
+fn put(x: Int) = list_set(table, 0, x)
+
+fn main() = {
+  let _ = put(3)
+  len(get() ++ "ab")
+}

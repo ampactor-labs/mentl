@@ -656,34 +656,27 @@ lsp_frame() {
   printf 'Content-Length: %d\r\n\r\n%s' "$(printf '%s' "$body" | wc -c)" "$body"
 }
 
-# run_lsp_hover — `mentl serve` over one framed LSP session: initialize, open
-# tests/frontier/mn-lsp-hover-doc.mn and hover at `double`, whose contents must
-# hold a type. What a query reads of the same graph is
-# tests/frontier/query-facets.transcript's `type double`.
+# run_lsp_hover — `mentl serve` over one framed session: initialize, then open
+# tests/frontier/mn-lsp-hover-doc.mn, hover at `double` and hover at the comment
+# above it. The first hover answers the type of `double` and the second null, and
+# each answer repeats its request's id as it was sent, a text or a number.
 run_lsp_hover() {
-  local compiler="$1" dir="$2" label="$3"
-  local doc="$ROOT/tests/frontier/mn-lsp-hover-doc.mn"
-  local uri="file://$doc"
-
+  local compiler="$1" dir="$2" doc="$ROOT/tests/frontier/mn-lsp-hover-doc.mn"
   local frames="$dir/lsp-hover.frames" sout="$dir/lsp-hover.out" serr="$dir/lsp-hover.err"
+  local at='"method":"textDocument/hover","params":{"textDocument":{"uri":"file://'"$doc"'"},"position":'
   {
-    lsp_frame '{"jsonrpc":"2.0","id":"1","method":"initialize","params":{"processId":null,"rootUri":"file://'"$ROOT"'"}}'
-    lsp_frame '{"jsonrpc":"2.0","method":"initialized","params":{}}'
-    lsp_frame '{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"'"$uri"'"}}}'
-    lsp_frame '{"jsonrpc":"2.0","id":"2","method":"textDocument/hover","params":{"textDocument":{"uri":"'"$uri"'"},"position":{"line":4,"character":15}}}'
+    lsp_frame '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://'"$ROOT"'"}}'
+    lsp_frame '{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://'"$doc"'"}}}'
+    lsp_frame '{"jsonrpc":"2.0","id":"at double",'"$at"'{"line":5,"character":3}}}'
+    lsp_frame '{"jsonrpc":"2.0","id":3,'"$at"'{"line":4,"character":3}}}'
   } > "$frames"
   timeout 30 "$WT" run "${WT_RUN_FLAGS[@]}" --dir "$ROOT" "$compiler" serve < "$frames" > "$sout" 2> "$serr"
   local src=$?
-  # THE LEG PASSES ON CONTENTS AND NOTHING ELSE (G2). It used to pass on a
-  # clean exit with no hover at all ("the next rung"), so the one thing it
-  # names could vanish and the frontier stay green. A hover whose value is
-  # empty is no hover.
-  if grep -qE '"contents":\{"kind":"markdown","value":"[^"]+"' "$sout"; then
-    pass "$label lsp serve hover returned a type (contents present)"
-  elif grep -q 'parse_number' "$serr"; then
-    fail "$label lsp serve REGRESSED to the json float trap (Hβ.emit.float-evidence-ft returned; see $serr)"
+  if grep -qF '"id":"at double","result":{"contents":{"kind":"markdown","value":"`(ref x: a) -> a`"}}' "$sout" &&
+    grep -qF '"id":3,"result":null' "$sout"; then
+    pass "lsp: a hover answers the type under it, and nothing at a comment"
   else
-    fail "$label lsp serve answered no hover contents (exit=$src; see $sout, $serr)"
+    fail "lsp: a hover answered something else (exit=$src; see $sout, $serr)"
   fi
 }
 
@@ -757,7 +750,7 @@ if [ -n "$linked" ] && [[ "$live" == *"parsing $linked/$linked modules"* && "$li
 else
   fail "the compile's live line (linked='$linked', carriage returns into a pipe=$piped)"
 fi
-run_lsp_hover "$compiler" "$dir" lsp
+run_lsp_hover "$compiler" "$dir"
 
 # ── tighten and fmt write files; a program run keeps what they mean ──
 # What `mentl tighten` and `mentl fmt` write, and the checks around each,

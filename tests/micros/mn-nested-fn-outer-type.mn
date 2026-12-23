@@ -1,0 +1,9 @@
+// expect: refuse E_TypeMismatch
+// The inner get answers `outer`'s own parameter, which has one type while
+// `outer` runs, so it cannot be a number at one call and a list at the next.
+fn outer(x) = {
+  fn get() = x
+  get() + len(get())
+}
+
+fn main() = outer(3)

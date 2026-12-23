@@ -1,64 +1,30 @@
-// board.mn — the medium's standing verdict on its own source.
+// The limits the compiler holds its own source to.
 //
-// A BOARD LINE is a named invariant of the wheel, the bound it may not cross,
-// and the SITES the medium finds for it live. Every line's sites are the
-// answer to a `mentl query` question — the same `ask` the verb renders — so
-// the board asks the medium a question the medium already answers, and
-// nothing between the two re-derives it. The count is `len` of that list and
-// is never stored beside it.
+// A bound is a question the compiler answers with places in the source, and the
+// most places its answer may name. `mentl verify` asks every one of them of one
+// judged graph, prints each count and refuses when a count has passed its
+// ceiling. `mentl query src/main.mn` with the same question lists the places.
 //
-// WHAT THIS REPLACES, and why the replacement is the point rather than the
-// tidying. The bounds lived in `tools/verify-baseline.txt`: 1,695 lines
-// holding 26 numbers, 1,669 of them prose justifying those numbers. Each
-// check ran the medium, RENDERED the count to a sentence, re-parsed the
-// sentence with a regex, and compared the result against a number grepped
-// out of that file. Three re-derivations of one fact — the count the walk
-// had already computed, the bound the project had already decided, and the
-// verdict a shell `if` then invented. The prose was the deepest loss: a
-// bound's justification is a Reason, and a Reason belongs on the node it
-// justifies, so each bound below carries its own — walkable by `mentl why`,
-// rendered as its `Lede:` at its own address, and impossible to separate
-// from the number it explains.
-//
-// WHAT A BOUND IS NOT. A bound is not a proof. Fourteen of the old file's
-// keys read ZERO, and a ratchet held at zero is a proxy for a proof nobody
-// minted (PLAN §7, in those words). The ultimate form of every line here is
-// its own DELETION: the shape becomes a `DiagKind` of error severity, which
-// the executable refuses, so the judgment holds the invariant directly and
-// the line retires the way the use-after-move ratchet did at pin 21696779.
-// So this roster is a COUNTDOWN,
-// and a line that never falls is not a passing gate — it is 8.4's universal
-// executable refusal, unbuilt, saying so.
+// A ceiling never rises. When a count falls, the commit that brought it down
+// lowers the ceiling to it, and its message says why. A bound leaves when the
+// judgment refuses the shape it counts.
 import types
 
 import query
 
-// One measured invariant: the QUESTION the medium answers by place and the
-// count of sites it may not exceed. The two fields are inseparable — a
-// question with no bound is a report, and a bound with no question is the
-// text file this replaces.
-//
-// A QUESTION, NOT A SHAPE (G2). The board bounded census shapes alone, so
-// what the medium answers any other way rose with nothing to refuse it: the
-// open proof obligations went 37 → 39 across one landing, read by a facet
-// (`smt`) and bounded by nobody. Every `mentl query` question whose answer
-// is a list of sites — a census shape, a prose class, the open obligations,
-// the ghosts — is a line here, and a question answered without sites
-// refuses as a bound rather than counting nothing (`located_answer`).
+// One limit: the question, and the most places its answer may name. A question
+// answered without places refuses, since there is nothing in it to count.
 type Bound = {ceiling: Int, question: Question}
 
-// A count the compiler holds its own self-compile to: the arena counter, the
-// most it may read, and what it counts, in words. Only a compile of the
-// compiler can measure it, so the march verb (src/main.mn) reads its own run
-// against each bound after it writes the generation. A bound here counts
-// events of the residue, which do not grow with the wheel. A size the
-// self-compile reaches (the line peak, the journal's high-water) grows with
-// the wheel, so the march holds it against the boot compiling the same wheel.
+// A count the compiler keeps while it runs, limited where it compiles itself: the
+// counter, the most it may read, and what it counts, in words. The march reads
+// its own run against each of these after it writes the new compiler
+// (src/main.mn). They do not grow with the source. A size that does, such as the
+// memory a self-compile reaches, the march compares with what the pinned
+// compiler reaches on the same source.
 type SelfCompileBound = {ceiling: Int, counter: ArenaStat, label: String}
 
-// The regions the self-compile keeps at exits, which MENTL_MEMORY.md asks the
-// board to hold at its measured value. 2026-11-04: 0, since the parse reads
-// each top-level statement in an arena of its own.
+// The regions the self-compile keeps at exits.
 fn self_compile_bounds() =
   [SelfCompileBound({ceiling: 0, counter: ArKept, label: "regions its arenas kept at exits"})]
 
@@ -72,35 +38,26 @@ fn self_compile_breached(b: SelfCompileBound) -> Bool = arena_stat(b.counter) > 
 fn self_compile_refusal(b: SelfCompileBound) -> String =
   "march: while it compiled itself the compiler counted {int_to_str(arena_stat(b.counter))} {b.label}, and src/board.mn allows {int_to_str(b.ceiling)}, so the generation is refused\n"
 
-// The board's line for one self-compile bound, as mentl verify prints it: the
-// count the march holds the self-compile to. Only a compile of the compiler
-// measures it, so mentl verify names the ceiling and counts nothing for it.
+// The line for one self-compile bound, as `mentl verify` prints it. Only a
+// compile of the compiler measures it, so the line names the ceiling alone.
 fn self_compile_listing(b: SelfCompileBound) -> String =
   "  · the march holds the self-compile to {int_to_str(b.ceiling)} {b.label}\n"
 
-// How many fixtures that build hold, in their `main`, a variable the
-// judgment never decided, counted by the place it stands (`root_read`,
-// src/query.mn): the row's open tail, an effect instance's arguments, a
-// parameter's type and the result. `main` owes nothing undecided (PLAN
-// §4㉛), and each count falls until the place is refused.
+// How many fixtures hold, in their `main`, a variable the judgment never decided,
+// by the place it stands: the row's open tail, an effect instance's arguments, a
+// parameter's type and the result. Nothing calls `main`, so nothing else decides
+// them (PLAN §4㉛).
 type RootCounts = {instance: Int, open: Int, param: Int, result: Int}
 
 fn no_roots() = RootCounts({instance: 0, open: 0, param: 0, result: 0})
 
-// THE ROOTS EACH BATTERY HOLDS. A battery counts the fixtures it compiles or
-// checks (the battery's run in src/main.mn) and fails above its ceilings here;
-// a battery this list does not name holds 0 in each place. Born 2026-12-11
-// (P12) at the counts measured on its candidate. The four in the row's tail
-// are the correct twins that store a continuation or a function through a
-// function generic in its row (tests/micros/mn-resume-world-*.mn,
-// tests/crown/sound-field-row-poly-wrap.mn and sound-resume-escaped.mn),
-// which F9d closes before its root rule refuses the rest. The effects'
-// arguments hold `WasiThreads(a, e)` where work is spawned and `Cast(() ->
-// a with e)` where it is persisted, which F9h reads (PLAN §4㉚). The
-// parameters are mains like `main(q: a)` whose parameter nothing fixes,
-// since nothing says the host hands `main` its arguments as strings, and a
-// result nothing decides is a hole's, a spawned task's or a parameter's;
-// R3 brings both to zero.
+// The undecided roots each test directory may hold. A directory that is not named
+// here holds none. In the row's tail stand correct programs that store a
+// continuation or a function through a function generic in its row, which F9d
+// decides. The effects' arguments are `WasiThreads(a, e)` where work is spawned
+// and `Cast(() -> a with e)` where it is persisted. A parameter is open where
+// nothing says that the host hands `main` its arguments as strings, and a result
+// where it is a hole's, a spawned task's or a parameter's (R4).
 fn battery_root_bounds() -> [(String, RootCounts)] = [
   ("tests/micros", RootCounts({instance: 9, open: 2, param: 76, result: 5})),
   ("tests/frontier", RootCounts({instance: 28, open: 0, param: 9, result: 3})),
@@ -118,24 +75,19 @@ fn roots_of_battery(root: String, entry) = match entry {
   (b, _) => b == root,
 }
 
-// The board's line for one battery's ceilings, as mentl verify prints it:
-// only a battery's run counts its fixtures, so mentl verify names the
-// ceilings and counts nothing for them.
+// The line for one test directory's ceilings, as `mentl verify` prints it. Only a
+// run of the directory counts its fixtures.
 fn battery_roots_listing(entry) = match entry {
   (b, c) => "  · the battery {b} holds the fixtures the judgment accepts with an undecided root to {int_to_str(c.open)} in the row's tail, {int_to_str(c.instance)} in an effect's arguments, {int_to_str(c.param)} in a parameter and {int_to_str(c.result)} as the result\n",
 }
 
-// A count that grows with the code it reads is held to what the pinned boot
-// counts on the same source, never to a stored number. New code moves both
-// compilers' counts alike, so only a compiler that places less than the pin
-// moves the comparison (PLAN §4㉗). The march asks both compilers the same
-// question over the same wheel and compares the answers. The count held this
-// way is of the values whose memory the verifier's walk cannot place
-// (`roots_of`, src/verify.mn).
+// A count that grows with the code it reads is held to what the pinned compiler
+// counts on the same source, never to a stored number: new code moves both counts
+// alike (PLAN §4㉗). The march asks both compilers. The one held this way is of the
+// values whose memory the verifier cannot place (`roots_of`, src/verify.mn).
 fn boot_held() = QCensus(CsUnplaced)
 
-// A count held to the boot, as the medium found it: the sites behind it, or
-// a question that answered without sites and so cannot be counted.
+// Such a count as the compiler found it: its places, or an answer without places.
 type Held = HeldAt(String, [(String, Span)]) | HeldUnlocated(String)
 
 fn held_read(q) = match located_answer(ask(q)) {
@@ -145,8 +97,7 @@ fn held_read(q) = match located_answer(ask(q)) {
   None => HeldUnlocated("a question answered without sites — it cannot be held to the boot"),
 }
 
-// The board's line for one held count: how many sites the medium found, and
-// who holds the count.
+// Its line, as `mentl verify` prints it: the count, and who limits it.
 fn held_line(h) = match h {
   HeldAt(label, sites) => "  · {int_to_str(len(sites))} {label} — the march holds it to the pinned boot's count on the same source\n",
   HeldUnlocated(why) => "  ✗ a count held to the boot over {why}\n",
@@ -157,437 +108,79 @@ fn held_breached(h) with Pure = match h {
   HeldUnlocated(_) => true,
 }
 
-// What the medium found when it looked: the SITES, not a count of them.
-//
-// This arm carried an `Int` for one day and the Int was a COPY — `census_sites`
-// returns the located list and the count is `len` of it, so storing the number
-// beside the list it came from is the Carried-Truth violation this module was
-// written to end, committed inside the module that ends it. The list rides both
-// arms because a board that only speaks when it fails cannot show a countdown
-// moving, and the falling number is the whole reason these lines exist.
-//
-// It is also what lets a breach say WHICH — a bound that reports "367, was 365"
-// tells the developer a number rose; a bound that names its sites tells them
-// where to look, from a list the walk already built and the verb used to throw
-// away.
-//
-// The label rides beside the sites because the board asks the medium's own
-// question and renders the medium's own answer: the label is part of what
-// `located_answer` handed back, never a second spelling kept here. A bound
-// whose question the medium answers without sites is UNLOCATED — the
-// roster's mistake, which refuses like a breach instead of passing on zero.
+// What the compiler found for one bound, under the name its answer gives the
+// places: within the ceiling, over it, or an answer without places.
 type Standing = Within(String, [(String, Span)]) | Over(String, [(String, Span)]) | Unlocated(String)
 
-// The roster, complete by construction: a shape absent here is not measured,
-// which is visible, where a shape measured against a missing bound would be
-// a silent pass. Each entry's prose is its justification — the `why` the old
-// file kept 1,669 lines away from the number it belonged to.
+// Every bound, each with what it counts, why that is wrong and what brings it down.
 fn board_bounds() = [
-  // Zero because an eta-wrapper is a REFERENCE written as a MINT: the name it
-  // wraps already exists, so the lambda re-mints what a handle would have
-  // carried. A NAMED forwarder is not counted here: the surface wants some
-  // (`fanout`, `delay`, `len` — vocabulary and typed faces, `census_matches`
-  // carries the measurement), so a count of them could not hold at zero
-  // without claiming the language is wrong. Retires when the shape is a
-  // refusal rather than a count.
+  // A function literal that only hands its parameters on to a function with a
+  // name. The name is already the value.
   Bound({ceiling: 0, question: QCensus(CsEta)}),
-  // Function literals that perform an effect. Most stand where a name or a hole
-  // would do: one that only takes its argument apart is an arm list
-  // (`Hβ.syntax.function-literal-is-an-arm-list`), and one that hands its
-  // parameters straight on is a call with a hole. `mentl <file>:<line>` at a
-  // literal shows its row. The ceiling is the compiler's own count and follows
-  // it down: 114 since 2026-12-23, when a build's key became the hash of its
-  // module's text and two folds over lists of names left.
-  Bound({ceiling: 114, question: QCensus(CsEffectfulLambda)}),
-  // Drift mode 10 — a wildcard answering zero. A catch-all over a sum
-  // refuses (E_CatchAllOverSum), so a zero answers by meaning: a roster for
-  // an honest total, a demand where a name is required, an invariant's
-  // refusal where the shape is the compiler's own. 7 -> 0 (2026-10-22): the
-  // seven sentinels took those forms.
+  // Function literals that perform an effect. Most stand where a name, or a call
+  // with a `??`, would do.
+  Bound({ceiling: 104, question: QCensus(CsEffectfulLambda)}),
+  // A `_` arm that answers zero.
   Bound({ceiling: 0, question: QCensus(CsWildcardZero)}),
-  // Drift mode 13 — a bug is zero or it is blocking; a masked failure is the
-  // surrender-fallback Anchor 2 deletes rather than wraps.
+  // A failure hidden behind a value.
   Bound({ceiling: 0, question: QCensus(CsFailureMask)}),
-  // A print inside a `report(...)` arm corrupts WAT stdout — the wheel's own
-  // emission running through the same file descriptor as its narration.
+  // A print where a report is being said. It would land in the module the compiler
+  // is writing to the same output.
   Bound({ceiling: 0, question: QCensus(CsPrintInReport)}),
-  // Drift mode 10's typed face: a wildcard arm minting `Forall`, a bare
-  // `TVar`, `"Pure"` or `""` is a fabricated judgment, and a fabricated
-  // judgment is indistinguishable downstream from a proven one. 20 -> 19
-  // (2026-10-14, WILD): the escaping-row walk's handler-name read answered
-  // `""` for an install it could not name, and left with the walk. 19 -> 17
-  // (2026-10-15): the lowering's two `""` answers for an install whose
-  // handler name it could not read left with the read — an install is its
-  // handler's declaration. 17 -> 15 (2026-10-16): the verifier's catch-alls
-  // were written as their rosters when the flow walk replaced the label
-  // lattice. 15 -> 14 the same day: the callee-name read's `""` left with the
-  // trailing pair a resume-bound fn took, once a nested fn captured its k.
-  // 14 -> 0 (2026-10-22): each took the form its meaning has, a roster, a
-  // demand or an invariant's refusal, when a catch-all over a sum refused.
+  // A `_` arm that makes up a type, a row or a name. No reader can tell it from one
+  // the judgment proved.
   Bound({ceiling: 0, question: QCensus(CsWildcardFabricates)}),
-  // Drift mode 10 at the arm itself (Morgan, 2026-10-13): a `_` or a bare
-  // binder after other arms of a match over a sum is the roster the author
-  // declined to write, and a constructor declared later joins it unread.
-  // The judgment refuses the shape (E_CatchAllOverSum), and the census
-  // reads its sites off the refusals. 926 -> 0 (2026-10-22): `mentl
-  // tighten` wrote every one as its roster.
+  // A `_` or a bare name after other arms of a match over a sum. The judgment
+  // refuses it (E_CatchAllOverSum), and this count reads those refusals.
   Bound({ceiling: 0, question: QCensus(CsWildcardOverSum)}),
-  // Drift mode 15 — a value given a leading-underscore name instead of being
-  // deleted. The rename silences the reader, never the fact that nothing
-  // reads it.
+  // A value that nothing reads, kept under a name that opens with `_`.
   Bound({ceiling: 0, question: QCensus(CsUnderscoreRetain)}),
-  // Drift mode 8 — an int-coded flag is an ADT the author did not write, and
-  // every comparison against it is a claim the type system cannot check.
+  // A flag kept as a number, where a type with named cases belongs.
   Bound({ceiling: 0, question: QCensus(CsFlagAsInt)}),
-  // Drift mode 7 — adjacent `x, x_h` parameters are one record split across
-  // two positions, with position standing in for the identity the record
-  // would have carried.
+  // One record handed over as two parameters, a value beside its handle.
   Bound({ceiling: 0, question: QCensus(CsParallelArrays)}),
-  // Drift mode 1 — a dispatch-slot record. The word never appears in correct
-  // Mentl: the graph plus a handler IS the form a vtable approximates.
+  // A record of functions used as a dispatch table, where a handler belongs.
   Bound({ceiling: 0, question: QCensus(CsVtableRecord)}),
-  // Drift mode 2 — scope as a parent-pointer frame stack. Env lookup is an
-  // effect op; a frame walk is that op re-implemented where the handler was.
+  // A scope kept as a chain of frames, where the environment's effect belongs.
   Bound({ceiling: 0, question: QCensus(CsEnvFrame)}),
-  // THE SECOND LINE ON THIS ROSTER THAT IS A REAL COUNTDOWN, and it reached
-  // its endpoint on 2026-09-27 (A4). It began as the WIDE-row count: a
-  // signature past eight names is a capability nobody named, and naming
-  // one (`type Judging`, src/driver.mn) moved it 19 → 12 in one landing.
-  // Under that sat the deeper claim — the POSITIVE row is inferred and
-  // projected, and only negations, instance pins and Pure are authored —
-  // and that claim is the shape now: a signature that authors ANY bare
-  // positive name. `mentl tighten` wrote the residue of every such clause
-  // on the wheel (1,336 clauses carried positive names; 290 were already
-  // negation-only or Pure), so the wheel's signatures read as decisions:
-  // `with !Mutate`, `with Pure`, `with Sample(44100)`. What survives on the
-  // page is what a reader should read, and the full row is at the address
-  // surface beside repr width and resume cardinality.
-  //
-  // The ceiling is the measured count after the sweep — the clauses the
-  // verb could not rewrite (a multi-line signature head) plus the caps a
-  // developer keeps on purpose — and it only falls. A new inventory refuses
-  // the pin: the count is the law's gate, the prose above its residue.
+  // A signature that names an effect its body performs. The row is inferred, and a
+  // clause states decisions alone (docs/SYNTAX.md, "A signature is not an
+  // inventory").
   Bound({ceiling: 0, question: QCensus(CsAuthoredPositiveRow)}),
-  // ─ THE ANSWERS (G2): the lines below bound questions the board could not
-  // ask while it bounded shapes alone. Each was seen RED one below its
-  // ceiling before it was set, and each only falls.
-  //
-  // The open proof obligations — every claim Verify could neither prove nor
-  // refute, at its own site (`mentl query <entry> verification`). They rose
-  // 37 → 39 across L-C with nothing to refuse it, five of them new in
-  // src/space.mn, then 39 → 212 at TRAP, every one an index whose bound
-  // claim `PInBounds` raises and the fragment cannot yet decide — debt the
-  // row now states rather than a trap it hid. Falls as a claim gains its
-  // proof: a precondition, a path read (#109), a refinement at a part (T1) —
-  // or as a walk stops reading by index at all: the canvas's strip, its
-  // tokens' neighbours, its frame roles and the field's ranking walk the
-  // data they read, and the space verb's needle is a list pattern, 212 → 204.
-  // Every verb's builder takes its words apart by pattern, and the help
-  // catalog maps the verb table, 204 → 184 (L-F). 184 → 181 at M1's first
-  // pin (2026-10-14): the query's index walks over names left with the
-  // name-keyed refs. 181 → 180 (2026-10-15): a cycle's settlements read its
-  // members' handles, taken once, rather than indexing the statements again.
-  // 180 → 177 the same day: the unreachable facet walks the reference edges,
-  // and its index walks over a name table left with the table. 177 → 174:
-  // the dead voice surface's index walks left with it. 174 → 173: a written
-  // row renders by a map over its terms, where an index walked them. 173 →
-  // 170 (2026-10-16): the parameter builders' index reads into a list of
-  // cells beside the parameters left with the list. 170 → 168 the same day:
-  // the formatter's index walk over an arm's argument names left when an
-  // arm's arguments became parameters.
-  // 168 -> 167 (2026-10-19): the emitter's name dedup tests membership in
-  // an smap, where it indexed a flat buffer under a count. 167 -> 164
-  // (2026-10-20): the trail's index walks left with the trail, the columns
-  // reading by handle through the persistent trie. 164 -> 163 the same day:
-  // the publish replay's index walk left when a kept fork's entries became
-  // an adoption. 163 -> 162 (2026-10-22): a call is what its callee computes
-  // at its arguments, so a claim on a call's answer reads the callee's body.
-  // 162 -> 139 (2026-10-22): a claim reads the conditions on its path as
-  // hypotheses — a guarded read, a guarded division, a later arm of a match.
-  // 139 -> 138 (2026-10-24): a type's rendering takes its list apart by
-  // pattern, and the fold graph keys its edges by node, read as an Option,
-  // with the one claim a fold machine makes of a cycle's sequence beside it.
-  // 138 -> 137 (2026-10-28): the audit places a pending claim on the
-  // declaration whose own module and span hold it, a read that indexes no
-  // list. 137 -> 135 (2026-10-30): the list flattening's explicit stack
-  // left with its two index reads, the walk now stepping down a node's
-  // links. 135 -> 92 (2026-11-05): once the program is judged, a claim left
-  // open is asked again with a parameter read as what its calls hand it, and
-  // the count read 92 on this landing's compiler. 92 -> 91 (2026-11-12): a
-  // comparison is decided from what both of its operands can be, so the
-  // lowering's tag for a Bool, `if b { 1 } else { 0 }`, is proven to fit a
-  // byte, where only a constant on the left was read before. 91 -> 90
-  // (2026-11-13): the graph holds the only record of a claim, so a kept
-  // fork's claims arrive with the version it merges, and the index walk
-  // that performed each of them again below the fork left with its read.
-  // 90 -> 79 (2026-11-15): the lexer states each position where it is made,
-  // as the declared return of the scanners that answer it and on the
-  // constructors of a number's scan, so eleven of the twelve calls that
-  // handed a position nothing proved at least 0 now hand a proven one.
-  // 79 -> 78 the same day: the battery's seven forms of an answer written
-  // by hand became transcripts, so the reader of the `refs of` form left
-  // with its open cut and a deleted step with its open comparison. The
-  // transcript's reader brings one open cut, the text before a file's last
-  // newline, which `ends_with` does not prove has a byte. 78 -> 77
-  // (2026-12-04): a binder's inferred bounds sit in `BinderBounds` on
-  // `SparseCol`, so the verifier reads a let binding's non-negative bound off
-  // the column and closes the lexer's twelfth and last open claim. 77 -> 76
-  // (2026-12-07): the library's list walk takes its position as a `WalkAt`,
-  // which counts from 0, and stops at its list's own length, so its read of
-  // each element, `xs[i]` in `iterate_from`, is proven. 76 -> 73
-  // (2026-12-22): what the proposer learns from judging a candidate carries
-  // that candidate, so the three reads of a list of verdicts by the
-  // candidate's position left. Code removed; no claim was proven. 73 -> 71
-  // the same day: `zip_with` tests its position against the length of each
-  // list before it reads them, so both reads are proven.
-  Bound({ceiling: 71, question: QVerifyDebt}),
-  // THE CLAIMS LEFT OPEN AT EXPLICIT CALLS OF A PARTIAL PRIMITIVE (`mentl
-  // query src/main.mn "census call-claims"`): a read's or a cut's bounds,
-  // owed where `list_index(xs, i)` or `slice(xs, a, b)` is called, as `xs[i]`
-  // owes its own. Born 2026-11-05 at the measured count, 664 over the wheel's
-  // link, the day these calls first raised their claims; until then each
-  // kept `Trap` in its row and nothing was printed. The open obligations
-  // above count what they counted before. Falls as each read and cut is
-  // proven, or becomes a walk over the data it reads. 664 -> 653
-  // (2026-11-06): a call's product keeps one slot per parameter, so the
-  // index reads that rebuilt a partial's slots (its holes, its missing
-  // parameters, the pipe's splice) left with them, and one read joined where
-  // a call's arguments are judged against their parameters. 653 -> 652
-  // (2026-11-13): `index_of` drops the first byte of what it has not read at
-  // each step, so its cuts are proven inside the string. 652 -> 651 the same
-  // day: the editor's diagnostics read the claims at their own document's
-  // nodes, and the walk that read each of the program's open claims with
-  // `list_index` left. 651 -> 649 (2026-11-14): the lexer tested the byte
-  // after a triple-quoted string's opening three times, for the body's
-  // start, its line and its column, and now reads the line and the column
-  // off the start. 649 -> 648 (2026-11-15): the walk that refused a second
-  // declaration of a type name read the statements by index, and became a
-  // walk over them when aliases came to register in the order their names
-  // depend on. 648 -> 645 (2026-11-17): the editor built a reply's
-  // references, diagnostics and locations by walking each list with an index
-  // and reversing what it gathered; each walk became a map, and its read by
-  // index left with it. 645 -> 644 (2026-11-20): the judgment's two readers
-  // of what a call handed a slot, each reading the slot by index, became one
-  // reader of both ways a write reaches into it (`arg_age`). 644 -> 642
-  // (2026-11-27): `sum_byte_lens` and fill_concat_all guard their index
-  // against the list's length and read through `xs[i]`, so both calls of
-  // `list_index` leave the strings module. 642 -> 639 (2026-11-27):
-  // `str_eq_loop` and `handed_walk` guard their index reads and read through
-  // index syntax, removing three explicit calls of `list_index`. 639 -> 636
-  // (2026-12-08): `replace` splits its string at each match and joins the
-  // pieces, so its two cuts around each match left, and the search for one
-  // string inside another compares each window in place with `str_eq_at`, so
-  // its cut of each window left. These are code removed, and no claim was
-  // proven. 636 -> 635
-  // (2026-12-09): a hole's admitted row reads the clause its declaration
-  // states, so the read of the declaration's inferred row, by index along
-  // the path, left the cursor. 635 -> 634 (2026-12-12): the read of an
-  // install's configuration argument by index left with the join it served,
-  // since each install reads its handler's residual off its own copy of the
-  // handler's type. Code removed; no claim was proven. 634 -> 628
-  // (2026-12-22): five list stages and `split` cut their result out of a
-  // buffer at a count nothing proved inside it. Each now adds to one list and
-  // cuts nothing at its end, so six cuts left. Code removed; no claim was
-  // proven. 628 -> 606 the same day: the library's walks that compare, split,
-  // search, sort and hash strings test each position against the string they
-  // read, so their reads and cuts are proven or gone, and an edit's first and
-  // last changed byte are found by reading the two texts.
-  Bound({ceiling: 606, question: QCensus(CsCallClaim)}),
-  // THE PLACES THAT CAN TRAP WITH NO CLAIM CHECKED THERE (`mentl query
-  // src/main.mn "census silent-trap"`): a place in the program's own modules
-  // whose `Trap` reaches main's row while no claim stands at it, most of them
-  // a call into the library whose function traps on something no claim
-  // states, such as a search's cut, a byte store's range or a list's count.
-  // Born 2026-11-06 with the landing that built it, at the count its compiler
-  // measures on the wheel: 3,375 places (3,369 the day the facet was built;
-  // the crown's contracts then joined the battery, whose printing calls into
-  // the library traps, and the editor's strip gained the claims proven
-  // through the calls, three new calls into the library). The target
-  // is zero, and the count falls as each place gains a claim or stops
-  // trapping. 3,375 -> 3,373 (2026-11-06) with no place gaining a claim: a
-  // stage's call is judged by the call judgment, whose slot code calls the
-  // library's list functions, and six membership tests written out by hand
-  // became calls of one helper, so two fewer places call the library.
-  // 3,373 -> 3,214 (2026-11-11): printing cannot trap. The library's copy of
-  // a list built by appends handed each element to `store_strided`, which
-  // checks that a word fits a byte slot, though the element came out of a
-  // slot of the same width. `fill_range` copies the element as it is, so
-  // `print_string`, `eprint_string` and the functions that flatten a list
-  // answer that they never use `Trap`, and every place whose only trap was
-  // that check left the count: 162 of the 3,376 the landing's own code had
-  // brought it to. 3,214 -> 3,205 (2026-11-13): `index_of` and `contains`
-  // never use `Trap`, since the walk's cuts are proven and its comparison is
-  // `==`, which the judgment charges no `Trap`. The ten places that call them
-  // left the count. One place joined: the file a battery writes a fixture's
-  // module to is named by `replace`, which keeps two cuts of its own. 3,205
-  // -> 3,150 (2026-11-13), with no place gaining a claim: the graph holds the
-  // only record of a claim, and the ledger's lists left with every reader's
-  // scan of them. The traps facet's scans of three lists for each place left
-  // 45 places in the query module, the strip's two scans of the program's
-  // debt for each view 8 in the space module, and the audit's filter of the
-  // whole debt for each declaration 6 in the pipeline module. The column's
-  // own read brought one, in the graph module, and the editor's read of one
-  // document's claims two. One place the facet read as guarded is read as it
-  // is: a `map` call in the cursor module whose trap is the library's index,
-  // where a claim about a lambda two levels below was said at the same span.
-  // 3,150 -> 3,146 (2026-11-15), and only one place left the code the count
-  // reads. Aliases register in the order their names depend on, so an
-  // alias's type is read once, where it registers: the pass that read each
-  // alias's written rows again at every use left, with its two calls of
-  // `each`, and registration walks the statements twice where it walked
-  // them once. The other three are calls into the map of type names (its
-  // creation, a lookup and an addition), which moved into the state and the
-  // arms of the handler that now holds it (`type_decls_standing`). The
-  // count does not follow a handler's arms, which PLAN §7 records, so they
-  // can trap as before and are not counted.
-  // 3,146 -> 3,106 the same day, and 16 places left the code the count
-  // reads: the battery's seven steps that judged an answer written by hand
-  // and their parser's branches left, net of the transcript's own. The
-  // other 24 left the count without gaining a claim. They are in the query
-  // module's `reach_report` and `back_counts`, whose only direct callers
-  // were two of those steps; `mentl query FILE unreachable` and `mentl
-  // query FILE written-back` still reach them through the query handler's
-  // arms, which the count does not follow (PLAN §7).
-  // 3,106 -> 3,105 (2026-11-16), and the places left with the code they
-  // stood in. The battery's rename contract left, and with it two calls of
-  // str_eq in the main module, one in its parser's branch and one comparing
-  // its verdict. One place came in the pipeline module: the stem of a
-  // fixture's path is cut at a slash found by a function that moved into
-  // the library's fs module, so its call counts where the program calls it.
-  // 3,105 -> 3,097 (2026-11-17), and the places left with the code they
-  // stood in. The mcp server's tools looked up the call's arguments object
-  // again for each argument they read, ten calls of json_obj_get in five
-  // tools; one helper in the mcp module reads every argument with two.
-  // 3,097 -> 3,088 (2026-11-20), and the places left with the code they
-  // stood in, all in the infer module. What a function's result may be is
-  // one join over its targets (`returns_join`), where four predicates and
-  // eight calls of list stages read them, and a callee's writes join into
-  // its caller's claim with one fold for each parameter it writes; three
-  // calls of list stages came with what a write reaches through a parameter's
-  // parts. 3,088 -> 3,068 (2026-11-27): `str_concat_all` proves its index
-  // reads through `xs[i]` and stops using `Trap`, taking 26 call sites off the
-  // count; the shared reference reach walk and `handler_effect_names` moved
-  // into the graph module with their list stages written as list matches, and
-  // the new module-value ordering and reach walk add eight calls into the word
-  // map. 3,068 -> 3,027 (2026-11-27): `str_eq` guards its byte reads and stops
-  // using `Trap`, taking its call sites across the wheel off the count, while
-  // the fourteen sparse graph columns move onto `SparseCol`. 3,027 -> 3,015
-  // (2026-12-04): the path-proof and binder-bound helpers walk their lists by
-  // pattern rather than through the library's trapping list stages, while
-  // `BinderBounds` closes the lexer's last open claim. 3,015 -> 3,005
-  // (2026-12-04): the rows column stores its joined row directly without list
-  // folding, and the store-contents walks iterate by pattern rather than
-  // calling trapping list stages. 3,005 -> 2,102 (2026-12-07): the library's
-  // list walk, `iterate_from`, takes its position as a `WalkAt`, which counts
-  // from 0, and reads its list's length itself, so its read of each element
-  // is proven and no list stage uses `Trap` for it; join_loop states its
-  // position the same way. 906 places left the count. Three came with the
-  // close of a constructor's function fields once the program is judged
-  // (`field_rows_close`): its call of `flat_map`, which can stop at the size
-  // check of `make_list`; its call of `unique`, which can stop at the range
-  // check of `store_strided` through `push`; and the call of `each` that
-  // closes each field (`fields_closed`), which reaches the size check of
-  // `make_list` through the `map` in `field_union`. 2,102 ->
-  // 2,099 the same day: the query's own deep chase of a type left, and its
-  // three calls of `map`, each of which can stop at the size check of
-  // `make_list`, left with it. 2,099 -> 2,098 (2026-12-11): the empty
-  // version's two tables of 4,096 buckets left, one for the modules by path,
-  // which are a list, and one for the tail facts by function name, which an
-  // arm's grade reads at the callee's own declaration; their two calls of
-  // `smap_new`, each of which can stop at the size check of `make_list`,
-  // left with them. The walk that gathers the names an arm's binders write
-  // (`arm_binders`) brought one: its fold, whose step reads a node's
-  // children, which `expr_child_handles` builds with `flat_map`. 2,098 ->
-  // 2,097 the same day: the listing `mentl verify` prints of the march's
-  // bounds is a fold, where it was a `><` and a `join` that could stop at
-  // the size check of `make_list`, and the batteries' ceilings, listed
-  // beside it the same way, added no place. 2,097 -> 2,095 (2026-12-12):
-  // the join of the rows of the configuration functions an install passes
-  // into its handler's residual left with its call of `enumerate` and its
-  // helper's call of `filter`, each of which can stop at the size check of
-  // `make_list`. The install's join of each position of its handler's
-  // instance walks its lists by pattern and adds no place. 2,095 -> 958
-  // (2026-12-22): a list stage collects by adding to one list with `++`, which
-  // checks nothing, where it filled a buffer through the size check of
-  // `make_list`, the index check of `list_set` and the range check of
-  // `store_strided`. So `map`, `filter`, `enumerate`, `zip`, `take`, `drop`,
-  // `unique`, `flat_map` and `partition` never use `Trap`, and the 1,137
-  // places that called one of them left the count. None gained a claim: the
-  // checks they were charged for are gone. 958 -> 702 the same day, in two
-  // parts, each read on the same source. The library's walks over strings
-  // state their positions and are proven, so 133 places that called one of
-  // them left. And the list follows the function that `|>`, `<|`, `><` and
-  // `<~` run: it named each operator with no path and missed what stood
-  // inside the function, and now each place inside is listed once, however
-  // many operators lead to it, which is 123 fewer.
-  Bound({ceiling: 702, question: QCensus(CsSilentTrap)}),
-  // THE ARENAS WHOSE ROOTS THE JUDGMENT CANNOT PLACE (`ArenaRoots`, PLAN
-  // §4⑨): an install whose body applies a function nothing names (a field
-  // of a parameter, a value out of sight), writes memory nothing names, or
-  // calls a member of its own group before the group's claims are said, so
-  // its exit keeps what it cannot read instead of carrying the witness a
-  // root-free extent carries. Born 2026-10-29 at the measured count, 29 of
-  // the wheel's arena installs, most of them bodies that call through a
-  // record's function-typed field, the read PLAN §11.3 owes
-  // (`Hβ.verify.higher-order-refinement`). Falls as the claim machinery
-  // reads through what it cannot name today; the landing that makes an
-  // install root-free names it. 29 -> 28 (2026-10-30): a module's first
-  // parse and an edit's re-read were two installs, and both now read a
-  // text one statement at a time through the one install that reads a
-  // statement. 28 -> 23 (2026-11-05): the count read 23 on this landing's
-  // compiler.
-  Bound({ceiling: 23, question: QCensus(CsArenaUnknown)}),
-  // THE ARENA INSTALLS WHOSE STORES ALL REACH HANDLER STATE (`RootsInState`):
-  // the install chain and the exit's journal root what such an extent
-  // writes, and the judgment knows it through the callees' claims, so the
-  // exit keeps nothing it cannot read but still journals each store. Born
-  // 2026-11-05 at the measured count, 0 of the wheel's arena installs. Falls
-  // as the landing that allocates each value where it will live places it
-  // in the extent where the state lives.
+  // The claims the verifier could neither prove nor refute (`mentl query
+  // src/main.mn verification`). One is settled by a proof or by a fact stated at a
+  // binder, or leaves with the code that raised it.
+  Bound({ceiling: 70, question: QVerifyDebt}),
+  // The bounds left open where a read or a cut is called by name, as in
+  // `list_index(xs, i)` or `slice(xs, a, b)` (`mentl query src/main.mn "census
+  // call-claims"`).
+  Bound({ceiling: 599, question: QCensus(CsCallClaim)}),
+  // The places whose `Trap` reaches the row of `main` while no claim stands there
+  // (`mentl query src/main.mn "census silent-trap"`). Most call a library function
+  // that stops on something no claim states. Places in a handler's arms are not
+  // counted (PLAN §7).
+  Bound({ceiling: 680, question: QCensus(CsSilentTrap)}),
+  // The arenas whose exit keeps what it cannot read, since the body applies a
+  // function nothing names, writes memory nothing names, or calls a member of its
+  // own group before what that member stores is known (`ArenaRoots`).
+  Bound({ceiling: 22, question: QCensus(CsArenaUnknown)}),
+  // The arenas whose every store reaches a handler's state. Their exits keep
+  // nothing more than they must, and each store still pays for its journal entry.
   Bound({ceiling: 0, question: QCensus(CsArenaState)}),
-  // THE OPS OF A READ EFFECT READ (PLAN §11.1(b)): a resume that writes a
-  // handler's state in the arm of an op whose effect's name says it reads
-  // is a write a `!...Write` clause cannot see. Born 2026-10-30 at 4 and
-  // brought to 0 in the same landing: the comment-reference edge, the
-  // version a fork keeps and the emitted-function lookup that builds its
-  // index on the first read moved into GraphWrite, and the assembler's
-  // token cursor, two of whose ops move it, is named a cursor.
+  // A resume that writes a handler's state in the arm of an operation whose effect
+  // is named for reading. A negation of the writing effect cannot see it.
   Bound({ceiling: 0, question: QCensus(CsReadOpWrites)}),
-  // THE COURSE AND THE SCORE — the programs the medium owes. A lesson is a
-  // program a developer hears (examples/pulse/course, twelve lessons on one
-  // chain), written in the form SYNTAX asks for whether or not the pinned
-  // boot can yet judge it clean, and Wasatch "Inversion" (examples/wasatch)
-  // and Pulse (examples/pulse/render) are held to the same bar. The owed
-  // question judges each program under the directory on a chain of its own
-  // and counts the ones whose judgment or plan refuses, or leaves an open
-  // claim of the program's own layer, so what the medium cannot yet do for
-  // a developer at the keyboard is a count that only falls, never a sentence
-  // in a document. Born 2026-10-21 at the measured counts: six of the
-  // course's fourteen files — five whose filter's frequency demand the
-  // verifier cannot read through the function-typed field a frame hands it
-  // (`Hβ.verify.higher-order-refinement`), and the voices lesson, whose
-  // voices tick lines minted in their own branch — the score's same claim,
-  // and Pulse's. The voices lesson fell the same day, when a function
-  // value's store claim travelled with it and the race rule read a voice's
-  // tick as the branch's own construction. Lessons 2, 5 and 9 fell the same
-  // day, when a stage completed in place taught the frame's rig the cutoff
-  // it hands each filter; two remain, the rate's own bound in lesson 6 and a
-  // division in lesson 7 (§11's verification whole). Pulse and the score
-  // still owe the claims of their own each makes of a computed frequency.
-  // Each falls as the landing it names lands; the commit that turns a lesson
-  // green names the lesson (CLAUDE.md).
+  // The example programs the compiler cannot judge whole: one it refuses, or one
+  // that leaves a claim of its own open. Lesson 6 owes the bound of a rate, lesson
+  // 7 a division, and each score a frequency it computes. The commit that turns one
+  // green names it.
   Bound({ceiling: 2, question: QOwed("examples/pulse/course")}),
   Bound({ceiling: 1, question: QOwed("examples/wasatch")}),
   Bound({ceiling: 1, question: QOwed("examples/pulse/render")}),
-  // THE ROOTS THE JUDGMENT LEFT UNDECIDED (PLAN §4㉛): a `main` that builds
-  // while it holds a variable nothing decided, in the row's open tail, an
-  // effect instance's arguments, a parameter's type or the result
-  // (`root_read`). Nothing calls `main`, so nothing else decides them. Born
-  // 2026-12-11 (P12) at the measured counts. The compiler's own root holds
-  // `Cast(() -> a with e)`, and under examples/ course lesson 10 holds
-  // `WasiThreads(a, e)` and lesson 12 takes `argv: [a]`. The tail's counts
-  // fall to a refusal at the end of F9d, and the instance's when F9h makes
-  // a negation read an instance's arguments (PLAN §4㉚).
+  // The variables the judgment never decided in the compiler's own `main` and in
+  // those under `examples/`, by the place each stands (`root_read`). The compiler's
+  // own holds `Cast(() -> a with e)`, lesson 10 holds `WasiThreads(a, e)`, and
+  // lesson 12 takes `argv: [a]`.
   Bound({ceiling: 0, question: QCensus(CsRootOpen)}),
   Bound({ceiling: 1, question: QCensus(CsRootInstance)}),
   Bound({ceiling: 0, question: QCensus(CsRootParam)}),
@@ -596,336 +189,52 @@ fn board_bounds() = [
   Bound({ceiling: 1, question: QRootsUnder("examples", CsRootInstance)}),
   Bound({ceiling: 1, question: QRootsUnder("examples", CsRootParam)}),
   Bound({ceiling: 0, question: QRootsUnder("examples", CsRootResult)}),
-  // The iteration costumes — a function that threads an incremented index
-  // through its own self-call, the imperative loop in recursion's costume
-  // (CLAUDE.md Anchor 6). 390 when the detector was born on 2026-07-30, 490
-  // at G2, every new module still writing the shape (derive 36, space 3)
-  // because nothing refused it. Falls as each family migrates to the
-  // vocabulary (AU2); the detector itself is re-founded at AU1, and the
-  // ceiling resets to that count then. 490 -> 489 at its birth: the
-  // unconsumed-own report it was born beside became a filter. 489 -> 471 at
-  // the heads landing: the canvas's walks and the space verb's argument read
-  // their data by `enumerate`, `zip`, `sort` and list patterns. 471 -> 465 at
-  // L-F: the address parse, the help catalog and the record renders map
-  // their data, and the assembler's long division folds over its bits.
-  // 465 -> 464 at Landing 1 (2026-10-13): lib/search's one left with the
-  // module. 464 -> 461 at WILD (2026-10-14): the escaping-row pre-pass's
-  // three index walks left with it. 461 -> 460 the same day: a data
-  // segment's bytes fold into one buffer. 460 -> 450 at M1's first pin: the
-  // name indexes the reference edge replaced were each an index walk — the
-  // comment gate's declaration index and its span scopes, the env's
-  // per-name scans, the query's name-keyed collectors. 450 -> 426
-  // (2026-10-15): the dead code the facets named left with its index walks.
-  // 426 -> 425 the same day: the count read 425 when a pattern became a
-  // node, one under the ceiling the landings before left. 425 -> 424: the
-  // formatter's renderer of a written row's terms became the type renderer's
-  // map over them. 424 -> 422 (2026-10-16): the re-sugaring walk over a
-  // head's parameters and the scan for unannotated ones left with the
-  // parameter desugar. 422 -> 411 the same day: the comment gate's eleven
-  // index walks over binders, constructors, fields and ops became one fold
-  // over the child projection that answers the binder's node. 411 -> 409:
-  // the formatter's and the cursor transport's scans for a line's first byte
-  // became one, and the list flatten's walks one range fill. 409 -> 406: the
-  // lowering's spine of capture points left when a continuation was captured
-  // at any position. 406 -> 405: the ledger's per-obligation line became an
-  // `each` over the debt. 405 -> 401: the program-wide summary table's
-  // by-name scans and its equality loop left when an arm's resume summaries
-  // became its own.
-  // 401 -> 398 (2026-10-19): the judgment's group walk, the emit-fn index's
-  // build and the string literals' membership scan became folds and an
-  // smap, the profile having ranked their index loops. 398 -> 397
-  // (2026-10-20): the trail's two revert walks left with the trail, and the
-  // persistent column's walks were written as folds over its digits. 397 ->
-  // 395 the same day: the publish replay's walk and the map's LIFO pop left
-  // when a kept fork's entries became an adoption. 395 -> 391 (2026-10-21):
-  // the root census's four index walks left the pipeline when the judgment
-  // read the row at the root and the op scheme carried its handlers. 391 ->
-  // 389 (2026-10-22): JSON's two digit scans left when a number became an
-  // integer read. 389 -> 388 the same day: the march verb's newline count
-  // left with the generation tally nothing read. 388 -> 383 (2026-10-24):
-  // the library's three [Float] fold loops left when a sequence of Floats
-  // took the emitted walker, and the fold helpers' tag dispatch became one
-  // arm per variant. 383 -> 381 (2026-10-27): the census's three arm and
-  // field walkers became `any` over the list the day the match census
-  // joined them with a walker of its own, the 384th. 381 -> 380
-  // (2026-10-30): a partial application's walk over its arguments became
-  // a pipeline when it took a call's one-way edge for a function argument.
-  // 380 -> 379 the same day: the list flattening's drain over an explicit
-  // stack left when the walk became one recursion down a node's links. 379
-  // -> 378 (2026-11-05): the count read 378 on this landing's compiler. 378
-  // -> 374 (2026-11-06): four index walks became stages over a call's slots
-  // when a call's product came to keep one slot per parameter: the
-  // partial's hole scan, the argument judging, the lowering's search for a
-  // pipe's hole and the slot collector. 374 -> 372 (2026-11-13): the audit's
-  // walk over the declarations and the editor's walk over the program's
-  // debt became maps, when each declaration and each document came to read
-  // its own claims at its own nodes. 372 -> 371 (2026-11-15): the walk that
-  // refuses a second declaration of a type name threaded an index through
-  // its own call, and became a walk over the statements. 371 -> 368
-  // (2026-11-17): the editor's three walks that built a reply's references,
-  // diagnostics and locations by index became maps. 368 -> 365 (2026-12-08):
-  // the library's `join` packs its parts into one string, so the prelude's
-  // walk that joined them with `++` left, and the formatter joins its
-  // statements with `unlines` and splices its literals' spellings with a
-  // fold, so its two index walks left. 365 -> 362 (2026-12-12): the
-  // install's two index walks over its handler's instance and the body's
-  // fragments, and the walk that minted one variable per position by
-  // index, became walks over the lists themselves. 362 -> 361 (2026-12-22):
-  // two of the library's walks over strings and the walk that reported each
-  // hole of a refused program left, and two walks came that read a position
-  // where a list of every position was built: a sparse table's copy and an
-  // edit's first changed byte.
-  Bound({ceiling: 361, question: QCensus(CsIterationCostume)}),
-  // The match arms that list three or more constructors with only `_` for
-  // their arguments (`mentl query src/main.mn "census wildcard-roster"`).
-  // Each such arm names the cases of a sum it does not take apart, so a
-  // constructor added to the sum must be added to every list that names its
-  // siblings. Counted on 2026-11-05 at 1,369 over the wheel, 336 of them in
-  // src/infer.mn, 240 in src/verify.mn and 139 in src/query.mn. Landing T
-  // replaces these arms with defaults, records and edges, and the count falls
-  // with each arm it replaces. 1,369 -> 1,360 (2026-11-06): the pipe's own
-  // completion of its stage left the judgment and the lowering with its
-  // arms, and the readers of the one product the call judgment writes
-  // brought ten. 1,360 -> 1,359 (2026-11-10): the verifier's arm for a part
-  // taken off a declaration held as a value left when the walk came to read a
-  // constructor that takes no fields as a word. 1,359 -> 1,350
-  // (2026-11-11): the graph answers a node's expression or its statement as
-  // an Option (`expr_at`, `stmt_at`), so a match that asks about one kind of
-  // node writes nothing about the others. Eleven arms of the hole proposer
-  // that listed every other kind left, and the two readers hold one each.
-  // 1,350 -> 1,349 (2026-11-12): the verifier's reader of a low bound
-  // against a constant on the left left with its two arms, and the readers
-  // of a finite set's least member with theirs, when both ends of a value
-  // became words. The three readers of a word primitive brought three.
-  // 1,349 -> 1,348 (2026-11-14): the two readers that answered what a held
-  // claim stood on by a leaf's kind left with one such arm each, and the
-  // reader that says what a leaf's ends stand on brought one. 1,348 ->
-  // 1,347 (2026-11-15): the pass that read an alias's written rows at every
-  // use left with its arm. The registration of aliases keeps one such arm
-  // where it had one, and the reader of a written name in an alias's type
-  // holds the other. 1,347 -> 1,346 the same day: the caret's short form,
-  // which only the battery's hand-kept `// at` form read, left with its arm
-  // over the roles a verb frame can hold. The transcript's refusal gives
-  // each verb an arm of its own. 1,346 -> 1,316 (2026-12-04): store-age and
-  // root-walk matches over `Returns`, `StoreTarget`, and `MemoryStop` group
-  // their arms into pairs rather than three-way wildcard rosters. 1,316 ->
-  // 1,314 (2026-12-07): the query's own deep chase of a type left with its
-  // two such arms, one over the kinds of a graph node and one over the
-  // types it returned unchanged. 1,314 -> 1,312 (2026-12-11): the walk that
-  // noted every function's tail facts by name left with its two such arms,
-  // one over the kinds of a node and one over the kinds of a statement.
-  // The three readers that replace it read a node's statement through
-  // `stmt_at` and list no other kind. 1,312 -> 1,304 (2026-12-12): a
-  // handler's type is read through one reader of its arguments
-  // (`handler_args`), where its instance and its answer each had a reader
-  // listing every other type; the lowering reads a handler's instance
-  // through the judgment's readers, so its own reader of a configured
-  // handler's result and its reader of the instance left with their two;
-  // the join of configuration rows into an install's residual left with
-  // four; and `unify` names a root's sort once (`cell_sort`), where two arms
-  // listed the three kinds of row cell. 1,304 -> 1,299 (2026-12-22): the
-  // teach battery's test of a gradient's answer listed every other answer in
-  // each of its five arms, and became one comparison with the contract that
-  // answer would state.
-  Bound({ceiling: 1299, question: QCensus(CsWildcardRoster)}),
-  // The ghosts — cells the parser minted and the judgment never bound
-  // (`mentl query <entry> ghosts`): names, parameters, predicates and
-  // annotations that are not yet cells inference writes, which is why `refs
-  // of` misses a type annotation and a claim sits at the application rather
-  // than at its value. It never rises: new code mints ghosts at the rate it
-  // writes names, so a landing that adds code binds a class of them in the
-  // same landing — the bound is how positions become cells (#108), one class
-  // at a time. Its comment once told each landing to raise it, and four
-  // landings did (18,681 → 19,734). The first class paid: an unannotated
-  // parameter's parser cell is bound to the parameter's own cell
-  // (`build_param_types`), 19,747 → 10,604. The second: an absent return
-  // annotation is no node of its own, where a unit literal was indexed at
-  // every unannotated function's name, 10,665 → 6,089. The third,
-  // 6,092 → 477 when the verbs integration's line fixes rose it by three: a
-  // declaration's node is bound where the judgment registers it — a variant
-  // to its constructor, an op to its operation, a handler to its type, any
-  // other declaration to unit (`bind_declared`) — a statement in a block
-  // carries its expression's value as a let does, and a desugared parameter
-  // is ONE cell (the lambda head's cover node, or the one handle that also
-  // names it) where a second was minted beside it. The fourth, 492 → 150 when
-  // the canvas's holes rose it by thirteen: a `??` is one cell whose id is its
-  // own handle (`nhole`), where a second cell was minted for the id alone,
-  // and a destructuring let's statement cell is the match it becomes
-  // (`desugar_block`). The fifth, 154 → 112 at L-F: a match's arms meet in a
-  // result cell the judgment mints and the match node reads it, as an if's
-  // node reads its branches, where every arm had been unified into the node
-  // itself and left it the class's root; and a nominal record literal's head
-  // is the type it names. Next are the return and parameter annotations and
-  // refinement predicates; one of the return annotations' left at WILD
-  // (2026-10-14) with the escaping-row walk's name-list concat, 112 -> 111;
-  // 111 -> 91 (2026-10-15) with the dead code the facets named; 91 -> 86 the
-  // same day with the return annotations of the five record accessors the
-  // install stack's entry type replaced. 86 -> 0 the same day: an authored
-  // return or let annotation is bound to the type it declares, a function
-  // type's implicit row tail stands at no position, and a refinement's
-  // predicate is judged as the expression it is.
+  // The functions that thread an index through their own call, where a stage over
+  // the list belongs (`mentl query src/main.mn "census iteration"`).
+  Bound({ceiling: 353, question: QCensus(CsIterationCostume)}),
+  // The match arms that list three or more constructors with only `_` for their
+  // arguments (`mentl query src/main.mn "census wildcard-roster"`). A constructor
+  // added to a sum must be added to each of them. A default that answers the empty
+  // value (PLAN §4⑪), a record or an edge takes their place.
+  Bound({ceiling: 1295, question: QCensus(CsWildcardRoster)}),
+  // The cells the parser made and the judgment never bound (`mentl query
+  // src/main.mn ghosts`).
   Bound({ceiling: 0, question: QGhosts}),
-  // Dead code: a function of the wheel's own layer the entry cannot reach
-  // over the reference edges (`mentl query src/main.mn unreachable`). It
-  // read zero when the facet first walked the edges and one a landing later
-  // (2026-10-15, a callee reader in src/lower.mn), since nothing bounded it; a
-  // function the wheel stops calling leaves in the landing that stops
-  // calling it.
+  // The compiler's own functions that nothing reaches from `main` (`mentl query
+  // src/main.mn unreachable`).
   Bound({ceiling: 0, question: QUnreachable}),
-  // Speculation is a choice whose resumptions a fork isolates, and a fork is
-  // seeded with a version of the graph instance it stands over: the graph
-  // handler's own arm answers the version, the fork's seed reads it
-  // (`fork_seed`) and the fork reads its instance's final version where its
-  // chain still stands (`forked`) — and nothing else. A function that takes
-  // one has bracketed a speculation by hand, the bracket the forking
-  // handlers hold once. Seen RED at 8 the day the five hand brackets became
-  // performs of `choose` (2026-10-16).
+  // The references to `graph_version`. A version is the seed of a fork, and forks
+  // are made in one place (`forked`), so one more reference is a second way to try
+  // something and take it back.
   Bound({ceiling: 3, question: QRefsOf("graph_version")}),
-  // ─ PROSE BY CLASS (SA-5, MOD-13). A comment is graph content, so what
-  // SYNTAX §Comments says a comment is not is a census, never a review
-  // finding. Each class falls as the module carrying it is touched; F strips
-  // the decoration and AU2 rewrites the coordinates into declaration names.
-  //
-  // Module coordinates — a file and a line where the declaration's name was
-  // the edge; each rots at the first edit above it. 29 where a substring
-  // read of the extension and colon answered 34: five of those were the
-  // extension in prose with no line after it. 27 -> 23 (2026-10-14, WILD):
-  // the dead narrowing walk's header cited four. 23 -> 17 (2026-10-15): the
-  // headers of the dead voice, eight-loop and proposer chain, and the
-  // composition tallies trued with the modules they described. 17 -> 15
-  // (2026-10-15): the session's and the pipeline's notes over the walk the
-  // link node replaced. 15 -> 13 (2026-10-16): the count read 14 at the pin
-  // before, and the summary table's note citing its lowering reader left
-  // with the table. 13 -> 12 (2026-11-11): the hole proposer's closing note
-  // cited a line of another module and left with the history it told. 12 ->
-  // 11 (2026-12-22): the note over the address form's own accept, which gave
-  // an address as its example, left when the two accepts became one.
-  Bound({ceiling: 11, question: QCensus(CsProseClass(PcCoordinate))}),
-  // Repository paths that name no file: a comment citing a path the
-  // checkout does not hold. 1 -> 0 (2026-10-21): the import segment's note
-  // on a phantom path left with the history it told.
+  // The comments that hold what docs/SYNTAX.md ("Comments") says a comment is not,
+  // one bound for each kind. First, a file and a line where a name would be an
+  // edge: it is wrong after the first edit above that line.
+  Bound({ceiling: 10, question: QCensus(CsProseClass(PcCoordinate))}),
+  // A path that names no file.
   Bound({ceiling: 0, question: QCensus(CsProseClass(PcPathNoFile))}),
-  // Hex commit tokens — history belongs to git, never on the node. 44 -> 43
-  // (2026-10-16): a note on the label lattice left with the lattice.
-  // 43 -> 42 (2026-10-19): the name dedup's note on an old fold left with
-  // the scan it described. 42 -> 41 (2026-10-21): the root census's note on
-  // the init's pin left with the census. 41 -> 40 (2026-10-22): the note on
-  // a load crossing the image's end left with the partial conversion's call.
-  // 40 -> 39 (2026-10-22): the wildcard-zero bound's note on the pin its
-  // count was read at left when the bound reached zero. 39 -> 38
-  // (2026-10-30): the declared gate's note on the boot that accepted a
-  // positive cap left with the cap. 38 -> 37 (2026-11-05): the count read 37
-  // on this landing's compiler. 37 -> 35 (2026-11-06): the notes in the
-  // pipe's own judgment and lowering that cited the boots they were measured
-  // on left with that code. 35 -> 34 (2026-11-13): the note on the verify
-  // ledger's forget, which cited the boot it was measured on, left with the
-  // ledger. 34 -> 33 (2026-12-17): the note over an arm's discipline, which
-  // cited the boot a wrong answer was measured on, was rewritten with the
-  // grade of an arm that never ends.
-  Bound({ceiling: 33, question: QCensus(CsProseClass(PcCommit))}),
-  // Numbered citations of the archived spec corpus. 20 -> 19 (2026-10-15):
-  // the banner over the pattern type left when a pattern became a node.
-  // 19 -> 18 (2026-10-20): the graph module's trail prose left with the
-  // trail. 18 -> 17 (2026-10-21): the intern table's header names the
-  // forking handlers' chain in place of the spec it cited.
-  Bound({ceiling: 17, question: QCensus(CsProseClass(PcSpecCitation))}),
-  // Lifecycle prose — what was, where SYNTAX asks for what is. 39 -> 38
-  // (2026-10-15): the note over the sugar's callees that dated when the
-  // free-name walk began drawing them left with the by-spelling rows. 38 ->
-  // 36 (2026-10-20): the publish replay's prose left with the replay, and
-  // the map's pop prose with the pop. 36 -> 35 (2026-10-21): the emit's
-  // init-scope prose left when the judgment took the check. 35 -> 34
-  // (2026-10-22): the parser's note on a retired install spelling left when
-  // a name the grammar demands became a demand. 34 -> 33 (2026-10-24): the
-  // wide-sequence walk's dated history left with the walk. 33 -> 32
-  // (2026-12-11): the note that dated when a handler's op edges were first
-  // drawn before any body is judged left when the drawing moved to the end
-  // of pre-registration. 32 -> 31 (2026-12-22): the note on how a hole's
-  // cell once was read left with the function it stood over. 31 -> 30 the
-  // same day: the note over an accepted annotation that told how one was
-  // written before 2026-10-01 says how it is written now.
+  // A commit's hash. History is git's.
+  Bound({ceiling: 32, question: QCensus(CsProseClass(PcCommit))}),
+  // A numbered citation of the archived specifications.
+  Bound({ceiling: 16, question: QCensus(CsProseClass(PcSpecCitation))}),
+  // How something was, where a comment says how it is.
   Bound({ceiling: 30, question: QCensus(CsProseClass(PcLifecycle))}),
-  // Archaeology — the seed era's vocabulary and its design notes. 68 -> 67
-  // (2026-10-15): the note over the type annotation's node kind that said
-  // why its tag stood last. 67 -> 66 (2026-10-15): a stale note over the
-  // stdin route left. 66 -> 65 (2026-10-16): the session's note over its
-  // module-grain re-derivation left with it. 65 -> 63 the same day: the
-  // notes on the label lattice left with the lattice. 63 -> 62 the same day:
-  // the arming history left with the list of armed classes. 62 -> 59
-  // (2026-10-20): the graph module's notes over the trail, the checkpoint
-  // stack and the fork seed left with them. 59 -> 58 (2026-10-21): the
-  // dispatch walk's note over its world entry left when the entry took the
-  // instance it serves. 58 -> 57 (2026-10-22): the strings module's note
-  // over a float family that module does not hold left. 57 -> 56 the same
-  // day: the parser's note on a third precedence table left when the table
-  // became one. 56 -> 55 (2026-10-30): the start's note on how main's first
-  // empty list once read the address 0 became the rule it keeps.
-  Bound({ceiling: 55, question: QCensus(CsProseClass(PcArchaeology))}),
-  // Decoration runs; the formatter's decoration strip takes this to zero
-  // (PLAN §11, the project canonical). 267 -> 266 (2026-10-15): the pattern
-  // type's banner left when a pattern became a node. 266 -> 265
-  // (2026-10-16): the parameter re-sugar's banner left with the re-sugar.
-  // 265 -> 255 the same day: the verifier's section banners left when its
-  // comments were trued with the flow walk. 255 -> 254: the segment walk's
-  // banner left when the ??-fan became one choice. 254 -> 253 (2026-10-19):
-  // the rollback's banner, attached to the span index's arm, left with the
-  // fork. 253 -> 252 (2026-10-21): the evidence-hole banner left with the
-  // root census. 252 -> 251 (2026-10-22): a math section's banner left when
-  // its functions became total. 251 -> 250 (2026-11-11): the banner over
-  // the hole proposer's closing note left with the note. 250 -> 249
-  // (2026-12-22): the banner over the proposer's judging of candidates left.
-  Bound({ceiling: 249, question: QCensus(CsProseClass(PcBanner))}),
-  // A COMMENT NEVER SILENCES A GATE (SYNTAX §Comments). Each marker mutes a
-  // text row of tools/drift-patterns.tsv that a structural census reads
-  // correctly — a string literal is text, a one-shot concat is not an
-  // accumulator — and each falls as its row becomes a shape. At zero the
-  // marker's grammar deletes from drift-audit.sh. 134 -> 132 at the heads
-  // landing; 132 -> 131 at L-F, the marker over the nominal record head's
-  // name read leaving with the read; 131 -> 129 at WILD (2026-10-14), the
-  // two inside the escaping-row walk leaving with the walk; 129 -> 128 at
-  // M1's first pin, the env's scope-mark marker leaving with the rewrite;
-  // 128 -> 124 (2026-10-15), four over dead code leaving with it; 124 -> 121
-  // the same day, the two over the install's name sentinel leaving with the
-  // name read and a resume-bound call's pair of markers becoming one. 121 ->
-  // 115 (2026-10-16): the count read 117 at the pin before, and the two over
-  // the free-name walk's unions left when each union became one flat list.
-  // 115 -> 113 the same day: the two over a resume-bound call's trailing
-  // pair and its callee-name read left when a nested fn captured its k.
-  // 113 -> 111 the same day: the two over the walks that bound a function to
-  // a handler by its spelling left with the walks.
-  // 111 -> 110 (2026-10-19): the name dedup's silencer left with the scan
-  // it silenced. 110 -> 108 (2026-10-22): two markers over modes the audit
-  // never matched left the prelude's strings and threading. 108 -> 85 the
-  // same day: the markers over fabricating catch-alls left when each became
-  // its roster, a demand or an invariant's refusal. 85 -> 84 (2026-10-30):
-  // the marker over the list of effects the machine answers itself left
-  // when MemoryWrite and ImageSwap joined it, since no audit pattern
-  // matches the list. 84 -> 80 (2026-11-06): the markers over the pipe's own
-  // expected arrow and its stage lowering left with that code. 80 -> 76
-  // (2026-12-09): the four markers over the proposer's vocabulary step left
-  // when the step that built one name at a time became the step that offers
-  // calls with their arguments. 76 -> 75 (2026-12-22): the marker over the
-  // list of refused names left when each verdict came to hold its own.
-  Bound({ceiling: 75, question: QCensus(CsProseClass(PcSilencer))}),
-  // A STOP SAYS WHAT IT IS. Every literal that writes the instruction
-  // stopping the machine is one of three, each after a said stop: a site's
-  // call of the stop (the emitter's stopped_with), the stop's own end once
-  // its line is written, and the exit after Fail's line; the fourth is this
-  // question's own needle. A fifth is a stop that says nothing. Decided at
-  // four (2026-10-26), where 60 literals wrote 4,590 bare instructions into
-  // the wheel's own emit.
+  // The words of the compiler that first built this one.
+  Bound({ceiling: 50, question: QCensus(CsProseClass(PcArchaeology))}),
+  // A drawn line. `mentl fmt` is to remove them (PLAN §11.5).
+  Bound({ceiling: 220, question: QCensus(CsProseClass(PcBanner))}),
+  // A marker that keeps the drift check from reading the line below it. One leaves
+  // when the check reads the shape of the code where it reads its text today.
+  Bound({ceiling: 73, question: QCensus(CsProseClass(PcSilencer))}),
+  // The texts that write the instruction stopping the machine: a site's call of the
+  // stop, the stop's own end once its line is written, the exit after the line of
+  // `fail`, and this question's own words. One more would be a stop that does not
+  // say what it is.
   Bound({ceiling: 4, question: QCensus(CsText("(unreachable)"))})
 ]
 
-// The board: every bound answered by the medium's own answer to its question.
-//
-// The answer is what `ask` returns — the same projection `mentl query` renders,
-// not a number recovered from its rendering. That distinction is the landing
-// the board was born in: the old path ran a walk, printed "N site(s)", and
-// then asked a regex what N was, so a change to the SENTENCE could break the
-// GATE. Nothing here can drift from the answer, because there is nothing
-// between them; and a question the board can ask is any question the query
-// grammar can, not only a census shape.
+// Every bound beside what the compiler found. The answer is the one `mentl query`
+// prints, so any question it can answer with places can be a bound.
 fn board_read() with !Mutate = board_bounds() |> map(bound_standing)
 
 fn bound_standing(b) with !Mutate = match b {
@@ -939,24 +248,19 @@ fn standing_of(ceiling, answer) = match answer {
   None => Unlocated("a question answered without sites — it cannot be bounded by count"),
 }
 
-// One line, in the medium's voice: the question's label, what it found, and
-// — when the bound is breached — the fact that a count rose rather than a
-// rule fired, which is the honest description of what a ratchet knows.
+// One bound's line, as `mentl verify` prints it: the count, what it counts and the
+// ceiling. A bound that was passed names its places as well.
 fn board_line(entry) = match entry {
   (b, standing) => match b {
     Bound(r) => match standing {
       Within(label, sites) => "  · {int_to_str(len(sites))} {label} — within {int_to_str(r.ceiling)}\n",
-      // A breach names WHERE, because the number alone is the one thing the
-      // developer cannot act on. The sites come from the same answer that
-      // decided the breach — one read, no second question.
       Over(label, sites) => "  ✗ {int_to_str(len(sites))} {label} — ROSE past {int_to_str(r.ceiling)}\n{board_sites(sites)}",
       Unlocated(why) => "  ✗ a bound over {why}\n",
     },
   },
 }
 
-// The sites a breach names, the first fifty of them: a line over the ghosts
-// can carry twenty thousand, and the rest are one question away.
+// The first fifty of the places a passed bound names.
 fn board_sites(sites) = {
   let shown = sites |> take(50) |> map(board_site_line) |> str_concat_all
   if len(sites) > 50 {

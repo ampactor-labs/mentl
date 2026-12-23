@@ -1,0 +1,67 @@
+// expect: 30
+// What a nested function holds of its own is still free at each call. In `outer`
+// keep takes text and then a number (5). In `rows` app passes both through, and
+// the function `rows` is handed is pure at one call and performs at the other
+// (10). In the arm of `twice` go is handed text and then a truth value (6). Two
+// nested functions read the one list that is the state of `kept` (9).
+effect E {
+  op() -> Int
+}
+
+effect Ask {
+  ask(Int) -> Int
+}
+
+effect Keep {
+  put(a)
+  got() -> a
+}
+
+handler one {
+  op() => resume(7),
+}
+
+handler twice {
+  ask(n) => {
+    fn go(_unused) = resume(n)
+    go("a") + go(true)
+  },
+}
+
+handler kept with held = [] {
+  put(v) => {
+    fn both() = held ++ [v]
+    resume() with held = both()
+  },
+  got() => {
+    fn newest() = last(held)
+    resume(newest())
+  },
+}
+
+fn outer(x) = {
+  fn get() = x
+  fn keep(y) = y
+  len(keep("ab")) + keep(get())
+}
+
+fn rows(f) = {
+  fn app(x) = {
+    let _ = f()
+    x
+  }
+  len(app("ab")) + app(3)
+}
+
+fn stored() = {
+  put(4)
+  put(9)
+  got()
+} ~> kept
+
+fn asked() = (ask(2) + 1) ~> twice
+
+fn main() = {
+  let loud = rows(() => op()) ~> one
+  outer(3) + rows(() => 1) + loud + asked() + stored()
+}

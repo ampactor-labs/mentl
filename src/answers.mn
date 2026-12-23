@@ -7,9 +7,10 @@
 // person names, or every answer the program offers. One answer is written at the
 // hole, as `mentl accept` writes it. For several, the body that holds the hole
 // is written once for each, as the arms of a match on the hole itself, and the
-// host hands the hole the number of the answer to run (`HoleUse`). That program
-// is judged, lowered and emitted once. The changed text is kept in memory, and
-// the author's file stays as it is.
+// host hands the hole the number of the answer to run (`HoleUse`). Writing the
+// answers is an edit of the program that was judged to find them, so only what
+// it changes is judged again, and the whole is lowered and emitted once. The
+// changed text is kept in memory, and the author's file stays as it is.
 import cursor
 
 import cursor_transport
@@ -38,21 +39,13 @@ import types
 // stands before the body that holds it (`head`), that body up to the hole and
 // after it (`lead` and `tail`), and what follows the body (`foot`). `choice` is
 // where a hole stands that is written after a `match ` at the body's start.
-type OpenHole = {
-  choice: Span,
-  file: String,
-  foot: String,
-  head: String,
-  lead: String,
-  tail: String,
-  target: String,
-}
+type OpenHole = {choice: Span, file: String, foot: String, head: String, lead: String, tail: String}
 
 // What to build at an address: the hole there, and the answers to hold. Where
 // there is nothing to build, stderr says why, and then each error the program
 // has as it stands. It says none of them before that, since an answer can be
 // what mends one.
-fn answers_at(target: String, line, col, named: [String]) = match address_node(driver_link(target), target, line, col) {
+fn answers_at(target: String, line, col, named: [String]) = match address_node(driver_link_at_scoped(target, Unheard), target, line, col) {
   None => {
     said(str_concat_all(standing_errors()))
     None
@@ -60,7 +53,7 @@ fn answers_at(target: String, line, col, named: [String]) = match address_node(d
   Some(h) => if authored_hole(h) {
     match answers_there(h, named) {
       [] => nothing_built("no answer is offered at {site_address(h)}", standing_errors()),
-      answers => Some((open_hole(target, h), answers |> enumerate |> map(trial_at(h, ??)))),
+      answers => Some((open_hole(h), answers |> enumerate |> map(trial_at(h, ??)))),
     }
   } else {
     nothing_built(
@@ -69,10 +62,6 @@ fn answers_at(target: String, line, col, named: [String]) = match address_node(d
     )
   },
 }
-
-fn standing_errors() = error_lines(diag_banked())
-
-fn error_lines(reports) = reports |> filter(report_is_error) |> map(banked_line)
 
 fn nothing_built(why: String, errors: [String]) = {
   said("mentl compile: {why}\n{str_concat_all(errors)}")
@@ -94,7 +83,7 @@ fn trial_at(h, entry) = match entry {
   (number, answer) => Trial{answer, number, written: line_text(h, answer)},
 }
 
-fn open_hole(target, h) = {
+fn open_hole(h) = {
   let m = module_of(graph_module_of(h))
   let body = graph_span_of(choice_body(h))
   match (span_bytes(m.text, body), span_bytes(m.text, graph_span_of(h))) {
@@ -105,7 +94,6 @@ fn open_hole(target, h) = {
       head: m.text |> take(start),
       lead: m.text |> take(at) |> drop(start),
       tail: m.text |> take(end) |> drop(after),
-      target,
     },
   }
 }
@@ -188,22 +176,28 @@ type Attempt
   | AttemptOpen([String])
   | AttemptRefused([String])
 
-// The program judged and gated with these answers in it. No saved analysis is
-// read or written.
+// The program judged and gated with these answers in it, in a fork of the
+// program held: what the changed text moves is judged again there, its reports
+// are said by nobody, and the fork ends with its module written.
 fn judged_with(open, trials: [Trial]) = {
   file_changed(open.file, text_with(open, trials))
-  let judged = gated_quietly(open.target, answers_module())
-  match judged.left {
-    ArtifactWritten(_) => AttemptBuilt({module: fs_read_file(answers_module()), pending: judged.pending}),
-    ArtifactRefused => if judged.reports |> any(refuses_answers) {
-      AttemptRefused(error_lines(judged.reports))
+  in_fork(attempted)
+} ~> files_kept ~> memory_files ~> holes(HoleHanded({at: handed_place(open, trials), file: open.file, trials}))
+
+fn attempted() = {
+  diag_scope(ScopeNone)
+  link_current()
+  match gated_link(answers_module()) {
+    ArtifactWritten(_) => AttemptBuilt({module: fs_read_file(answers_module()), pending: own_debt()}),
+    ArtifactRefused => if program_reports() |> any(refuses_answers) {
+      AttemptRefused(standing_errors())
     } else {
-      AttemptOpen(error_lines(judged.reports))
+      AttemptOpen(standing_errors())
     },
   }
-} ~> files_kept ~> memory_files ~> holes(HoleHanded({at: handed_place(open, trials), file: open.file, trials})) ~> fail_exit
+} ~> emit_context
 
-fn refuses_answers(entry) = report_is_error(entry) && banked_class(entry) != "E_UnresolvedHole"
+fn refuses_answers(report) = report_is_error(report) && banked_class(report) != "E_UnresolvedHole"
 
 // Where the module's text is kept in memory until it is written out.
 fn answers_module() = ".build/answers.wat"

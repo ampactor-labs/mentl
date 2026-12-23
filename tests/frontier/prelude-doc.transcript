@@ -137,13 +137,13 @@ $ mentl doc lib/prelude.mn
       `if n < 0 { 0 - n } else { n }` at its own width.
   merge(ref xs: [a], ref ys: [a]) -> [a] with Alloc + Memory + Address + Diverge + MemoryWrite
       Two sorted lists as one, stably: a loop over a read position in each that
-      adds the lesser head to one list, the left on a tie.
-  merge_onto(own out: [a], ref xs: [a], own i: WalkAt, ref ys: [a], own j: WalkAt) -> [a] with Memory + Address + Diverge + Alloc + MemoryWrite
+      adds the head of the lesser key to one list, the left on a tie.
+  merge_onto(ref key: (a) -> b with e, own out: [a], ref xs: [a], own i: WalkAt, ref ys: [a], own j: WalkAt) -> [a] with Memory + Address + Diverge + Alloc + MemoryWrite + e
   sort(own xs: [a]) -> [a] with Address + Memory + Alloc + MemoryWrite + Diverge
       A merge sort over one flat list: each half is copied flat and each merge
       answers a flat list, so the sort costs n log n and recurses only log n
       deep.
-  sort_flat(own xs: [a]) -> [a] with Memory + Alloc + Address + MemoryWrite + Diverge
+  sort_flat(ref key: (a) -> b with e, own xs: [a]) -> [a] with Memory + Alloc + Address + MemoryWrite + Diverge + e
   words(own s: String) -> [String] with Memory + Alloc + Address + MemoryWrite + Diverge
   unwords(ref ws: [String]) -> String with Memory + Address + Diverge + Alloc + MemoryWrite
   lines(own s: String) -> [String] with Memory + Alloc + Address + MemoryWrite + Diverge
@@ -174,3 +174,6 @@ $ mentl doc lib/prelude.mn
   delay(ref n: Int) -> FeedbackSpec(a) with Alloc
   accumulate(ref init: a) -> FeedbackSpec(a) with Alloc
   filter_spec(ref n: Int, ref coeffs: [Float]) -> FeedbackSpec(a) with Alloc
+  sort_by(ref key: (a) -> b with e, own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge + e
+      `xs` in the order of what `key` answers of each, asked once. Two of one key
+      stay as they stood, and the elements themselves are never compared.

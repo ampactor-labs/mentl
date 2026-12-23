@@ -260,18 +260,32 @@ fn enumerate_vocabulary_calls(target_ty, allowed_row, context, rings, face) with
       rings,
       target: target_ty,
     }
-    match scope_entries(hole_h) ++ scope_bindings |> fold(([], [], [], []), vocabulary_step(at, ??, ??)) {
+    let declared = scope_bindings |> filter(in_a_ring(rings, ??)) |> in_text_order(entry_site)
+    match scope_entries(hole_h) ++ declared |> fold(([], [], [], []), vocabulary_step(at, ??, ??)) {
       (accepted, rejected, plans, pool) => vocabulary_calls(at, accepted, rejected, by_ring(plans), by_ring(pool)),
     }
   },
 }
 
+fn in_a_ring(rings, entry) with !Mutate = match entry {
+  (_, _, _, _, decl) => is_some(ring_of_decl(rings, decl)),
+}
+
+fn entry_site(entry) with !Mutate = match entry {
+  (_, _, _, _, decl) => node_site(decl),
+}
+
 // The binders visible at the hole as vocabulary entries, nearest first and
 // each name once, since a nearer binder shadows a farther one of its name.
 // An entry's scheme is the live cell the binder bound, so the step judges a
-// binder exactly as it judges a module's value.
+// binder exactly as it judges a module's value. The parameter that an arm list
+// stands for has no name an answer could write.
 fn scope_entries(hole_h) with !Mutate =
-  scope_binders_at(hole_h) |> fold([], unshadowed) |> map(scope_entry)
+  scope_binders_at(hole_h) |> filter(nameable) |> fold([], unshadowed) |> map(scope_entry)
+
+fn nameable(binder) = match binder {
+  (name, _) => !minted_param_name(name),
+}
 
 fn unshadowed(acc, binder) = match binder {
   (name, _) => if any(scope_binder_named(name), acc) { acc } else { push(acc, binder) },
@@ -1081,11 +1095,12 @@ fn in_scope_ring(top, decl) with !Mutate = match top {
 // once per proposal and compared by handle.
 fn vocabulary_rings(hole_h) = {
   let home = graph_module_of(hole_h)
-  let m = module_of(home)
+  let reached = imports_reached(home)
+  let layer = module_of(home).layer
   {
     home,
-    imported: m.imports |> filter(layer_differs(m.layer, ??)),
-    own: m.imports |> filter(layer_is(m.layer, ??)),
+    imported: reached |> filter(layer_differs(layer, ??)),
+    own: reached |> filter(layer_is(layer, ??)),
     prelude: link_prelude(),
     top: enclosing_decl(hole_h),
   }
@@ -1490,13 +1505,8 @@ fn rank_insert(sorted, rc) = match sorted {
   },
 }
 
-// ─── Per-target-shape enumerators ──────────────────────────────────
-//
-// The graph already proves which bindings are constructors of this
-// type: each typedef's `env_extend` registered its variants as
-// ConstructorScheme entries whose scheme result type is
-// TName(type_name, _). Read the live env snapshot and filter — never
-// a second env-access effect (the EnvLookup re-derivation is dissolved).
+// The constructors of a type, among the names in scope: those whose own type
+// answers it.
 fn enumerate_constructors(type_name, args, context) with !Mutate = match env_snapshot() {
   Env(entries) => ctors_of_type(entries, type_name, context),
 }
@@ -1688,7 +1698,7 @@ fn segment_judge(candidate, hole_h, below) = {
 // breaks or leaves open. The answers' own nodes were minted from `below` on,
 // and a hole among them is a part of the answer still to be written.
 fn refusal_of(hole_h, below) = match diag_banked() {
-  [(_, msg, _, _), ..._] => Some(msg),
+  [(diag, _), ..._] => Some(diag_message(diag)),
   [] => match answer_owes(hole_h, below) {
     [] => None,
     [(claim, asked), ..._] => Some(owed_words(hole_h, claim, asked)),
@@ -1705,11 +1715,13 @@ fn owed_words(hole_h, claim: ClaimAt, asked) = {
     if span_eq(stated, span_zero()) { site_address(hole_h) } else { site_address(claim.said_at) }
   let fact = "with it here, `{show_predicate(claim.pred)}` at {place}"
   match asked {
-    ReaskDecided(_) => "{fact} is false{label_entry(claim.why)}",
-    ReaskHanded => "{fact} is not proven",
-    ReaskOpen(met) => match find(is_a_hole, met) {
-      Some(other) => "{fact} is not proven while the hole at {site_address(other)} is open",
-      None => "{fact} is not proven",
+    (verdict, met) => if verdict == ClaimRefused {
+      "{fact} is false{label_entry(claim.why)}"
+    } else {
+      match find(is_a_hole, met) {
+        Some(other) => "{fact} is not proven while the hole at {site_address(other)} is open",
+        None => "{fact} is not proven",
+      }
     },
   }
 }
@@ -2463,7 +2475,7 @@ fn asked_back() = match link_entry() {
   None => [],
   Some(mh) => {
     let m = module_of(mh)
-    let sites = m.decls |> filter(holds_values) |> flat_map(nodes_under) |> filter(asked_site)
+    let sites = decls_of(m) |> filter(holds_values) |> flat_map(nodes_under) |> filter(asked_site)
     asked_at(mh, m.text, choose(sites)) ~> speculate ~> judgment_core
   },
 }

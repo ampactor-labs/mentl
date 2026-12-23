@@ -1,0 +1,22 @@
+// check: refuse E_EffectMismatch
+// The functions declared inside `outer` read its list at one type, as a
+// module's functions read a module value. The callback that add stores performs
+// E, so quiet, which promises never to, is refused.
+effect E {
+  op() -> Int
+}
+
+fn outer() = {
+  let hooks = make_list(1)
+  fn run_all() = hooks[0]()
+  fn quiet() with !E = run_all()
+  fn add() = list_set(hooks, 0, () => op())
+  add()
+  quiet()
+}
+
+handler one {
+  op() => resume(7),
+}
+
+fn main() = outer() ~> one

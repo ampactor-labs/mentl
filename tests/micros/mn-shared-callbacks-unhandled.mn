@@ -1,0 +1,17 @@
+// expect: refuse E_EffectUnhandled
+// The callback that `add` stores performs E, so `run_all`, which calls what the
+// list holds, performs E, and nothing around `main` answers it.
+effect E {
+  op() -> Int
+}
+
+let hooks = make_list(1)
+
+fn run_all() = hooks[0]()
+
+fn add() = list_set(hooks, 0, () => op())
+
+fn main() = {
+  let _ = add()
+  run_all()
+}

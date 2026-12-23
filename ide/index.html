@@ -516,18 +516,16 @@ function renderTopology(rows, at){
 function syncTopo(){ const ta = $("src"); $("topo-g").setAttribute("transform", `translate(${-ta.scrollLeft}, ${-ta.scrollTop})`); }
 
 
-/* ── state: one program, one session, one caret, ONE View ──────────────────
-   THE VIEW IS A PROJECTION (src/space.mn). `mentl space <address>` answers
-   the record this page paints — the ring's eight facts at the caret, the
-   Lens (every diagnostic the judgment reported, as the kind it is, at its
-   own site, under one lead) and the Ledger (the module's declarations,
-   obligations and tightenings, ranked for the caret) — and the page keeps
-   no second model of truth: it parses nothing the wheel printed as prose.
-   A refusal answers whole on stderr with its exit code (the cold route's
-   law), and the page shows it as the Lens's lead. */
+/* ── state: one program, one caret, one View ──────────────────────────────
+   `mentl space <address>` answers the record this page paints (src/space.mn):
+   the eight aspects at the caret, every report the compiler has on the
+   program, and the module's declarations, open claims and tightenings, ranked
+   for the caret. The page holds no model of the program beside that record and
+   reads nothing out of the compiler's prose. Where the compiler refuses, the
+   page shows its words. */
 let PROGRAM = null;          // the manifest path of the program in the editor, or "scratch"
-let FILE = "main.mn";        // the path the editor's text holds in the session's tree — a lesson is main.mn; a project's module keeps its name
-let EXTRA_DELTA = {};        // a project's other modules, sent with the next edit so they stand beside the one in the editor
+let FILE = "main.mn";        // the name the editor's text has in the compiler's folder: a program of its own is main.mn, a project's file keeps its name
+let BESIDE = {};             // the project's other files, as they stood when this one was opened
 let VIEW = null, VIEW_AT = -1, VIEW_TEXT = null, REFUSAL = null, PROJECTED = false, LAST = null;
 let NEEDLE = null;           // a name the find box asked for; the next caret move clears it
 let PROPOSAL = null, busy = false, pendingEdit = false;
@@ -542,20 +540,14 @@ function placeOf(sp){
 }
 const getOffset = () => $("src").selectionStart;
 
-/* ── the compiler's host (ide/host.js). One session answers about the program in
-   the editor: it is opened on that file, as `mentl session FILE` is, so every
-   module the file reaches answers from one graph. When the editor holds
-   another program, the old session closes once its last answer is in. ───── */
+/* ── the compiler's host (ide/host.js). One session answers every command for
+   the page's life. It holds the program that the last command named, judged
+   once, so the canvas, the caret, a run, an accept and the formatter all read
+   one graph, and an edit judges again only what it changed. ─────────────── */
 let HOST = null, OWN = null, VFS = {}, SESSION = null;   // OWN: the bytes of the compiler this page loaded
-function session(){
-  if (SESSION && SESSION.entry !== FILE){ const old = SESSION; old.chain.then(() => old.close()); SESSION = null; }
-  return SESSION = SESSION || HOST.session(VFS, FILE);
-}
-// one question, over the text it is about; the session judges again only text it has not seen
-function asked(words, text = $("src").value){
-  const delta = Object.assign({}, EXTRA_DELTA, { [FILE]: text }); EXTRA_DELTA = {};
-  return session().call(["mentl", ...words], delta);
-}
+const session = () => SESSION = SESSION || HOST.session(VFS);
+// one command, over the text it is about and the files beside it
+const asked = (words, text = $("src").value) => session().call(["mentl", ...words], { ...BESIDE, [FILE]: text });
 
 /* ── running the program in the editor. The compiler builds it, the host runs
    it, and ide/output.js knows from the bytes it wrote whether that is a sound,
@@ -565,10 +557,7 @@ const IDLE = { phase: "idle", text: "Press run, or Ctrl and Enter in the editor,
 let RUN = IDLE, SHOWN = null, EXECUTING = false;
 // What the last four runs showed, by the text they ran, so a second press or an undo reads it again.
 const RUNS = new Map();
-function textKey(){
-  const project = PROJECTS.find(p => PROGRAM && PROGRAM.startsWith(p.dir + "/"));
-  return [PROGRAM, $("src").value, ...(project ? project.members.filter(m => m !== PROGRAM).map(draftOr) : [])].join("\u0000");
-}
+const textKey = () => [PROGRAM, $("src").value, ...Object.values(BESIDE)].join("\u0000");
 function show(state){ RUN = state; renderRun(); }
 // what a run of the text `key` showed: kept, and shown while the editor still holds that text
 function settle(key, state){
@@ -760,26 +749,25 @@ async function sealWheel(){
   executing(false);
 }
 
-// a refusal crosses the wire as its stderr and exit code, and the compile's cost
-// lines ride the same stderr; telling them apart by spelling is the residue of
-// that text channel (Hβ.session.answer-is-out-err-and-exit names its end)
-const COST_LINE = /^(heap|arena|session): /;
+// what the compiler said, without the lines that say what the command cost
+const COST_LINE = /^(heap|arena): /;
+const wordsOf = r => (r.err || "").split("\n").filter(l => l.trim() && !COST_LINE.test(l)).join("\n");
 
-/* the loop: an edit re-judges the program in the resident session and asks
-   the module's View — the canvas the text is painted from — then the View at
-   the caret; a caret move alone is a read of the graph the session already
-   holds, and so is a find */
+/* the loop: an edit asks for the module's View, which the canvas is painted
+   from, and then for the View at the caret. A caret move alone, and a find, ask
+   for the second only, which is a read of the graph the session holds. */
 async function project(edited){
   if (!HOST || busy){ if (edited) pendingEdit = true; return; }
   busy = true; $("dot").className = "busy";
   const off = getOffset(); const { line, col } = lineColAt(off);
-  // every request carries the text it is about; the session re-judges only
-  // bytes it has not seen, so a read with the same text stays a read, and a
-  // canvas is always labeled with the text the session judged
+  // every command carries the text it is about, so a canvas is always labeled
+  // with the text it was read from
   const text = $("src").value;
+  let again = 0;
   followAddress(line, col, text);
   if (edited || !CANVAS || CANVAS_FILE !== FILE || CANVAS_TEXT !== text){
     const m = await asked(["space", `${FILE}:0`], text);
+    again = m.judged;
     // CANVAS_WHY: what the module read answered; the page's checks print it, so
     // a canvas the page does not hold names its cause instead of reading as 0
     let cv = null, why = m.exit !== 0 ? `exit${m.exit}` : m.trapped ? "trapped" : "ok";
@@ -793,13 +781,12 @@ async function project(edited){
     try { VIEW = JSON.parse(r.out); }
     catch (e) { REFUSAL = `the View did not parse — ${e.message}\n${(r.out || "").slice(0, 200)}`; }
   } else {
-    REFUSAL = r.trapped ? `the compiler hit a wall on this input — ${r.trapped}` :
-      ((r.err || "").split("\n").filter(l => l.trim() && !COST_LINE.test(l)).join("\n") || `the address refused (exit ${r.exit})`);
+    REFUSAL = r.trapped ? `The compiler stopped on this text: ${r.trapped}` : wordsOf(r) || `The compiler answered nothing here (exit ${r.exit}).`;
   }
   VIEW_AT = off; VIEW_TEXT = text; PROJECTED = true;
-  LAST = { ms: r.ms, resident: !!r.resident, bytes: (r.out || "").length, why: r.why || "" };
+  LAST = { ms: r.ms, judged: again + r.judged, bytes: (r.out || "").length };
   BAD = VIEW ? new Set(VIEW.lens.filter(f => f.kind === "diag" && f.module === VIEW.at.module).map(f => f.site.line)) : new Set();
-  $("sessinfo").textContent = `${LAST.resident ? "resident" : "cold"} · ${LAST.ms.toFixed(0)} ms · ${LAST.bytes.toLocaleString()} B`;
+  $("sessinfo").textContent = `${LAST.judged ? `${LAST.judged} judged again · ` : ""}${LAST.ms.toFixed(0)} ms · ${LAST.bytes.toLocaleString()} B`;
   $("dot").className = REFUSAL ? "bad" : VIEW.lens.some(f => f.kind === "diag" && f.severity === "error") ? "diag" : "ok";
   busy = false;
   renderAll();
@@ -940,7 +927,7 @@ async function acceptAnswer(source, hole = VIEW.at.span){
   const r = await asked(["accept", `${FILE}:${hole.line}:${hole.col}`, source]);
   const wrote = r.written && r.written[FILE];
   if (r.exit !== 0 || r.trapped || !wrote){
-    $("dot").className = "bad"; REFUSAL = (r.err || r.trapped || "the accept drew nothing").trim().split("\n").filter(l => !COST_LINE.test(l)).join("\n"); VIEW = null; renderAll(); openTab("plens"); return false;
+    $("dot").className = "bad"; REFUSAL = wordsOf(r) || r.trapped || "The compiler wrote nothing."; VIEW = null; renderAll(); openTab("plens"); return false;
   }
   writeBuffer(td.decode(wrote));
   $("src").setSelectionRange(at, at);
@@ -970,8 +957,8 @@ function writeBuffer(text){
 }
 
 /* ── programs: the files of the folders the manifest names, and your own
-   scratch. The file in the editor is the one the session is opened on. The
-   others of its folder stand beside it in the session's tree under their own
+   scratch. The file in the editor is the program that every command names. The
+   others of its folder stand beside it in the compiler's folder under their own
    names, so an import finds them as it does at the terminal. A draft is kept
    for each file in this browser until the files are the project's own (the
    File System Access API, where a host has it). ─────────────────────────── */
@@ -987,8 +974,8 @@ function draftOr(path){ try { const d = localStorage.getItem(draftKey(path)); if
 function openEntry(key){
   const e = ENTRIES.find(x => x.key === key) || ENTRIES[0];
   PROGRAM = e.path; FILE = e.file; $("program").value = e.key; clearNote();
-  EXTRA_DELTA = {};
-  if (e.dir) for (const m of PROJECTS.find(p => p.dir === e.dir).members) if (m !== e.path) EXTRA_DELTA[m.slice(e.dir.length + 1)] = draftOr(m);
+  const members = e.dir ? PROJECTS.find(p => p.dir === e.dir).members : [];
+  BESIDE = Object.fromEntries(members.filter(m => m !== e.path).map(m => [m.slice(e.dir.length + 1), draftOr(m)]));
   const ta = $("src"); ta.value = draftOr(e.path);
   const [off, top] = caretOf(e.path); ta.setSelectionRange(Math.min(off, ta.value.length), Math.min(off, ta.value.length)); ta.scrollTop = top;
   VIEW = null; REFUSAL = null; VIEW_AT = -1; PROJECTED = false; NEEDLE = null; CANVAS = null; TOK = new Map(); STRIP = new Map();

@@ -1,0 +1,12 @@
+// propose 7:8: ask value 0 or 1 or -1
+// The parser makes up a name for the value an arm list matches, and no program
+// can write that name, so neither it nor a call that uses it is offered. An
+// author who wants the value names it, as `named` does.
+let pick = {
+  0 => 1,
+  _ => ??,
+}
+
+fn named(n: Int) -> Int = n |> { 0 => 1, k => k }
+
+fn main() = pick(3) + named(4)

@@ -215,20 +215,9 @@ fn module_of_position(h) = match graph_node_body(h) {
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => graph_module_of(h),
 }
 
-// Every handle the module minted that the program still holds, in mint order
-// — one word compare per node against the module stamped at its birth, and
-// none of a statement an edit replaced.
-fn module_handles(mh: Int) with !Mutate = match graph_snapshot() {
-  Graph(next, _spans) => filter({ h => graph_module_of(h) == mh && graph_node_current(h) }, range(0, next)),
-}
-
-// Two mints can stand at one source position, and the latest is the live
-// one. The identity is the span's START: a reshaped node changes its extent
-// but not where it begins.
-fn latest_generation(handles) with !Mutate = filter(
-  (h) => !any((h2) => h2 > h && span_start_eq(graph_span_of(h2), graph_span_of(h)), handles),
-  handles
-)
+// The nodes of a module's text: each statement it holds and everything below
+// it, in the order of the text.
+fn module_handles(mh: Int) with !Mutate = decls_of(module_of(mh)) |> flat_map(nodes_under)
 
 // An AUTHORED hole: the parser mints NHole with a fresh nonzero id for
 // every `??` (and for each syntax-error recovery hole — an absence to fix
@@ -236,21 +225,11 @@ fn latest_generation(handles) with !Mutate = filter(
 // position.
 fn hole_gate(handle) with !Mutate = if authored_hole(handle) { 1 } else { 0 }
 
-fn enumerate_hole_positions(mh) with !Mutate =
-  latest_generation(filter(authored_hole, module_handles(mh)))
+fn enumerate_hole_positions(mh) with !Mutate = module_handles(mh) |> filter(authored_hole)
 
-// A gradient position IS a fn declaration — the teach verb's own scope
-// (map_fn_stmts feeds FnStmt handles). The kind gate runs BEFORE the
-// teach read: the ungated walk asked teach_gradient about every cell in
-// range(0, next) — virgin cells and interior mints included — and a
-// junk handle's fabricated suggestion entered the field under whatever
-// coordinates its garbage span landed on (measured: prelude prose
-// rendered as the entry's own line 1 — the C1c-era virgin-walk residue,
-// closed here by the chased-kind filter it named). The module filter runs
-// FIRST, so the teach read is asked of the module's own declarations only,
-// never of the prelude's hundreds.
-fn enumerate_gradient_positions(mh) with !Mutate =
-  latest_generation(filter(gradient_position, module_handles(mh)))
+// A function of the module that has a next step on the gradient, those inside
+// another function's body among them.
+fn enumerate_gradient_positions(mh) with !Mutate = module_handles(mh) |> filter(gradient_position)
 
 fn gradient_position(i) = match graph_node_body(i) {
   NStmt(s) => match s {
@@ -1008,7 +987,7 @@ fn open_cells(row) with !Mutate = match resolve_row(row) {
 // type says calling it performs, so it waits on that value.
 fn row_waits(h, edges) with !Mutate = match row_entries(map(edge_cell, edges), h) {
   (_, found) => {
-    let entries = found |> map(entry_keyed) |> sort |> map(keyed_carrier)
+    let entries = found |> sort_by(entry_place)
     let reached = entries |> map(entry_cell) |> unique
     let unreached = edges |> map(edge_cell) |> filter(cell_absent(reached, ??))
     reached ++ unreached |> map(wait_of(h, edges, entries, ??))
@@ -1019,11 +998,10 @@ fn entry_cell(entry) = match entry {
   (c, _) => c,
 }
 
-// An entry keyed by where its node stands, as the Why walk orders carriers:
-// a block lists its final before its statements, and the sentence follows
-// the text.
-fn entry_keyed(entry) = match entry {
-  (_, n) => (span_order_key(graph_span_of(n)), entry),
+// Where an entry's node stands, as the Why walk orders carriers: a block lists
+// its final before its statements, and the sentence follows the text.
+fn entry_place(entry) = match entry {
+  (_, n) => span_order_key(graph_span_of(n)),
 }
 
 fn entry_for(h, c) = (c, h)

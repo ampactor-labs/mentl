@@ -4,8 +4,8 @@ $ mentl accept tests/teach/precondition-weakest.mn:12:1
   Ownership: own
   Why: ownership-resolved params of 'inv', at tests/teach/precondition-weakest:12
   Uses: 2 of inv
-    at tests/teach/precondition-weakest:14:22-14:25
     at tests/teach/precondition-weakest:14:13-14:16
+    at tests/teach/precondition-weakest:14:22-14:25
 [wrote tests/teach/precondition-weakest.mn]
 > // teach 12: add n: NonZero
 > // D4: the gradient proposes the refinement that makes the division total,

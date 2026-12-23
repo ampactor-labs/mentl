@@ -26,8 +26,8 @@ $ mentl check tests/frontier/mn-poly-teach.mn
 [exit 1]
 $ mentl check tests/frontier/mn-row-contradiction.mn
 ! effects: E_DeclaredRowContradiction error: the clause asserts `E` AND `!E` — one row cannot both permit and forbid a name; drop one side at tests/frontier/mn-row-contradiction:0:0-0:0
-! infer: T_OverDeclared Warning: 'contradicts' names E in its clause, but its body performs only Pure. A clause states decisions (a negation, an instance pin, a claim or Pure), so a bare name decides nothing; `mentl tighten` removes it at tests/frontier/mn-row-contradiction:11:1-11:33
 ! effects: E_DeclaredRowContradiction error: the clause asserts `E` AND `!E` — one row cannot both permit and forbid a name; drop one side at tests/frontier/mn-row-contradiction:0:0-0:0
+! infer: T_OverDeclared Warning: 'contradicts' names E in its clause, but its body performs only Pure. A clause states decisions (a negation, an instance pin, a claim or Pure), so a bare name decides nothing; `mentl tighten` removes it at tests/frontier/mn-row-contradiction:11:1-11:33
 ! infer: T_RowInventory Warning: 'quiet_contradicts' names E in its clause, which the compiler already infers from its body (E). A clause states decisions (a negation, an instance pin, a claim or Pure), so a bare name decides nothing; `mentl tighten` removes it at tests/frontier/mn-row-contradiction:12:1-12:42
 [exit 1]
 $ mentl check tests/frontier/mn-instance-refinement-clause.mn

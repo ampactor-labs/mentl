@@ -1,11 +1,12 @@
-// lsp.mn — the LSP transport: an editor's JSON-RPC over stdio, answered by
-// the same reads the medium's own verbs make.
+// lsp.mn — the language server: an editor's JSON-RPC on standard input,
+// answered from the program the server holds.
 //
 // A frame becomes a JsonValue, an LspMessage and an LspMethodKind at the
-// boundary; opening a document judges its module, and hover, diagnostics,
-// definition and references read the judged graph — the type at a span,
-// the open obligations, a name's declaration and its references — and
-// project each answer back to JSON.
+// boundary. A request finds the node under its caret as the caret at the
+// command line does (`address_node`), and its answer follows that node's own
+// facts: its type, the declaration its name reaches, and that declaration's
+// uses. A document's diagnostics are the reports made in its module and the
+// claims it still owes.
 import types
 
 import cursor
@@ -24,23 +25,18 @@ import mentl
 
 import query
 
+import space
+
 import strings
 
-// ─── LspMessage — incoming JSON-RPC message shape ─────────────────────
-//
-// LspMessage — request (id + method + params), notification (method
-// + params, no id), or response (id + result + optional error).
-// Per drift mode 6 + H6: structural ADT, not flag-keyed.
-type LspMessage
-  = LspRequest(Int, String, JsonValue)
-  | LspNotification(String, JsonValue)
-  | LspResponse(Int, JsonValue, Option(JsonValue))
+// A message of the protocol. A request carries an id, a number or a text, and
+// its answer repeats the id as it came. A notification has none and is never
+// answered. Any other message is an answer to a request, and this server sends
+// no requests, so it is passed over.
+type LspMessage = LspRequest(JsonValue, String, JsonValue) | LspNotification(String, JsonValue) | LspOther
 
-// LspMethodKind — classification ADT. LSP method strings come from
-// the protocol (unavoidable string-keyed input); classify_method
-// projects to this ADT IMMEDIATELY at the dispatch boundary;
-// downstream code matches on LspMethodKind only. Per drift mode 8
-// mitigation per MV-LSP-adapter §2.1.
+// The methods this server knows. A message names its method as text, which is
+// read once, where the message arrives (`classify_method`).
 type LspMethodKind
   = LspInitialize
   | LspInitialized
@@ -56,71 +52,42 @@ type LspMethodKind
   | LspTextDocReferences
   | LspUnknown(String)
 
-// LspResponseBody — typed shape of an LSP response payload. Each
-// variant projects to JsonValue via response_to_json.
+// What an answer holds, written as JSON by `response_to_json`.
 type LspResponseBody
   = LspNullResp
   | LspHoverResp(Option(HoverContent))
   | LspDiagnosticResp([LspDiagnostic])
-  | LspDefinitionResp(Option(Location))
-  | LspReferencesResp([Location])
+  // where a name is declared, or where it is used
+  | LspPlacesResp([Location])
   // server capabilities + serverInfo
   | LspInitializeResp(JsonValue)
 
 // markdown text
 type HoverContent = HoverContent(String)
 
+// A report at its place: the line and column it starts at, those it ends at, its
+// severity, its class and its words.
 type LspDiagnostic = LspDiagnostic(Int, Int, Int, Int, Int, String, String)
 
-// sl, sc, el, ec, severity, code, message
+// A place: the file's address, the line and column it starts at and those it
+// ends at.
 type Location = Location(String, Int, Int, Int, Int)
 
-// uri, sl, sc, el, ec
-//
-// ─── parse_lsp_message — JsonValue → LspMessage ───────────────────────
-//
-// parse_lsp_message — extract id / method / params from JsonValue.
-// Per drift mode 6: explicit shape detection (request has id+method;
-// notification has method no id; response has id+result no method).
-// Anything else is an LspUnknown notification with empty params.
-fn parse_lsp_message(v) = {
-  let method_opt = json_obj_get(v, "method")
-  let id_opt = json_obj_get(v, "id")
-  let params = match json_obj_get(v, "params") {
-    None => JNull,
-    Some(p) => p,
-  }
-  match method_opt {
-    Some(m_val) => {
-      let method = json_str_or_default(m_val, "")
-      match id_opt {
-        Some(id_val) => {
-          let id = json_int_or_default(id_val, 0)
-          LspRequest(id, method, params)
-        },
-        None => LspNotification(method, params),
-      }
-    },
-    None => {
-      let id = match id_opt {
-        None => 0,
-        Some(id_val) => json_int_or_default(id_val, 0),
-      }
-      let result = match json_obj_get(v, "result") {
-        None => JNull,
-        Some(r) => r,
-      }
-      LspResponse(id, result, None)
-    },
-  }
+// The message a frame's JSON holds: a method with an id is a request, a method
+// without one a notification.
+fn parse_lsp_message(v) = match json_obj_get(v, "method") {
+  None => LspOther,
+  Some(named) => {
+    let method = json_str_or_default(named, "")
+    let params = json_obj_get_unwrap(v, "params")
+    match json_obj_get(v, "id") {
+      None => LspNotification(method, params),
+      Some(id) => LspRequest(id, method, params),
+    }
+  },
 }
 
-// ─── classify_method — String → LspMethodKind ─────────────────────────
-//
-// classify_method — project the LSP method string to LspMethodKind
-// ADT. The ONE place where strings cross into the dispatch substrate;
-// downstream is ADT-only. Per drift mode 8: input strings are
-// projected, not stored.
+// The method that a message's text names.
 fn classify_method(method) = if method == "initialize" {
   LspInitialize
 } else if method == "initialized" {
@@ -149,11 +116,8 @@ fn classify_method(method) = if method == "initialize" {
   LspUnknown(method)
 }
 
-// ─── dispatch_request / dispatch_notification ─────────────────────────
-//
-// dispatch_request — request methods (require response). H6
-// exhaustive over LspMethodKind. Notification-shaped methods that
-// arrive as requests get LspNullResp (graceful protocol tolerance).
+// The answer to a request. A method that only tells the server something, and one
+// this server does not know, are answered with null.
 fn dispatch_request(kind, params) = match kind {
   LspInitialize => handle_initialize(params),
   LspShutdown => LspNullResp,
@@ -170,9 +134,8 @@ fn dispatch_request(kind, params) = match kind {
   LspTextDocDidClose => LspNullResp,
 }
 
-// dispatch_notification — notification methods (no response). H6
-// exhaustive. Request-shaped methods that arrive as notifications
-// are silently ignored.
+// What a notification does. An editor is told nothing back, so a method that asks
+// something does nothing here.
 fn dispatch_notification(kind, params) = match kind {
   LspInitialized => (),
   LspExit => (),
@@ -189,17 +152,14 @@ fn dispatch_notification(kind, params) = match kind {
   LspUnknown(_) => (),
 }
 
-// ─── LSP param extraction helpers ─────────────────────────────────────
-//
-// lsp_extract_uri — pull `params.textDocument.uri` String. Default
-// empty when missing.
+// The address of the document a message is about, empty where it names none.
 fn lsp_extract_uri(params) = match json_obj_get(params, "textDocument") {
   None => "",
   Some(td) => json_text_at(td, "uri", ""),
 }
 
-// lsp_extract_position — pull `params.position.{line, character}`.
-// Returns (line, character) Ints. Default (0, 0) on missing.
+// The line and the character a request asks at, both counted from 0. A request
+// that names no place asks at the start.
 fn lsp_extract_position(params) = match json_obj_get(params, "position") {
   None => (0, 0),
   Some(p) => {
@@ -214,19 +174,54 @@ fn json_obj_get_unwrap(v, key) = match json_obj_get(v, key) {
   Some(x) => x,
 }
 
-// position_to_span — LSP (line, character) → Mentl Span. LSP positions
-// are 0-indexed; Mentl spans 1-indexed. v1 produces a zero-width span
-// at (line+1, char+1); refined ranges (selection-aware) land as
-// MV-LSP.range peer sub-handle.
-fn position_to_span(pos) = match pos {
-  (line, ch) => caret_span(line + 1, ch + 1),
+// The document's module in the program the server holds, brought up to date with
+// its files first, so an edit the editor saved is judged before the answer. A
+// document of another program takes the place of the one held. What the program
+// is told is the editor's to show, so none of it is said on the log.
+fn document_module(params) = {
+  link_current()
+  lsp_extract_uri(params) |> uri_to_module |> driver_link_at_scoped(??, Unheard)
 }
 
-// ─── handle_* — LSP method bodies ─────────────────────────────────────
-//
-// handle_initialize — the capabilities the transport answers: a document's
-// open (which judges its module; its edits are not synced, change kind 0),
-// hover, diagnostics, definition and references.
+// The node under a request's caret, where its own text holds that place: a
+// caret on a blank line stands on no node. A request counts lines and
+// characters from 0, and a node's place counts them from 1.
+fn node_asked(params) = match lsp_extract_position(params) {
+  (line, character) => {
+    let document = uri_to_module(lsp_extract_uri(params))
+    match address_node(document_module(params), document, line + 1, character + 1) {
+      Some(h) => if span_contains(graph_span_of(h), caret_span(line + 1, character + 1)) { Some(h) } else { None },
+      None => None,
+    }
+  },
+}
+
+// The declaration of the name under the caret: the one its edge reaches, or the
+// node itself where the name is declared there.
+fn declaration_asked(params) = match node_asked(params) {
+  None => None,
+  Some(h) => match graph_ref_decl(h) {
+    Some(d) => Some(d),
+    None => map_option({ _ => h }, declared_at(h)),
+  },
+}
+
+// Where a node stands, as an editor opens it: at the path of its file, where the
+// file is the program's own. A library's file is read at a path of the
+// compiler's own, which no editor can open, so a node there has no place.
+fn node_places(h) = match graph_node_body(graph_module_of(h)) {
+  NModule(m) => match m.layer {
+    User => match graph_span_of(h) {
+      Span(sl, sc, el, ec) => [Location("file://{m.file}", sl, sc, el, ec)],
+    },
+    Lib | Compiler => [],
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
+}
+
+// What the server tells an editor it can do: a document opened, a hover, its
+// reports, where a name is declared and where it is used. An edit is read from
+// its file once it is saved, so the editor sends none (change kind 0).
 fn handle_initialize(_params) = {
   let caps = JObj([
     ("textDocumentSync", JObj([("openClose", JBool(true)), ("change", JInt(0))])),
@@ -240,94 +235,78 @@ fn handle_initialize(_params) = {
   LspInitializeResp(result)
 }
 
-// handle_hover — the type of the node under the caret, with the reason it
-// was bound for (`type_at_span`, the read `mentl query … type at` makes).
-fn handle_hover(params) = match type_at_span(position_to_span(lsp_extract_position(params))) {
-  None => LspHoverResp(None),
-  Some((ty, reason)) => LspHoverResp(Some(hover_from_type(ty, reason))),
+// The type of the node under the caret.
+fn handle_hover(params) = LspHoverResp(map_option(hover_of, node_asked(params)))
+
+fn hover_of(h) = HoverContent("`{show_type(chase_deep(TVar(h)))}`")
+
+// What the program is told in the document's module: every report made there,
+// then every claim it still owes.
+fn handle_diagnostic(params) = match document_module(params) {
+  None => LspDiagnosticResp([]),
+  Some(mh) => LspDiagnosticResp((mh |> module_reports |> map(report_diagnostic)) ++ (mh |> module_owes |> map(claim_diagnostic))),
 }
 
-// handle_diagnostic — the claims the document still owes, each a diagnostic
-// at its site, read at the nodes of the document's own module: the module the
-// driver minted under the document's file (`graph_module_now`). A document
-// the session has not judged has none.
-fn handle_diagnostic(params) =
-  LspDiagnosticResp(document_claims(uri_to_path(lsp_extract_uri(params))) |> map(claim_diagnostic))
+fn module_reports(mh) = program_reports() |> filter({ (_, about) => about == mh })
 
-fn document_claims(file: String) = match graph_module_now(file) {
-  Some(mh) => module_handles(mh) |> flat_map(graph_verdicts_of) |> flat_map(claim_kept(is_owed, ??)),
-  None => [],
-}
+fn module_owes(mh) =
+  module_handles(mh) |> flat_map(graph_verdicts_of) |> flat_map(claim_kept(is_owed, ??)) |> in_text_order(claim_place)
 
-// handle_definition — resolve the identifier at the cursor, then read
-// its binding span LIVE from the env entry's Located Reason (the graph
-// proved where the name lives). No echo of the cursor's own position;
-// the defining span IS the goto target. None when unresolved.
-fn handle_definition(params) with !Mutate = {
-  let uri = lsp_extract_uri(params)
-  let span = position_to_span(lsp_extract_position(params))
-  match name_at_span(span) {
-    None => LspDefinitionResp(None),
-    Some(name) => match defining_span_of(name) {
-      None => LspDefinitionResp(None),
-      Some(def_span) => LspDefinitionResp(Some(span_to_location(uri, def_span))),
-    },
-  }
-}
-
-// handle_references — the identifier at the cursor resolved, then every
-// reference to it (`refs_of_name`, the read `mentl query … refs of` makes),
-// each site a Location.
-fn handle_references(params) with !Mutate = {
-  let uri = lsp_extract_uri(params)
-  match name_at_span(position_to_span(lsp_extract_position(params))) {
-    None => LspReferencesResp([]),
-    Some(name) => LspReferencesResp(refs_of_name(name) |> map({ (_m, sp, _note) => sp }) |> map(span_to_location(uri, ??))),
-  }
-}
-
-// span_to_location — project a Mentl Span to an LSP Location at the doc URI.
-fn span_to_location(uri, span) = match span {
-  Span(sl, sc, el, ec) => Location(uri, sl, sc, el, ec),
-}
-
-// One owed claim as an LSP diagnostic at the span it is said at: severity 1,
-// an error, since the program leaves the refinement unproven there. The
-// predicate's text is the message, with the reason it was raised.
-fn claim_diagnostic(claim: ClaimAt) with !Mutate = match graph_span_of(claim.said_at) {
-  Span(sl, sc, el, ec) => LspDiagnostic(
-    sl,
-    sc,
-    el,
-    ec,
-    1,
-    "E_RefinementRejected",
-    "{show_predicate(claim.pred)}: {show_reason(claim.why)}"
+fn report_diagnostic(report) = match report {
+  (diag, _) => diagnostic_at(
+    diag_span(diag),
+    severity_number(diag_severity(diag)),
+    diag_code(diag),
+    diag_message(diag)
   ),
 }
 
-// handle_did_open — judge the opened module's link into the session's graph,
-// the one every later hover, definition and reference reads: the document
-// and every module it reaches judged as one program, as the CLI judges it.
-// The judgment's writes land in serve_run's session-level handlers, so they
-// persist across the session; the client opens a document once, so it is
-// judged once, and an edit is not re-judged (change kind 0).
+// The protocol's number for a severity: 1 for an error, 2 for a warning.
+fn severity_number(severity) = match severity {
+  SError | SVerificationPending => 1,
+  SWarning => 2,
+}
+
+// A claim the program leaves unproven is an error at the place it is said at.
+// Its text is the predicate, with the reason it was raised.
+fn claim_diagnostic(claim: ClaimAt) = diagnostic_at(
+  graph_span_of(claim.said_at),
+  1,
+  "V_Pending",
+  "{show_predicate(claim.pred)}: {show_reason(claim.why)}"
+)
+
+fn diagnostic_at(span, severity, code, msg) = match span {
+  Span(sl, sc, el, ec) => LspDiagnostic(sl, sc, el, ec, severity, code, msg),
+}
+
+// Where the name under the caret is declared.
+fn handle_definition(params) = LspPlacesResp(match declaration_asked(params) {
+  Some(d) => node_places(d),
+  None => [],
+})
+
+// Where that declaration is used, one place for each site.
+fn handle_references(params) = LspPlacesResp(match declaration_asked(params) {
+  Some(d) => decl_ref_sites(d) |> flat_map({ (_, _, h) => node_places(h) }),
+  None => [],
+})
+
+// A document was opened: its program is judged, so the requests after it are
+// answered from it.
 fn handle_did_open(params) = {
-  driver_link(uri_to_module(lsp_extract_uri(params)))
+  document_module(params)
   ()
 }
 
-// uri_to_module — the opened document's module name for driver_link. Strips
-// the file:// scheme (uri_to_path) and the .mn suffix; driver_module_path
-// re-adds .mn and resolves it (its DIRECT-read arm accepts an absolute or
-// relative path as itself), so an editor's file://<abs>/foo.mn reaches foo.mn
-// from any directory — the same resolver `mentl check <path>` rides.
+// The name a document's module goes by here: its path without `.mn`, which leads
+// to the file from any folder, as a path given to `mentl check` does.
 fn uri_to_module(uri) = {
   let p = uri_to_path(uri)
   if ends_with(p, ".mn") { str_slice(p, 0, byte_len(p) - 3) } else { p }
 }
 
-// uri_to_path — the path a file: URI names; any other scheme passes through.
+// The path that a file: URI names. Any other URI is answered as it is.
 fn uri_to_path(uri) = {
   let prefix = "file://"
   let plen = byte_len(prefix)
@@ -346,23 +325,13 @@ fn uri_starts_with(uri, prefix, i, n) = if i >= n {
   false
 }
 
-fn hover_from_type(ty, _reason) with !Mutate = {
-  let type_text = show_type(ty)
-  HoverContent("`{type_text}`")
-}
-
-// ─── response_to_json — LspResponseBody → JsonValue ───────────────────
-//
-// response_to_json — project the typed response shape to JsonValue
-// for serialization. H6 over LspResponseBody.
+// An answer as the JSON the protocol carries.
 fn response_to_json(body) = match body {
   LspNullResp => JNull,
   LspHoverResp(None) => JNull,
   LspHoverResp(Some(content)) => hover_content_to_json(content),
   LspDiagnosticResp(diags) => JObj([("kind", JStr("full")), ("items", JArr(diags |> map(diagnostic_to_json)))]),
-  LspDefinitionResp(None) => JNull,
-  LspDefinitionResp(Some(loc)) => location_to_json(loc),
-  LspReferencesResp(locs) => JArr(locs |> map(location_to_json)),
+  LspPlacesResp(places) => JArr(places |> map(location_to_json)),
   LspInitializeResp(result) => result,
 }
 
@@ -388,35 +357,27 @@ fn range_to_json(sl, sc, el, ec) = JObj([
   ("end", JObj([("line", JInt(el - 1)), ("character", JInt(ec - 1))]))
 ])
 
-// lsp_session — the session loop entry. Reads frames from stdin
-// in a tail-recursive loop terminating on LspFrameEof; dispatches each
-// message; writes responses to stdout. Composes through the full
-// Mentl handler chain at install per MV-LSP-adapter §3.
+// The server's loop: each frame is read and its message handled. It ends where
+// the editor closes the stream.
 fn lsp_session() = match read_lsp_frame() {
   LspFrameEof => (),
   LspFrame(body) => {
-    let parsed = json_parse(body)
-    let dispatch_input = match parsed {
-      JOk(v, _) => v,
-      JErr(_msg, _pos) => JNull,
-    }
-    let msg = parse_lsp_message(dispatch_input)
-    handle_message(msg)
+    body |> json_parse |> framed_json |> parse_lsp_message |> handle_message
     lsp_session()
   },
 }
 
+// A frame whose text is not JSON holds no message.
+fn framed_json(parsed) = match parsed {
+  JOk(v, _) => v,
+  JErr(_, _) => JNull,
+}
+
 fn handle_message(msg) = match msg {
   LspRequest(id, method, params) => {
-    let kind = classify_method(method)
-    let resp = dispatch_request(kind, params)
-    let resp_json =
-      JObj([("jsonrpc", JStr("2.0")), ("id", JInt(id)), ("result", response_to_json(resp))])
-    write_lsp_frame(json_serialize(resp_json))
+    let result = classify_method(method) |> dispatch_request(??, params) |> response_to_json
+    JObj([("jsonrpc", JStr("2.0")), ("id", id), ("result", result)]) |> json_serialize |> write_lsp_frame
   },
-  LspNotification(method, params) => {
-    let kind = classify_method(method)
-    dispatch_notification(kind, params)
-  },
-  LspResponse(_, _, _) => (),
+  LspNotification(method, params) => classify_method(method) |> dispatch_notification(??, params),
+  LspOther => (),
 }

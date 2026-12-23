@@ -1,0 +1,25 @@
+// check: refuse E_EffectMismatch
+// Every function that reads a module value reads one type. `add` stores a
+// callback that performs E into the module's list, so `run_all` performs E, and
+// `quiet`, which promises never to, is refused. `add` stands after the promise,
+// and the order of the two changes nothing.
+effect E {
+  op() -> Int
+}
+
+let hooks = make_list(1)
+
+fn run_all() = hooks[0]()
+
+fn quiet() with !E = run_all()
+
+fn add() = list_set(hooks, 0, () => op())
+
+handler one {
+  op() => resume(7),
+}
+
+fn main() = {
+  let _ = add()
+  quiet() ~> one
+}

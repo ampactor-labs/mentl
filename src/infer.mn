@@ -436,7 +436,8 @@ fn exit_frame_of(decl) = {
     let roots = signature_free_roots(x.sig_cells)
     let held = if pays_construction(raw) { [] } else { spill_rows_held(roots) }
     let keep = roots ++ held ++ x.enclosing
-    let published = row_keep_completion(row_without_self(raw, x.row_handle), x.ceiling, keep)
+    let published =
+      row_keep_completion(row_without_self(raw, x.row_handle), x.ceiling, kept_at_exit(decl, keep, ??))
     // The decl-exit REPLACE is judged by `row_gate`, the install every
     // judgment runs under: a cell a caller's gate reached before this
     // declaration finalized (the co-member `run(a)` shape — `a`'s
@@ -447,6 +448,45 @@ fn exit_frame_of(decl) = {
     graph_finalize_row(x.row_handle, published, Located(x.fn_span, Inferred("fn effect row")))
   }
   x.declared
+}
+
+// Whether a free edge of a frame's row outlives the frame: a cell the exit
+// keeps does, and so does one that a scope around the frame's declaration
+// holds, since a use of the scope's name may still decide it.
+fn kept_at_exit(decl, keep, cell) = any({ k => k == cell }, keep) || match decl {
+  Some(d) => held_outside(d, cell),
+  None => len(held_by(cell)) > 0,
+}
+
+// Every row write a judgment performs reaches this handler before the graph.
+// A bind or a finalize is judged against every gate its cell carries, the
+// gates ride the row's free cells, and a cell a scope holds hands its scope
+// to them (`row_write_judged`). Then the write is forwarded to the graph's
+// own handler, since an arm's perform resolves outside its install. It is
+// installed innermost in every judgment, so no judgment can write a row
+// unchecked. A compression stores the cell's own content again, so it is
+// forwarded as it is.
+handler row_gate {
+  graph_bind_row(cell, row, reason) => {
+    row_write_judged(cell, row, reason)
+    graph_bind_row(cell, row, reason)
+    resume()
+  },
+  graph_finalize_row(cell, row, reason) => {
+    row_write_judged(cell, row, reason)
+    graph_finalize_row(cell, row, reason)
+    resume()
+  },
+  graph_compress_row(cell, row) => {
+    graph_compress_row(cell, row)
+    resume()
+  },
+}
+
+// A refusal stands where the write's reason says it was made.
+fn row_write_judged(cell, row, reason) = {
+  gate_check_push(cell, row, reason_span_or_zero(reason))
+  each(held_push_row(??, row), held_by(cell))
 }
 
 // fresh_for_inference — the FreshHandle install inference runs under:
@@ -624,94 +664,63 @@ fn inf_add_row_unified(row) = {
   inf_add_row(row)
 }
 
-// ─── comment references — the backtick contract ─────────────────────
+// ─── The names a comment cites ──────────────────────────────────────
 //
-// A comment is a Reason edge (SYNTAX §Comments); a `backticked`
-// identifier inside one is a REFERENCE into the one namespace, authored
-// as such — bare prose is prose and never resolved against code. After
-// the walk the env is whole, so every reference either RESOLVES — and a
-// reference to a declared node DRAWS the comment-reference edge
-// (graph_attach_comment_ref), so the identity is carried and the name
-// is a projection (comments heal under rename; the audit's
-// referenced-by line is the reverse read) — or narrates
-// W_CommentRefUnresolved through the ordinary diagnostics chain at the
-// comment's own span. The resolution surfaces, in order: the binders of
-// the commented node and of the declaration around it (`cited_binder`,
-// whose citation draws the edge to the binder's node); the surface's
-// vocabulary
-// (keywords via the lexer's keyword_kind — its one home — and the repr
-// words); the declared program (the decl index — these draw the edge);
-// the env's primitive schemes. A `$`-opening span is the program's
-// EMITTED vocabulary: judged against what the program's own string
-// literals write, built lazily on first use — and a BARE ident that
-// misses every Mentl surface takes the same lazy judgment before
-// narrating (a name the program's own literals write is the program's
-// word); a program whose comments all resolve in Mentl terms never
-// pays the walk. Spans with
-// non-ident bytes are quoted CODE (illustrative; compiling them is the
-// doc-test frontier) and `<...>` marks a schematic template — neither
-// is a reference.
+// A name in backticks in a comment is a reference. It is looked up here, once
+// every declaration is judged, in this order: a binder of the node the comment
+// stands at or of the declaration around it (`cited_binder`), or a field of a
+// type that declaration declares (`cites_field`); a word of the language; a
+// declaration the comment's module reaches; and a word that one of the program's
+// texts writes, as the emitter's comments name what its texts emit. Where a node
+// answers the name, the comment gains an edge to it, so a rename rewrites the
+// mention, and an edit that takes the node away asks the comment again. A name
+// that nothing answers is reported at the comment. Backticks around anything
+// other than a name quote code, which is not looked up.
+//
+// Only the nodes just read are asked. The comments of a statement that stays
+// keep the edges and the reports they have.
 fn comment_refs_check(parse_start, parse_end) = {
-  // The walk's bounds are THIS pass's own parse range: comments attach
-  // only at parse (graph_attach_comment, like graph_index_span), so
-  // handles above the frontend's frontier are comment-free by
-  // construction, and handles BELOW its start belong to prior
-  // generations whose comment cells still hold text — the old 0-to-
-  // graph_next walk judged every stale generation's copy and probed
-  // the judgment's millions of mints for prose (the crc share of the
-  // healed profile, 19%, 2026-07-26).
-  let dollars = crc_walk(parse_start, parse_end, [])
-  if len(dollars) > 0 {
-    let lvix = lit_vocab_build(0, graph_next(), smap_new())
-    crc_judge_dollars(dollars, 0, lvix)
-  } else {
-    ()
+  let words = crc_walk(parse_start, parse_end, [])
+  if len(words) > 0 {
+    let written = written_words()
+    words |> each(word_judged(written, ??))
   }
-}
+} ~> arena
 
-fn crc_walk(h, n, dollars) = if h >= n {
-  dollars
+fn crc_walk(h, n, words) = if h >= n {
+  words
 } else {
   // A comment's lines concatenate into one text, so the text is a concat
   // chain and a byte read walks its depth; read flat once for the scan.
   let t = list_to_flat(graph_comment_at(h))
-  let d2 = if byte_len(t) > 0 { crc_scan(t, 0, byte_len(t), h, dollars) } else { dollars }
-  crc_walk(h + 1, n, d2)
+  let words2 = if byte_len(t) > 0 { crc_scan(t, 0, byte_len(t), h, words) } else { words }
+  crc_walk(h + 1, n, words2)
 }
 
-fn crc_scan(ref t, i, n, h, dollars) = if i >= n {
-  dollars
+fn crc_scan(ref t, i, n, h, words) = if i >= n {
+  words
 } else {
   if byte_at(t, i) == 96 {
     let j = ctick_close(t, i + 1, n)
-    if j < n { crc_scan(t, j + 1, n, h, crc_judge(t, i + 1, j, h, dollars)) } else { dollars }
+    if j < n { crc_scan(t, j + 1, n, h, crc_judge(t, i + 1, j, h, words)) } else { words }
   } else {
-    crc_scan(t, i + 1, n, h, dollars)
+    crc_scan(t, i + 1, n, h, words)
   }
 }
 
 fn ctick_close(ref t, i, n) =
   if i < n && byte_at(t, i) != 96 { ctick_close(t, i + 1, n) } else { i }
 
-// One span, one verdict. A `$`-opening ident span queues for the lazy
-// emitted-vocabulary judgment; a pure ident span resolves now; anything
-// else in backticks is quoted code or schema, not a reference.
-fn crc_judge(ref t, a, b, h, dollars) = if b <= a {
-  dollars
-} else {
-  if byte_at(t, a) == 36 {
-    if span_is_ident(t, a + 1, b) { dollars ++ [(h, str_slice(t, a + 1, b))] } else { dollars }
+// What stands between two backticks. A name the comment's scope does not answer
+// joins the words to look up in the program's texts, and so does every name
+// written with a `$` before it, which is how those texts write one.
+fn crc_judge(ref t, a, b, h, words) = {
+  let start = if a < b && byte_at(t, a) == 36 { a + 1 } else { a }
+  if span_is_ident(t, start, b) {
+    let name = str_slice(t, start, b)
+    if start == a && crc_resolve(name, h) { words } else { push(words, (h, name)) }
   } else {
-    if byte_at(t, a) == 95 {
-      if span_is_ident(t, a, b) { dollars ++ [(h, str_slice(t, a, b))] } else { dollars }
-    } else {
-      if span_is_ident(t, a, b) {
-        let name = str_slice(t, a, b)
-        if crc_resolve(name, h) { dollars } else { dollars ++ [(h, name)] }
-      } else {
-        dollars
-      }
-    }
+    words
   }
 }
 
@@ -739,20 +748,10 @@ fn span_ident_walk(ref t, a, b) = if a >= b {
   }
 }
 
-// A backticked name resolves in the COMMENT'S OWN MODULE: a declaration the
-// scope holds and the module reaches through its imports (the same reach the
-// manifest holds a reference to, inf_module_reaches), a keyword, a surface
-// word or a binder of the commented node or the declaration around it. A
-// declaration the whole link carries but this module never imports is no
-// edge the module can draw, so it does not resolve — until 2026-10-12 the
-// index and the env were read over the flattened link, so a library module's
-// prose cited the compiler's declarations and checked clean, and the same
-// prose judged alone as its own entry narrated 139 unresolved references the
-// board never saw (Hβ.voice.comment-ref-gate-reads-the-flattened-link, M7).
-// A resolved name draws the comment's edge to its declaration, a binder's
-// as much as a module's, so a rename rewrites the mention along it. The
-// binder search is an extent whose publication is the binder it finds: the
-// child lists it walks die at its exit.
+// Whether the scope a comment stands in answers a name. A declaration that the
+// program holds and the comment's module never imports is outside that scope. The
+// search for a binder is an extent that answers the binder it finds, so the
+// child lists it walks die there.
 fn crc_resolve(ref name, h) = match cited_binder(h, name) ~> arena {
   Some(b) => {
     graph_attach_comment_ref(h, b)
@@ -780,49 +779,26 @@ fn crc_resolve(ref name, h) = match cited_binder(h, name) ~> arena {
   },
 }
 
-// The `$`-vocabulary judgment: what the program's own literals write IS
-// part of the program. `$`-names normalize by shedding the sigil and
-// leading underscores on BOTH sides of the comparison.
-fn crc_judge_dollars(ref dollars, i, ref lvix) = if i >= len(dollars) {
-  ()
-} else {
-  match list_index(dollars, i) {
-    (h, raw) => {
-      let name = shed_underscores(raw, 0)
-      let hit = if byte_len(name) == 0 {
-        true
-      } else {
-        match smap_get(lvix, name) {
-          Some(ms) => lit_modules_reach(h, ms),
-          None => match env_resolve(name) {
-            // A declaration the scope holds is not yet a reference: the link
-            // lays every module side by side in one scope, and an edge that
-            // exists only because of that is a name lookup wearing an edge's
-            // name. The referent's module must BE the comment's own or be
-            // imported by it — measured at the landing, the entry link
-            // answered 0 while the modules answered 57, and the 57 were real:
-            // references crossing an import edge the wrong way, one naming a
-            // DELETED decl, and English words in backticks.
-            Some(dh) => inf_module_reaches(graph_module_of(h), graph_module_of(dh)),
-            None => false,
-          },
-        }
-      }
-      if hit {
-        ()
-      } else {
-        // The report is about the module the comment stands in, and this walk
-        // over the whole program may have left another module in force. So
-        // the module is read from the commented node, as every judgment reads
-        // it at its own statement. Without this, a comment in the library is
-        // reported to the person whose program imports it.
-        graph_module_enter(graph_module_of(h))
-        report(WCommentRefUnresolved(comment_owner(h), raw, graph_comment_span_at(h)))
-      }
-      crc_judge_dollars(dollars, i + 1, lvix)
-    },
-  }
+// A word looked up among those the program's texts write, with its leading
+// underscores shed as theirs are, and then among the program's declarations. The
+// comment's module must reach the text or the declaration that answers it.
+fn word_judged(written, word) = match word {
+  (h, raw) => {
+    let name = shed_underscores(raw, 0)
+    let sources = match smap_get(written, name) {
+      Some(texts) => texts,
+      None => option_list(env_resolve(name)),
+    }
+    match find(in_reach_of(h, ??), sources) {
+      Some(source) => graph_attach_comment_ref(h, source),
+      None => if name != "" {
+        report_at(h, WCommentRefUnresolved(comment_owner(h), raw, graph_comment_span_at(h)))
+      },
+    }
+  },
 }
+
+fn in_reach_of(h, source) = inf_module_reaches(graph_module_of(h), graph_module_of(source))
 
 fn shed_underscores(ref s, i) = if i < byte_len(s) && byte_at(s, i) == 95 {
   shed_underscores(s, i + 1)
@@ -830,61 +806,42 @@ fn shed_underscores(ref s, i) = if i < byte_len(s) && byte_at(s, i) == 95 {
   str_slice(s, i, byte_len(s))
 }
 
-// Every identifier run a literal writes joins the emitted vocabulary,
-// normalized the same way (sigils split runs; leading underscores shed),
-// UNDER THE MODULES THAT WRITE IT: the index maps a run to the module nodes
-// whose literals write it, and a comment's word resolves against it only
-// where the comment's module reaches one of them — the same reach a
-// declaration needs (crc_resolve). So lib/io.mn's prose cannot resolve
-// through literals the EMITTER writes, which io.mn never reaches, and reads
-// the same judged as its own entry and judged inside the wheel's link — a
-// flat index over the link resolves it one way and narrates it the other
-// (M7's last face, Hβ.voice.comment-ref-gate-reads-the-flattened-link). The
-// walk reads every generation the graph holds, so in a session a word only an
-// edited-away literal wrote still resolves where its generation's module
-// is reached: a module's current handles are no column of its node
-// (`Hβ.graph.module-nodes-are-a-column`).
-fn lit_vocab_build(h, n, idx) = if h >= n {
-  idx
-} else {
-  let idx2 = match graph_node_body(h) {
-    NExpr(LitString(s)) => lit_runs_add(s, 0, byte_len(s), idx, graph_module_of(h)),
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => idx,
-  }
-  lit_vocab_build(h + 1, n, idx2)
+// The words the program's texts write, each with the first text of each module
+// that writes it, in the order of the program.
+fn written_words() = link_program() |> fold(smap_new(), words_under)
+
+fn words_under(words, h) = node_children(h) |> fold(words_at(words, h), words_under)
+
+fn words_at(words, h) = match graph_node_body(h) {
+  NExpr(LitString(s)) => lit_runs_add(s, 0, byte_len(s), words, h),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => words,
 }
 
-fn lit_runs_add(ref s, i, n, idx, m) = if i >= n {
-  idx
+fn lit_runs_add(ref s, i, n, words, text) = if i >= n {
+  words
 } else {
   if ident_byte(byte_at(s, i)) {
     let j = lit_run_end(s, i + 1, n)
-    let tok = shed_underscores(str_slice(s, i, j), 0)
+    let word = shed_underscores(str_slice(s, i, j), 0)
     lit_runs_add(
       s,
       j,
       n,
-      if byte_len(tok) > 0 { smap_add(idx, tok, lit_modules_with(idx, tok, m)) } else { idx },
-      m
+      if byte_len(word) > 0 { smap_add(words, word, texts_writing(words, word, text)) } else { words },
+      text
     )
   } else {
-    lit_runs_add(s, i + 1, n, idx, m)
+    lit_runs_add(s, i + 1, n, words, text)
   }
 }
 
-// The modules already writing a run, with this one joined once.
-fn lit_modules_with(idx, tok, m) = match smap_get(idx, tok) {
-  Some(ms) => if any({ x => x == m }, ms) { ms } else { ms ++ [m] },
-  None => [m],
+fn texts_writing(words, word, text) = match smap_get(words, word) {
+  Some(texts) => if any(of_one_module(text, ??), texts) { texts } else { push(texts, text) },
+  None => [text],
 }
 
-// A literal-written word is in a comment's reach when one of the modules
-// writing it is: the comment's own, or one it imports.
-fn lit_modules_reach(h, ms) = {
-  let cm = graph_module_of(h)
-  any({ m => inf_module_reaches(cm, m) }, ms)
-}
+fn of_one_module(a, b) = graph_module_of(a) == graph_module_of(b)
 
 fn lit_run_end(ref s, i, n) =
   if i < n && ident_byte(byte_at(s, i)) { lit_run_end(s, i + 1, n) } else { i }
@@ -1016,14 +973,16 @@ fn record_field_named(name: String, field) = match field {
 // float_to_int's `x: Truncatable` names the prelude's alias, and the trap the
 // instruction makes on a value outside it is what that precondition guards:
 // a call whose claim is open pays `Trap`, a constant or a parameter that
-// states it pays nothing. They register after the aliases their faces name.
+// states it pays nothing. They register after the aliases their faces name,
+// and once for a program: a judgment of what an edit changed finds them in the
+// scope, under any declaration of the program's own that took one's name.
 //
 // `tangent_of(v, w)` is the tangent of v in the shape of the seed w — what
 // `d(v)` means under `~> grad(w)` (lib/ml/grad.mn). Its meaning exists
 // only inside the derivative reading, so it has a type and no forward
 // lowering: the one arm that writes it is read as a rewrite and never
 // lowered, and a call anywhere else refuses at lower.
-fn register_primitives() = {
+fn register_primitives() = if len(env_declarations("tangent_of")) == 0 {
   let here = graph_module_current()
   match link_prelude() {
     Some(p) => graph_module_enter(p),
@@ -1087,10 +1046,13 @@ fn refined_param(name, refinement, guards) = match quantify_ctor_ty(TName(refine
 // types.mn) reads the alias and not a bare nominal name the judgment could
 // never refine. Among themselves, aliases register in the order their names
 // depend on (`alias_registered`), whatever order they are declared in.
+//
+// The statements are a whole program's, so each is registered inside its own
+// module (`in_its_module`), which is where what it reports stands.
 fn pre_register_decls(stmts) = {
   type_decls_registered(stmts) ~> type_decls_standing
   register_primitives()
-  each(pre_register_effect, stmts)
+  stmts |> each(in_its_module(pre_register_effect, ??))
   // The duplicate-fn refusal is keyed by THIS WALK's own seen-set, never
   // by the env: an existing FnScheme entry may be a PRIOR JUDGMENT of the
   // same tree (the incremental cursor re-registers a changed module into
@@ -1103,7 +1065,12 @@ fn pre_register_decls(stmts) = {
   // functions it calls there (`callee_tails`). They are still drawn before
   // any body is judged, so a perform judged ahead of its handler in source
   // order reads the same op as one judged after it.
-  stmts |> each(handler_edges_drawn)
+  stmts |> each(in_its_module(handler_edges_drawn, ??))
+}
+
+fn in_its_module(register, node) = {
+  enter_module_of(node)
+  register(node)
 }
 
 // A handler draws its arms onto their ops: each arm's discipline joined
@@ -1130,7 +1097,7 @@ fn handler_edges_drawn(node) = match stmt_at(node) {
 // The claims come first, so that every alias these statements declare is
 // known before any alias is registered (`alias_registered`).
 fn type_decls_registered(stmts) = {
-  stmts |> each(type_decl_claimed)
+  stmts |> each(in_its_module(type_decl_claimed, ??))
   stmts |> each(alias_registered)
 }
 
@@ -1196,18 +1163,19 @@ fn alias_registered(ref node) = alias_named_registered(stmt_decl_name(node), nod
 fn alias_named_registered(name: String, at) = match type_decl_at(name) {
   Some(AliasWaiting(node, ty)) => alias_at_registered(name, node, ty, TAlias(name, ??)),
   Some(RefineWaiting(node, base_ty, pred)) => alias_at_registered(name, node, base_ty, refined_alias(name, node_to_predicate(pred), ??)),
-  Some(AliasResolving) => report(EOccursCheck(at, TName(name, [], place_none), graph_span_of(at))),
+  Some(AliasResolving) => report_at(at, EOccursCheck(at, TName(name, [], place_none), graph_span_of(at))),
   Some(TypeSettled) | None => (),
 }
 
 fn refined_alias(name: String, pred, base) = TAlias(name, TRefined(base, pred))
 
-// One alias registered: the aliases its type names first, then itself, as
-// the given maker builds it from its type with every name read as what the
-// name denotes.
+// One alias registered: the aliases its type names first, each inside its own
+// module, then itself, as the given maker builds it from its type with every
+// name read as what the name denotes.
 fn alias_at_registered(name: String, node, ty, alias_of) = {
   type_decl_now(name, AliasResolving)
   written_cells(ty) |> each(named_first)
+  enter_module_of(node)
   match quantify_ctor_ty(ty, [], Declared(name)) {
     (resolved, _) => env_extend(name, Frozen([], alias_of(resolved)), Declared(name), FnScheme, node),
   }
@@ -1239,7 +1207,12 @@ fn pre_register_effect(ref node) = match graph_node_body(node) {
   | NRow(_) | NParam(_) => (),
 }
 
-fn pre_register_stmt(seen, ref node) = match graph_node_body(node) {
+fn pre_register_stmt(seen, ref node) = {
+  enter_module_of(node)
+  pre_register_declared(seen, node)
+}
+
+fn pre_register_declared(seen, ref node) = match graph_node_body(node) {
   NStmt(FnStmt(name, _, _, _, _)) => {
     // ONE NAME, TWO KINDS, judged at the fn's own write: effects register
     // before this fold, so an op of the same name is already in the env
@@ -1277,14 +1250,19 @@ fn pre_register_stmt(seen, ref node) = match graph_node_body(node) {
     // A module value's binder registers before the binding groups walk so
     // initializers that reach each other resolve their references and the
     // end-of-judgment order check reports E_ModuleValueCycle with the path.
+    // Its type is the module's, one for every reader, from before any reader
+    // is judged (`DemandHeld`).
     match pat_of(pat) {
-      PVar(name) => env_extend(
-        name,
-        Frozen(no_positions, TVar(pat)),
-        Located(graph_span_of(pat), Declared(name)),
-        ValueScheme,
-        pat
-      ),
+      PVar(name) => {
+        held_mark(graph_module_of(pat), pat)
+        env_extend(
+          name,
+          Frozen(no_positions, TVar(pat)),
+          Located(graph_span_of(pat), Declared(name)),
+          ValueScheme,
+          pat
+        )
+      },
       PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) | PAs(_, _) => (),
     }
     seen
@@ -1296,17 +1274,20 @@ fn pre_register_stmt(seen, ref node) = match graph_node_body(node) {
 }
 
 // One fn declaration's pre-registration, refusing a second of its name in
-// one namespace — the module's, or a block's run of fns (`judge_fn_run`).
+// one namespace — the module's, or a block's run of fns (`judge_fn_run`). The
+// second is registered all the same: its name then means the last declaration
+// of it, as any name does, so a person's own calls are judged against their
+// own function and the refusal stands alone.
 fn pre_register_fn_once(seen, node) = match graph_node_body(node) {
-  NStmt(FnStmt(name, params, ret_ann, _, _)) => match smap_get(seen, name) {
-    Some(_) => {
-      report(EDuplicateFnName(name, graph_span_of(node)))
-      seen
-    },
-    None => {
-      pre_register_fn_sig(name, params, ret_ann, node, graph_span_of(node))
-      smap_add(seen, name, 1)
-    },
+  NStmt(FnStmt(name, params, ret_ann, _, _)) => {
+    pre_register_fn_sig(name, params, ret_ann, node, graph_span_of(node))
+    match smap_get(seen, name) {
+      Some(_) => {
+        report(EDuplicateFnName(name, graph_span_of(node)))
+        seen
+      },
+      None => smap_add(seen, name, 1),
+    }
   },
   // only a fn declaration pre-registers here
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -1441,117 +1422,52 @@ fn pre_register_fn_sig(name, params, ret_ann, handle, span: ValidSpan) = {
     place_none
   )
   graph_bind(handle, fn_ty, Located(span, Declared(name)))
-  // Quantify the fresh param/return/row vars so a FORWARD reference — a fn used
-  // before its own body is inferred (e.g. src/ inferred before lib/prelude, so
-  // lower.mn's map/fold calls precede the prelude bodies that generalize them) —
-  // is POLYMORPHIC, not a shared monotype. Frozen([]) here made every forward
-  // call site reuse ONE set of param vars, so their argument record types all
-  // unified into one (the handler-arm type {args,body,op_name} absorbing the
-  // placement {ename,name,slot} + group {ename,arms} fields → the 7-field bloat
-  // → arm.body@8). This IS HM generalization of forward refs: instantiate
-  // freshens per call site. Recursion stays monomorphic — infer_fn binds the
-  // handle (graph_bind above + the unify branch) so the vars are bound by the
-  // time the body's self-calls instantiate this scheme.
-  // The quantifier is generalize's own floor, ONE home: a hand-rolled
-  // Frozen(free_in_ty(fn_ty), ...) here quantified the TOP-row cell —
-  // free_in_ty(TFun) collects the row's free tail — so every forward
-  // call site freshened its row copy above the mint ceiling, the
-  // charge chained the copy, the completion prune dropped it as pure,
-  // and the caller's trial row closed WITHOUT the callee's effects
-  // (join_loop missing str_concat's Alloc — the movers' row channel).
-  // generalize keeps row-sort cells unquantified-and-shared, so a
-  // forward charge chains THIS prereg cell — the live link the prune
-  // is designed to keep — and the callee's own judgment fills it.
-  // Located so every reader of this entry's reason (the Why chain, the
-  // executable gate's unhandled-effect diagnostic) projects the DECL's span.
-  // The publish carries the CELL, not a snapshot of it: the quantifier is
-  // a projection every reader runs at ITS moment of consumption
-  // (judgment_ty / judgment_pair / instantiate, or the shallow chase below
-  // the infer layer), so a decl the rest of the walk refines is read
-  // refined instead of frozen at whatever it was when it finished.
+  // What is published is the declaration's cell, and each reader quantifies it as
+  // it stands at that moment. So a use judged before this body takes parameter
+  // and answer types of its own. The cell of the row is shared by every reader,
+  // so a caller judged first still takes the effects the body turns out to
+  // perform. The reason holds this declaration's place, which `mentl why` and a
+  // refusal at the root print.
   env_extend(name, Live(handle), Located(span, Declared(name)), FnScheme, handle)
 }
 
-// ─── THE ONE JUDGMENT (Hβ.infer.judge-once-per-scc) ─────────────────────
-// One parse, one walk, callee-first by binding group, diagnostics shipping.
-// This was the TRIAL of a two-pass tower, and the tower's own comment named
-// the reason for the second pass: a forward reference under one pass reads
-// the loose pre-registered scheme, so a verdict could depend on source
-// order. The DAG walk below is the structural answer — callee-first order
-// resolves every acyclic forward reference before its caller judges, and
-// the cycle discipline judges each SCC as one unit — so what the second
-// pass was actually supplying was measured, not assumed (2026-09-15): its
-// handle numbering (a planned prefix-sum the parallel sweep needed), and a
-// quantified view of every row var for the declared-row gate, which the
-// gate now derives from its own signature. Both products replaced, the
-// pass deletes; its price was 67% of the judgment's heap and the 5% that
-// kept the wheel above the warm-start line.
+// Judges some statements of the program, once each: the whole program's when it is
+// first read, and what an edit changed after that.
 fn infer_program_once(stmts, parse_start, parse_end) = {
-  // Pre-registration draws each handler's op edges from its arms' grades
-  // (`arm_grade`), so every op's discipline, and the MultiShot cost on its
-  // row, is settled before any body is judged.
+  // Registration draws each handler's op edges from its arms' grades
+  // (`arm_grade`), so what each op costs is known before any body is judged.
   pre_register_decls(stmts)
-  // The completion prune's boundary: everything below this frontier is a
-  // prereg cell (a decl's live accumulator — kept as a shared link);
-  // everything minted above it during the walk is judgment scratch (a
-  // still-free one drops as pure at its decl's finalize).
+  // A cell made after this line belongs to the walk below. One that is still free
+  // when its declaration ends stands for no effect.
   set_mint_ceiling(graph_next())
-  // The DAG is PARSE truth, read before any judgment: free names +
-  // decl names give the Tarjan BINDING GROUPS, so the trial itself
-  // walks callee-first with each cycle judged as one unit under the
-  // cycle discipline. Its finals are MEANT to be the fixpoint on
-  // arrival; the movers count is the measured distance from that claim.
-  // This comment used to name the distance's cause as snapshot publishes
-  // under-resolving, and to promise that live join-cells would drive it
-  // to zero. MEASURED FALSE, 2026-09-01: both publishes became Live(handle)
-  // and every reader was made total over the posture, and the count did not
-  // move — 470 before, 470 after, the same four flips. The snapshot was
-  // never stale WITHIN a pass, because this walk is callee-first and a decl
-  // is finished when it publishes. The divergence is BETWEEN GENERATIONS: a
-  // trial cell and a final cell are different nodes in different parses, and
-  // no amount of liveness inside one pass can make two of them agree. So the
-  // count cannot reach zero while both passes exist, and the retirement
-  // condition below is not a gate the walk can pass — the pass is what has
-  // to go. The layers ride out to order the final's planned sweep (one
-  // collection, two readers). The walk is an extent whose publication is
-  // the frees table alone, so it runs in an arena: every list it builds on
-  // the way — each block's runs among them — dies at its exit.
-  let frees_all = stmt_frees(stmts) ~> arena
-  let name_idx = layer_name_index(map(stmt_decl_name, stmts), 0, smap_new())
-  let groups = scc_groups(frees_all, name_idx)
-  trial_group_walk(stmts, groups, 0)
-  // Every construction is judged, so each constructor's function field takes
-  // the row of everything stored in it before any settle reads a row.
+  judge_groups(stmts)
+  // Every construction is judged, so each constructor's function field takes the
+  // row of everything stored in it before any row is read.
   field_rows_close(stmts) ~> arena
   phase("settling the judgment")
-  // The prose gate reads THIS judgment's own cells and nothing older: the
-  // comment cells are the one generation the parse minted, [parse_start,
-  // parse_end). The cold route parses from handle 0, so the range used to
-  // start there — and the session's cone, which judges into a graph that
-  // already holds every generation the session has seen, walked every
-  // superseded generation's comment cells on every edit: three cone
-  // judgments of one four-line lesson narrated the SAME thirty-six
-  // unresolved references of types.mn three times over (the bank read 39,
-  // then 79, then 119). The lazy `$`-vocabulary (lit_vocab_build) still
-  // reads every generation's literals, which can only resolve more, never
-  // less.
   comment_refs_check(parse_start, parse_end)
-  // A claim still owed is asked again here, once everything it can read is
-  // judged: a handler's arms read each other's writes in any order, and a
-  // predicate's call a declaration later in the file. What it publishes is
-  // the verdicts it writes at the claims' nodes, which the arena's exit
-  // moves out, and the refusals it reports, so the walks it makes die at
-  // the exit.
+  // A claim left open is asked again once everything it can read is judged: a
+  // handler's arms read each other's writes in any order, and a predicate may
+  // call a declaration that stands later in the file.
   reask_settle() ~> arena
-  // What can reach a value is a fact of the whole program, so the claims
-  // naming a label are decided here, once every declaration is judged. It
-  // publishes what the re-ask does, the verdicts and the refusals, so its
-  // read of the column and its walks of the flow die at the exit.
+  // What can reach a value is a fact of the whole program, so a claim that names a
+  // label is decided here.
   flow_settle() ~> arena
-  module_value_order_settle(stmts)
-  root_settle(stmts) ~> arena
   step_ended()
 } ~> judgment_core
+
+// What only the whole program decides, asked once everything an edit changed is
+// judged: the order its module values are computed in, and whether an effect
+// reaches `main` or a module value with nothing there to answer it.
+//
+// It is asked of every declaration, those the edit left alone among them. An
+// edit reads again each passage that a report stands in, so a refusal made here
+// is never said twice.
+fn program_settled() = {
+  let stmts = link_program()
+  module_value_order_settle(stmts)
+  root_settle(stmts)
+} ~> arena
 
 // THE FIELD ROWS CLOSE once every declaration is judged. A constructor's
 // function-typed field has one row cell for the program, and each
@@ -1571,6 +1487,47 @@ fn type_field_cells(h) = match graph_published(h) {
 
 fn spec_field_cells(spec) = match spec {
   (_, _, tys) => tys |> flat_map(field_row_cells),
+}
+
+// Whether the program's uses decided part of a declaration's type, so an edit
+// that takes a use away or adds one judges the declaration again. They decide
+// what a module value's initializer left open, and the row of a type with a
+// function in a field, or of an alias of a function's type, until that row is
+// a parameter of the type (PLAN §11.B, F9d).
+fn uses_decided(d) =
+  value_decided(d, flat_map(demand_held, graph_demands_of(d))) || len(shared_row_cells(d)) > 0
+
+// Whether a use decided a module value's type, given the cells its initializer
+// left open: a use gave one a type, asked something of one, such as being a
+// number, or made one the same as another, of this value or of a second.
+fn value_decided(d, left) = {
+  let roots = map(graph_chase_handle, left)
+  len(unique(roots)) < len(roots) || any(root_decided(d, ??), roots)
+}
+
+fn root_decided(d, r) = !row_var_is_free(r) || any(asked_elsewhere(d, ??), graph_demands_of(r))
+
+fn asked_elsewhere(d, demand) = match demand_held(demand) {
+  [] => true,
+  holders => any({ holder => holder != d && at_module_level(holder) }, holders),
+}
+
+// A cell that a module value's initializer leaves open is its uses' to decide.
+// The value's statement names the cell and the cell names the statement, so
+// `uses_decided` can say whether one did.
+fn value_left_open(node, c) = {
+  graph_demand_add(node, DemandHeld(c))
+  held_mark(node, c)
+}
+
+fn shared_row_cells(d) = node_children(d) ++ [d] |> flat_map(published_row_cells)
+
+// The row cells a type's name publishes: a sum's and an alias's at the
+// declaration itself, a nominal record's at the one constructor under it.
+fn published_row_cells(h) = match graph_published(h) {
+  Some((_, _, RecordSchemeKind(fields))) => fields |> flat_map({ (_, ty) => field_row_cells(ty) }),
+  Some((Frozen(_, TAlias(_, ty)), _, _)) => field_row_cells(ty),
+  None | Some(_) => type_field_cells(h),
 }
 
 // The cells of a function field's row, read from the type as the declaration
@@ -1732,30 +1689,13 @@ fn value_let_direct(d) = match let_stmt_parts(d) {
   None => [],
 }
 
-fn collect_value_lets(stmts, acc) = match stmts {
-  [] => acc,
-  [s, ...more] => collect_value_lets(more, if is_value_let(s) { acc ++ [s] } else { acc }),
-}
-
-fn filter_in_reached(lets, reached, acc) = match lets {
-  [] => acc,
-  [v, ...more] => match wmap_get(reached, v) {
-    Some(_) => filter_in_reached(more, reached, acc ++ [v]),
-    None => filter_in_reached(more, reached, acc),
-  },
-}
-
-fn build_value_let_entries(all_lets, rem, acc) = match rem {
-  [] => acc,
-  [d, ...more] => {
-    let direct = value_let_direct(d)
-    let deps = if len(direct) == 0 {
-      []
-    } else {
-      let reached = ur_walk(direct, wmap_new(64), wmap_new(16))
-      filter_in_reached(all_lets, reached, [])
-    }
-    build_value_let_entries(all_lets, more, acc ++ [(d, deps)])
+// A module value beside those of the program's that its initializer reads,
+// itself or through what it calls.
+fn value_let_reads(lets, d) = match value_let_direct(d) {
+  [] => (d, []),
+  direct => {
+    let reached = ur_walk(direct, wmap_new(64), wmap_new(16))
+    (d, lets |> filter({ v => is_some(wmap_get(reached, v)) }))
   },
 }
 
@@ -1863,21 +1803,13 @@ fn collect_value_let_cycles(stuck, reported, acc) = match stuck {
 }
 
 fn compute_value_let_order(stmts) = {
-  let all = match graph_link() {
-    Some(_) => link_program(),
-    None => stmts,
-  }
-  let lets = collect_value_lets(all, [])
-  if len(lets) == 0 {
+  let lets = stmts |> filter(is_value_let)
+  let entries = lets |> map(value_let_reads(lets, ??))
+  if entries_already_ordered(entries, []) {
     ([], [])
   } else {
-    let entries = build_value_let_entries(lets, lets, [])
-    if entries_already_ordered(entries, []) {
-      ([], [])
-    } else {
-      match kahn_value_lets(entries, [], []) {
-        (ordered, stuck) => (ordered, collect_value_let_cycles(stuck, [], [])),
-      }
+    match kahn_value_lets(entries, [], []) {
+      (ordered, stuck) => (ordered, collect_value_let_cycles(stuck, [], [])),
     }
   }
 }
@@ -1890,14 +1822,15 @@ fn report_value_let_cycles(cycles) = match cycles {
   },
 }
 
-// Order the module value lets of the link so each initializer runs after
-// every module value it reaches along the reference edges, keeping ties in
-// source order, and refuse any cycle naming every step of the path. The walk
-// runs in an arena of its own so its maps and reach lists reclaim at exit.
+// The order the program's module values are computed in: each after every one
+// its initializer reads, and otherwise as they are written. A cycle is refused,
+// naming every step of its path. Values that are written in that order already
+// are noted as none, so an edit that puts them in order leaves no order of
+// before it behind.
 fn module_value_order_settle(stmts) = match compute_value_let_order(stmts) ~> arena {
   (ordered, cycles) => {
     report_value_let_cycles(cycles)
-    if len(ordered) > 0 { graph_let_order_note(ordered) } else { () }
+    graph_let_order_note(ordered)
   },
 }
 
@@ -1938,9 +1871,12 @@ fn root_init_judged(declared, has_pure, h) = match graph_node_body(h) {
       if row_subsumes(init_row, declared) {
         ()
       } else if has_pure {
-        report(EPurityViolated(init_row, graph_span_of(h)))
+        report_at(h, EPurityViolated(init_row, graph_span_of(h)))
       } else {
-        report(EEffectMismatch(declared, init_row, init_breach(declared, init_row, h, value), graph_span_of(h)))
+        report_at(
+          h,
+          EEffectMismatch(declared, init_row, init_breach(declared, init_row, h, value), graph_span_of(h))
+        )
       }
     },
     None => (),
@@ -1966,12 +1902,15 @@ fn root_row_check(row, dh, body, span) = match row_through_instances(row) {
 
 fn root_unanswered(eff) = !effect_ops_substrate_grounded(eff_name_str(eff))
 
-fn root_refuse(dh, body, span, eff) = report(EEffectUnhandled(
-  show_eff_name(eff),
-  absorbing_proposal(eff),
-  decl_effect_entry(dh, body, eff),
-  span
-))
+fn root_refuse(dh, body, span, eff) = report_at(
+  dh,
+  EEffectUnhandled(
+    show_eff_name(eff),
+    absorbing_proposal(eff),
+    decl_effect_entry(dh, body, eff),
+    span
+  )
+)
 
 // A module value let is judged in no declaration's frame, so its row is the
 // charges its subtree's nodes carry, and its chain starts at the init.
@@ -1985,13 +1924,11 @@ fn root_init_check(h) = match graph_node_body(h) {
 }
 
 fn root_init_refuse(h, value, eff) = {
-  let ename = eff_name_str(eff)
-  report(EEffectUnhandled(
-    show_eff_name(eff),
-    absorbing_proposal(eff),
-    EffectEnters(ename, h, body_entry(eff, value, [h])),
-    graph_span_of(h)
-  ))
+  let enters = EffectEnters(eff_name_str(eff), h, body_entry(eff, value, [h]))
+  report_at(
+    h,
+    EEffectUnhandled(show_eff_name(eff), absorbing_proposal(eff), enters, graph_span_of(h))
+  )
 }
 
 // The root's row read through every free cell's instances: a handler's world
@@ -2014,14 +1951,13 @@ fn instance_rows(acc, edge) = match edge {
 fn masked_instance(mask, acc, i) =
   union_row(acc, resolve_row(EfRow([], [], EtOpen([RowEdge({cell: i, mask})]))))
 
-// The teaching half: the handlers whose arms answer the effect, read off the
-// providers its first op's scheme carries — a handler is exhaustive over the
-// effects it answers (`handler_exhaustive_check`), so every op of the effect
-// carries the same handlers.
+// The handlers whose arms answer an effect, in the order of the program's text.
+// A handler answers every operation of an effect or none
+// (`handler_exhaustive_check`), so the first operation's are the effect's.
 fn handlers_answering(ename: String) = match effect_op_names(ename) {
   [] => [],
   [op, ..._] => match env_lookup(op) {
-    Some((_, _, EffectOpScheme(_, providers, _))) => providers,
+    Some((_, _, EffectOpScheme(_, providers, _))) => providers |> in_text_order(node_site),
     None | Some(_) => [],
   },
 }
@@ -2111,103 +2047,35 @@ fn default_node(p) = match param_default(p) {
   None => [],
 }
 
-// Reports said to no one: the discovery parse's import read (the weave
-// parse reports every lex diagnostic again, placeably), the gradient's
-// dry claims (a proposal judged in a fork that is dropped, its refutation
-// the answer and never a report) and a program judged for the board's owed
-// question, whose reports are banked for the reader that asked. The counts
-// answer zero, because nothing here judges the program; the scope is kept
-// as the driver sets it, so a reader under this register still knows whose
-// layer the program is.
-handler diag_quiet with scope = ScopeNone {
-  diag_report(_d, _msg, _dmod, _dlayer) => resume(),
+// Reports dropped, for work that judges no program: reading a file's import
+// lines, whose mistakes the file's own parse reports, and asking whether a
+// claim would hold, whose refusal is the answer. The counts are zero.
+handler diag_quiet {
+  diag_report(_diag, _mh) => resume(),
   diag_errors() => resume(0),
   diag_narrations() => resume(0),
-  diag_scope(sc) => resume() with scope = sc,
-  diag_scope_of() => resume(scope),
 }
 
-// diag_branch — a fork's collector: each report held as the fact it carried
-// (the kind, its message rendered at the perform against the fork's live
-// values, its module), so a fact read after the fork is dropped says what it
-// said when it fired; the local tally answers any in-fork diag_errors read
-// with fork-local truth. It is a bank over the fork's extent, so it answers
-// the bank's own reads: `diag_banked` hands the facts to the keep, which
-// re-performs each into the chain below, so every Diagnostic forwarder — the
-// root's bank among them — sees a fork's report exactly as a live one; a
-// forget filters the collector's own list, as the bank filters its own, so a
-// fork reaches no bank below it.
-handler diag_branch with lines = make_list(16), count = 0, errors = 0 {
-  diag_report(diag, msg, dmod, dlayer) => {
-    let grown = list_set(list_extend_to(lines, count + 1), count, (diag, msg, dmod, dlayer))
-    if diag_severity(diag) == SError {
-      resume() with lines = grown, count = count + 1, errors = errors + 1
-    } else {
-      resume() with lines = grown, count = count + 1
-    }
-  },
-  diag_errors() => resume(errors),
-  diag_narrations() => resume(count - errors),
-  diag_banked() => resume(list_to_flat(slice(lines, 0, count))),
-  diag_forget(gone) => {
-    let kept = filter(diag_outside(gone, ??), slice(lines, 0, count))
-    resume() with lines = kept, count = len(kept), errors = len(filter(report_is_error, kept))
-  },
+// The reports of work that may still be undone, held until it is kept or
+// dropped: a fork's, and those of a declaration judged in an attempt that may be
+// followed by another (`judged_round`). What is kept is performed again outside
+// (`reports_made`), so whoever keeps the program's reports sees each as though
+// it had been made there. The counts and the forget are of the reports held
+// here, and reach none below.
+handler diag_branch with held = [] {
+  diag_report(diag, mh) => resume() with held = push(held, (diag, mh)),
+  diag_errors() => resume(count(report_is_error, held)),
+  diag_narrations() => resume(len(held) - count(report_is_error, held)),
+  diag_banked() => resume(held),
+  diag_forget(edited) => resume() with held = filter(diag_stands(edited, ??), held),
 }
 
-// The Mycroft speculation's release read (§11 5.3, the fragment) — the
-// capture handler hands the driver its held list through this op, the
-// diag_banked precedent one bracket over.
-effect PolyCapture {
-  poly_captured() -> [(DiagKind, String, String, Layer)]
-}
+// Reports held elsewhere, made here.
+fn reports_made(held) = held |> each({ (diag, mh) => diag_report(diag, mh) })
 
-// The speculative judgment's diag CAPTURE: an attempt runs under it so
-// a retried-and-succeeded judgment leaves no stain — reports HOLD in
-// state as the facts they carried (the diag_branch precedent); the
-// ledger reads forward live (a mid-attempt reader sees the enclosing
-// counts — the v1 boundary, noted at the stamp); the driver replays the
-// held list outward on accept or drops it for the honest re-run.
-handler poly_capture with held = [] {
-  diag_report(diag, msg, dmod, dlayer) => resume() with held = push(held, (diag, msg, dmod, dlayer)),
-  diag_errors() => resume(diag_errors()),
-  diag_narrations() => resume(diag_narrations()),
-  poly_captured() => resume(held),
-}
-
-// A single source IS a module — the REPL line's, a proposal the gate judges
-// — and the program a link of it alone: its declarations answer. There is no
-// unattributed parse and therefore no absent case for any reader to carry:
-// the column is total because entering a module is what parsing is.
-fn infer_program_converged(src) = {
-  let link = enter_link_root(User)
-  let start = graph_next()
-  let mh = mint_module("<stdin>", "<stdin>", src, User)
-  link_register(link, Some(mh), [mh], None)
-  infer_modules_converged([mh], start)
-  module_of(mh).decls
-}
-
-// ─── The per-module parse — one text per module, never one weave ─────────
-// THE ROOT the module-blind parse compensated for five ways (the out-of-band
-// range map, NModule minted after the fact from that map, rehome_seam_comments
-// whose own comment said "the parser cannot see seams", module_path_of_span's
-// containment scan, and the seam-render family). The driver used to
-// concatenate the dep DAG into ONE text, so every node was born in the weave's
-// coordinate space unattributed and five machines existed to put back what
-// that threw away.
-//
-// One-namespace judgment never required one TEXT, only one ENV. So: parse each
-// module on its own, judge every module's declarations as one program. Spans
-// are local from birth because each lex starts at line 1, and the module is on
-// the node because the parse runs inside it.
-//
-// THE LINK, entered before anything else can mint or report. Without it the
-// window between graph install and the first per-file parse has no module in
-// force — discovery's E_MissingModule fires there — and the readers would
-// each need a "which file, if any" arm, which is the absent case this column
-// exists to not have. Its members are registered once the walk has found
-// them (`link_register`).
+// The node of the link, minted and entered before any module is read, so that a
+// report about a name no file answers has a node to stand at. The driver writes
+// the program's modules on it once they are read.
 fn enter_link_root(layer) = {
   let rspan = Span(1, 0, 1, 0)
   let link = mint_node(NLink({entry: None, layer, modules: [], prelude: None}), rspan)
@@ -2215,77 +2083,86 @@ fn enter_link_root(layer) = {
   link
 }
 
-// The link's members, registered on its node: the module a person named, the
-// modules in the order the walk judged them, and the prelude.
-fn link_register(link, entry, modules, prelude) =
-  graph_register_node(link, NLink({...link_of(link), entry, modules, prelude}))
-
 // A module's node, minted with its text before any module is parsed, so every
-// module can be an import edge of the others before one of them is judged.
-fn mint_module(name: String, file: String, text: String, layer) = {
-  let span = Span(1, 0, count_lines(text) + 2, 0)
-  mint_node(NModule({decls: [], file, imports: [], layer, path: name, span, text}), span)
-}
+// module can be an import edge of the others before one of them is judged. Each
+// module is parsed on its own, inside its node, so every node born there holds
+// the module's own lines and is known to be the module's.
+fn mint_module(name: String, file: String, text: String, layer) =
+  mint_node(NModule({file, imports: [], layer, passages: [], path: name, text}), text_extent(text))
 
-// The module nodes a module's import lines reach, drawn on its node.
-fn module_imports_draw(mh, imports) = graph_register_node(mh, NModule({...module_of(mh), imports}))
+// The lines a module's text covers, which an edit of it writes again.
+fn text_extent(text) -> ValidSpan = Span(1, 0, count_lines(text) + 2, 0)
 
-// One module parsed inside its node, its declarations registered there —
-// exactly the decls, with no span-containment filter, because there is no
-// weave to cut.
+// One module parsed inside its node, its passages written there, and its
+// statements: what the formatter reads, which judges no program.
 fn parse_one_module(mh) = {
   let m = module_of(mh)
-  let stmts = parse_lines(mh, m.text, 1)
-  graph_register_node(mh, NModule({...m, decls: stmts}))
-  stmts
+  let passages = parse_lines(mh, m.text, 0, 1, byte_len(m.text)) |> import_set
+  graph_register_node(mh, NModule({...m, passages}))
+  flat_map(passage_stmts, passages)
 }
 
-// A run of a module's lines, its text starting at line `line`, parsed
-// inside the module's node: its tokens carry the module's own coordinates,
-// so the statements it answers are the ones the whole text's parse would
-// have minted there. A module's first parse reads all of its lines; an edit
-// reads the lines it changed, and the module's node takes the statements
-// when the edit is committed.
-fn parse_lines(mh, run, line) = {
+// The passages of a module's text that begin from byte `pos`, where line
+// `line` starts, up to byte `end`. They are read inside the module's node and
+// from the whole text, so a run of lines that an edit changed gives the
+// passages a reading of all of it gives there, and the last of them may end past
+// `end`.
+fn parse_lines(mh, text, pos, line, end) = {
   graph_module_enter(mh)
-  statements_from(run, 0, line, []) |> list_to_flat |> import_set
+  passages_from(text, pos, line, end, []) |> list_to_flat
 }
 
-// A text's statements, read one top-level statement at a time, each inside
-// an ARENA of its own (lib/arena.mn): the arena publishes the statement's
-// nodes into the graph, and its tokens and everything built on the way to
-// them die at its exit. One arena around a whole module journaled every
-// cell the module's parse wrote, and the compiler's largest module
-// overflowed the journal, so that arena kept its whole region (measured
-// 2026-10-30). A position outside the text has no statement to read.
-fn statements_from(text, pos, line, read) = if pos < 0 || pos >= byte_len(text) {
+// Each passage is read inside an ARENA of its own (lib/arena.mn): the arena
+// publishes the passage's nodes into the graph, and its tokens and everything
+// built on the way to them die at its exit. One arena around a whole module
+// journaled every cell the module's parse wrote, and the compiler's largest
+// module overflowed the journal, so that arena kept its whole region (measured
+// 2026-10-30).
+fn passages_from(text, pos: ValidOffset, line, end, read) = if pos >= end {
   read
 } else {
-  match read_statement(text, pos, line) {
-    run => statements_from(text, run.pos, run.line, read ++ run.stmts),
+  match read_passage(text, pos, line) {
+    (p, next) => passages_from(text, next, p.last + 1, end, push(read, p)),
   }
 }
 
-fn read_statement(text, pos: ValidOffset, line) =
-  lex_statement(text, pos, line) |> parse_lexed ~> arena
+fn read_passage(text, pos: ValidOffset, line) =
+  lex_statement(text, pos, line) |> parse_lexed(line) ~> arena
 
-// A statement's tokens parsed; the tokens stay behind in the arena.
-fn parse_lexed(lexed) =
-  {line: lexed.line, pos: lexed.pos, stmts: lexed.tokens |> parse_program |> list_to_flat}
+// A passage's tokens parsed, with the byte after it; the tokens stay behind in
+// the arena.
+fn parse_lexed(line, lexed) = (
+  Passage{first: line, last: lexed.last, stmts: lexed.tokens |> parse_program |> list_to_flat},
+  lexed.pos
+)
 
-// What a replaced or a judged handler serves, op by op: its name, the
-// discipline each arm brings to the op it answers, and the effects its arms'
-// ops are declared in. Every arm counts: an arm that resumes once moves an op
-// whose other handler never resumes.
-fn handler_served(h) = match handler_arms_of(h) {
-  [] => [],
-  arms => match decl_spelling(h) {
-    Some(name) => [(name, map(arm_discipline, arms), flat_map(arm_effect, arms))],
-    None => [],
-  },
+// What code that performs a handler's operations was judged by, though it
+// names the handler nowhere: the handler's name, a face for each arm, and the
+// effects its arms' operations are declared in. Every arm counts: an arm that
+// resumes once moves an op whose other handler never resumes. A claim read
+// through what an arm answers is noted at the arm's operation instead
+// (`perform_leaves`, src/verify.mn). The arms are read as a program's settled
+// code is, with no scope and no group open, in an extent that keeps the faces
+// alone.
+fn handler_served(h) = match graph_node_body(h) {
+  NStmt(HandlerDeclStmt(name, _, config, state, arms, _)) => {
+    let kind = AgeArm(name, map(state_field_init, state), config)
+    [(name, map(arm_face(kind, arms_write(h), ??), arms), flat_map(arm_effect, arms))]
+  } ~> store_ages(ages_root()) ~> arena,
+  NStmt(_) | NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => [],
 }
 
-fn arm_discipline(arm) = (handler_arm_op_name(arm), arm_disc_of(arm_grade(arm)))
+// An arm's face: the operation it answers, how often it resumes, whether its
+// handler writes older memory, and whose memory its answer is to code that
+// cannot see the install, read against an arena and against a frame.
+fn arm_face(kind, writes, arm) = (
+  handler_arm_op_name(arm),
+  arm_disc_of(arm_grade(arm)),
+  writes,
+  arm_answer_unseen(kind, arm, ToArena),
+  arm_answer_unseen(kind, arm, ToFrame)
+)
 
 fn arm_effect(arm) = match graph_ref_decl(handler_arm_op(arm)) {
   Some(d) => match enclosing_decl(d) {
@@ -2305,165 +2182,59 @@ fn handler_arms_of(h) = match graph_node_body(h) {
   NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
 }
 
-// The effects whose ops' disciplines an edit moved: a handler's arms graded
-// differently after the judgment than before, or a handler gone or new whose
-// arms add a discipline. The join an op's entry carries only rises, so the
-// effect declaring the op is judged again, from its own declaration, with
-// every handler that serves it and every perform of it.
-fn served_moved(before, after) = {
-  let moved = flat_map(served_change(after, ??), before) ++ flat_map(served_new(before, ??), after)
-  filter(graph_node_current, moved)
+// The effects whose performs an edit of a handler moved: those that the
+// handlers judged again serve with other names or other faces than before. The
+// join an op's entry carries only rises, so the effect declaring the op is
+// judged again, from its own declaration, with every handler that serves it
+// and every perform of it.
+fn served_moved(before, after) =
+  before ++ after |> flat_map(served_effects) |> distinct_handles |> filter({ e => served_by(e, before) != served_by(e, after) })
+
+fn served_effects(s) = match s {
+  (_, _, effects) => effects,
 }
 
-fn served_change(after, b) = match b {
-  (name, discs, effects) => match find(served_named(name, ??), after) {
-    Some(a) => match a {
-      (_, now, now_effects) => if now == discs { [] } else { effects ++ now_effects },
-    },
-    None => if len(discs) == 0 { [] } else { effects },
-  },
+// The handlers of one effect among some, each as its name and its arms' faces,
+// in an order of their own: two handlers can have one name, and what a round
+// judges again comes in no fixed order.
+fn served_by(e, handlers) =
+  handlers |> filter({ s => any({ other => other == e }, served_effects(s)) }) |> map({ (name, faces, _) => (name, faces) }) |> sort
+
+// The groups of statements that use each other, each after every group it uses.
+// What says that one statement uses another is the names it holds and does not
+// declare, read off the parse tree.
+fn stmt_groups(stmts) = {
+  let uses = stmts |> map(collect_free_vars(??, [])) ~> arena
+  scc_groups(
+    uses,
+    layer_name_index(map(stmt_decl_name, stmts), 0, smap_new()),
+    called_by_forms(stmts)
+  )
 }
 
-fn served_new(before, a) = match a {
-  (name, discs, effects) => match find(served_named(name, ??), before) {
-    Some(_) => [],
-    None => if len(discs) == 0 { [] } else { effects },
-  },
+// The places, among some statements, of the library's functions that the
+// language's own forms call. A `++` or an `xs[i]` names none of them, so they are
+// judged before every statement that may hold such a form.
+fn called_by_forms(stmts) = {
+  let callees = form_callees() |> flat_map({ name => option_list(vocabulary_decl(name)) })
+  enumerate(stmts) |> filter({ (_, h) => any({ d => d == h }, callees) }) |> map({ (v, _) => v })
 }
 
-fn served_named(name: String, s) = match s {
-  (n, _, _) => n == name,
-}
-
-// THE ONE JUDGE (Hβ.infer.order-independent-verdicts): every judgment
-// site runs this — the stdin compile, the driver DAG (check/audit/
-// teach/at/field/session), the warm path, the battery, the repl line.
-// The single-pass walk it replaced read loose pre-registrations at
-// every intra-module forward reference, so a forward-referenced fn's
-// callers bound silently against a free scheme (measured: a
-// [tuple]-returning fn declared after its caller flowed into a
-// [String] consumer with no refusal — the b1 probe).
-//
-// ─── The judgment: trial, then a SECOND JUDGE the trial still needs ────
-//
-// The ROUNDS ARE DELETED (schemes-are-edges' first big rung — the tower
-// comes down by deletion, never by better iteration). The trial walks
-// callee-first over parse-truth layers with every Tarjan cycle judged
-// as one unit under the cycle discipline; the twelve quiet rounds spent
-// eleven re-derivations on what one walk should prove, and their own
-// per-round re-parse REGENERATED the one oscillator they existed to
-// settle (the bound-hit mover was rounds-resident, measured — no
-// trial-side fix could clear a rounds-side artifact). The final
-// re-judges EVERYTHING against the trial's finals — planned, bracketed,
-// reporting. Call that what it is (Morgan's cut, 2026-07-31): NOT
-// verification — on a mover it narrates the divergence and proceeds
-// with ITS OWN answer, override wearing verification's name; a verifier
-// refuses, or the divergence is impossible by construction. The second
-// pass is the TWO-GENERATION tower at cadence two, and it takes NO
-// improvements (Anchor 2's condemned-forms clause). Its retirement
-// condition was written as "movers 0 makes this pass VACUOUS and it
-// DELETES" — a gate the walk cannot pass, measured 2026-09-01: schemes
-// ARE live join-cells now and the count did not move, because the
-// divergence is between the two PARSES, not between a snapshot and a
-// cell (the trial-walk comment carries the measurement). The honest
-// condition is order-independence closing structurally — decl→site
-// propagation, so ONE generation suffices — and then the pass deletes
-// and the count goes with it, rather than the count falling first and
-// licensing the deletion.
-// Per-compile correctness is structural; whole-program verification
-// lives at the march, once per landing, never as a standing cadence.
-// The tax is measured — PLAN §5.O's cost law carries the curve.
-// Broken judgment → diagnostic, never a crawl; the fixpoint oracle
-// arbitrates behind it.
-// ONE LEX, ONE PARSE, ONE JUDGMENT. The second parse existed so the second
-// pass could walk a fresh generation of nodes; the second pass existed to
-// re-judge with planned handle numbering and every scheme already
-// published. Neither is needed by a callee-first walk whose declared-row
-// gate reads its own signature (infer_program_once), so the driver is the
-// walk plus the cost line the board reads.
-//
-// The cost line is the maintainer's instrument and rides the register's
-// scope read: unscoped compiles (march / census / battery) print it, a
-// user-target verb's ScopeModule quiets it. `heap` is where the line stands
-// when the judgment ends — EXACT, because the line moves only where the
-// program moves it, up at an allocation and down at an arena's exit, so
-// byte-identical runs read one number where peak RSS measured 33MB of
-// kernel jitter (Hβ.perf.cost-ratchet-reads-the-image). The arenas' census
-// is read once the module is written (arena_line, pipeline.mn).
-// The `passes:` line and the movers report both measured the second pass
-// and go with it; the movers ratchet reads zero because there is nothing
-// left for a scheme to move between.
-//
-// The modules arrive as their nodes, minted from `start` on, so the judgment's
-// own generation begins where its modules were minted.
-fn infer_modules_converged(ref modules, start) = {
-  let stmts = modules |> map(parse_reached(len(modules), ??)) |> flatten
-  step_ended()
-  infer_program_once(stmts, start, graph_next())
-  match diag_scope_of() {
-    ScopeAll => said("heap: {heap_mark()} byte(s) when the judgment ends\n"),
-    ScopeNone | ScopeProject(_) => (),
-  }
-}
-
-// A module of the link parsed, the step said as it is reached.
-fn parse_reached(n, mh) = {
-  parsing(n)
-  parse_one_module(mh)
-}
-
-// Every stmt's free-name list, collected once from the parse tree.
-// THE FREES ARE THE CALL DAG, WHOLE. Every reference is an edge here because
-// collect_free_vars walks the source itself — which is why a statement kind
-// that answers [] in that walk is a decl with no callees as far as the
-// judgment's order can tell (the handler-arm hole, closed 2026-09-17).
-// Free names that key no decl (lib vocabulary, locals) drop through the
-// index miss. scc_groups is the one reader: Tarjan over these edges gives
-// the binding groups the walk judges callee-first, each cycle as one unit.
-fn stmt_frees(ref stmts) = stmt_frees_walk(stmts, make_list(len(stmts)), 0)
-
-fn stmt_frees_walk(ref stmts, own out, i) = if i >= len(stmts) {
-  out
-} else {
-  stmt_frees_walk(stmts, list_set(out, i, list_to_flat(collect_free_vars(stmts[i], []))), i + 1)
-}
-
-// ─── Binding groups — Tarjan SCCs over the same frees DAG ───────────────
-// The classic form the SOTA still runs on (GHC's binding groups; Salsa's
-// cycle recovery is the discover-at-runtime cousin — Mentl's DAG is parse
-// truth known up front, so it gets the stronger static form): groups pop
-// in callee-first topological order BY CONSTRUCTION (a sink SCC completes
-// first), each group judged ONCE with members sharing LIVE monomorphic
-// entries, generalized together at group exit — mutual recursion
-// constrains itself through shared cells within one judgment instead of
-// through published finals across rounds.
-// The walk state is one 7-tuple — (ctr, groups, idx, low, onstk, sp,
-// stk): next visit number · popped SCCs (callee-first) · visit number
-// per stmt (0 = unvisited) · Tarjan lowlink · stack-membership bit ·
-// stack cursor · stack buffer. Destructured whole at each step.
-fn scc_groups(ref frees_all, ref name_idx) = {
+// Tarjan's algorithm over the names each statement uses, which visits the
+// statements at the places `first` before the rest. The walk's state is (ctr,
+// groups, idx, low, onstk, sp, stk): the next visit number, the groups found, each
+// statement's visit number (0 before its visit), the lowest number it reaches,
+// whether it is on the stack, and the stack's height and buffer.
+fn scc_groups(ref frees_all, ref name_idx, first) = {
   let n = len(frees_all)
-  match scc_sweep(
-    frees_all,
-    name_idx,
-    (1, [], make_list(n), make_list(n), make_list(n), 0, make_list(n)),
-    0
-  ) {
+  let unvisited = (1, [], make_list(n), make_list(n), make_list(n), 0, make_list(n))
+  match first ++ range(0, n) |> fold(unvisited, scc_from(frees_all, name_idx, ??, ??)) {
     (_, groups, _, _, _, _, _) => groups,
   }
 }
 
-fn scc_sweep(ref frees_all, ref name_idx, st, v) = if v >= len(frees_all) {
-  st
-} else {
-  let st2 = match st {
-    (ctr, groups, idx, low, onstk, sp, stk) => if idx[v] == 0 {
-      scc_visit(frees_all, name_idx, (ctr, groups, idx, low, onstk, sp, stk), v)
-    } else {
-      (ctr, groups, idx, low, onstk, sp, stk)
-    },
-  }
-  scc_sweep(frees_all, name_idx, st2, v + 1)
+fn scc_from(ref frees_all, ref name_idx, st, v) = match st {
+  (_, _, idx, _, _, _, _) => if idx[v] == 0 { scc_visit(frees_all, name_idx, st, v) } else { st },
 }
 
 fn scc_visit(ref frees_all, ref name_idx, st, v) = match st {
@@ -2528,102 +2299,37 @@ fn scc_pop(st, v, members) = match st {
 
 fn imin(a, b) = if a < b { a } else { b }
 
-// The judgment's walk — binding groups in callee-first order, each a
-// singleton judged once or a CYCLE judged as ONE unit. Each group is an
-// ARENA (lib/arena.mn): what its judgment allocated and did not publish
-// dies at its end. The group publishes into the graph, the env and the
-// intern table, and every store it makes into their older memory journals
-// itself, with the type the store knows, where it happens.
-fn trial_group_walk(ref stmts, ref groups, g) = {
-  let todo = slice(groups, g, len(groups))
+// Judges some statements. Those that use each other are judged as one group, after
+// every group they use. Each group is judged in an arena, so what its judgment
+// allocates and does not write into the graph, the scope or the intern table is
+// given back when the group ends.
+fn judge_groups(ref stmts) = {
+  let groups = stmt_groups(stmts)
   // Each group is said as it is reached, by its first declaration's name; the
   // fold's accumulator is the group's index, so the walk allocates nothing to
-  // count.
+  // count. A handler chain is judged before the rest of its group, so what its
+  // members name is known wherever the chain is installed (`chain_instance`).
   fn judge_group(k, grp) = {
-    judging(k, len(todo), stmt_decl_name(list_index(stmts, list_index(grp, 0))))
-    trial_judge_group(stmts, sort(grp)) ~> arena
+    judging(k, len(groups), stmt_decl_name(list_index(stmts, list_index(grp, 0))))
+    trial_judge_group(stmts, grp |> sort |> sort_by({ j => !is_chain(member_decl(stmts, j)) })) ~> arena
     k + 1
   }
-  fold(0, judge_group, todo)
+  fold(0, judge_group, groups)
 }
 
-// A singleton judges once; a CYCLE iterates locally to its own fixpoint.
-// The MEASURED negative that shaped this (2026-07-30): the classic
-// binding-group MONO form — members sharing unquantified live cells,
-// generalized at group exit — was built here whole and REFUTED by the
-// wheel's own judgment: 29 E_TypeMismatch convictions (Int vs Float,
-// List(Byte) vs Int) where a cycle member is used at TWO instantiations
-// by its co-members. The rounds are a MYCROFT iteration (polymorphic
-// recursion by fixpoint) and the wheel genuinely uses that power inside
-// its cycles, so the weaker classic form cannot serve. The per-SCC LOCAL
-// iteration built next was ALSO killed (the second record below); what
-// landed is the cycle DISCIPLINE alone, and the terminal form needs no
-// iteration at all — the row equation closes by idempotence at the read
-// (the resolved design D3/D4).
-// A cycle's members judge once, adjacent, in source order — and the
-// SECOND counted kill of the rung stands recorded here (2026-07-30,
-// same day as the mono-group kill): per-SCC LOCAL MYCROFT ITERATION —
-// probe passes over rollback-refreshed parse nodes (rollback as the
-// fresh-node supply), finals frozen to fully-quantified values
-// (Frozen(free_in_ty(chase_deep(t)), ·) — the rollback-safe form,
-// itself paid for: a carried quantifier set left probe-minted leaves
-// unquantified, and the restored mint counter made the next probe
-// REUSE their handle numbers) — was built whole and REFUTED by its own
-// instrument: simple pairs converge in 2 probes (scan_string_loop /
-// handle_escape, spec_resolve, module_imports all measured stable),
-// but every generic/concrete-tension family ALTERNATES with period 2
-// forever (chase_*_changes, the serialize family, emit_pat_*: params
-// flip rl%0 ↔ rlNTy() probe over probe) — re-derivation-from-scratch
-// is NOT MONOTONE, concreteness learned in probe k evaporates in k+1,
-// and Salsa's own cycle-recovery contract names the cure: a JOIN
-// against the last provisional value. Rows have their join
-// (graph_bind_row's lattice); TYPE-scheme generality does not — and
-// the widening join was then BUILT WHOLE and REVERTED by the vet
-// (2026-07-30: tower regrowth, cost without cure). The remainder is
-// rung 3's schemes-are-edges dissolution, never a better iteration;
-// iterating without a join taxed a 45-member group forty-seven
-// probes to no fixpoint, and that measurement stands as the kill's
-// record.
-// A SINGLETON SCC WITH A SELF-EDGE IS A CYCLE, and `len(members) > 1`
-// said it was not — the discipline's own entry test was a wrong proxy
-// for cyclicity (the audit's measurement: every self-recursive fn on
-// every weave flips trial-open → final-closed, and that family
-// SATURATES the movers display's sixteen slots, so a NEW mover in user
-// code hid behind known lib movers — a gate that always fires). The
-// two pieces that fix it apply to every group; only the exit sweep is
-// genuinely multi-member work.
+// The declarations of one group, judged together. While the group is open a member
+// has one type, which every member that uses it reads and adds to. One whose
+// parameters and return are all annotated is read at a type of its own at each
+// use, since its signature already states how general it is.
 fn trial_judge_group(ref stmts, members) = {
-  // THE CYCLE DISCIPLINE (the schemes-are-edges arc's first rung, replacing
-  // the refuted iteration direction whole — the vet's redirect executed):
-  // monomorphic recursion by default, the signature price for polymorphic
-  // recursion. At group entry an UNSIG'D member's env view goes MONO —
-  // Frozen([], fn_ty) over the SAME pre-registered skeleton — so an
-  // intra-cycle forward use TEACHES the callee's actual param/ret cells
-  // (instantiate of an empty-q scheme returns the live record) instead of
-  // discarding its demand into a fresh copy (the disconnected-vars class:
-  // the crawl's root, one stale link per round). A FULLY-ANNOTATED member
-  // keeps its quantified pre-registration: its sig IS its declared
-  // polymorphism, instantiated per use — polymorphic recursion by intent,
-  // the price every HM judge charges (inference there is undecidable).
-  // After the walk, EVERY member re-generalizes: the group-exit sweep
-  // publishes finals over the group's fully-resolved cells, so an early
-  // member's scheme carries a late member's resolution instead of
-  // quantifying a then-free var the frozen-read law would forever freshen.
   let hs = map(member_decl(stmts, ??), members)
   group_mono_views(stmts, members, 0)
   ages_group_open(hs)
   group_judge_members(stmts, members, 0)
   settle_unit_writes()
   hs |> each(learned_calls_owe(hs, ??))
-  // The exit sweep is the one genuinely multi-member piece: it exists so
-  // an EARLY member's scheme carries a LATE member's resolution. A
-  // singleton has no late member — its own infer_fn publish IS the
-  // final state, and re-publishing it would only append an identical
-  // env entry per decl. THE COMPLETION FOLD runs first (D4's essential
-  // half at the trial): every member's row cell re-finalizes with the
-  // whole group judged, so the resolve folds co-member content through
-  // the live edges and the re-published schemes carry the cycle's whole
-  // truth instead of each decl-exit snapshot.
+  // What a later member decided can change what an earlier one published, so a
+  // group of several closes its rows and publishes every member again here.
   if len(members) > 1 {
     settle_unit_guards(hs)
     group_completion_fold(stmts, members, 0)
@@ -2635,12 +2341,17 @@ fn trial_judge_group(ref stmts, members) = {
 
 fn member_decl(stmts, j) = stmts[j]
 
+fn is_chain(node) = match stmt_at(node) {
+  Some(HandlerChainStmt(_, _)) => true,
+  Some(_) | None => false,
+}
+
 fn group_mono_views(ref stmts, ref members, j) = if j >= len(members) {
   ()
 } else {
   let h = stmts[members[j]]
   match graph_node_body(h) {
-    NStmt(FnStmt(name, params, ret_ann, _, _)) => if fn_fully_sigd(params, ret_ann) {
+    NStmt(FnStmt(_, params, ret_ann, _, _)) => if fn_fully_sigd(params, ret_ann) {
       ()
     } else {
       match graph_published(h) {
@@ -2652,7 +2363,7 @@ fn group_mono_views(ref stmts, ref members, j) = if j >= len(members) {
           // own row (measured: five declared-row mismatches the moment the
           // full-mono view landed — the directional-edge law's class, the
           // row channel is a FLOW, never a shared cap).
-          (q, fn_ty) => env_extend(name, Frozen(row_handles_only(q, 0), fn_ty), reason, FnScheme, h),
+          (q, fn_ty) => graph_publish(h, Frozen(row_handles_only(q, 0), fn_ty), reason, FnScheme),
         },
         None | Some(_) => (),
       }
@@ -2742,7 +2453,7 @@ fn group_final_publish(ref stmts, ref members, j) = if j >= len(members) {
 } else {
   let handle = stmts[members[j]]
   match graph_node_body(handle) {
-    NStmt(FnStmt(name, _, _, _, _)) => env_extend(name, Live(handle), Located(graph_span_of(handle), Declared(name)), FnScheme, handle),
+    NStmt(FnStmt(name, _, _, _, _)) => graph_publish(handle, Live(handle), Located(graph_span_of(handle), Declared(name)), FnScheme),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => (),
   }
@@ -2907,26 +2618,30 @@ handler first_held {
 
 // What a fork is seeded from: the version of the graph instance, the view of
 // the env instance, the consumed set of the ledger, the frame stack, the
-// store ages and the intern table it stands over — every ledger an option's
-// judgment writes, so the option's writes land in instances of its own and a
-// branch of a threaded schedule reaches no handler below the fork.
+// store ages, and the table of words with those met above it — everything an
+// option's judgment writes, so the option's writes land in instances of its own
+// and a branch of a threaded schedule reaches no handler below the fork.
 fn fork_seed() =
   (graph_version(), env_base_view(), consume_base(), inf_seed(), ages_seed(), intern_table_view())
 
 // One option's judgment under the chain, and what it leaves: its answer, the
-// graph instance's final version, and the facts the ledgers hold — the env
-// entries, the reports, the consume log, and the frame stack's and the store
-// ages' final state — read inside the chain, where the instances still
+// graph instance's final version, and the facts the ledgers hold — the words it
+// met, the env entries, the reports, the consume log, and the frame stack's and
+// the store ages' final state — read inside the chain, where the instances still
 // stand, for a keep to replay below. A claim the option raised needs no
 // replay: its verdict is a column of the graph version the keep merges.
 fn forked(seed, body) = match seed {
-  (v, base, consumed, ctx, ages, words) => {
+  (v, base, consumed, ctx, ages, words @ (table, met)) => {
     consume_seed(consumed)
     let w = world_top()
     let a = body()
     world_restore(w)
-    (a, graph_version(), (env_entries(), diag_banked(), consume_log(), inf_seed(), ages_seed()))
-  } ~> row_gate ~> store_ages(ages) ~> infer_ctx(ctx) ~> fresh_for_inference ~> judgment_ledgers ~> env_handler(base) ~> diag_branch ~> lookup_ty_graph ~> graph_handler(v) ~> intern_view(words),
+    (
+      a,
+      graph_version(),
+      (words_met(words), env_entries(), diag_banked(), consume_log(), inf_seed(), ages_seed())
+    )
+  } ~> row_gate ~> store_ages(ages) ~> infer_ctx(ctx) ~> fresh_for_inference ~> judgment_ledgers ~> env_handler(base) ~> diag_branch ~> lookup_ty_graph ~> graph_handler(v) ~> intern_view(table, met),
 }
 
 // THE JUDGMENT'S CORE, named once: the row gate, the store ages, the frame
@@ -2953,7 +2668,8 @@ handler judgment_ledgers = affine_ledger ~> region_tracker
 // re-enter. Runs after the fork's installs close, so every perform here
 // resolves to the instances the fork stood over.
 fn branch_join(facts) = match facts {
-  (entries, dfacts, clog, ctx, ages) => {
+  (words, entries, dfacts, clog, ctx, ages) => {
+    words_kept(words)
     each(adopt_entry, entries)
     // The kept option's frame stack and store ages become the state below:
     // its frames and marks are balanced at its end, so the stack is the one
@@ -2969,21 +2685,13 @@ fn branch_join(facts) = match facts {
     // consumes ever enter the sites log (the arm's else branch), so the
     // replay's ownership arg is Own by construction.
     branch_replay_consumes(clog, len(clog) - 1)
-    // Each held report re-enters the root chain as a live one, so the
-    // root arm counts it and every forwarder (the bank among them) sees it.
-    each(replay_report, dfacts)
+    reports_made(dfacts)
   },
 }
 
 // A kept fork's env entry, adopted below it.
 fn adopt_entry(entry) = match entry {
-  (name, decl) => env_adopt(name, decl),
-}
-
-// A held report, performed again: its message was rendered where the report
-// was made, so the replay reads nothing and says what was true then.
-fn replay_report(fact) = match fact {
-  (d, msg, dmod, dlayer) => diag_report(d, msg, dmod, dlayer),
+  (name, decl) => env_bind(name, decl),
 }
 
 fn branch_replay_consumes(ref clog, i) = if i < 0 {
@@ -2997,26 +2705,50 @@ fn branch_replay_consumes(ref clog, i) = if i < 0 {
   }
 }
 
-// A block's statements, judged run by run (`stmt_runs`). A lone statement
-// judges as it stands. A run of fn declarations judges as the module's
-// declarations do: every member is pre-registered before any body is read,
-// so siblings reach each other in either direction, then the run's binding
-// groups — Tarjan over the same free names — judge callee-first, each cycle
-// as one unit under the cycle discipline.
+// A block's statements, judged run by run (`stmt_runs`). A lone statement is
+// judged as it stands. A run of `fn` declarations is judged as the module's
+// declarations are: each name is registered before any body is read, so any of
+// them can use any other, and then the groups are judged (`judge_groups`).
 fn infer_run(run) = match run {
   Lone(stmt) => infer_stmt(stmt),
   Joined(decls) => judge_fn_run(decls),
 }
 
 fn judge_fn_run(decls) = {
+  match graph_parent_of(list_index(decls, 0)) {
+    Some(block) => around_held(block),
+    None => (),
+  }
   fold(smap_new(), pre_register_fn_once, decls)
   inf_keep_open(decls)
-  trial_group_walk(
-    decls,
-    scc_groups(stmt_frees(decls), layer_name_index(map(stmt_decl_name, decls), 0, smap_new())),
-    0
-  )
+  judge_groups(decls)
   inf_keep_close()
+}
+
+// Each name around a run of nested functions stands for one value to all of
+// them: a parameter, a local, a handler's state, and the continuation an
+// arm's `resume` calls. So their types belong to the block that declares the
+// run (`DemandHeld`), and no function of the run quantifies a variable in
+// one.
+fn around_held(block) = {
+  env_locals() |> each(local_held(block, ??))
+  match inf_arm_tys() {
+    Some((continuation, declared)) => {
+      held_push(block, TVar(continuation))
+      held_push(block, declared)
+    },
+    None => (),
+  }
+}
+
+fn local_held(block, entry) = match entry {
+  (_, d) => match graph_published(d) {
+    Some((scheme, _, ValueScheme | ParamScheme(_))) => held_push(block, judgment_ty(scheme)),
+    Some((_, _, FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_)
+    | EffectDeclKind(_, _) | HandlerKind(_, _, _, _, _) | RowAliasKind(_) | TypeVariants(_)
+    | HandlerChainKind(_) | PrimitiveKind(_))) => (),
+    None => (),
+  },
 }
 
 // A `fn` declared in a block is minted where it is declared: lowering builds
@@ -3083,6 +2815,7 @@ fn infer_stmt(ref node) = {
         },
         NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => (),
       }
+      if at_module_level(node) { cells_open(node) |> unique |> each(value_left_open(node, ??)) }
     },
     NStmt(FnStmt(name, params, ret_ann, effs, body_node)) => if fn_fully_sigd(params, ret_ann) {
       infer_fn(name, params, body_node, ret_ann, effs, node, span, false)
@@ -3135,7 +2868,7 @@ fn infer_stmt(ref node) = {
       // members — so the declaration's own cells are bound and `refs of h`
       // counts the chain; every install instantiates them again where it
       // stands (infer_chain_install).
-      judge_chain(name, chain)
+      judge_chain(name, node, chain)
       declaration_noted(node, name)
     },
     NStmt(ImportStmt(path)) => bind_declared(node, TUnit, path),
@@ -3211,43 +2944,10 @@ fn declaration_noted(node, name: String) = {
   bind_declared(node, TUnit, name)
 }
 
-// Classic let-generalization: allocate fresh handles for params,
-// bind them in env, enter `InferCtx` for row accumulation, infer body,
-// exit (which binds the row), generalize, re-extend env with scheme.
-fn held_has_poly(held, name: String) = any(
-  {
-    (d, _, _, _) => match d {
-      TPolyRecursionSignature(owner, _) => owner == name,
-      PExpectedToken(_, _) | PCommentInChain(_) | PUnclosedConstruct(_, _) | PUnexpectedToken(_, _)
-      | ERedundantBraces(_) | ELambdaFence(_) | ERedundantFnOnLambda(_) | ELambdaAsOrOr(_)
-      | EOrphanHandlerAttach(_) | ENotAKeyword(_, _) | EEffArgNotLiteral(_) | EInternalInvariant(_, _)
-      | WRedundantWhere(_) | WCommentRefUnresolved(_, _, _) | ETypeMismatch(_, _, _, _)
-      | ETypeArityMismatch(_, _, _) | EConstructorArity(_, _, _, _) | EHandlerArmArity(_, _, _, _)
-      | EFnArityMismatch(_, _, _) | EOccursCheck(_, _, _) | EMissingVariable(_, _)
-      | EMissingImport(_, _, _, _) | EDuplicateImport(_, _) | ENotARecordType(_, _) | EResumeOutsideArm(_)
-      | EResumeWorldMismatch(_, _, _) | EUnknownArgLabel(_, _) | EZeroDelayFeedback(_)
-      | EInitPerformsOwnOp(_, _, _, _) | EHandlerInexhaustive(_, _, _, _) | EResumeOfNever(_, _, _)
-      | EComputedDelayDepth(_) | ERestOutsideDestructure(_) | ERowAliasCycle(_, _)
-      | EModuleValueCycle(_, _) | EDeclaredRowContradiction(_, _) | EMalformedNumericLiteral(_, _, _)
-      | ERowAliasNegation(_, _) | ERecordFieldExtra(_, _, _) | ERecordFieldMissing(_, _, _)
-      | EPatternInexhaustive(_, _) | ECatchAllOverSum(_, _, _) | EPatternAlternationBindingMismatch(_, _)
-      | EIfMissingElse(_) | TOverDeclared(_, _, _, _) | TRowInventory(_, _, _, _) | TWordSlotBox(_, _, _)
-      | TOwnUnconsumed(_, _) | TOwnAcrossReplay(_, _) | EUseAfterMove(_, _) | EEffectMismatch(_, _, _, _)
-      | EPurityViolated(_, _) | EFootprintExceeded(_, _, _, _, _) | ERefinementRejected(_, _, _)
-      | EVerifyUnencodable(_) | VPending(_, _) | EOwnershipViolation(_, _) | ERegionEscape(_, _)
-      | EMissingModule(_, _, _) | EHandlerStateShadowsOp(_, _, _) | EFnShadowsOp(_, _, _)
-      | EOpShadowsPrimitive(_, _, _) | EOpShadowsOp(_, _, _, _) | EDuplicateFnName(_, _)
-      | EDuplicateTypeName(_, _) | EDuplicateBinder(_, _, _) | EEmittedNameCollision(_, _)
-      | EUnresolvedType(_, _, _) | EEffectUnhandled(_, _, _, _) | EThreadedBranchEffect(_, _, _)
-      | EDerivativeUnreachable(_, _) | EEnvNameUngrounded(_) | EUnresolvedHole(_, _)
-      | EFieldOffsetUnprovable(_, _) | EShapeUnprovable(_, _) | EInstantiationDepth(_, _)
-      | EArithOnAggregate(_, _) | EHandlerChainShape(_, _) => false,
-    },
-  },
-  held
-)
-
-fn held_has_error(held) = any({ (d, _, _, _) => diag_severity(d) == SError }, held)
+// Whether one of the reports a trial judgment held says that `name` may call
+// itself at another type than its own.
+fn held_has_poly(held, name: String) =
+  held |> any({ (TPolyRecursionSignature(owner, _), _) => owner == name, _ => false })
 
 // The Mycroft ASSUMPTION at round 2 — the name pre-bound poly over its
 // own FRESH cells (the sig'd path's shape with fresh vars standing for
@@ -3272,7 +2972,7 @@ fn mycroft_prebind(name: String, params, span: ValidSpan, decl) = {
     mk_ef_open([], graph_fresh_row(Inferred("mycroft assumed row of '{name}'"))),
     place_none
   )
-  env_extend(name, Frozen(free_in_ty(fn_ty), fn_ty), Located(span, Declared(name)), FnScheme, decl)
+  graph_publish(decl, Frozen(free_in_ty(fn_ty), fn_ty), Located(span, Declared(name)), FnScheme)
 }
 
 // Alpha-equality over detached Ty values — the Mycroft accept's
@@ -3544,12 +3244,11 @@ fn rebind_recheck(name: String, q, ty0, span: ValidSpan, decl) = {
       | TAlias(_, _) | TValue(_)
     ) => other,
   }
-  env_extend(
-    name,
+  graph_publish(
+    decl,
     Frozen(map({ (_, fresh) => fresh }, mapping), ty2),
     Located(span, Declared(name)),
-    FnScheme,
-    decl
+    FnScheme
   )
   // The assumed type rides back to the accept, whose gate transfer pairs
   // its cells with the published ones.
@@ -3734,12 +3433,12 @@ fn judged_round(name, params, body_node, ret_ann, effs, handle, span: ValidSpan,
   MonoRound => {
     let held = {
       infer_fn(name, params, body_node, ret_ann, effs, handle, span, false)
-      poly_captured()
-    } ~> poly_capture
+      diag_banked()
+    } ~> diag_branch
     if held_has_poly(held, name) {
       false
     } else {
-      each(replay_report, held)
+      reports_made(held)
       true
     }
   },
@@ -3763,17 +3462,17 @@ fn judged_round(name, params, body_node, ret_ann, effs, handle, span: ValidSpan,
 fn general_scheme(name, params, body_node, ret_ann, effs, handle, span: ValidSpan) = {
   mycroft_prebind(name, params, span, handle)
   infer_fn(name, params, body_node, ret_ann, effs, handle, span, true)
-  if held_has_error(poly_captured()) {
+  if any(report_is_error, diag_banked()) {
     []
   } else {
-    match env_lookup(name) {
+    match graph_published(handle) {
       Some((sch, _, _)) => match judgment_pair(sch) {
         (q, ty) => [(q, chase_deep(ty))],
       },
       None => [],
     }
   }
-} ~> poly_capture
+} ~> diag_branch
 
 // The recheck: the assumption is written before the capture bracket — it
 // mints and binds, reports nothing, and its type rides to the accept's gate
@@ -3788,18 +3487,18 @@ fn rechecked(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, q,
   let assumed = rebind_recheck(name, q, detached, span, handle)
   let held = {
     infer_fn(name, params, body_node, ret_ann, effs, handle, span, true)
-    poly_captured()
-  } ~> poly_capture
-  if held_has_error(held) {
+    diag_banked()
+  } ~> diag_branch
+  if any(report_is_error, held) {
     false
   } else {
-    match env_lookup(name) {
+    match graph_published(handle) {
       Some((sch, _, _)) => {
         let published = chase_deep(judgment_ty(sch))
         match ty_alpha_eq(published, detached, []) {
           (true, _) => {
             mycroft_gate_transfer(published, assumed, span)
-            each(replay_report, held)
+            reports_made(held)
             true
           },
           (false, _) => false,
@@ -3925,40 +3624,15 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
     None => TVar(ret_handle),
   }
   let fn_ty = TFun(resolved_params, pinned_ret, mk_ef_open([], row_handle), place_none)
-  // Bind the name BEFORE body so recursive calls resolve.
-  let existing = graph_chase(handle)
-  match existing {
-    GNode(NBound(existing_ty), _) => {
-      prereg_row_link(existing_ty, row_handle, span)
-      unify_types(existing_ty, fn_ty, span, Declared(name))
+  // Its registration gave the declaration a type (`pre_register_fn_sig`), which
+  // is what a call judged before its body reads, one in the body itself among
+  // them. The body is judged against the same type.
+  match graph_chase(handle) {
+    GNode(NBound(registered), _) => {
+      prereg_row_link(registered, row_handle, span)
+      unify_types(registered, fn_ty, span, Declared(name))
     },
-    GNode(_, _) => {
-      // A FULLY-signature'd decl keeps the prereg's QUANTIFIED scheme in
-      // scope — self-calls instantiate it fresh per use, so signature'd
-      // polymorphic recursion checks (Hβ.infer.sigd-polymorphic-recursion;
-      // group_mono_views already exempts sig'd cycle members — this is
-      // the same exemption at the intra-decl shadow, the one remaining
-      // mono writer). The body still judges against fn_ty through the
-      // graph_bind and the authored param/ret pins, so a body violating
-      // its signature refuses at the pins. An unsig'd decl binds the
-      // mono view — HM's mono recursion, the inference-soundness floor —
-      // and a decl the prereg never registered keeps it too (the belt).
-      match env_lookup(name) {
-        Some(_) => if poly_hint {
-          // The Mycroft rounds pre-bind the assumed poly scheme — the
-          // mono shadow would erase the assumption (the driver's whole
-          // point). The sig'd exemption below is the same skip for the
-          // prereg quantified scheme.
-          ()
-        } else if fn_fully_sigd(params, ret_ann) {
-          ()
-        } else {
-          env_extend(name, Frozen([], fn_ty), Located(span, Declared(name)), FnScheme, handle)
-        },
-        None => env_extend(name, Frozen([], fn_ty), Located(span, Declared(name)), FnScheme, handle),
-      }
-      graph_bind(handle, fn_ty, Located(span, Declared(name)))
-    },
+    GNode(_, _) => report(EInternalInvariant("`{name}` is judged before it is registered", span)),
   }
   // Enter the row-accumulation scope and infer body. The frame is born with
   // the authored declaration; the exit hands it back for enforcement below.
@@ -4093,10 +3767,9 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
     enforce_row_gate(name, declared_row, has_pure, row_handle, span, Some(handle))
   }
   env_scope_exit()
-  // Generalize and re-extend. Located: this is the entry every later
-  // reader resolves (the flat env scans newest-first), so the decl span
-  // rides the reason for the Why chain and the executable gate's
-  // unhandled-effect diagnostic. A member of a cycle still being judged
+  // Generalize and publish. Its reason carries the declaration's span, for the
+  // Why chain and for the refusal of an effect nothing handles. A member of a
+  // cycle still being judged
   // quantifies its rows alone, as the view the group opened with does: a
   // type variable quantified here could be one a co-member judged later
   // binds, and that co-member's reference would read a fresh copy of it — a
@@ -4106,27 +3779,15 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
   // every member's final as it closes (`group_final_publish`). A Mycroft
   // round's assumption is a polymorphic scheme by intent, and a signature is
   // its declared polymorphism.
-  let scheme = match generalize_pair(handle) {
+  let scheme = match generalize_pair(handle, handle) {
     (qs, ty) => if ages_in_cycle(handle) && !poly_hint && !fn_fully_sigd(params, ret_ann) {
       Frozen(row_handles_only(qs, 0), ty)
     } else {
       Frozen(qs, ty)
     },
   }
-  env_extend(name, scheme, Located(span, Declared(name)), FnScheme, handle)
-  each(report_guard_note, graph_guard_drain())
-}
-
-// A refusal the graph's write guard noted, rendered and reported here, beside
-// the graph the guard protected — AT the module the guard noted, so its name
-// and layer are read where every report reads them. (This call dropped a
-// field on 2026-10-12, when the report grew a layer: with one field
-// unsupplied it was a PARTIAL, a value `each` discarded, and every occurs
-// refusal the guard noted vanished — `fn f(x) = x == [x]` checked clean and
-// a polymorphic self-call judged monomorphic. The stage of `each` answers
-// `()` now, so a dropped function value there is a type error.)
-fn report_guard_note(note) = match note {
-  (d, m) => report_at(m, d),
+  graph_publish(handle, scheme, Located(span, Declared(name)), FnScheme)
+  graph_guard_drain() |> reports_made
 }
 
 // ─── The instance-argument REGISTRATION FOLD ──
@@ -4726,16 +4387,10 @@ fn row_carries(row, eff) = match instances_read(row) {
 // order is source order among a node's children, and a child the parser
 // placed nowhere comes after every one it did.
 fn carrying_children(eff, hs) =
-  hs |> filter(carries(eff, ??)) |> map(by_span_key) |> sort |> map(keyed_carrier)
-
-fn by_span_key(h) = (span_order_key(graph_span_of(h)), h)
+  hs |> filter(carries(eff, ??)) |> sort_by({ h => span_order_key(graph_span_of(h)) })
 
 fn span_order_key(sp) = match sp {
   Span(l, c, _, _) => (if l == 0 { 2147483647 } else { l }, c),
-}
-
-fn keyed_carrier(p) = match p {
-  (_, h) => h,
 }
 
 // What a node charges by itself, for a site no call explains. A reference
@@ -6023,7 +5678,7 @@ fn face_form(cname: String, pred, call, span: ValidSpan) = match predicate_decid
     // (`trap_where_stood`).
     guard_stood(trap_row(), call)
     match proven_twin(cname) {
-      Some(twin) => env_resolve_linked(twin),
+      Some(twin) => vocabulary_decl(twin),
       None => None,
     }
   },
@@ -7476,7 +7131,7 @@ fn infer_answer(hole_h, node, reason) = {
   judge_in_place(hole_h)
   unify(asked, hole_h, graph_span_of(hole_h), reason)
   graph_claims_of(hole_h) |> each(claimed_in_place(hole_h, ??))
-  graph_guard_drain() |> each(report_guard_note)
+  graph_guard_drain() |> reports_made
 }
 
 // What the place asks of the type of what stands in it, held in a cell of its
@@ -7582,7 +7237,7 @@ fn literal_stage_applied(values, stage, site, answer, span: ValidSpan) = {
 // resolved once, first: the body's judgment reads what the install absorbs.
 fn infer_pipe_tee(left, right, handle, span: ValidSpan) = {
   let hd = install_decl(right)
-  match chain_of(hd, right) {
+  match chain_of(right) {
     Some((name, members)) => infer_chain_install(left, right, name, members, handle, span),
     None => infer_pipe_tee_one(left, right, hd, handle, span, install_reason(hd, right, span)),
   }
@@ -7611,20 +7266,16 @@ fn published_kind(hd) = match hd {
   None => None,
 }
 
-// THE ONE WRITE (S3, 2026-10-13): `body ~> NAME` over `handler NAME = h1 ~>
-// h2` is the install of h1 under the install of h2, and the graph holds
-// exactly that after this write — the members instantiated at the
-// reference's span, nested innermost-first over the body, and the install's
-// own node REGISTERED AGAIN as the outermost of them — so every reader after
-// the judgment (the row fold, the entry walk, the lowering, the formatter)
-// asks the graph and sees the installs the author would have spelled. The
-// authored reference stays the site's own node, bound so the Why at the
-// glyph names the chain and `refs of NAME` counts the install; the install
-// node is bound `ChainInstall`, which the formatter reads to write the name
-// back. A chain applied to arguments is refused: a chain carries no config of
-// its own, its members do. Until this landed the only way to hand a body to
-// a fixed stack of handlers was a thunk and a wrapper function (pipeline's
-// infer_context and the 23 thunks into it, measured 2026-09-20).
+// `body ~> NAME` over `handler NAME = h1 ~> h2` is the install of h1 under the
+// install of h2, and this one write makes the graph hold exactly that: the
+// members are copied at the reference's place and nested over the body, innermost
+// first, and the install's own node is registered again as the outermost of them.
+// So every reader after the judgment (the row's fold, the entry walk, the
+// lowering, the formatter) meets the installs the author would have spelled out.
+// The reference the author wrote keeps its node, bound so that its Why names the
+// chain and `refs of NAME` counts the install, and the install's node is bound
+// `ChainInstall`, from which the formatter writes the name back. A chain given
+// arguments is refused, since its members carry their own.
 fn infer_chain_install(left, right, name: String, members, handle, span: ValidSpan) = {
   let rspan = graph_span_of(right)
   match graph_node_body(right) {
@@ -7670,50 +7321,94 @@ fn member_install(body, member, span: ValidSpan) = {
   h
 }
 
-// The chain an install's handler side names and its members, flattened — a
-// member that names another chain stands for that chain's members. None for
-// a handler, a value or an anonymous install.
-fn chain_of(hd, right) = match published_kind(hd) {
-  Some(HandlerChainKind(chain)) => Some((callee_name(right), chain_members(chain))),
-  None | Some(_) => None,
+// The chain an install names, and the handlers it installs. None for a handler, a
+// value or an anonymous install, and for a chain that leads back to itself before
+// it reaches a handler.
+fn chain_of(right) = match chain_named(right) {
+  None => None,
+  Some(_) => match handlers_named([], right) {
+    [] => None,
+    members => Some((callee_name(right), members)),
+  },
 }
 
-fn chain_members(h) = match graph_node_body(h) {
-  NExpr(PipeExpr(PTee, l, r)) => chain_members(l) ++ chain_member(r),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => chain_member(h),
+// The chain a handler reference names, by its declaration and its body.
+fn chain_named(h) = {
+  let hd = install_decl(h)
+  match (hd, published_kind(hd)) {
+    (Some(d), Some(HandlerChainKind(chain))) => Some((d, chain)),
+    _ => None,
+  }
 }
 
-fn chain_member(h) = match chain_of(install_decl(h), h) {
-  Some((_, members)) => members,
+// The handlers a reference stands for, innermost first: itself, or those of the
+// chain it names. `entered` holds the chains the walk is inside. A chain that
+// leads back to itself adds nothing the second time, and is refused where it is
+// declared (`judge_chain_member`).
+fn handlers_named(entered, h) = match chain_named(h) {
   None => [h],
+  Some((d, chain)) => if any({ c => c == d }, entered) {
+    []
+  } else {
+    chain_members(chain) |> flat_map(handlers_named(push(entered, d), ??))
+  },
 }
 
-// A chain declaration's own judgment: each member is a handler reference —
-// bare or applied to its config — or another chain; a joint of the tree is
-// bound to unit so no cell of the declaration is left unjudged. The
-// declaration never installs anything; its members are judged here as the
-// references they are and instantiated again at every install.
-fn judge_chain(name: String, h) = match graph_node_body(h) {
-  NExpr(PipeExpr(PTee, l, r)) => {
-    judge_chain(name, l)
-    judge_chain_member(name, r)
+// The members a chain is written with.
+fn chain_members(h) = match graph_node_body(h) {
+  NExpr(PipeExpr(PTee, l, r)) => push(chain_members(l), r),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => [h],
+}
+
+// The chains a reference leads to: the one it names and those its members lead
+// to, each once.
+fn chains_from(seen, h) = match chain_named(h) {
+  None => seen,
+  Some((d, chain)) => if any({ c => c == d }, seen) {
+    seen
+  } else {
+    chain_members(chain) |> fold(push(seen, d), chains_from)
+  },
+}
+
+// A chain is judged where it is declared: each member is a handler, bare or
+// applied to its configuration, or another chain. Nothing is installed here; the
+// members are judged as the references they are, and copied at every install. The
+// nodes that join them are typed as unit, so no cell of the declaration is left
+// unjudged.
+fn judge_chain(name: String, decl, h) = {
+  chain_members(h) |> each(judge_chain_member(name, decl, ??))
+  chain_joints(name, h)
+}
+
+fn chain_joints(name: String, h) = match graph_node_body(h) {
+  NExpr(PipeExpr(PTee, l, _)) => {
+    chain_joints(name, l)
     graph_bind(h, TUnit, Located(graph_span_of(h), Inferred("a joint of the handler chain {name}")))
   },
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => judge_chain_member(name, h),
+  | NRow(_) | NParam(_) => (),
 }
 
-fn judge_chain_member(name: String, h) = match published_kind(install_decl(h)) {
+fn judge_chain_member(name: String, decl, h) = match published_kind(install_decl(h)) {
   Some(HandlerKind(_, _, _, _, _)) => {
     member_declarations(h) |> each(member_declared(name, ??))
     infer_expr(h)
   },
-  Some(HandlerChainKind(_)) => graph_bind(
-    h,
-    TUnit,
-    Located(graph_span_of(h), Inferred("the handler chain {callee_name(h)}, a member of {name}"))
-  ),
+  Some(HandlerChainKind(_)) => {
+    if any({ c => c == decl }, chains_from([], h)) {
+      report(EHandlerChainShape(
+        "the chain `{name}` leads back to itself through its member `{callee_name(h)}`, so what it installs has no end; name a handler there",
+        graph_span_of(h)
+      ))
+    }
+    graph_bind(
+      h,
+      TUnit,
+      Located(graph_span_of(h), Inferred("the handler chain {callee_name(h)}, a member of {name}"))
+    )
+  },
   None | Some(_) => report(EHandlerChainShape(
     "`{callee_name(h)}`, a member of the chain {name}, is not a handler — a chain is handlers, each a name or a name applied to its config",
     graph_span_of(h)
@@ -7748,28 +7443,38 @@ fn member_declared(chain: String, d) = report(EHandlerChainShape(
   graph_span_of(d)
 ))
 
-// A CHAIN'S MEMBER, INSTANTIATED WHERE THE CHAIN IS INSTALLED. A member of
-// `handler NAME = h1 ~> h2(cfg)` is the declaration's own node, and an
-// install is a frame of its own: the handler's instance, its answer and its
-// config arguments are the install's, so a member judged at two installs
-// through one node would unify two instances into one cell. The install
-// therefore COPIES the member's subtree at the reference's span — the move a
-// row alias makes when a signature reads its terms — and the copy is what
-// the install judges and lowers. A `??` in a member is a hole of the copy's
-// own, since a hole's id is its cell; a declaration inside a member's
-// argument was refused where the chain was judged (`member_declarations`),
-// because a chain is handlers applied to values, so the copy leaves it as it
-// stands.
+// One node of a chain's member, copied for an install of the chain. An install has
+// an instance, an answer and arguments of its own, so two installs judged through
+// one node would join them. The copy stands at the place that names the chain, and
+// it is what the install judges and the lowering reads. A `??` in a member is a
+// hole of the copy's own, since a hole's id is its cell. A declaration inside a
+// member's argument is refused where the chain is declared
+// (`member_declarations`), so the copy leaves it as it stands.
+//
+// A name means in the copy what it means where the chain is declared, whatever the
+// function around the install calls its own (`named_outside`).
 fn chain_instance(chain: String, h, span: ValidSpan) = {
   let copy = fresh_handle_as(
     span,
     Located(span, Inferred("a member of the handler chain {chain}, instantiated at this install"))
   )
   graph_register_node(copy, instance_body(chain, graph_node_body(h), copy, span))
+  named_outside(h) |> each(graph_ref_link(copy, ??))
   // A destructuring `let` stays one in the copy: its birth is a fact of the
   // node, read by the judgment (a shape claim, not a dispatch) and the render.
   if graph_let_born(h) { graph_let_born_note(copy) } else { () }
   copy
+}
+
+// The declaration a name in a chain's member reaches, where the chain itself does
+// not hold it. What an argument binds for itself is bound again in each copy.
+fn named_outside(h) = match graph_node_body(h) {
+  NExpr(VarRef(_)) => match graph_ref_decl(h) {
+    Some(d) => if enclosing_decl(d) == enclosing_decl(h) { [] } else { [d] },
+    None => [],
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => [],
 }
 
 fn instance_body(chain: String, body, copy, span: ValidSpan) = match body {
@@ -8799,20 +8504,6 @@ fn handler_scheme(inst_ty, answer_h, carried, config_tparams) = {
   }
 }
 
-// The handler's residual row, minted once at pre-registration and read here,
-// so an install judged before the declaration reads the same row.
-fn residual_cell(hname: String) = match env_lookup(hname) {
-  Some(entry) => match entry {
-    (_, _, kind) => match kind {
-      HandlerKind(r, _, _, _, _) => r,
-      FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_)
-      | EffectDeclKind(_, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_)
-      | ValueScheme | PrimitiveKind(_) => graph_fresh_row(Inferred("residual of handler '{hname}'")),
-    },
-  },
-  None => graph_fresh_row(Inferred("residual of handler '{hname}'")),
-}
-
 // What an install's handler performs, read off the copy of its type the
 // reference at this install made: a variable its arms perform through an
 // operation's function parameter is there the instance argument the body's
@@ -9422,10 +9113,7 @@ fn unify_roots(ra, rb, sa, sb, span: ValidSpan, reason) = match sa {
     CellHole => alias_free(ra, rb, span, reason),
   },
   CellType(ta) => match sb {
-    CellFree => {
-      demands_push(graph_demands_of(rb), ta, span)
-      graph_bind(rb, TVar(ra), Located(span, reason))
-    },
+    CellFree => alias_free(rb, ra, span, reason),
     CellType(tb) => unify_types(ta, tb, span, reason),
     CellRow => type_meets_row(ta, span),
     CellHole => (),
@@ -9466,6 +9154,7 @@ fn demand_wants_type(d) = match d {
   DemandCopy(_, _, _) => false,
   DemandLacks(_) => false,
   DemandSpill(_) => false,
+  DemandHeld(_) => false,
 }
 
 // A type and a row of effects are different sorts, so the judgment that
@@ -10246,6 +9935,7 @@ fn infer_index_force(rh, ih, handle, span: ValidSpan) = {
   sugar_calls(handle, handle, subscript_callee(proven))
 }
 
+// Two types that cannot meet, refused where they meet.
 fn type_mismatch(ref a, ref b, span: ValidSpan, reason) = report(ETypeMismatch(a, b, reason, span))
 
 // ─── The numeric gate — arithmetic's demand on a type cell ───────────
@@ -10268,7 +9958,7 @@ fn numeric_gates_of(cell) = flat_map(demand_number, graph_demands_of(cell))
 
 fn demand_number(d) = match d {
   DemandNumber(g) => [g],
-  DemandShape(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) => [],
+  DemandShape(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => [],
 }
 
 fn numeric_demand(lh, op, span: ValidSpan) = {
@@ -10278,7 +9968,7 @@ fn numeric_demand(lh, op, span: ValidSpan) = {
       NFree(_) => numeric_gate_install(root, NumericGate({op, span}), span),
       NBound(ty) => match arith_operand_class(ty) {
         AoWord => (),
-        AoAggregate => report(EArithOnAggregate("`{binop_to_str(op)}` on {show_type(ty)}", span)),
+        AoAggregate => report(EArithOnAggregate(NumericGate({op, span}), ty, span)),
         AoUnproven(v) => numeric_gate_install(v, NumericGate({op, span}), span),
       },
       NErrorHole(_) => (),
@@ -10293,7 +9983,7 @@ fn numeric_demand(lh, op, span: ValidSpan) = {
 fn arith_refuses(h, op, span: ValidSpan) = match graph_chase(graph_chase_handle(h)) {
   GNode(NBound(ty), _) => match arith_operand_class(ty) {
     AoAggregate => {
-      report(EArithOnAggregate("`{binop_to_str(op)}` on {show_type(ty)}", span))
+      report(EArithOnAggregate(NumericGate({op, span}), ty, span))
       true
     },
     AoWord | AoUnproven(_) => false,
@@ -10301,21 +9991,12 @@ fn arith_refuses(h, op, span: ValidSpan) = match graph_chase(graph_chase_handle(
   GNode(_, _) => false,
 }
 
-fn numeric_gate_op(g: NumericGate) = match g {
-  NumericGate(r) => r.op,
-}
+// One arithmetic site enters a cell once, however many paths reach it (an alias,
+// an instance already bound back to its root), which also ends the walk on a
+// cycle.
+fn numeric_gate_present(gs: [NumericGate], g: NumericGate) = any(asked_together(g, ??), gs)
 
-fn numeric_gate_span(g: NumericGate) = match g {
-  NumericGate(r) => r.span,
-}
-
-// Dedup at the install, BY SITE: one arithmetic site enters a cell once,
-// however many paths reach it (an alias hop, an instance already bound
-// back to its root) — which is also what terminates the walk on a cycle.
-fn numeric_gate_present(gs: [NumericGate], g: NumericGate) = match gs {
-  [] => false,
-  [h, ...rest] => if numeric_gate_span(h) == numeric_gate_span(g) { true } else { numeric_gate_present(rest, g) },
-}
+fn asked_together(g: NumericGate, h: NumericGate) = g.span == h.span
 
 // Install on a cell: enter the gate, judge what the cell ALREADY holds (a
 // copy bound before its root was demanded of), reach every instance the
@@ -10364,10 +10045,7 @@ fn numeric_judge_push(gs: [NumericGate], ty, span: ValidSpan) = match gs {
   [] => (),
   [g, ..._] => match arith_operand_class(ty) {
     AoWord => (),
-    AoAggregate => report(EArithOnAggregate(
-      "`{binop_to_str(numeric_gate_op(g))}` on {show_type(ty)}, demanded at {show_span(numeric_gate_span(g))}",
-      span
-    )),
+    AoAggregate => report(EArithOnAggregate(g, ty, span)),
     AoUnproven(v) => numeric_gates_install(gs, v, span),
   },
 }
@@ -10388,9 +10066,11 @@ fn demands_ride(ra, rb, span: ValidSpan) = {
         NRecordRowBound(fields, tail) => {
           each(shape_push_row(??, fields, tail), flat_map(demand_shape, ds))
           each(spill_push_row(??, fields, tail, span), flat_map(demand_spill, ds))
+          each(held_push(??, TRecordOpen([], rb, place_none)), flat_map(demand_held, ds))
           rows_reach(ds, rb, span)
         },
-        NRowBound(_) | NErrorHole(_) => (),
+        NRowBound(row) => each(held_push_row(??, row), flat_map(demand_held, ds)),
+        NErrorHole(_) => (),
       },
     }
   }
@@ -10417,11 +10097,43 @@ fn rows_reach(ds, rb, span: ValidSpan) = match record_row_full([], rb) {
 }
 
 // A type entering a cell that carries demands: each number judges it, each
-// shape pushes into the variables it holds, each spill is decided by it.
+// shape pushes into the variables it holds, each spill is decided by it, and
+// the variables of a type a held cell takes are held with it.
 fn demands_push(ds: [TypeDemand], ty, span: ValidSpan) = {
   numeric_judge_push(flat_map(demand_number, ds), ty, span)
   each(shape_push(??, ty), flat_map(demand_shape, ds))
   each(spill_push(??, ty, span), flat_map(demand_spill, ds))
+  each(held_push(??, ty), flat_map(demand_held, ds))
+}
+
+// The scopes that hold a cell, and its mark (`DemandHeld`): a mark lands on
+// the cell's root, once for each scope, and what a held cell comes to hold
+// is held with it, each variable a type or a row still leaves open.
+fn held_by(cell) = flat_map(demand_held, graph_demands_of(graph_chase_handle(cell)))
+
+fn held_mark(scope, cell) = if any({ s => s == scope }, held_by(cell)) {
+  ()
+} else {
+  graph_demand_add(graph_chase_handle(cell), DemandHeld(scope))
+}
+
+fn held_push(scope, ty) = each(held_mark(scope, ??), free_in_ty(chase_deep(ty)))
+
+fn held_push_row(scope, row) = held_push(scope, TFun([], TUnit, row, place_none))
+
+fn demand_held(d) = match d {
+  DemandHeld(scope) => [scope],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) => [],
+}
+
+// Whether a scope outside a declaration holds a cell, so that the
+// declaration's own type never quantifies it.
+fn held_outside(decl, cell) = any({ scope => !inside(scope, decl) }, held_by(cell))
+
+// Whether a node stands inside another, itself included, by its parent edges.
+fn inside(h, outer) = h == outer || match graph_parent_of(h) {
+  Some(p) => inside(p, outer),
+  None => false,
 }
 
 fn demands_install(ds: [TypeDemand], cell, span: ValidSpan) =
@@ -10433,21 +10145,22 @@ fn demand_install(cell, d, span: ValidSpan) = match d {
   DemandLacks(_) => graph_demand_add(cell, d),
   DemandCopy(_, _, _) => row_copy_carry(cell, d),
   DemandSpill(row) => spill_install(cell, row, span),
+  DemandHeld(scope) => held_mark(scope, cell),
 }
 
 fn demand_shape(d) = match d {
   DemandShape(read) => [read],
-  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) => [],
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => [],
 }
 
 fn demand_lacks(d) = match d {
   DemandLacks(names) => names,
-  DemandNumber(_) | DemandShape(_) | DemandCopy(_, _, _) | DemandSpill(_) => [],
+  DemandNumber(_) | DemandShape(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => [],
 }
 
 fn demand_spill(d) = match d {
   DemandSpill(row) => [row],
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_, _, _) => [],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandHeld(_) => [],
 }
 
 // Instantiation's copy: the fresh var carries every demand its root does
@@ -10456,13 +10169,14 @@ fn demand_spill(d) = match d {
 // is the whole propagation: a callee's read, copied onto the instance, meets
 // the caller's own variable at the argument edge and marks it. An update's
 // relation and a spill each name another cell, so each is copied once every
-// quantified cell has its copy (`relations_copy`).
+// quantified cell has its copy (`relations_copy`). A copy belongs to the use
+// that took it, so no scope of the cell it came from holds it.
 fn demands_copy(ds: [TypeDemand], fresh) = match ds {
   [] => (),
   [d, ...rest] => {
     match d {
       DemandNumber(_) | DemandShape(_) | DemandLacks(_) => graph_demand_add(fresh, d),
-      DemandCopy(_, _, _) | DemandSpill(_) => (),
+      DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => (),
     }
     demands_copy(rest, fresh)
   },
@@ -10488,7 +10202,7 @@ fn relation_copy_one(mapping, fresh, d) = match d {
   DemandSpill(row) => match find_mapping(mapping, graph_chase_handle(row)) {
     m => if m >= 0 { spill_install(fresh, m, span_zero()) } else { () },
   },
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) => (),
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandHeld(_) => (),
 }
 
 fn mapped_end(mapping, h) = match record_row_full([], h) {
@@ -10574,7 +10288,7 @@ fn shape_reach(cell, read) = match graph_instances_of(cell) {
 // far but keys coarser, and an outer read keys as fine but reaches less, so
 // neither covers the other. The dedup is also what ends the walk on a cycle.
 fn shape_covers(read, d) = match d {
-  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) => false,
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => false,
   DemandShape(have) => match have {
     WholeShape => true,
     OuterShape => match read {
@@ -10823,6 +10537,8 @@ fn spill_wait(vars, span) = {
     [held, ..._] => held,
   }
   each(spill_install(??, row, span), vars)
+  // A variable a scope holds is decided outside this frame, and its row with it.
+  each(held_mark(??, row), flat_map(held_by, vars))
   row
 }
 
@@ -10935,6 +10651,7 @@ fn record_row_write(t, fields, tail, span: ValidSpan, reason) = {
     each(shape_push_row(??, fields, tail), flat_map(demand_shape, ds))
     each(spill_push_row(??, fields, tail, span), flat_map(demand_spill, ds))
     graph_bind_record_row(t, fields, tail, Located(span, reason))
+    each(held_push(??, TRecordOpen([], t, place_none)), flat_map(demand_held, ds))
     match tail {
       RowContinues(next) => {
         if len(lacks) > 0 { row_lacks_install(next, lacks ++ map(field_name, fields)) }
@@ -10948,7 +10665,7 @@ fn record_row_write(t, fields, tail, span: ValidSpan, reason) = {
 
 fn demand_copy(d) = match d {
   DemandCopy(_, _, _) => [d],
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) => [],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => [],
 }
 
 // A row's free end carries a relation once. Two spellings of one relation —
@@ -10965,20 +10682,20 @@ fn row_copy_carry(end, d) = {
 
 fn relation_canonical(d) = match d {
   DemandCopy(base, copy, names) => DemandCopy(graph_chase_handle(base), graph_chase_handle(copy), names),
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) => d,
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => d,
 }
 
 fn relation_same(a, b) = match a {
   DemandCopy(ab, ac, an) => match b {
     DemandCopy(bb, bc, bn) => graph_chase_handle(ab) == graph_chase_handle(bb) && graph_chase_handle(ac) == graph_chase_handle(bc) && an == bn,
-    DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) => false,
+    DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => false,
   },
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) => a == b,
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => a == b,
 }
 
 fn rows_in_step(d, span: ValidSpan, reason) = match d {
   DemandCopy(base, copy, names) => rows_copy(base, copy, names, span, reason),
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) => (),
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => (),
 }
 
 // An update's relation drawn: carried by the free end of both rows, then the
@@ -11613,11 +11330,11 @@ fn returns_of(targets, params) =
 // The empty list of positions, shared by every claim that names none. It
 // stands above `no_memory`, which reads it: a module value is initialized in
 // the order written.
-let no_positions = []
+let no_positions: [Int] = []
 
 // The empty list of parameter puts, shared by every claim that stores nothing
 // into its parameters.
-let no_puts = []
+let no_puts: [(Int, WriteReach, Returns)] = []
 
 // Shared opaque `AllocContents` value, so marking an allocation opaque
 // allocates nothing of its own.
@@ -14822,18 +14539,17 @@ fn provider_targets(h, view, d) = match graph_published(d) {
 
 fn provider_arm_targets(h, view, d) = match graph_node_body(d) {
   NStmt(s) => match stmt_arm(s, h) {
-    Some((kind, arm)) => {
-      let resumed = collect_resumes(handler_arm_body(arm))
-      if len(resumed) == 0 {
-        [TgOlder(0)]
-      } else {
-        let arm_scope = scope_of_kind(kind)
-        resumed |> flat_map(targets_of(??, arm_scope, view)) |> flat_map(arm_target_unseen)
-      }
-    },
+    Some((kind, arm)) => arm_answer_unseen(kind, arm, view),
     None => [TgOlder(0)],
   },
   NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [TgOlder(0)],
+}
+
+// What one arm resumes with, carried out of sight; an arm that never resumes
+// answers older memory.
+fn arm_answer_unseen(kind, arm, view) = match collect_resumes(handler_arm_body(arm)) {
+  [] => [TgOlder(0)],
+  resumed => resumed |> flat_map(targets_of(??, scope_of_kind(kind), view)) |> flat_map(arm_target_unseen),
 }
 
 // What an arm's target is to a caller that cannot see the install: a state
@@ -15351,16 +15067,15 @@ fn infer_binop(handle, op, lh, rh, span: ValidSpan) = {
   }
 }
 
-// A sugar calls its primitive as `f(x)` calls f: the node that writes it is
-// linked, once, to the primitive the link declares under the vocabulary's
-// name — never a local the name binds where the sugar stands — so `refs of`
-// the primitive answers the sugar, the lowering reads the edge, and the
-// primitive's row is charged where the sugar's cost lands, read off the
-// declaration. The free-name walk draws the same names, so the primitive is
-// judged before any fn whose sugar calls it. A primitive absent from the
-// link draws no edge and charges nothing — the sugar cannot be calling it,
-// and the lowering fails at the callee, where that absence lives.
-fn sugar_calls(at, charged, name: String) = match env_resolve_linked(name) {
+// A form of the language that calls a library function, as `xs[i]` calls
+// `list_index`. The form's node is linked to the library's own declaration
+// (`vocabulary_decl`), never to a local or a declaration of the program that
+// shares the name, so `refs of` the function lists the form, and the lowering
+// calls what the edge reaches. The function's row is charged where the form's
+// cost lands. The library is judged before the modules that import it, so the
+// row is there to read. A program linked without the function draws no edge and
+// is charged nothing, and the lowering reports what is missing.
+fn sugar_calls(at, charged, name: String) = match vocabulary_decl(name) {
   Some(d) => calls_form(at, charged, d),
   None => (),
 }
@@ -15377,10 +15092,10 @@ fn calls_form(at, charged, d) = {
 // A bound rest is linked to the slice it cuts with, and pays the row of the
 // cut beneath the slice's bounds check: the arm runs only where the list
 // holds the prefix, so that check never raises its `Trap`.
-fn rest_cuts(at, charged) = match env_resolve_linked(list_rest_callee()) {
+fn rest_cuts(at, charged) = match vocabulary_decl(list_rest_callee()) {
   Some(d) => {
     graph_ref_link(at, d)
-    match env_resolve_linked(list_rest_cut()) {
+    match vocabulary_decl(list_rest_cut()) {
       Some(cut) => charge_published(charged, cut),
       None => (),
     }
@@ -15449,21 +15164,10 @@ fn constrain_scrutinee(pat, scrutinee_h, ty, span: ValidSpan, reason) = if pat =
 }
 
 // A pattern that asks nothing of its value's shape is that value: its node
-// is bound to the scrutinee's cell, and a sub-pattern's node is its part's.
-// When a pre-registered module binder already learned a constraint from a
-// forward reference, meet it with the initializer's cell rather than drop it.
-fn pat_is_value(pat, handle) = {
-  let pr = graph_chase_handle(pat)
-  let hr = graph_chase_handle(handle)
-  if pr == hr {
-    ()
-  } else {
-    match graph_chase(pr) {
-      GNode(NFree(_), _) => graph_bind(pr, TVar(hr), Located(graph_span_of(pat), Inferred("pattern"))),
-      GNode(NBound(_) | NRowFree(_) | NRowBound(_) | NRecordRowBound(_, _) | NErrorHole(_), _) => unify(pr, hr, graph_span_of(pat), Inferred("pattern")),
-    }
-  }
-}
+// meets the scrutinee's cell, and a sub-pattern's node is its part's. What a
+// pre-registered module binder learned from a forward reference, a type or a
+// demand, meets the initializer's cell with it.
+fn pat_is_value(pat, handle) = unify(pat, handle, graph_span_of(pat), Inferred("pattern"))
 
 // Every pattern node is judged here, once: the shape it asks of the value
 // at its position, the names it binds, and at a constructor the edge to the
@@ -16722,31 +16426,33 @@ fn generalize_signature(handle) = {
   }
 }
 
-// The cell→scheme projection: generalize_pair's verdict wrapped as the env's
-// currency. Publishers freeze through it; instantiate clones through it.
-// A signature's quantified variables, with every row an update relates to
-// one of them: the relation is copied with the scheme, so its two ends are
-// freshened together, or a copy's end would still name the declaration's
-// own cell and every caller would write into it. A row the signature never
-// reaches can still carry the signature's two ends together — `{...{...r,
-// a: 1}, b: 2}` relates the parameter's row to the result's through the
-// inner update's — so the closure is what an instance needs, never a
-// courtesy.
+// What each use of a declaration takes a copy of: the variables its
+// signature leaves open, less those a scope around the declaration holds
+// (`held_outside`), which every use shares. With each comes every row an
+// update relates to one of them: the relation is copied with the scheme, so
+// its two ends are copied together, or a copy's end would still name the
+// declaration's own cell and every caller would write into it. A row the
+// signature never reaches can still carry the signature's two ends together:
+// `{...{...r, a: 1}, b: 2}` relates the parameter's row to the result's
+// through the inner update's.
 //
-// And every row a quantified variable's spill waits in that the signature's
-// row carries: a fold over the variable costs what the type it is bound to
-// costs, so each instance pays in a row of its own, never in one every
-// caller shares. A row the declaration's own row does not carry was paid
-// where the declaration already pays all it can come to hold.
-fn generalize_pair(handle) = match generalize_signature(handle) {
-  (qs, ty) => {
-    let related = if any(row_carries_copy, qs) { rows_related_closure(qs) } else { qs }
+// And with each comes every row a quantified variable's spill waits in that
+// the signature's row carries: a fold over the variable costs what the type
+// it is bound to costs, so each instance pays in a row of its own, never in
+// one every caller shares. A row the declaration's own row does not carry
+// was paid where the declaration already pays all it can come to hold.
+fn generalize_pair(decl, handle) = match generalize_signature(handle) {
+  (open, ty) => {
+    let qs = own_cells(decl, open)
+    let related = if any(row_carries_copy, qs) { own_cells(decl, rows_related_closure(qs)) } else { qs }
     match spill_rows_held(qs) |> filter(row_carried_by(ty, ??)) {
       [] => (related, ty),
       held => (related ++ filter({ r => !any({ q => q == r }, related) }, held), ty),
     }
   },
 }
+
+fn own_cells(decl, cells) = filter({ c => !held_outside(decl, c) }, cells)
 
 fn row_carried_by(ty, r) = match ty {
   TFun(_, _, frow, _) => free_in_row(frow) |> any({ h => graph_chase_handle(h) == r }),
@@ -16764,64 +16470,46 @@ fn row_carries_copy(q) =
 
 fn is_copy_demand(d) = match d {
   DemandCopy(_, _, _) => true,
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) => false,
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => false,
 }
 
-// The closure is walked level by level, the rows seen so far a handle-keyed
-// set, so each row is claimed once in discovery order and the walk costs the
-// relations it follows: a membership scan over the rows seen, re-read for
-// every candidate, had grown with the closure and judged a forty-function
-// group threading one record for half a minute.
+// The closure is walked level by level. Each row is taken once, in the order
+// it is found, so the walk costs the relations it follows.
 fn rows_related_closure(qs) = {
-  let set = wmap_new(256)
-  fold(set, row_seen, qs)
-  rows_closure_levels(set, qs, qs)
+  let met = handle_set(256)
+  let named = qs |> filter(first_met(met, ??))
+  rows_closure_levels(met, named, named)
 }
 
-fn row_seen(set, h) = wmap_add(set, h, 1)
-
-fn rows_closure_levels(set, acc, level) = if len(level) == 0 {
-  acc
-} else {
-  let fresh = filter(row_claim(set, ??), flat_map(row_relatives, level))
-  rows_closure_levels(set, acc ++ fresh, fresh)
-}
-
-// A row not yet seen is claimed as it is found, so a row two relatives name
-// enters the closure once.
-fn row_claim(set, h) = match wmap_get(set, h) {
-  Some(_) => false,
-  None => {
-    row_seen(set, h)
-    true
-  },
+fn rows_closure_levels(met, acc, level) = match level |> flat_map(row_relatives) |> filter(first_met(met, ??)) {
+  [] => acc,
+  fresh => rows_closure_levels(met, acc ++ fresh, fresh),
 }
 
 fn row_relatives(q) = flat_map(demand_relative, graph_demands_of(graph_chase_handle(q)))
 
 fn demand_relative(d) = match d {
   DemandCopy(base, copy, _) => filter(row_var_is_free, row_free_ends(base) ++ row_free_ends(copy)),
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) => [],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => [],
 }
 
-fn generalize(handle) = match generalize_pair(handle) {
+fn generalize(decl, handle) = match generalize_pair(decl, handle) {
   (qs, ty) => Frozen(qs, ty),
 }
 
-// The one reader-side read of an env judgment: a frozen decl reads straight
-// through; a live one rides the decl's own split rule at THIS read — the
-// projection is never stored. A new posture arms here, not at every reader.
+// The type a published scheme states: a frozen one's own, and a live one's
+// read off its declaration's cell where it is asked, so no copy is kept.
 fn judgment_ty(b) = match b {
   Frozen(_, ty) => ty,
-  Live(h) => match generalize_pair(h) {
+  Live(h) => match generalize_pair(h, h) {
     (_, ty) => ty,
   },
 }
 
-// The pair form, for readers that re-quantify or alpha-compare the set.
+// The same with the variables each use takes a copy of.
 fn judgment_pair(b) = match b {
   Frozen(qs, ty) => (qs, ty),
-  Live(h) => generalize_pair(h),
+  Live(h) => generalize_pair(h, h),
 }
 
 // H6: exhaustive Ty enumeration. Scalars terminate; aggregates
@@ -17319,8 +17007,10 @@ fn free_in_eff_arg(arg) = match arg {
 // escapes through instantiate at every call site (generalize's signature
 // collection quantifies exactly these), so the prune's "no constraint can
 // arrive" reading is false for them.
-fn signature_free_roots(cells) =
-  cells |> map((c) => free_in_ty(chase_deep(TVar(c)))) |> flatten |> unique
+fn signature_free_roots(cells) = cells |> flat_map(cells_open) |> unique
+
+// The cells the type at a cell leaves open now.
+fn cells_open(c) = free_in_ty(chase_deep(TVar(c)))
 
 fn row_var_is_free(v) = match graph_chase(v) {
   GNode(NRowFree(_), _) => true,
@@ -17357,7 +17047,7 @@ fn instantiate(scheme) = match scheme {
   // runs — generalize's split rule reads the LIVE cell at this moment of
   // consumption (never a stored materialization), and the clone rides the
   // mapped spine as before.
-  Live(h) => instantiate(generalize(h)),
+  Live(h) => instantiate(generalize(h, h)),
 }
 
 // A quantified var's domain is carried in the graph — NRowFree means a row
@@ -20368,7 +20058,7 @@ fn quantify_ctor_ty(ty, qmap, owner) = match ty {
   // unifies with, at every call independently.
   TName(name, args, pl) => if len(args) == 0 && type_name_eq(name, "!") {
     (TVar(graph_fresh_ty(Inferred("bottom: never returns"))), qmap)
-  } else if len(args) == 0 && first_char_code(name) >= 97 && first_char_code(name) <= 122 {
+  } else if len(args) == 0 && is_var_spelling(name) {
     match qmap_find(qmap, name) {
       Some(h) => (TVar(h), qmap),
       None => {
@@ -20476,15 +20166,15 @@ fn resolve_written(h, ty, qmap, owner) = match graph_node_body(h) {
 // A written name linked where every declaration of the link is registered,
 // then the names its children write: a type name to the type it denotes, and
 // an effect name in a function type's row to the effect or named row it
-// denotes, refused when it denotes neither. A constructor's fields and an
-// op's signature are read when their declarations register, before a type
-// declared later in the link — or the declaring type itself — has a
-// declaration to link to.
+// denotes. A name that denotes nothing is refused where it is written. A
+// constructor's fields and an op's signature are read when their declarations
+// register, before a type declared later in the link, or the declaring type
+// itself, has a declaration to link to.
 fn link_written(c) = {
   match graph_node_body(c) {
     NTypeAnn(TName(name, _, _)) => match type_decl_named(name) {
       Some(d) => graph_ref_link(c, d),
-      None => (),
+      None => if is_type_name(name) { report(EMissingVariable("type: {name}", graph_span_of(c))) },
     },
     NName(RowEffect(ename)) => check_effect_name(ename, Some(c), graph_span_of(c)),
     NTypeAnn(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(ArmOp(_))
@@ -20492,6 +20182,10 @@ fn link_written(c) = {
   }
   each(link_written, body_child_handles(graph_node_body(c)))
 }
+
+// Whether a name in a type is a type's. A lowercase name is a type parameter,
+// by SYNTAX's case rule, and `!` says that an operation never returns.
+fn is_type_name(name) = name != "!" && !is_var_spelling(name)
 
 // The declaration a type name denotes: an alias or a nominal record, else a
 // sum type's variants — the kind is the namespace, so an effect or a
@@ -20994,27 +20688,21 @@ fn handler_missing_ops(en: String, arms) = filter(
 // takes config — ground once an arm's own value bound it, a variable while
 // every arm resumes and the answer is each install's body's. `mentl where`
 // renders it beside what the arms absorb.
-fn handler_answer_of(hname: String) = match env_lookup(hname) {
-  Some(entry) => match entry {
-    (scheme, _, kind) => match kind {
-      HandlerKind(_, _, _, _, _) => match scheme {
-        Frozen(_, body) => handler_answer_ty(body),
-        Live(_) => None,
-      },
-      FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_)
-      | EffectDeclKind(_, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_)
-      | ValueScheme | PrimitiveKind(_) => None,
-    },
-  },
-  None => None,
+fn handler_answer_of(decl) = match graph_published(decl) {
+  Some((Frozen(_, body), _, HandlerKind(_, _, _, _, _))) => handler_answer_ty(body),
+  Some(_) | None => None,
 }
 
-// The answer cell a pre-registration minted for a handler
-// (`pre_register_handler_sig`): its answer while it is still that variable.
-fn prereg_answer_cell(hname: String) = match handler_answer_of(hname) {
-  Some(TVar(a)) => Some(a),
-  Some(_) => None,
-  None => None,
+// The three cells a handler's registration minted (`pre_register_handler_sig`):
+// the one its arms' values are judged into, the row its arms perform, and the
+// world a resume of it runs in. An install judged before the declaration read
+// the same three, so its arms are judged into them.
+fn handler_cells(hname: String, span: ValidSpan, decl) = match (handler_answer_of(decl), graph_published(decl)) {
+  (Some(TVar(answer)), Some((_, _, HandlerKind(residual, world, _, _, _)))) => (answer, residual, world),
+  (_, _) => {
+    report(EInternalInvariant("`{hname}` is judged before it is registered", span))
+    (mint(Declared(hname)), graph_fresh_row(Declared(hname)), graph_fresh_row(Declared(hname)))
+  },
 }
 
 fn derive_handler_ename(arms, fallback: String) = if len(arms) == 0 {
@@ -21034,31 +20722,19 @@ fn derive_handler_ename(arms, fallback: String) = if len(arms) == 0 {
 }
 
 fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidSpan, decl) = {
-  // The handler's identity (effect, instance, config, HandlerKind) was registered
-  // at pre_register_handler_sig — a parsed fact, not an inferred one. The main
-  // walk reads the pre-registered r_handle from the env so forward references
-  // that resolved against the pre-registered HandlerKind share the same residual
-  // row handle. Fresh instance vars and config tparams are minted here for the
-  // arm inference; the pre-registered scheme is overwritten by env_extend below
-  // and again at re-generalization after the arms.
+  // The arms are judged with instance variables and configuration types of their
+  // own. What the registration published is replaced here before the arms are
+  // judged and again after them; its cells stay (`handler_cells`).
   let ename = derive_handler_ename(arms, hname)
   handler_exhaustive_check(hname, arms, span)
   let inst_vars = mint_instance_vars(ename, effect_instance_args(ename))
   let inst_ty = TName(ename, map(TVar, inst_vars), place_none)
   let inst_h = mint(Inferred("effect '{ename}' instance"))
   graph_bind(inst_h, inst_ty, Inferred("effect '{ename}' instance"))
-  // The cell every arm's value is judged into: an arm answers its install,
-  // so this is the second argument of the handler's type, and generalized
-  // with it after the arms, each install meets it with its body's answer.
-  // READ off the pre-registered type, as `r_handle` and `w_handle` are read
-  // below — one cell, minted once — so a forward reference judged against
-  // the pre-registered scheme and the arms meet the same answer; a handler
-  // declared inside a body was never pre-registered and mints its own.
-  let s_h = match prereg_answer_cell(hname) {
-    Some(a) => a,
-    None => mint(Inferred("handler result of '{hname}'")),
-  }
-  let r_handle = residual_cell(hname)
+  // An arm answers its install, so the cell every arm's value is judged into is
+  // the second argument of the handler's type. Generalized with it after the
+  // arms, each install meets it with its own body's answer.
+  let (s_h, r_handle, w_handle) = handler_cells(hname, span, decl)
   let config_tparams = build_param_types(config)
   let scheme_body = handler_scheme(inst_ty, s_h, residual_carried(r_handle), config_tparams)
   // Bind the scheme body to a handle so it can be RE-GENERALIZED after the arms
@@ -21071,25 +20747,11 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   // the unified positions to one — the caught-up caller threads.
   let scheme_body_h = mint(Inferred("handler scheme of '{hname}'"))
   graph_bind(scheme_body_h, scheme_body, Inferred("handler scheme of '{hname}'"))
-  // The remainder world, read the same way as the residual: a handler declared inside a body
-  // was never pre-registered, so it mints its own here.
-  let w_handle = match env_lookup(hname) {
-    Some(entry) => match entry {
-      (_, _, kind) => match kind {
-        HandlerKind(_, w, _, _, _) => w,
-        FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_)
-        | EffectDeclKind(_, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_)
-        | ValueScheme | PrimitiveKind(_) => graph_fresh_row(Inferred("the remainder a resume of '{hname}' runs")),
-      },
-    },
-    None => graph_fresh_row(Inferred("the remainder a resume of '{hname}' runs")),
-  }
-  env_extend(
-    hname,
+  graph_publish(
+    decl,
     Frozen(inst_vars ++ [s_h], scheme_body),
     Declared(hname),
-    HandlerKind(r_handle, w_handle, config_tparams, state, arms),
-    decl
+    HandlerKind(r_handle, w_handle, config_tparams, state, arms)
   )
   // Resume cardinality IS written here, on the op's EffectOpScheme (draw_op_edges
   // below joins each arm's resume_grade). The body IS the contract, so the
@@ -21230,74 +20892,45 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
     ),
     Inferred("handler scheme of '{hname}' after its arms")
   )
-  env_extend(
-    hname,
-    generalize(after_arms),
+  graph_publish(
+    decl,
+    generalize(decl, after_arms),
     Declared(hname),
-    HandlerKind(r_handle, w_handle, config_tparams, state, arms),
-    decl
+    HandlerKind(r_handle, w_handle, config_tparams, state, arms)
   )
-  // Draw the op→handler edge onto each op's EffectOpScheme HERE — in the body,
-  // OUTSIDE the arm `each` and inf_enter_fn's InferCtx install. An env_extend
-  // performed inside those (an arm-internal perform) never reaches the outer
-  // env_handler and silently vanishes before lower (the not-yet-substrate gap,
-  // prelude.mn); the same env_extend at this body level persists, exactly as the
-  // HandlerKind bind above does. `arms` are read via handler_arm_op_name, whose
-  // annotated param type resolves op_name from any context (no in-scope type
-  // closure needed). The op binding IS the dispatch fact — lower reads it to cash
-  // a non-lexical perform of a uniquely-handled op to a direct call of its arm.
+  // Each arm joins its operation's handlers again, now that it is judged. The
+  // lowering reads them there to call an operation's only arm directly.
   draw_op_edges(arms, decl)
-  // The inits and the defaults, read once the handler's own edge is drawn,
-  // so a handler declared inside a body is its own provider here too.
   each(
     own_op_check(decl, derive_handler_enames(arms, 0, []), ??),
     map(state_field_init, state) ++ flat_map(default_node, config_tparams)
   )
 }
 
-// Recur over a handler's arms, drawing op→handler onto each op's EffectOpScheme.
-// A top-level recursive definition, never an each-lambda, so the env_extend
-// writes through a fn body and reaches env_handler. `hd` is the handler's own
-// declaration, so the edge is drawn to the node and no reader resolves its
-// name again.
-fn draw_op_edges(arms, hd) = if len(arms) == 0 {
-  ()
-} else {
-  let arm = last(arms)
-  let op_name = handler_arm_op_name(arm)
-  // The arm's resume cardinality, read off the arm's parse structure
-  // (`arm_grade` — the ResumeUse fold), JOINED onto the op's scheme. This
-  // is the write: cardinality is inference's, carried on the op's type, read
-  // live by lower — no second hand-walk at lower. The join is monotone
-  // toward MultiShot, so a re-drawn arm only ever raises disc.
+// Each arm of a handler joined to its operation. `hd` is the handler's
+// declaration, so a reader follows the edge and never looks its name up.
+fn draw_op_edges(arms, hd) = arms |> each(arm_joined(hd, ??))
+
+// The operation an arm answers takes the handler among those that answer it,
+// and the arm's grade in how often it resumes. The join only ever raises what is
+// said of the operation, so joining an arm twice says what joining it once does.
+fn arm_joined(hd, arm) = {
   let grade = arm_grade(arm)
-  match env_resolve(op_name) {
-    Some(decl) => match graph_published(decl) {
-      Some((scheme, reason, kind)) => match kind {
-        EffectOpScheme(ename, providers, cur_disc) => {
-          // An arm that never resumes ABANDONS: its value is the install's,
-          // delivered by the driver (the arm returns without calling k and
-          // the loop exits flag-clear with it), whatever the op's declared
-          // return — `arm_disc_of` carries the record of the bottom-return
-          // hedge this replaced.
-          let disc = disc_with_arm(providers, cur_disc, arm_disc_of(grade))
-          env_extend(
-            op_name,
-            scheme_with_disc_cost(scheme, disc),
-            reason,
-            EffectOpScheme(ename, providers_joined(providers, hd), disc),
-            decl
-          )
-        },
-        FnScheme | ConstructorScheme(_, _) | RecordSchemeKind(_) | EffectDeclKind(_, _)
-        | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
-        | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => (),
+  match env_resolve(handler_arm_op_name(arm)) {
+    Some(op) => match graph_published(op) {
+      Some((scheme, reason, EffectOpScheme(ename, providers, before))) => {
+        let disc = disc_with_arm(providers, before, arm_disc_of(grade))
+        graph_publish(
+          op,
+          scheme_with_disc_cost(scheme, disc),
+          reason,
+          EffectOpScheme(ename, providers_joined(providers, hd), disc)
+        )
       },
-      None => (),
+      Some(_) | None => (),
     },
     None => (),
   }
-  draw_op_edges(drop_last(arms), hd)
 }
 
 // The op's handlers once `hd` declares an arm for it: `hd` joins the ones

@@ -237,14 +237,21 @@ fn lex_lines(source, line) = {
 
 // The tokens of one top-level statement of `source`, with the blank lines
 // and comments before it, read from byte `pos` on line `line`: the result
-// says the line and the byte where the next statement's lines begin, so
+// says the line the read ends on and the byte where the next one begins, so
 // the judgment can read a module one statement at a time. The buffer
 // starts small and doubles, because the statement's size is not known
 // before it is read.
 fn lex_statement(source, pos: ValidOffset, line) = {
   let n: ValidOffset = byte_len(source)
   match lex_from(source, n, pos, line, 1, make_list(64), 0, AtStatementEnd, 0) {
-    (next, next_line, _col, buf, count) => {line: next_line, pos: next, tokens: slice(buf, 0, count)},
+    (next, next_line, _, buf, count) => {
+      last: match code_end(buf, count - 2) {
+        Some((at, _)) => at,
+        None => next_line,
+      },
+      pos: next,
+      tokens: slice(buf, 0, count),
+    },
   }
 }
 
@@ -263,7 +270,7 @@ fn push_tok(buf, count, t) = {
 // string's splice, where the string scanner resumes; at the end of one
 // top-level statement (`lex_statement`); or before the first token that is
 // neither a line break nor a comment, which is how the end of a statement
-// is read ahead (`declaration_follows`).
+// is read ahead (`statement_ended`).
 type LexEnd = AtTextEnd | AtSpliceEnd | AtStatementEnd | AtCode
 
 // Where a lex or a string scan stops, and what it built: the position it
@@ -283,7 +290,7 @@ type LexAt = (ValidOffset, Int, Int, [Token], Int)
 // `buf`/`count`. There is no single-quote form (dissolved: a splice-free
 // `"abc"` and `'abc'` produced an identical byte-sequence graph).
 fn lex_from(ref source, n: ValidOffset, pos: ValidOffset, line, col, own buf, count, stop, depth) -> LexAt = if pos >= n {
-  match push_tok(buf, count, mk_tok(TEof, line, col, line, col)) {
+  match push_end(buf, count, line, col) {
     (b1, c1) => (pos, line, col, b1, c1),
   }
 } else {
@@ -293,11 +300,10 @@ fn lex_from(ref source, n: ValidOffset, pos: ValidOffset, line, col, own buf, co
   } else if b == 10 {
     // A newline separates statements. Where the lex reads one statement
     // and this newline ends it, the tokens end here.
-    let ends =
-      ends_statement(stop, depth, buf, count) && declaration_follows(source, n, pos + 1, line + 1)
+    let ends = ends_statement(stop, depth, buf, count) && statement_ended(source, pos + 1, line + 1)
     match push_tok(buf, count, mk_tok(TNewline, line, col, line + 1, 1)) {
       (b1, c1) => if ends {
-        match push_tok(b1, c1, mk_tok(TEof, line + 1, 1, line + 1, 1)) {
+        match push_end(b1, c1, line + 1, 1) {
           (b2, c2) => (pos + 1, line + 1, 1, b2, c2),
         }
       } else {
@@ -447,12 +453,36 @@ fn stops_at_code(stop) = match stop {
 }
 
 // A newline ends a top-level statement when the lex reads one statement, no
-// brace is open, and the line before it holds code: a line that is blank
-// or ends in a comment belongs to the declaration below it, with the
-// comments that run up to that declaration.
+// brace is open, and the line before it holds code. That line's last token is
+// the code, or a comment with the code before it. A line that is blank or holds
+// a comment alone belongs to the declaration below it.
 fn ends_statement(stop, depth, buf, count) = match stop {
-  AtStatementEnd => depth == 0 && count > 0 && count <= len(buf) && ends_in_code(token_kind(list_index(buf, count - 1))),
+  AtStatementEnd => depth == 0 && (code_at(buf, count - 1) || code_at(buf, count - 2)),
   AtTextEnd | AtSpliceEnd | AtCode => false,
+}
+
+fn code_at(buf, i) = 0 <= i && i < len(buf) && ends_in_code(token_kind(buf[i]))
+
+// The end of a read, as a token placed where its code ends, so that a message
+// about a statement left unfinished points at the code and not at the line below
+// it. A read that found no code ends where it stopped.
+fn push_end(buf, count, line, col) = match code_end(buf, count - 1) {
+  Some((l, c)) => push_tok(buf, count, mk_tok(TEof, l, c, l, c)),
+  None => push_tok(buf, count, mk_tok(TEof, line, col, line, col)),
+}
+
+// The line and the column where the last token of code at or before index `i`
+// ends.
+fn code_end(buf, i) = if 0 <= i && i < len(buf) {
+  if ends_in_code(token_kind(buf[i])) {
+    match token_span(buf[i]) {
+      Span(_, _, l, c) => Some((l, c)),
+    }
+  } else {
+    code_end(buf, i - 1)
+  }
+} else {
+  None
 }
 
 fn ends_in_code(kind) = match kind {
@@ -465,13 +495,16 @@ fn ends_in_code(kind) = match kind {
   | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TEof => true,
 }
 
-// Whether the next token that is not a line break or a comment opens a
-// declaration (`opens_declaration`). The loop itself reads ahead from byte
-// `pos` on line `line` and stops before that token (`AtCode`), so a comment
-// ahead is read as the lex reads it, and the word found there is asked
-// what it is.
-fn declaration_follows(source, n: ValidOffset, pos: ValidOffset, line) = match lex_from(source, n, pos, line, 1, make_list(8), 0, AtCode, 0) {
-  (at, _, _, _, _) => at >= 0 && at < n && is_alpha(byte_at(source, at)) && word_opens_declaration(source, n, at),
+// Whether the code before byte `pos`, where line `line` starts, ends its
+// statement there: the next code opens a declaration (`opens_declaration`), or
+// there is none. The loop itself reads ahead and stops before that code
+// (`AtCode`), so a comment ahead is read as the lex reads it, and the word
+// found there is asked what it is.
+fn statement_ended(source, pos: ValidOffset, line) = {
+  let n: ValidOffset = byte_len(source)
+  match lex_from(source, n, pos, line, 1, make_list(8), 0, AtCode, 0) {
+    (at, _, _, _, _) => at >= n || is_alpha(byte_at(source, at)) && word_opens_declaration(source, n, at),
+  }
 }
 
 fn word_opens_declaration(source, n: ValidOffset, pos: ValidOffset) = match scan_ident(source, n, pos, 1) {
@@ -942,19 +975,3 @@ fn scan_ident(ref source, n: ValidOffset, pos: ValidOffset, col) -> (ValidOffset
 } else {
   (pos, col)
 }
-
-// ── The lex-name intern — intern_table (§5.O layer 1) ───────────────────────
-// One row per unique name: (canonical String, handle, keyword kind). The
-// canonical instance is materialized FLAT once at first sight and every
-// repeat occurrence returns the SAME pointer through a hash probe — zero
-// allocation, zero keyword compares (the row carries the classification the
-// old per-occurrence keyword chain re-derived ~1e5 times). str_hash_loop over
-// the source range IS the hash (no slice minted to hash); str_eq_at is the
-// range compare. Handle 0 reserved = absent; count starts at 1. TWO entry
-// paths, one table: intern_span (lex — a source range) and intern_str (a
-// whole String — the EffName mints and any name born outside a token).
-// Both classify through keyword_kind at insert, so a name first seen via
-// intern_str still lexes correctly as a keyword on a later intern_span hit.
-// entries is the reverse read (handle → canonical) intern_name_of serves —
-// the render/emit projection; comparisons never read it.
-

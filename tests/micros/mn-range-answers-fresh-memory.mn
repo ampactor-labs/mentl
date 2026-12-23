@@ -1,0 +1,16 @@
+// expect: 6
+//
+// The list `range` answers is made by the call, so a store into it changes
+// nothing older and `!Mutate` holds. `range` builds the list with `++`, which
+// names no function, and the compiler still judges the function that a `++`
+// calls before it judges `range`.
+fn filled(n) with !Mutate = {
+  let xs = range(0, n)
+  list_set(xs, 0, 5)
+  xs
+}
+
+fn main() = match filled(2) {
+  [a, b] => a + b,
+  _ => 0,
+}

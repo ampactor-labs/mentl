@@ -1,0 +1,15 @@
+// expect: refuse E_MissingVariable
+// A type name that nothing in reach declares is refused where it is written: in
+// a parameter, a constructor's field, an alias and an operation. A lowercase
+// name is a type variable and needs no declaration.
+type Pair = Pair(Nope, Int)
+
+type Both = [Neither]
+
+effect Ask {
+  ask(Nowhere) -> a
+}
+
+fn first(x: Missing, y: a) = 1
+
+fn main() = first(3, 4)

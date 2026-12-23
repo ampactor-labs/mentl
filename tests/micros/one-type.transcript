@@ -1,0 +1,34 @@
+$ mentl check tests/micros/mn-shared-value-one-type.mn
+! infer: E_TypeMismatch error: Int vs [a] — inferred from sequence operand at tests/micros/mn-shared-value-one-type:12:3-12:21
+! infer: E_TypeMismatch error: Int vs [Byte] — operator ++ constrains inferred from left with inferred from right at tests/micros/mn-shared-value-one-type:12:7-12:20
+! verify: pending partiality 0 <= 0 && 0 < len(table) at tests/micros/mn-shared-value-one-type:6:12-6:20
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-shared-value-one-type:6:12-6:20
+! verify: 2 place(s) can stop this program with a trap, 2 of them inside the library through the program's calls; `mentl query tests/micros/mn-shared-value-one-type traps` lists each with its claim
+[exit 1]
+$ mentl check tests/micros/mn-shared-callbacks-unhandled.mn
+! effects: E_EffectUnhandled error: nothing handles E. main uses E: main calls `run_all` at tests/micros/mn-shared-callbacks-unhandled:16:3 → at tests/micros/mn-shared-callbacks-unhandled:10:16, a call through a value. Nothing would answer E's operations when the program runs, so the program is not built. Declare a handler for E and install it with `~>` around the code that uses it. at tests/micros/mn-shared-callbacks-unhandled:14:1-17:2
+! verify: pending partiality 0 <= 0 && 0 < len(hooks) at tests/micros/mn-shared-callbacks-unhandled:10:16-10:24
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-shared-callbacks-unhandled:10:16-10:24
+! verify: 2 place(s) can stop this program with a trap, 2 of them inside the library through the program's calls; `mentl query tests/micros/mn-shared-callbacks-unhandled traps` lists each with its claim
+[exit 1]
+$ mentl check tests/micros/mn-nested-fn-outer-type.mn
+! infer: E_ArithOnAggregate error: `+` on [a] — arithmetic on an address, or on a product, sum, sequence, function, continuation or unit, has no meaning: the operands are addresses, and the result would be arithmetic on where the values live, never on the values. A number is a word (Int, Float, Byte); give this operand one, read the field you meant, or move an address with addr_at at tests/micros/mn-nested-fn-outer-type:6:3-6:21
+! infer: E_TypeMismatch error: Int vs [a] — call to 'outer' → inferred from unification at tests/micros/mn-nested-fn-outer-type:9:13-9:21
+[exit 1]
+$ mentl check tests/micros/mn-nested-list-one-type.mn
+! infer: E_TypeMismatch error: Int vs [a] — inferred from sequence operand at tests/micros/mn-nested-list-one-type:9:3-9:21
+! infer: E_TypeMismatch error: Int vs [Byte] — operator ++ constrains inferred from left with inferred from right at tests/micros/mn-nested-list-one-type:9:7-9:20
+! verify: pending partiality 0 <= 0 && 0 < len(cells) at tests/micros/mn-nested-list-one-type:6:14-6:22
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-nested-list-one-type:6:14-6:22
+! verify: 3 place(s) can stop this program with a trap, 3 of them inside the library through the program's calls; `mentl query tests/micros/mn-nested-list-one-type traps` lists each with its claim
+[exit 1]
+$ mentl check tests/micros/mn-nested-resume-one-type.mn
+! infer: E_TypeMismatch error: Int vs [Byte] — ~> pipe → at 10:13-15:4: inferred from the arm ask of handler wrong at tests/micros/mn-nested-resume-one-type:18:13-18:34
+[exit 1]
+$ mentl check tests/micros/mn-type-name-resolves.mn
+! infer: E_MissingVariable error: type: Nope at tests/micros/mn-type-name-resolves:5:18-5:22
+! infer: E_MissingVariable error: type: Neither at tests/micros/mn-type-name-resolves:7:14-7:21
+! infer: E_MissingVariable error: type: Nowhere at tests/micros/mn-type-name-resolves:10:7-10:14
+! infer: E_MissingVariable error: type: Missing at tests/micros/mn-type-name-resolves:13:13-13:20
+! infer: E_TypeMismatch error: Int vs Missing — call to 'first' → inferred from unification at tests/micros/mn-type-name-resolves:15:13-15:24
+[exit 1]

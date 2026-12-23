@@ -30,8 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `c6fbcb8c1179` (pin 701, F14: a program that saved itself goes on
-  only under the build that saved it), on wasmtime 36.0.17. `mentl land
+- The pin is `a7bc67372095` (pin 702, L7: one process holds a program, judged
+  once, and every command reads it there), on wasmtime 36.0.17. `mentl land
   --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -41,7 +41,8 @@ Every landing's commit keeps this screen current.
   lessons on one audio chain, two scores, a grid controller and five
   programs that each leave one choice open are written in it. The page
   (`mentl space`) edits a program, runs it, and plays, draws or prints what
-  it wrote.
+  it wrote. One process holds a program, judged once, and the page, a
+  terminal's session, the gate an agent calls and an editor each ask it.
 - What does not. §7 opens with the programs the check accepts and the run
   breaks. A claim the verifier cannot decide is printed and the program
   still builds, until T1 (§4⑮).
@@ -52,9 +53,8 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: one session answers every verb whole, so the page
-  judges a program once (L7), and then the answers still offered wrongly at
-  a `??` (L5d to L5i).
+- What is being built now: a `{` in a string always opens a splice (R7),
+  and then the answers still offered wrongly at a `??` (L5d to L5i).
 - Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
@@ -1255,7 +1255,8 @@ diagnostics) · `format` · `query`, `cursor`, `cursor_transport`, `space`,
 `synth_proposer` (the ??-fan) · `answers` (a program with
 each answer written at its `??`) · `rename` (a rename, one write at a
 declaration) · `board` (the standing bounds) · `sections` (the map that reads
-the documents by part) · `cli`, `main` (the verbs) · `lsp`, `mcp`
+the documents by part) · `cli`, `main` (the verbs) · `session` (one process
+holds one program and answers every command from it) · `lsp`, `mcp`
 (transports) · `canon`. The runtime library is `lib/`, which never imports
 the compiler.
 
@@ -1587,9 +1588,38 @@ the landing that closes it.
   with `fn foo() = bail()`; `mentl where` marks both `->!`, and `mentl
   query FILE unwinds` says nothing unwinds there, since the grade is
   drawn before any body is judged and the ops a callee performs do not
-  enter it. The compiler's own `intern_view` arm has such a path, `None
-  => fail(...)`, and `fail`'s handler `fail_said` gives its install a
-  value (§11.2).
+  enter it (§11.2).
+  A program that answers `fail` itself meets this when a file cannot be
+  written (2026-12-23, pin 701). The whole program:
+
+  ```
+  import fs
+
+  import io
+
+  handler said_as_one {
+    fail(msg) => {
+      print_string("failed: {msg}\n")
+      1
+    },
+  }
+
+  fn save(path: String) = fs_write_file(path, "x")
+
+  fn report(path: String) = {
+    save(path)
+    print_string("went on after the failed write\n")
+    0
+  }
+
+  fn main() = report("no-such-folder/out.txt") ~> wasi_filesystem ~> said_as_one
+  ```
+
+  `mentl check` accepts it. Its run prints "went on after the failed
+  write", then "failed: cannot write `no-such-folder/out.txt`: no such file
+  or directory", and exits 1. Only the second line is right. The call of
+  `save` checks nothing, since the arm that answers the write is what
+  performs `fail`, and `save`'s row names only the write.
   A list stage loses a continuation the same way (2026-12-22, pins 698 and
   699). Where one handler of an op keeps the op's continuation as a record,
   a stage whose function performs that op answers an empty list or 0, with no
@@ -1728,7 +1758,7 @@ the landing that closes it.
   and wrote the same bytes. The compiler built as a witness compiled itself
   without stopping, and the module it wrote equals the one that built it.
   The probes: the compile in `battery_step`'s `ExpectRun` arm, then the one
-  in `compile_run`, each put under `~> proofs(ProofsWitnessed)`. The count
+  `mentl run` makes, each put under `~> proofs(ProofsWitnessed)`. The count
   is zero for the proofs a witness build checks, and it says nothing of the
   false proofs above, which a witness build does not check (§11.B, T3).
 
@@ -1796,8 +1826,8 @@ the landing that closes it.
   `rest` and `last` of a list that may be empty; a cut (`slice`, `str_slice`)
   whose bounds nothing states; and `trim`, `parse_int` and `smap_get`, which
   read by an index that no guard proves (§11.B, T1c with R1b). `mentl query
-  src/main.mn "census silent-trap"` counts 702 places, where pin 699
-  counted 958.
+  src/main.mn "census silent-trap"` counts 680 places (pin 702), where pin
+  699 counted 958.
 - No census shape counts a list walk written by hand in place of a stage,
   nor a let-chain, so a landing can lower one of the board's counts by
   leaving the five operators. Between pins 674 and 679 the `|>` sites fell
@@ -2001,23 +2031,6 @@ the landing that closes it.
   with no hole: `fn power(n: Int, f) -> Percent = n |> f` with `fn main() =
   power(3, kept)` leaves its claim open, though `kept` answers a `Percent`
   (§11.3).
-- A session can call a claim proven after an edit that breaks it. Measured
-  on 2026-12-22 on pins 696 and 697, the whole program:
-
-  ```
-  fn loose(n: Int) -> Int = 100 / n
-
-  fn kept(n: Int) -> Int = 7
-
-  fn main() = loose(5) + kept(0)
-  ```
-
-  In one `mentl session`, change `loose(5)` to `loose(0)`. The caret on the
-  division then shows no open claim, while a cold `mentl check` of the
-  changed file says `n != 0` is pending. An edit asks again the statements
-  it changed and the ones that refer to them (`edit_judged`,
-  src/driver.mn), and never a function whose claim was proven from the
-  call that changed (§11.B, L5f).
 - An effect's operation is never offered at a hole, nor is a constructor
   that takes no fields offered as an argument. `vocabulary_step`
   (src/synth_proposer.mn) passes every operation by, though a call of one
@@ -2339,7 +2352,11 @@ the landing that closes it.
   instance a memory of its own closes it (MENTL_MEMORY.md, "Two
   memories").
 - A resume does not restore host resources. Resuming on another machine
-  and a session that outlives its process are open (§11.6).
+  and a session that outlives its process are open (§11.6). An image goes on
+  only under the module that saved it, and a session writes a program with
+  other node numbers in its names than a compile from nothing does, so an image
+  saved by a program the page built is refused by the one a terminal builds
+  from the same text (§11.8).
 - SIMD and GPU schedules run their branches one after another. A branch
   that answers a Float traps at a thread's join (§11.2). The compile is
   sequential, and forks run one at a time (§11.8).
@@ -2380,6 +2397,39 @@ the landing that closes it.
   compiler's own `~> flow_summaries(flow_stores())` in src/verify.mn
   failed the same way in a probe compiler of 2026-12-18 that graded the
   Intern ops `->*` (§11.2, a continuation captured at any position).
+- A share that a stage takes apart does not build under `~>
+  persist_to_disk` where some handler of the program resumes more than once.
+  Measured on 2026-12-23 on pin 701, the whole program:
+
+  ```
+  import choice
+
+  import fs
+
+  import io
+
+  import persist
+
+  fn one(n: Int) = n + 1
+
+  fn two(n: Int) = n + 2
+
+  fn both(n: Int) = (n <| (one, two)) |> added
+
+  fn added(parts) = match parts {
+    (a, b) => a * 10 + b,
+  }
+
+  fn picks() = [choose([1, 2]) * 2]
+
+  fn main() = both(1) + len(picks() ~> every) ~> persist_to_disk ~> wasi_filesystem ~> fail_exit
+  ```
+
+  `mentl check` and `mentl run` exit 1 with "internal invariant: the read at
+  15798 is not among the captures of its remainder's record", said twice and
+  naming `both`'s copy for the schedule. The answer is 25. Without `picks`
+  and `every` the program runs to 23 (§11.2, a continuation captured at any
+  position).
 - An arm that gives its install a value on one path and resumes at its
   tail on another keeps its continuation as a record (`->*`), so a
   perform of its op allocates and `with !Alloc` refuses it: `fn body()
@@ -2494,17 +2544,23 @@ the landing that closes it.
   emitter (§11.2).
 - An edit's cone has no cutoff: every declaration whose judgment read a
   rewritten one is judged again, whether or not what it publishes changed.
-  A session derives its graph once each time it opens (§11.6). A
-  proposal's candidates stay in the session's graph, and a declaration
-  one of them calls is judged again with the hole's own: after one
-  proposal and one edit, tests/frontier/mcp.transcript's session judges
-  4 declarations again where pin 685 judged 2 (pin 686; §11.6).
-- A compile that reuses the analysis saved by the last one can refuse a
-  program the cold compile builds. After one edit to src/verify.mn, a
-  second `mentl compile src/main.mn` judged 2,439 declarations again in 20
-  modules and reported 83 `E_EffectMismatch` errors; with the saved
-  analysis removed, the same source compiled (2026-11-13; the gates
-  compile in a fresh directory and never reuse one; §11.6).
+  After an edit to one line of `ops_met` (src/verify.mn), which the judgment
+  itself calls, `mentl compile src/main.mn` judged 1,972 declarations
+  again in 23 modules. It took 12.2 seconds and held 434 MB, where a
+  compile from nothing took 15.0 seconds and held 262 MB. Both said the same
+  and wrote the same program (2026-12-23, pin 702). A session derives its
+  graph once each time it opens (§11.3, §11.6).
+- How many copies of a library function a program holds can depend on the
+  order its callers were judged in. A store that may land in memory older
+  than an open arena marks the type of the function it calls (`demand_move`,
+  src/infer.mn). A generic caller judged after that takes the mark with its
+  copy of the type, and one judged before does not, so the lowering keys
+  their copies apart. With two callers of `wmap_add`, one generic and one that
+  stores inside an arena, a program holds one copy where the second is
+  written first and two where it is written last. It does the same either
+  way. Over one change of the compiler's own source, 9 of its 11,510
+  functions were other copies than a compile from nothing wrote (2026-12-23,
+  pin 702; §11.B, K7c).
 - A compile that finds a saved image builds the program the image
   holds, whatever entry it was asked for. The image's file is named by a
   32-bit hash of the entry's name (`driver_warm_path`, src/driver.mn),
@@ -2513,11 +2569,8 @@ the landing that closes it.
   compile` of the second printed only "warm: reusing the analysis saved
   by the last run", exited 0 and wrote the first program's module, which
   exits 7 where the second's own exits 9 (2026-12-07, pin 683). Two entry
-  names whose hashes collide would do the same with nothing copied. On
-  the same route a refusal can name the wrong module: a program that
-  declares `fn len` is refused cold with E_DuplicateFnName at its own
-  first line, and warm with the same 44 errors but this one placed at
-  `prelude:1:1-1:15` (§11.6).
+  names whose hashes collide would do the same with nothing copied
+  (§11.6).
 - Where the compiler's time goes, measured with the guest profiler on pin
   690 (2026-12-12; `bash tools/profile-self.sh boot/mentl.wasm`, 1,330
   samples at 10 ms over a 13.3-second self-compile): the judgment holds 55%
@@ -2538,15 +2591,18 @@ the landing that closes it.
 
 - A module sees its whole import closure, so a user's `fn count` is
   refused as a second declaration of the library's, and the refusal does
-  not say where the first one stands (§11.4).
+  not say where the first one stands. A name that two declarations share
+  means the last one in the program's order, in the library as well, so where
+  the library uses the name, the library's lines are refused too. `fn rest(a,
+  b) = a` brings 2 errors at library lines beside its own, and `fn len(a, b) =
+  a` brings 63. `let len = 4` brings 126 there and none at its own line, since
+  only a second function is refused where it stands (2026-12-23, pin 702;
+  §11.4).
 - A handler cannot be declared inside a function body. In `fn under(run)
   = { handler asking { ask() => run(() => resume(1)) }`, then `ask() + 1
   ~> asking }`, the parser reads `handler` as a name and stops at the
   arm with "expected `=>`, found `(`" (a scratch program, 2026-12-11, on
-  pin 686 and on P10a's candidate). SYNTAX describes no such form, while
-  the judgment's registration of a handler (`register_handler`,
-  src/infer.mn) keeps three fallbacks for one that was never
-  pre-registered, each minting what pre-registration would have read.
+  pin 686 and on P10a's candidate). SYNTAX describes no such form.
   The forms beside it, on pin 687: a function declared in a body runs
   (`fn adder(k) = { fn add(x) = x + k`, then `add }`, and `adder(3)(4)`
   answers 7); a handler held as a value is refused (`let h =
@@ -2559,19 +2615,6 @@ the landing that closes it.
   2026-12-11 that a body declares no handler (§4㉙). What falls short is
   the refusal: six diagnostics, the last advising the author to install
   the handler they wrote (§11.B, R2).
-- A question about a function that much of the compiler calls runs out of
-  memory. `mentl session src/main.mn` given the one caret
-  lib/prelude.mn:377 stops with "trap: memory is exhausted" (exit 134),
-  and so do lib/prelude.mn:390 and lib/lists.mn:159, while fourteen carets
-  at ten other places are all answered in one session (2026-12-21, pin
-  696; the entry of 2026-12-18 blamed the number of questions, which is
-  not the cause). The trap is 28 to 47 calls of `standing_at` deep. To say which
-  clauses rest on a function, the caret's teaching line walks up through
-  its callers (`standing_clauses`, src/mentl.mn), and the list of callers
-  already seen is handed down one path only, so a caller reached by many
-  paths is walked once for each. That cause is read from the code, and no
-  fix has been measured yet. Asked with only its own modules linked,
-  `mentl lib/prelude.mn:377` answers (§11.6).
 - The refusal of `xs >< f` for a function that no `fn` declares does not
   say what to write. SYNTAX's rule is that a function held by a parameter
   is written as a literal, `xs >< { x => f(x) }`. Written bare, a
@@ -2640,6 +2683,13 @@ the landing that closes it.
   ("Strings") makes each of the first two a splice that answers -4 and 4. A
   record in a splice, `"{{x: n}.x}"`, is a parse error for the same reason
   (§11.B, R7).
+- The lexer passes over a character the language does not have, and nothing
+  says so. `fn double(x) = x ~ 2` with `fn main() = double(3)` checks clean
+  and exits 3, and `fn main() = 7 $` exits 7. A backtick in code goes the
+  same way. A string of three quotes that is never closed takes the rest of
+  the file as its text: `fn one() = 1`, `fn two() = """two` and `fn main() =
+  one()` check clean, and the run exits 0, since no `main` is left
+  (2026-12-23, pin 701; §11.B, R7).
 - A default arm over a sum is refused, and the refusal says to let `mentl
   tighten` write the roster. The five operators do not share one
   precedence level. A pair does not fill a two-parameter stage (§4⑩, §4⑪,
@@ -2648,8 +2698,7 @@ the landing that closes it.
   census` counts its `match` sites, rosters, index walks and operator
   sites; the board bounds the rosters and the index walks and nothing else
   (§11.5, §11.13).
-- An effect operation's parameters have no names. A type name that
-  resolves nowhere is refused as arithmetic on it. A label on a sequence
+- An effect operation's parameters have no names. A label on a sequence
   primitive's argument is refused as unknown (§11.3, §11.5).
 - An alias of an applied sum type is refused where a pattern takes it
   apart: over `type MaybeInt = Option(Int)`, `fn or_zero(m: MaybeInt) =
@@ -2925,93 +2974,6 @@ is measured, and what must be measured before their box is exact.
 
 #### Stage 1 · A program with a hole runs once for each answer
 
-- L7. One process holds one program, and every command reads it there.
-
-  What a person sees. In the page, a press on Run reads the program the page
-  has already judged. At a terminal, `mentl session` answers every command as
-  the command line does, with the same words on stdout and stderr and the
-  same exit code. `mentl accept` judges the edit it wrote and no longer the
-  whole program twice. An agent that asks the gate about a line past the end
-  of a file is told so, where today its answer is empty.
-
-  Fails today, measured on pin 701.
-  - A session answers six commands (the caret, the View, accept, query, audit
-    and teach), and those only where they exit 0. Any other command and every
-    refusal answers the word `MENTL-SESSION-MISS` (`session_read` and
-    `session_whole`, src/main.mn), and the page then starts a fresh compiler,
-    which links and judges the program again.
-  - In node, over the page's own host: a press on Run with the sound
-    program's four answers takes 721 to 845 ms, of which assembling is 83 to
-    91. On two lessons and the grid controller it takes 345 to 465 ms, of
-    which assembling is 49 to 79. A caret in the session takes 7 to 13 ms.
-  - Each command installs a graph of its own (`infer_context`, 20 places),
-    inside another graph that the dispatch installs and nothing reads.
-
-  The form. The graph is installed once, where the process runs a command
-  (`verb_answer`, src/main.mn), and no command installs one for the program
-  it names. `driver_link` (src/driver.mn) gives a command its program. Where
-  the graph holds none, it links and judges as today. Where the graph holds
-  this program, it judges only what the files changed since then
-  (`edit_judged`) and says every report the program has. A command that names
-  an address takes its module from the program held, when that program has
-  it.
-
-  A session holds the program that a command last named. A line that names
-  that program, a module of it, or no program is answered there. A line that
-  names another ends the extent that holds the first, which gives its memory
-  back, and starts one for the second. Before each command the session brings
-  the held program up to date. The command then reads a fork of it
-  (`held_context`), which is dropped when the command ends, so what a compile
-  writes while it lowers and what a proposal tries never reach the next
-  command. `accept` alone runs on the held graph itself, since what it adds is
-  the edge from the value to its proposal.
-
-  The bank of reports and the handler that prints them become one handler: a
-  report is kept, and said where the scope hears it. After each answer the
-  session says one line on stderr, such as `session: exit 0, 8 bytes kept`.
-  That line ends the answer and is the session's own. Everything before it is
-  the command's.
-
-  The agent gate's tools are commands too. `query`, `at`, `frontier`, `audit`,
-  `teach` and `map` each become the command they name, run by the same route,
-  and what it said and its exit code are the tool's answer. `propose` judges
-  its module in a graph of its own, as today.
-
-  What it reads, and what carries it. The program held, with each module's
-  file and text: the link's node (`link_entry`, `link_modules`, `module_of`).
-  What an edit changed: `edit_judged`. The reports: the bank. What a fork
-  starts from: `graph_version`, `env_base_view` and the bank (§4⑧).
-
-  Edge cases. A name with no file gets the command's own refusal, and the
-  program held stays. A command that reads its input reads the lines after
-  it, as in a shell. A failure ends its command with exit 1 and leaves the
-  session running. `mentl resume` puts an image where the process's memory
-  is, so a session refuses it and says to run it at the command line, and a
-  compile in a session neither reads nor writes a saved analysis. A trap ends
-  the session; the page says so, and its next question opens another.
-
-  What leaves. In the compiler: `session_answer`, `session_read`,
-  `session_accept`, `session_entry`, `session_whole`, `session_banked`,
-  `session_address`, `session_at_read`, `session_miss`, `session_current`,
-  `driver_manifest`, `console_bank`, `quiet_context`, `diag_bank`, its calls
-  of `proc_exit` and its installs of `fail_exit`, and the gate's five answers
-  that say no project is resident. In the page's host: the cold route, the
-  word it waits for, and a new session for each file.
-
-  Left alone. `mentl serve`; the batteries, which judge each program in a
-  graph of its own (P10); and the saved analysis at the command line (L6).
-
-  Measured before it was written: a compile from an edited analysis writes
-  the module that a compile from nothing writes. On lessons 1 and 3 and on
-  examples/choices/heating.mn, after one edit each, both have the same
-  functions, differ in node numbers alone, and run to the same bytes.
-
-  Proves it. ide/test-shim.mjs asks a session and a fresh compiler the same
-  commands, refusals among them, and compares stdout, stderr and the exit.
-  The four sounds of examples/choices/sound.mn, built by a session after an
-  edit, equal a fresh compiler's. The transcripts of the session and of the
-  gate say what each prints. A press on Run is measured again as above. Then
-  `mentl land`.
 - L5d. The search counts an entry's choices once, when its index is built.
   Today it counts them at every argument of every call it tries (§7).
 - L5e. What an answer asks of its caller goes where an argument's demand
@@ -3019,10 +2981,13 @@ is measured, and what must be measured before their box is exact.
   argument's contract is learned by a parameter that states none
   (`discharge_arg`, src/infer.mn) and is owed by each call of the function
   (`learned_calls_owe`). §7's first three programs.
-- L5f. A proof that stands on what a program does today keeps an edge to
-  what it stood on: the calls of a function, the writes into a list. A new
-  call or a new write asks the claim again. §7's next four, and the
-  session's false proof beside them.
+- L5f. An answer is asked about every claim that stands on what the program
+  does today. Since L7 a claim whose reading went through a function's calls
+  or a handler's arms is noted at each of those places (`AwaitedBy`,
+  src/types.mn), and an edit asks it again when one of them changes. An
+  answer tried at a `??` asks only the claims that wait for the hole. It
+  reads the same edges for the call it adds, and a write into a list needs
+  such an edge of its own. §7's next four.
 - L5g. What an answer decides about a function's type reaches every use of
   the function that was judged before it. §7's next four.
 - L5h. A pipe consumes what its stage consumes and no more, as the call it
@@ -3048,16 +3013,14 @@ is measured, and what must be measured before their box is exact.
 - F13. A call asks what a perform asks: whether any handler of an effect its
   callee's row names has an arm that may yield. Today a list stage whose
   function performs such an op answers an empty list, in silence (§7,
-  `map [] []`). First measurement: what the check costs the compiler's own
-  module, since F11b's like change took it from 840,622 lines to 965,131.
+  `map [] []`), and a function whose callee could not write its file goes on
+  (§7, "went on after the failed write"). First measurement: what the check
+  costs the compiler's own module, since F11b's like change took it from
+  840,622 lines to 965,131.
 - L6. The medium does not stop, or answer about another program, on common
-  code (§7 has each program). Four parts, each complete alone:
+  code (§7 has each program). Three parts, each complete alone:
   - `mentl check` runs out of stack on a slot stored from itself,
     `list_set(cells, 0, cells[0] + 1)` (§11.3).
-  - One caret on a function much of the compiler calls runs out of memory.
-    `standing_clauses` (src/mentl.mn) walks every path of calls. What a
-    caller's clauses say is a fact of that caller alone, and only the test
-    of what is masked reads the call, so each caller is visited once.
   - A compile that finds a saved image builds whatever program the image
     holds. The restore leaves the process's own arguments alone, so the
     entry asked for is read again after it and compared with the image's,
@@ -3514,15 +3477,13 @@ F11. A list's facts are stated once, where they are formed, so the
   an effect and accepted where they are correct. A head shows the row:
   `use_it(ref h: Holds(() -> Int with e)) -> Int with e`. F9b's
   contributions and close (`field_contribution`, `field_rows_close`,
-  src/infer.mn) and the declaration's row cell leave. Three more tests:
+  src/infer.mn) and the declaration's row cell leave. Two more tests:
   - `fn under_pause(f) = f() ~> pause`, whose arm stores its continuation
     in a field that `main` resumes after the handler of `Get` has ended: it
     builds and stops for `Get`. It needs the handler's world carried in its
     scheme, as F9h carries its residual (`HandlerKind`).
   - A leak with a closed root: `fn run(g: () -> Int with Pure) = g()` and
     `fn use_it(h) = match h { Holds(f) => run(f) }` over a stored `op`.
-  - A session refuses an edit that `mentl check` accepts, since the field's
-    cell keeps the row the first judgment bound.
   Where an edge cannot be joined the store is refused, naming the field, the
   storing function and the store. The landing ends with the root rule as a
   refusal (§4㉛), and its finish line is that the refusal fires on no sound
@@ -3557,9 +3518,8 @@ F11. A list's facts are stated once, where they are formed, so the
   asking(run)`, builds and runs to 4. The box: one refusal at the
   parse, naming the rule, which proposes the lifted declaration with
   the locals it captures as configuration parameters, chosen by the
-  free-variable walk, for `mentl accept` to write; the three fallbacks
-  `register_handler` (src/infer.mn) keeps for a handler never
-  pre-registered are deleted; SYNTAX gains the sentence. A handler
+  free-variable walk, for `mentl accept` to write; SYNTAX gains the
+  sentence. A handler
   named as a value (`let h = asking(twice)`, then `~> h`, today
   "nothing handles Ask(e, e)") is refused with a message that says
   handler values are not built yet. It leaves alone nested functions,
@@ -3682,22 +3642,16 @@ These share no reads with the chain, so each lands when its box is exact.
   the fork: the battery judges the library in the outermost instance, and
   each member forks over that version, mints its own modules, is judged,
   planned and read there, and is dropped (§4⑧). An empty fork costs about 36
-  microseconds, and a saved image 6.8 MB of reading for each member. Two
-  boxes:
-  - P10b. A fork interns a new word over the table below, as the env's view
-    extends the env (src/env.mn): the view keeps the words it mints after
-    the table's count, `intern_table_view` answers both, and a kept fork's
-    words are interned again below in the order minted. Not yet known: why a
-    probe that parsed a new word inside a fork ran out of memory where
-    `intern_view` calls `fail`.
-  - P10c. The route above, with the link walk keeping each held module whose
-    text is unchanged (`edit_judged`) and each fork seeded from the root.
-    Measured by `mentl test tests/syntax` against 3.84 seconds. Not yet
-    known: whether `infer_program_once`'s settles decide the library's open
-    claims again for each fixture; what `emit_context`'s handlers cost;
-    whether a contract quotes a node number; how a fixture that declares a
-    library's name is refused; and how the witness, propose, teach and
-    transcript steps run inside a fork.
+  microseconds, and a saved image 6.8 MB of reading for each member. Since L7
+  a fork keeps new words of its own, and a session serves each command from a
+  fork (`in_fork`, src/pipeline.mn). The link walk keeps each held module
+  whose text is unchanged (`edit_judged`), and each fork is seeded from the
+  root. Measured by `mentl test tests/syntax` against 3.84 seconds. Not yet
+  known: whether `infer_program_once`'s settles decide the library's open
+  claims again for each fixture; what `emit_context`'s handlers cost; whether
+  a contract quotes a node number; how a fixture that declares a library's
+  name is refused; and how the witness, propose, teach and transcript steps
+  run inside a fork.
 - R7. A `{` in a string always opens a splice, and `\{` is the one way to write
   a brace, as SYNTAX says ("Strings"). Today the lexer decides by the next
   byte (`is_splice_start_byte`, src/lexer.mn, read in two places), and keeps
@@ -3707,6 +3661,11 @@ These share no reads with the chain, so each lands when its box is exact.
   tests/micros/mn-interp.mn, whose comment says that doubled braces print as
   one, which SYNTAX rules out, and whose first line passes without checking it.
   Proved by a fixture that prints one splice for each kind of first byte.
+  The same landing refuses two more things the lexer passes over (§7): a
+  character the language does not have, at that character, and a string of
+  three quotes that is never closed, at the quotes that open it. It also gives
+  the word an absent slot reads as (`slot_absent`, lib/imap.mn) a constant for
+  its body and deletes `absent_cell`, which a compiler older than L7 needs.
 - L2. A refusal offers its proven fix, one class first: a name that resolves
   nowhere. The candidates are the nearest names in scope and the import of
   each library module that declares the name. Each is an edit judged in a
@@ -4073,14 +4032,6 @@ answers 2, the list's length word. Where no proof leans on it, the type
 holds a value it excludes: `fn keep_small(n: Small) = n` under `type Small
 = Int where 0 <= self && self < 10`, called as `keep_small(x + 1)` with x =
 12, answers 13 (both measured 2026-11-06). T1 refuses both builds (§4⑮).
-A refusal or a query renders a row by folding each row variable's
-content itself (`render_var`, src/types.mn), where it should read the row
-whole. Over a reader whose body calls a function taken out of a field and
-`op` directly, pin 682 printed the reader's row as `with E + E`, in `mentl
-where` and in a type refusal. On pin 683 `mentl where` prints `with E`,
-since `value_where` reads the type through `chase_deep`, and the type
-refusal, printed while the judgment runs and before the close binds the
-field's row, prints `with E + e` (2026-12-07).
 (c) The reach is one walk (`Hβ.graph.reach-is-one-walk`): `reach(from, edge kinds, stop)`, cached as
 columns, answers absence, the effect-enters chain, the race rule, the
 schedule's demand, the edit cone, `refs of`, `unreachable` and the
@@ -4312,7 +4263,10 @@ through the newest entry of one flat environment. So a user's `count`
 beside lib/lists is legal, a library's own reference never rebinds to a
 user's declaration of the same name, and a collision is settled at the
 import edge by a selective import set (`E_ImportNameCollision`, active from
-the start). Two declarations of one name inside a module are refused at the
+the start). A form of the language already reaches the library this way:
+`xs[i]`, `++`, a splice and a list pattern's rest call the library's own
+functions whatever the program declares. Two declarations of one name
+inside a module are refused at the
 second, which names the first, whatever their kinds. Today a constructor
 that shares an effect's name shadows the effect, and every row naming the
 effect is refused as naming no effect; two effects of one name merge their
@@ -4334,7 +4288,10 @@ reference clusters (a `clusters` facet; lib/strings and src/types first),
 and its prefixes become module names. A decoration banner drawn by hand is
 read as the cluster it marks: the facet proposes the split the banner
 names, and the banner is removed with the split, never before it, so the
-grouping is kept. The page's collapsed "reports in linked modules" section
+grouping is kept. In src/types.mn the first split is the part that prints
+types and reports: it reads a row through the row algebra (src/effects.mn),
+which reads the types, so the two modules import each other until that part is
+a module above both. The page's collapsed "reports in linked modules" section
 is deleted, since a library judged clean at its own boundary produces
 nothing in a user's link.
 Handlers are package management, so there is no package manager. An
@@ -4389,9 +4346,7 @@ An effect op's parameters are named the way a function's are
 (`Hβ.syntax.parameter-product-has-identity`). The medium proposes each
 name from what its handlers' arms bind and asks where they disagree, `mentl
 tighten` applies the names everywhere, and the positional form is then
-refused (`E_UnnamedParameter`). A type name that resolves nowhere is
-refused with `E_MissingVariable` at the name; today `fn f(x: Nope) = x + 1`
-is refused as arithmetic on `Nope` (measured 2026-10-21). A bare install
+refused (`E_UnnamedParameter`). A bare install
 of a handler whose configuration parameter has no default is refused with
 the arity text "function arity mismatch: 1 param(s) vs 0 param(s)", where
 the refusal should name the parameter and say to write its value
@@ -4413,9 +4368,7 @@ spliced into a string prints its raw machine word (`"{double}"` prints
 splice of a function value is refused, which refuses the hole too. The
 proposer offers fills at a slot a pipe or a share fills, though writing
 one turns the stage into a complete call the pipe refuses; it offers
-nothing there and says the pipe fills the slot. It also lists the
-parameter the parser mints for an arm-list literal (`__al` and a number)
-as a value in scope, which no source can name. A parse error's recovery
+nothing there and says the pipe fills the slot. A parse error's recovery
 makes the node an authored `??` makes, so the compile reports holes at a
 `=>` and a `}` nobody wrote, with `mentl accept` offered there. A share's
 bare `??` branch and a merge's `??` part are reported twice, once for
@@ -4447,8 +4400,8 @@ words that reason for a function a gate judged at a call or a
 construction. The chain that would name the arm does not enter a
 handler's arms (§11.1(c)).
 The verbs themselves, each run on lesson 1, lesson 12, the grid controller
-and the compiler's own source with its whole answer read (pin 690,
-2026-12-12). `mentl check` and `mentl teach` with no path, run in a project
+and the compiler's own source with its whole answer read (2026-12-12, and
+again for pin 702). `mentl check` and `mentl teach` with no path, run in a project
 folder that lies under this repository, judge the compiler and never the
 project, and `mentl check` on a directory says "module source not found" at
 `<link>:0:0-0:0`. A bare `mentl` waits without a word while its input is
@@ -4456,17 +4409,17 @@ open. `mentl --with` finds the handler it is given and says it cannot
 install one. `mentl tighten` needs a second run when a clause and a
 catch-all both change, and says "NOT written" with exit 0. `mentl resume`
 refuses the image lesson 12 saves, as not this build's, though `mentl run`
-with `resume` reads it. `mentl repl` prints no answers. `mentl query`
-answers an unknown question with exit 0 and cannot list its questions, and
-`mentl where FILE NAME` for a name nothing declares prints "error: not
+with `resume` reads it. `mentl repl` judges one line as a program, says the
+type of its `main` and ends, so `1 + 2` is answered with an error. `mentl
+query` answers an unknown question with exit 0 and cannot list its questions,
+and `mentl where FILE NAME` for a name nothing declares prints "error: not
 found" with exit 0. `mentl rename` and `mentl tighten` say `fmt: wrote PATH`
 beside their own line for each file they write. `mentl edit` prints the
 eight aspects in code of its own (`render_cursor_block`,
 src/cursor_transport.mn), with a placeholder where its Why belongs, where it
-should print the caret's lines (`ring_line`, src/space.mn). A session
-answers `where` and `query` and misses on `why`. `mentl test` and a bare
-`mentl` print the library's open obligations again for every program they
-judge. At the caret on lesson 12's `main` body, which five installs govern,
+should print the caret's lines (`ring_line`, src/space.mn). `mentl test` and a
+bare `mentl` print the library's open obligations again for every program they
+compile. At the caret on lesson 12's `main` body, which five installs govern,
 Topology repeats one sentence five times and names no handler. `mentl space`
 lists three warnings from the library on every program that imports
 audio/wav or dsp/feedback. The prelude imports `threading` and uses nothing
@@ -4601,13 +4554,13 @@ delta between two versions is read by comparing the two versions
 (`Hβ.graph.delta-is-two-versions`). The session pays only for what an edit
 changed (`Hβ.session.edit-pays-for-the-program`) and outlives its process
 (`Hβ.felt.accept-outlives-the-process`). Persist resumes across machines
-(`Hβ.persist.cross-machine-resume`), so the session is a value. The
-resident session cannot yet hold the compiler's own source: it links
-`main` from the directory it starts in (`session_run`, src/mcp.mn), and
-started in src/, where the wheel's entry is, the link looks for the
-backend's imports under backends/ and the session stops with a trap
-(measured 2026-11-13). Until it takes its entry as the CLI does, every
-question about the wheel costs a whole judgment.
+(`Hβ.persist.cross-machine-resume`), so the session is a value. A session
+already holds the compiler's own source as it holds any program. Over `mentl
+session src/main.mn` the first question took 8.5 seconds and the next 0.11.
+After an edit of one line of `ops_met` the next answer took 6.1 seconds,
+since 1,972 declarations were judged again, and then a caret took 0.22
+(2026-12-23, pin 702). What stands between that edit and the caret's time is
+the cutoff above.
 The hot path is measured (`bash tools/profile-self.sh`,
 `tools/guest-profile.py`), and each top caller is removed by fixing the
 rule it breaks, never by chasing a number (`Hβ.cost.hot-path-by-law`).
@@ -4666,8 +4619,9 @@ Early exit is a resume grade, so `any`, `all`, `find`, `take` and
 `position` stop at the first hit, and `iterate` yields lazily: `any` over
 five elements under a counting handler counts 3. Every cycle has a driver.
 An input loop is a fold over an `Iterate` source, with quitting as the
-abandon (`mcp_loop` and `session_line_loop` become one; `cursor_session`
-folds over its actions). A fixpoint is a `<~` on a convergence clock that
+abandon (the session and the agent gate share one loop, `serve_lines` in
+src/session.mn, which calls itself once a line; the language server and
+`cursor_session` have one each). A fixpoint is a `<~` on a convergence clock that
 refuses rather than return a non-fixpoint. List pipelines are `~>` stage
 chains that yield their results outward in one pass, and deforestation is
 an e-graph rewrite in the `Iterate` algebra, legal where the rows allow it.
@@ -4810,28 +4764,23 @@ external solver plugs in only as a proposer whose certificate the kernel
 checks. Every step is gated by m3 under `sequential_compose` being
 byte-identical to m3 under `parallel_compose`, with the two wall times on
 the board.
-What stands between a fork and a second thread, measured on pin
-ed44d08f50e7 (2026-11-10). With `~> parallel_compose` installed over the
-fanout in `speculate`'s arm (`src/infer.mn`), the compiler refuses its own
-source four times, each `E_ThreadedBranchEffect` at that fanout, and
-`mentl why src/infer.mn forked <Effect>` names where each effect enters.
-`Fail`: `forked` installs `intern_view`, whose arm calls `fail`.
-`Progress`: `forked` installs `graph_handler`, whose arm calls `said`.
-`StateWalk`: `forked` installed `verify_ledger`, which reached
-`walking_state` through `decide_noting` and `noting_unsettled`. The ledger
-left with §11.10 (2026-11-13), and on that day `mentl why src/infer.mn
-forked StateWalk` answers that nothing in `forked`, and nothing it calls,
-performs an operation of `StateWalk`; the parallel run has not been
-repeated since. `Mutate`:
-`forked` installs `infer_ctx`, whose `module_reach_table` builds a table
+What stands between a fork and a second thread. With `~> parallel_compose`
+installed over the fanout in `speculate`'s arm (`src/infer.mn`), pin
+ed44d08f50e7 refused the compiler's own source four times, each
+`E_ThreadedBranchEffect` at that fanout (2026-11-10). `mentl why
+src/infer.mn forked <Effect>` names where each effect enters. Two of the
+four have left: `StateWalk` with the verifier's ledger (2026-11-13), and
+`Fail` with L7, since a fork keeps new words of its own and asks the table
+below for none. The parallel run has not been repeated since. The other two
+stand. `Progress`: `forked` installs `graph_handler`, whose arm calls `said`.
+`Mutate`: `forked` installs `infer_ctx`, whose `module_reach_table` builds a table
 by a fold over `reach_table_add`, `wmap_add` and `list_set`. The table is
 memory that function allocated, but its store claim is lost at the
 partial application handed to `fold`: `mentl query src/main.mn "claim of
 fold"` says `fold` applies its second parameter and hands it nothing
 known. So a fork on a second thread needs an owner inside the fork for
-each effect its handlers still perform outward, `Fail` and `Progress`, and
-a store walk
-that follows a partial application into the stage that applies it. A fork
+`Progress`, and a store walk that follows a partial application into the
+stage that applies it. A fork
 itself is cheap (§11.B, the oracle's measurements), so proposals that are
 whole expressions come before forks on every core.
 

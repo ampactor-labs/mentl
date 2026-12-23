@@ -352,13 +352,13 @@ fn clamp(x, lo, hi) with Pure = min(max(x, lo), hi)
 fn abs(x) with Pure = if x < 0.0 { 0.0 - x } else { x }
 
 // Two sorted lists as one, stably: a loop over a read position in each that
-// adds the lesser head to one list, the left on a tie.
-fn merge(xs, ys) = merge_onto([], xs, 0, ys, 0)
+// adds the head of the lesser key to one list, the left on a tie.
+fn merge(xs, ys) = merge_onto(id, [], xs, 0, ys, 0)
 
-fn merge_onto(out, xs, i: WalkAt, ys, j: WalkAt) = if i < len(xs) && (j >= len(ys) || !(ys[j] < xs[i])) {
-  merge_onto(out ++ [xs[i]], xs, i + 1, ys, j)
+fn merge_onto(key, out, xs, i: WalkAt, ys, j: WalkAt) = if i < len(xs) && (j >= len(ys) || !(key(ys[j]) < key(xs[i]))) {
+  merge_onto(key, out ++ [xs[i]], xs, i + 1, ys, j)
 } else if j < len(ys) {
-  merge_onto(out ++ [ys[j]], xs, i, ys, j + 1)
+  merge_onto(key, out ++ [ys[j]], xs, i, ys, j + 1)
 } else {
   list_to_flat(out)
 }
@@ -366,13 +366,13 @@ fn merge_onto(out, xs, i: WalkAt, ys, j: WalkAt) = if i < len(xs) && (j >= len(y
 // A merge sort over one flat list: each half is copied flat and each merge
 // answers a flat list, so the sort costs n log n and recurses only log n
 // deep.
-fn sort(xs) = sort_flat(list_to_flat(xs))
+fn sort(xs) = sort_flat(id, list_to_flat(xs))
 
-fn sort_flat(xs) = if len(xs) <= 1 {
+fn sort_flat(key, xs) = if len(xs) <= 1 {
   xs
 } else {
   let mid = len(xs) / 2
-  merge(sort_flat(take(mid, xs)), sort_flat(drop(mid, xs)))
+  merge_onto(key, [], sort_flat(key, take(mid, xs)), 0, sort_flat(key, drop(mid, xs)), 0)
 }
 
 fn words(s) = split(" ", s)
@@ -437,3 +437,8 @@ fn delay(n) = Delay(n)
 fn accumulate(init) = Accumulate(init)
 
 fn filter_spec(n, coeffs) = FilterSpec(n, coeffs)
+
+// `xs` in the order of what `key` answers of each, asked once. Two of one key
+// stay as they stood, and the elements themselves are never compared.
+fn sort_by(key, xs) =
+  xs |> map({ x => (key(x), x) }) |> sort_flat({ (k, _) => k }) |> map({ (_, x) => x })

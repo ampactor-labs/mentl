@@ -459,61 +459,29 @@ fn show_verify_count(preds) =
 fn parse_action(line) with Pure =
   if line == "y" { AccAccept } else if line == "n" { AccDefer } else { AccDefer }
 
-// ─── Patch — the apply-suggestion-to-file effect ────────────────────
-//
-// The Surface effect's terminal_transport projects the cursor; Patch is
-// how an Accept lands a suggestion into the source. One effect, one
-// handler (patch_to_file), composed in edit_run's chain.
-//
-// A write names the MODULE it writes — the module the accepted position
-// was born in, read off its handle by the accept — and the target is only
-// the entry the session re-derives after it. Until 2026-10-01 every write
-// went to the target's file at the position's line numbers, whichever
-// module the position was in.
+// How an accepted edit reaches the source: the module that holds the accepted
+// position, read off the position's node, and that module's whole new text.
 effect PatchWrite {
-  // the entry a write re-derives
-  patch_set_target(String)
-  // a module's whole new text, written to its file
-  write_module(String, String)
+  write_module(module: String, text: String)
 }
 
-// A patch RE-DERIVES the module through the ONE weave read the session and
-// the address form project (driver_entry_with_ranges), never the per-module
-// check walk. The walk parsed each module in its own span space under
-// whatever module was last in force, so the generation it minted was not
-// addressable: `mentl accept` re-projected its position and found the OLD
-// hole, typed and proposing, while the file already carried the accepted
-// value (measured 2026-09-30, the first probe of C4). One read, one span
-// space, and the accepted node is the one the address reaches.
+// The text is written to the module's file, and the program held is judged again
+// as far as the text changed it, so the next read of the graph, the accepted
+// position among them, is of the program as it now stands.
+handler patch_to_file {
+  write_module(module, text) => {
+    module_write(module, text)
+    link_rewritten()
+    resume()
+  },
+}
+
 // A module's new text, written to the file its name resolves to. A module
 // that resolves to no file is never given one: the write is refused aloud,
 // because the path a missing module would get is a guess.
 fn module_write(module: String, text: String) = match driver_module_path(module) {
   Some(path) => fs_write_file(path, text),
   None => said("mentl: `{module}` resolves to no file — nothing written\n"),
-}
-
-handler patch_to_file with target_module = "" {
-  patch_set_target(name) => resume() with target_module = name,
-  write_module(module, text) => {
-    module_write(module, text)
-    driver_link(target_module)
-    resume()
-  },
-}
-
-// A patch the RESIDENT SESSION writes: the text lands in the module's file
-// and nothing re-derives here, because the session's living check is the one
-// door a moved tree comes through — it re-judges the cone the write moved,
-// exactly as it re-judges an edit made outside the session, and the session
-// answers over that. Re-deriving here as well would judge one write twice,
-// and the second time the whole weave.
-handler patch_written {
-  patch_set_target(_) => resume(),
-  write_module(module, text) => {
-    module_write(module, text)
-    resume()
-  },
 }
 
 // Replace the byte range a source span covers.

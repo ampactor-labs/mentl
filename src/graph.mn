@@ -124,7 +124,7 @@ fn col_get_in(h, v: Version, pick) = {
     c
   } else {
     match v.below {
-      None => pt_absent(),
+      None => c,
       Some(b) => col_get_in(h, b, pick),
     }
   }
@@ -141,27 +141,26 @@ fn sp_col_get_in(h, v: Version, pick) = {
     c
   } else {
     match v.below {
-      None => pt_absent(),
+      None => c,
       Some(b) => sp_col_get_in(h, b, pick),
     }
   }
 }
 
 // The multi-map face: a cell holds every value entered under its key, in
-// the order entered, the newest last; a key nothing entered answers the one
-// shared empty list, so a miss allocates nothing. A push reads the list
-// through the versions below and writes the longer one into the instance's
-// own column, so the version below keeps the list it had.
+// the order entered, the newest last, and a key nothing entered holds none.
+// A push reads the list through the versions below and writes the longer one
+// into the instance's own column, so the version below keeps the list it had.
 fn col_all(h, col, seed: Version, pick) = {
   let c = col_get(h, col, seed, pick)
-  if slot_present(c) { c } else { wmap_none }
+  if slot_present(c) { c } else { [] }
 }
 
 fn col_push(h, col, seed: Version, pick, v) = pt_set(col, h, push(col_all(h, col, seed, pick), v))
 
 fn sp_col_all(h, col, seed: Version, pick) = {
   let c = sp_col_get(h, col, seed, pick)
-  if slot_present(c) { c } else { wmap_none }
+  if slot_present(c) { c } else { [] }
 }
 
 fn sp_col_push(h, col, seed: Version, pick, v) =
@@ -183,6 +182,18 @@ fn col_put_verdict(h, col, seed: Version, decided: (ClaimAt, ClaimVerdict)) = ma
 
 fn other_claim(said_at, pred, noted: (ClaimAt, ClaimVerdict)) = match noted {
   (claim, _) => claim.said_at != said_at || claim.pred != pred,
+}
+
+// The nodes that hold a verdict, this instance's own or those of the versions
+// below it, each once and in order.
+fn verdict_nodes(col, seed: Version, next) = match verdict_nodes_in(seed, next) {
+  [] => sp_keys_below(col, next),
+  below => below ++ sp_keys_below(col, next) |> distinct_handles |> sort,
+}
+
+fn verdict_nodes_in(v: Version, next) = sp_keys_below(v.verdicts, next) ++ match v.below {
+  Some(b) => verdict_nodes_in(b, next),
+  None => [],
 }
 
 // The verdicts this instance wrote at a node. Its cell carries on the ones a
@@ -393,27 +404,42 @@ fn ancestry_unsuperseded(parent, seed, superseded, h) = unsuperseded(superseded,
 // same link again without it. A read of the whole column asks this, where a
 // reader that holds a node reached it through the link.
 fn in_link_now(module, parent, seed, superseded, held, handle) =
-  current_at(module, parent, seed, superseded, handle) && held_member(held, module_at(module, seed, handle))
+  current_at(module, parent, seed, superseded, handle) && !unmarked(held, module_at(module, seed, handle))
 
 // The link's own record of what it holds, read once for a whole read: its
-// modules and itself, as a set of handles. With no link, the graph holds no
-// program.
+// modules and itself. With no link, the graph holds no program.
 fn link_held(program, seed, link) = match link {
-  Some(l) => mark_members(body_children_for_parent(body_at(program, seed, l)), mark_member(wmap_new(64), l)),
-  None => wmap_new(1),
+  Some(l) => {
+    let held = [l] ++ body_children_for_parent(body_at(program, seed, l))
+    fold(handle_set(len(held)), mark_handle, held)
+  },
+  None => handle_set(0),
 }
 
-fn mark_members(hs: [Int], set) = match hs {
-  [] => set,
-  [h, ...more] => mark_members(more, mark_member(set, h)),
+// A set with room for `n` handles. A handle's low bits pick its bucket, so the
+// buckets are a power of two in number.
+fn handle_set(n) = wmap_new(buckets_for(n, 4))
+
+fn buckets_for(n, size) = if size >= n { size } else { buckets_for(n, size * 2) }
+
+fn mark_handle(set, h: Int) = wmap_add(set, h, 1)
+
+fn unmarked(set, h: Int) = match wmap_get(set, h) {
+  Some(_) => false,
+  None => true,
 }
 
-fn mark_member(set, h: Int) = wmap_add(set, h, 1)
-
-fn held_member(held, m: Int) = match wmap_get(held, m) {
-  Some(_) => true,
-  None => false,
+// Whether a handle is met for the first time. The set holds it from then on.
+fn first_met(set, h: Int) = if unmarked(set, h) {
+  mark_handle(set, h)
+  true
+} else {
+  false
 }
+
+// Each handle once, in the order first seen, at one probe for each.
+fn distinct_handles(hs) =
+  if len(hs) < 2 { hs } else { hs |> filter(first_met(handle_set(len(hs)), ??)) }
 
 // Whether a node was neither superseded as its path's module nor replaced
 // as a statement. A module node's own module column names the module that
@@ -445,7 +471,7 @@ fn put_parents_list(parent, p, hs: [Int]) = match hs {
 }
 
 fn body_children_for_parent(body) = match body {
-  NModule(m) => m.decls,
+  NModule(m) => decls_of(m),
   NLink(l) => l.modules,
   NStmt(FnStmt(_, _, _, clause, _)) => body_child_handles(body) ++ written_row_nodes(clause),
   NStmt(RowAliasStmt(_, terms)) => written_row_nodes(terms),
@@ -466,19 +492,6 @@ fn use_still_linked(links, module, parent, seed, superseded, decl, e) = match e 
   MentionBy(_) | AppliedAt(_) | AwaitedBy(_) => [],
 }
 
-// Each handle once, in the order first seen: one probe per handle into a set
-// the walk builds, where comparing every pair made a declaration read by two
-// thousand references cost four million comparisons.
-fn distinct_handles(hs) = if len(hs) < 2 { hs } else { distinct_walk(hs, wmap_new(len(hs)), []) }
-
-fn distinct_walk(hs: [Int], seen, kept: [Int]) -> [Int] = match hs {
-  [] => kept,
-  [h, ...more] => match wmap_get(seen, h) {
-    Some(_) => distinct_walk(more, seen, kept),
-    None => distinct_walk(more, wmap_add(seen, h, 1), push(kept, h)),
-  },
-}
-
 fn mention_owner(module, parent, seed, superseded, e) = match e {
   MentionBy(owner) => if current_at(module, parent, seed, superseded, owner) { [owner] } else { [] },
   UseBy(_) | AppliedAt(_) | AwaitedBy(_) => [],
@@ -489,10 +502,17 @@ fn application_at(module, parent, seed, superseded, e) = match e {
   UseBy(_) | MentionBy(_) | AwaitedBy(_) => [],
 }
 
-// A claim that waits on a hole, answered while the node it is made of stands.
+// A claim read through a place, answered while the node it is made of stands.
 fn waiting_claim(module, parent, seed, superseded, e) = match e {
   AwaitedBy(claim) => if current_at(module, parent, seed, superseded, claim.node) { [claim] } else { [] },
   UseBy(_) | MentionBy(_) | AppliedAt(_) => [],
+}
+
+// Whether an in-edge already holds a claim, so a claim asked again through the
+// same place is noted there once.
+fn holds_claim(claim: ClaimAt, e) = match e {
+  AwaitedBy(noted) => noted.node == claim.node && noted.said_at == claim.said_at && noted.pred == claim.pred,
+  UseBy(_) | MentionBy(_) | AppliedAt(_) => false,
 }
 
 // An in-edge survives a supersession when the node it arrives from does.
@@ -770,14 +790,16 @@ fn stops_of_binder(b) = match graph_binder_of(b) {
   },
 }
 
-// Whether a reference names an effect's op: its declaration was published as
-// one.
+// Whether a reference names an effect's op.
 fn callee_is_op(callee) with !Mutate = match graph_ref_decl(callee) {
-  Some(d) => match graph_published(d) {
-    Some((_, _, EffectOpScheme(_, _, _))) => true,
-    Some(_) | None => false,
-  },
+  Some(d) => is_an_op(d),
   None => false,
+}
+
+// Whether a node declares an effect's op, which is what it was published as.
+fn is_an_op(d) with !Mutate = match graph_published(d) {
+  Some((_, _, EffectOpScheme(_, _, _))) => true,
+  Some(_) | None => false,
 }
 
 // Whether a reference names an op whose perform never comes back to it: each
@@ -1032,12 +1054,6 @@ fn param_at(b, pair) = match pair {
   (_, p) => p == b,
 }
 
-// What the calls of a parameter's declaration hand it.
-fn param_handed(b) = match param_position(b) {
-  Some((d, i)) => handed_at(d, i),
-  None => None,
-}
-
 // A declaration stands at module level when this edge runs from it to a
 // module node. The decls column holds a block's `let`s and nested fns beside
 // a module's own declarations, and this is the one test that tells them apart.
@@ -1056,6 +1072,19 @@ fn module_let_of(h) = match graph_parent_of(h) {
     | NParam(_) => None,
   },
   None => None,
+}
+
+// Whether a declaration is a local of some frame: a parameter, a name a pattern
+// takes, a nested function. A module's declarations, their operations and
+// constructors, a module value's name and the primitives are none.
+fn bound_locally(d) = match graph_parent_of(d) {
+  None => false,
+  Some(p) => match graph_node_body(p) {
+    NPat(_) => bound_locally(p),
+    NStmt(LetStmt(_, _, _)) => !at_module_level(p),
+    NModule(_) | NStmt(EffectDeclStmt(_, _, _)) | NStmt(TypeDefStmt(_, _)) => false,
+    NStmt(_) | NExpr(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => true,
+  },
 }
 
 // A substrate primitive's face belongs to its declaration: a reference takes
@@ -1413,16 +1442,10 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     // `n * ??`.
     resume()
   } else {
-    // STORED, NOT REPORTED, AND NOT RENDERED. A report here resolves OUTER
-    // of this install, so it would sail past any capture bracket installed
-    // deeper (where speculation installs one, so the refusal the Mycroft
-    // retry keys on never reached it), and a render here would chase a
-    // graph that is not this arm's world. The arm notes the fact and the
-    // module in force — its HANDLE, which is what a report is made at
-    // (report_at reads the name and the layer off the node); the body
-    // drains it at the judgment boundary and renders it there
-    // (graph_guard_drain). This belt guards the binds no unify pre-check
-    // saw.
+    // Kept here for the judgment to report (`graph_guard_drain`): a report made
+    // in this arm would reach only the handlers outside the graph's install, and
+    // an attempt at a declaration holds its reports inside it. This refuses the
+    // binds that no check before them saw.
     let dm = cur_module
     let g1 = push(guard_diags, (EOccursCheck(handle, ty, reason_span_or_zero(reason)), dm))
     // The poly-recursion teach rides the refusal: an infinite type through
@@ -1596,7 +1619,6 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   graph_arm_grade_of(h) => resume(sp_col_get(h, grades, seed, version_grades)),
   graph_let_order_note(order) => resume() with let_order = order,
   graph_let_order() => resume(let_order),
-  graph_module_now(file) => resume(module_at_path(modules_now, file)),
   graph_link() => resume(link_now),
   graph_hole_note(h) => // The value-holes column's pending half: lower's authored-hole arm is
   // the one writer (value-position is a lowering decision); the reach
@@ -1667,11 +1689,18 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // so a fork's verdicts go with it.
   resume() with epoch = epoch + 1, verdicts = col_put_verdict(h, verdicts, seed, decided),
   graph_verdicts_of(h) => resume(sp_col_all(h, verdicts, seed, version_verdicts)),
-  graph_await_note(hole, claim) => resume() with in_edges = col_push(hole, in_edges, seed, version_in_edges, AwaitedBy(claim)),
-  graph_awaits_of(hole) => resume(flat_map(
+  graph_await_note(place, claim) => if any(holds_claim(claim, ??), col_all(place, in_edges, seed, version_in_edges)) {
+    resume()
+  } else {
+    resume() with in_edges = col_push(place, in_edges, seed, version_in_edges, AwaitedBy(claim))
+  },
+  graph_awaits_of(place) => resume(flat_map(
     waiting_claim(module, parent, seed, superseded, ??),
-    col_all(hole, in_edges, seed, version_in_edges)
+    col_all(place, in_edges, seed, version_in_edges)
   )),
+  graph_verdicts_held() => // Every claim of the program the link holds now, with its verdict, in the
+  // order of the nodes: written by this instance or by a version below it.
+  resume(verdict_nodes(verdicts, seed, next) |> filter(in_link_now(module, parent, seed, superseded, link_held(program, seed, link_now), ??)) |> flat_map(sp_col_all(??, verdicts, seed, version_verdicts))),
   graph_verdicts_written() => // Every verdict this instance wrote, at a node of the program the link
   // holds now (`in_link_now`), in the order of the nodes: the keys the
   // column wrote below the next handle (lib/imap.mn's sp_keys_below), each
@@ -2200,9 +2229,9 @@ fn occurs_in_eff_args_loop(nodes, seed, handle, ref args, i, n) = if i >= n {
 // walked for a state write) all read THIS edge (moved from query.mn
 // 2026-09-27), never a per-altitude copy.
 //
-// expr_child_handles — the type-handles of an Expr's direct child Nodes.
-// One arm per Expr variant that carries children (the row algebra over
-// the value space — H6 exhaustive); leaf literals carry none.
+// expr_child_handles — the nodes an expression holds, in the order its text
+// writes them, so a walk down them meets the program as a reader does. A
+// record's fields are the exception: the parser sorts them by name.
 fn expr_child_handles(e) = match e {
   BinOpExpr(_, l, r) => [l, r],
   UnaryOpExpr(_, n) => [n],
@@ -2210,8 +2239,7 @@ fn expr_child_handles(e) = match e {
   // a lambda's parameters are nodes of its own, then its body
   LambdaExpr(params, body) => params ++ [body],
   IfExpr(c, t, f) => [c, t, f],
-  // order-free: membership test only
-  BlockExpr(stmts, fin) => [fin] ++ stmts,
+  BlockExpr(stmts, fin) => stmts ++ [fin],
   // an arm's pattern and body are child nodes — dropping the arms left
   // the projection partial and tree containment blind below any match
   // (the enclosing-decl guard's measured hole).
@@ -2271,7 +2299,7 @@ fn stmt_child_handles(s) = match s {
   // a fact of the HANDLES, so no body is read: the register arm draws its
   // parent edges through this projection, and an arm's performs resolve
   // outside its own install.
-  LetStmt(pat, value, ann) => if ann == value { [pat, value] } else { [pat, value, ann] },
+  LetStmt(pat, value, ann) => if ann == value { [pat, value] } else { [pat, ann, value] },
   // a declaration's parameters and its return annotation are nodes of its
   // own, before its body; an absent annotation IS the body, as a let's is
   // its value
@@ -2808,7 +2836,7 @@ fn module_cells() with !Mutate = link_modules() |> fold([], module_cell_of)
 
 // A member of the link's cell. A link holds modules alone.
 fn module_cell_of(acc, h) with !Mutate = match graph_node_body(h) {
-  NModule(m) => push(acc, (h, m.path, m.span, m.decls)),
+  NModule(m) => push(acc, (h, m.path, graph_span_of(h), decls_of(m))),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => trap(),
 }
 
@@ -2829,6 +2857,12 @@ fn link_prelude() with !Mutate = match graph_link() {
   None => None,
   Some(l) => link_of(l).prelude,
 }
+
+// The module of the program that was read from a file, and none where the
+// program holds no such module.
+fn link_module_at(file: String) = link_modules() |> find(module_read_from(file, ??))
+
+fn module_read_from(file: String, mh) with !Mutate = module_of(mh).file == file
 
 // The link's record at its handle; a handle the graph holds as its link is a
 // link.
@@ -2971,13 +3005,12 @@ fn ur_targets_each(self, hs, acc) = match hs {
   [h, ...more] => ur_targets_each(self, more, acc ++ ur_targets(self, h)),
 }
 
-// An arm's op is a spelling with no node (`Hβ.graph.positions-are-cells`), so
-// it resolves at the link's own scope, the text boundary.
+// A handler's arms, each waiting for the operation it answers to be reached.
 fn ur_arms(reached, self, arms, now, park) = match arms {
   [] => (now, park),
   [arm, ...more] => {
     let reach = ur_targets(self, arm.body)
-    match env_resolve_linked(handler_arm_op_name(arm)) {
+    match graph_ref_decl(arm.op) {
       Some(op) => match wmap_get(reached, op) {
         Some(_) => ur_arms(reached, self, more, now ++ reach, park),
         None => ur_arms(reached, self, more, now, park ++ [(op, reach)]),
@@ -3015,9 +3048,48 @@ fn ur_holder(self, t) = match enclosing_decl(t) {
 
 // The program's declarations, every module's in the link's order: what a
 // compile lowers.
-fn link_program() with !Mutate = link_modules() |> flat_map({ mh => module_of(mh).decls })
+fn link_program() with !Mutate = link_modules() |> flat_map({ mh => decls_of(module_of(mh)) })
 
 fn module_paths() with !Mutate = map({ (_h, p, _s, _d) => p }, module_cells())
+
+// Where a node stands in the program's text: the module it was born in, and
+// its span there.
+fn node_site(h) with !Mutate = (module_name_of_handle(graph_module_of(h)), graph_span_of(h))
+
+// Things that each stand at a place, in the order of the program's text: by
+// module as the link holds them, then by span, and two at one place as they
+// came. What an edit judges again is minted after the rest of the program, so
+// the order its nodes were minted in says how an answer was reached and
+// nothing about the program. A place in no module of the link is the link's
+// own and comes first.
+fn in_text_order(site, xs) = {
+  let ranked = enumerate(module_paths())
+  xs |> sort_by({ x => text_place(ranked, site(x)) })
+}
+
+fn text_place(ranked, at) = match at {
+  (path, span) => (module_rank(ranked, path), span),
+}
+
+fn module_rank(ranked, path: String) = match find({ (_, p) => p == path }, ranked) {
+  Some((i, _)) => i,
+  None => -1,
+}
+
+// The reports the program has, those of its own layer first and each layer's in
+// the order of the text. A library that checks clean by itself is refused only
+// for what the program around it does, so the program's own report says why.
+fn program_reports() = match graph_link() {
+  None => [],
+  Some(link) => {
+    let layer = module_layer_of_handle(link)
+    diag_banked() |> in_text_order(report_place) |> sort_by({ (_, mh) => module_layer_of_handle(mh) != layer })
+  },
+}
+
+// The lines of the program's errors, for a verb that says none until it has said
+// what they stand in the way of.
+fn standing_errors() = program_reports() |> filter(report_is_error) |> map(banked_line)
 
 // ─── Import reachability — can module A see module B's names? ────────
 //
@@ -3064,15 +3136,23 @@ fn reach_table_add(ambient, table, mh: Int) = wmap_add(table, mh, module_closure
 
 fn module_closure(mh: Int) = closure_walk([mh], [])
 
-// The walk along the import edges each module node holds — the edges the
-// driver drew where its walk resolved them, so no spelling is matched here.
+// The walk along the import edges each module node holds, which the driver
+// drew where it resolved each name, so no name is matched here.
 fn closure_walk(frontier, seen) = match frontier {
   [] => seen,
   [m, ...rest] => if handles_contain(seen, m) {
     closure_walk(rest, seen)
   } else {
-    closure_walk(rest ++ module_of(m).imports, push(seen, m))
+    closure_walk(rest ++ imports_reached(m), push(seen, m))
   },
+}
+
+// The modules a module's import lines reach. A line whose name no file
+// answered reaches none.
+fn imports_reached(mh) with !Mutate = module_of(mh).imports |> flat_map(import_reached)
+
+fn import_reached(line) = match line {
+  (_, reached) => option_list(reached),
 }
 
 fn handles_contain(xs, h: Int) = any({ x => x == h }, xs)
@@ -3174,7 +3254,7 @@ fn spec_copy_rest(t, pairs, found, d) = match found {
         },
       },
     },
-    DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) => None,
+    DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => None,
   },
 }
 

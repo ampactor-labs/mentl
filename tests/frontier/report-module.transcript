@@ -1,0 +1,7 @@
+$ mentl check tests/frontier/report-module-demo/root.mn
+! effects: E_EffectUnhandled error: nothing handles Ask. a module value, computed before main runs, uses Ask: its initializer calls `ask` at tests/frontier/report-module-demo/root:5:13 → `ask` is an operation of Ask, declared at asks:3:1. Nothing would answer Ask's operations when the program runs, so the program is not built. Declare a handler for Ask and install it with `~>` around the code that uses it. at tests/frontier/report-module-demo/root:5:1-5:18
+! effects: E_EffectUnhandled error: nothing handles Ask. main uses Ask: main calls `ask` at tests/frontier/report-module-demo/root:7:21 → `ask` is an operation of Ask, declared at asks:3:1. Nothing would answer Ask's operations when the program runs, so the program is not built. Declare a handler for Ask and install it with `~>` around the code that uses it. at tests/frontier/report-module-demo/root:7:1-7:34
+[exit 1]
+$ mentl check tests/frontier/report-module-demo/twice.mn
+! infer: E_DuplicateFnName error: a second `fn six` in one namespace — the first declaration already binds it; rename one at tests/frontier/report-module-demo/twice:4:1-4:13
+[exit 1]

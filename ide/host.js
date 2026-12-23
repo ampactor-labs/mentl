@@ -8,23 +8,18 @@
    bytes, and the engine checks them. `sealed` has the compiler build itself.
    `session` keeps one compiler running.
 
-   A session is one instance running `mentl session` for the page's life. It
-   judges the program once, and each answer after that reads the graph it
-   holds; an edit judges again only what it changed (src/mcp.mn,
-   session_current). A request is a verb's words and the files that changed
-   since the last request, and the answer is what the verb printed. The session
-   says a verb only when it can say it whole (src/main.mn, session_whole). For
-   any other verb, and for every refusal, it answers the MISS word, and the
-   request runs in a fresh instance, whose reply carries stderr and the exit
-   code.
+   A session is one instance running `mentl session` for the page's life
+   (src/session.mn). It holds the program that the last command named, judged
+   once, and answers every command from it as a fresh compiler would, refusals
+   included. An edit judges again only what it changed. A request is a command's
+   words and the files that changed since the last request. The answer is what
+   the command printed and what it said beside that, whose last line gives the
+   exit code.
 
    The session's worker waits inside the compiler's own read between requests,
    so it can neither receive nor send a message then. The two sides meet in a
    SharedArrayBuffer (laid out in ide/wheel-worker.js), and this side waits on
-   it with Atomics.waitAsync, since a page's main thread may never block.
-
-   Every answer says how long it took (`ms`) and whether the session gave it
-   (`resident`). */
+   it with Atomics.waitAsync, since a page's main thread may never block. */
 (function (root, make) {
   if (typeof module === "object" && module.exports) module.exports = make();
   else root.MentlHost = make();
@@ -32,7 +27,10 @@
   "use strict";
   const CH_WORDS = 8, CH_DATA = 4 * CH_WORDS;
   const REQ_BYTES = 4 << 20, REP_BYTES = 16 << 20;
-  const MISS = "MENTL-SESSION-MISS";
+  // the last line of an answer, which is the session's own: the command's exit
+  // code, what the answer left in memory, and what was judged again before it
+  const EXIT = /^session: exit (\d+), (\d+) bytes kept(?:, (\d+) declaration\(s\) in \d+ module\(s\) judged again)?\n$/;
+  const lastLine = (t) => t.slice(t.lastIndexOf("\n", t.length - 2) + 1);
   const td = new TextDecoder(), te = new TextEncoder();
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const asText = (v) => (typeof v === "string" ? v : td.decode(v));
@@ -62,20 +60,18 @@
 
   class Session {
     // spawn() -> a fresh worker, as `inBrowser` and `inNode` below make one.
-    // runCold({argv, vfs}) -> the `run` role's reply, for MISS and refusals.
-    // entry: the file the session is opened on, as `mentl session FILE` names
-    // it; every module of that file's link answers from the session's graph.
-    constructor({ spawn, module, vfs, runCold, memPages, openMs, callMs, entry }) {
-      this.spawn = spawn; this.module = module; this.runCold = runCold; this.entry = entry || null;
-      this.memPages = memPages || 16384;
+    // vfs: the files that stand whatever program is asked about, the library's.
+    constructor({ spawn, module, vfs, memPages, openMs, callMs }) {
+      this.spawn = spawn; this.module = module; this.memPages = memPages || 16384;
       this.openMs = openMs || 120000; this.callMs = callMs || 60000;
-      this.vfs = Object.assign({}, vfs || {});   // the tree as the host knows it
-      this.unsent = {};                          // files the session has not seen
-      this.worker = null; this.opened = null; this.died = null; this.unavailable = null;
+      this.vfs = Object.assign({}, vfs || {});   // every file the compiler can read
+      this.own = [];                             // those among them that are the program's
+      this.unsent = {};                          // what the compiler has not been sent
+      this.worker = null; this.opened = null; this.died = null;
       this.chain = Promise.resolve();            // the one ask in flight; the next waits behind it
     }
 
-    // Open the session over the tree as it stands: one derivation, timed.
+    // Start the compiler over the files as they stand.
     async open() {
       this.channel = new SharedArrayBuffer(CH_DATA + REQ_BYTES + REP_BYTES);
       this.ctl = new Int32Array(this.channel, 0, CH_WORDS);
@@ -87,17 +83,12 @@
       const t0 = now();
       this.worker = this.spawn();
       this.worker.onError((e) => { this.died = String((e && e.message) || e); });
-      // the session starts over the host's whole tree, so nothing is unsent
-      this.worker.post({ role: "session", module: this.module, memPages: this.memPages,
-                         vfs: Object.assign({}, this.vfs), channel: this.channel, entry: this.entry });
+      this.worker.post({ role: "session", module: this.module, memPages: this.memPages, vfs: Object.assign({}, this.vfs), channel: this.channel });
       this.unsent = {};
       const r = await this.reply(this.openMs);
-      if (!r || r.state !== 1) {
-        this.close();
-        return { ok: false, ms: now() - t0, why: this.died || (r ? (r.trapped || r.err || `the session ended (exit ${r.exit})`) : "no answer before the open timed out") };
-      }
-      this.opened = { ms: now() - t0, err: r.err, memoryBytes: r.memoryBytes };
-      return { ok: true, ms: this.opened.ms, err: r.err, memoryBytes: r.memoryBytes };
+      if (r && r.state === 1) { this.opened = { ms: now() - t0, memoryBytes: r.memoryBytes }; return null; }
+      this.close();
+      return this.died || (r ? r.trapped || r.err || `it ended with exit code ${r.exit}` : "it did not start in time");
     }
 
     async reply(ms) {
@@ -106,44 +97,40 @@
       return JSON.parse(td.decode(this.rep.slice(0, Atomics.load(this.ctl, 3))));
     }
 
-    // Ask the session: argv as the CLI spells it (["mentl", ...]), plus the
-    // files that changed. Resolves to the `run` role's reply shape with `ms`,
-    // `resident` and, when the session could not answer, `why`.
+    // One command, its words as the command line takes them (["mentl", ...]),
+    // over `files`, the program's own files as they stand, each a text or its
+    // bytes. One that is no longer among them leaves the compiler's folder.
+    // Without `files` the folder stays as it is. The answer is a run's: `exit`,
+    // `out`, `err`, `written` and, where the compiler could not answer,
+    // `trapped`, with `ms`, how long it took, and `judged`, how many
+    // declarations were judged again before it.
     //
     // ONE ASK IN FLIGHT. The channel is one request slot and one reply slot
     // with a counter and no id, so two asks in flight read one answer and
-    // leave the other's for whoever asks next — every later answer is the
-    // previous ask's. Measured 2026-10-13 on the page: the formatter's idle
-    // timer asked beside a projection, and from then on the module read
-    // (`space FILE:0`) received the caret's View (no canvas), the gate read
-    // tokens=0, and on another run a smaller program's canvas (26 tokens)
-    // stood for the fixture's (115). A call waits behind the one before it,
-    // whatever that one answered.
-    call(argv, delta) {
-      const run = () => this.ask(argv, delta);
+    // leave the other's for whoever asks next, and every later answer is the
+    // one before it. A call waits behind the one before it, whatever that one
+    // answered.
+    call(argv, files) {
+      const run = () => this.ask(argv, files);
       const p = this.chain.then(run, run);
       this.chain = p.then(() => undefined, () => undefined);
       return p;
     }
 
-    async ask(argv, delta) {
-      // a file is news to the session only when its bytes differ from the
-      // tree the session already holds; an unchanged one rides no request
-      for (const [p, v] of Object.entries(delta || {})) {
-        const b = asBytes(v);
-        if (!sameBytes(this.vfs[p], b)) { this.vfs[p] = b; this.unsent[p] = asText(v); }
+    async ask(argv, files) {
+      // a file is news to the compiler only where its bytes differ from those it holds
+      if (files) {
+        for (const p of this.own) if (!(p in files)) { delete this.vfs[p]; this.unsent[p] = null; }
+        this.own = Object.keys(files);
+        for (const [p, v] of Object.entries(files)) if (!sameBytes(this.vfs[p], asBytes(v))) { this.vfs[p] = asBytes(v); this.unsent[p] = asText(v); }
       }
-      const t0 = now();
-      if (this.unavailable) return this.cold(argv, t0, this.unavailable);
+      const t0 = now(), stopped = (why) => ({ exit: 1, out: "", err: "", trapped: why, tasks: 0, written: {}, judged: 0, ms: now() - t0 });
       if (!this.worker) {
-        const o = await this.open();
-        // a module that cannot serve a session (one older than the stdin
-        // transport) refuses the same way every time: say so once, then
-        // answer cold without paying the attempt on every call
-        if (!o.ok) { this.unavailable = "the session did not open: " + o.why; return this.cold(argv, t0, this.unavailable); }
+        const why = await this.open();
+        if (why) return stopped(`the compiler did not start: ${why}`);
       }
-      const body = te.encode(JSON.stringify({ line: argv.slice(1).join("\t"), delta: this.unsent }));
-      if (body.length > this.req.length) return this.cold(argv, t0, `the request (${body.length} bytes) exceeds the channel`);
+      const body = te.encode(JSON.stringify({ line: argv.slice(1).join("\t"), files: this.unsent }));
+      if (body.length > this.req.length) return stopped(`the text is too long for the compiler to be handed it here (${body.length} bytes)`);
       this.unsent = {};
       this.req.set(body);
       Atomics.store(this.ctl, 1, body.length);
@@ -151,25 +138,16 @@
       Atomics.notify(this.ctl, 0);
       const r = await this.reply(this.callMs);
       if (!r || r.state !== 1) {
-        // a session that hangs or ends mid-answer is closed loudly; this call
-        // answers cold and the next one opens a fresh session
-        const why = !r ? "the session did not answer in time" : (r.trapped || `the session ended (exit ${r.exit})`);
+        // the compiler hung or ended: it is closed, this answer says why, and
+        // the next question starts another over the same files
         this.close();
-        return this.cold(argv, t0, why);
+        return Object.assign(stopped(!r ? "the compiler did not answer in time" : r.trapped || `the compiler ended with exit code ${r.exit}`), r ? { err: r.err } : {});
       }
-      // what the session wrote is already in its tree; the host's follows
-      for (const [p, text] of Object.entries(r.written || {})) this.vfs[p] = te.encode(text);
-      if (r.out.startsWith(MISS)) return this.cold(argv, t0, null);
-      const written = Object.fromEntries(Object.entries(r.written || {}).map(([p, text]) => [p, te.encode(text)]));
-      return { exit: 0, out: r.out, err: r.err, trapped: null, tasks: 0, written,
-               ms: now() - t0, resident: true, memoryBytes: r.memoryBytes };
-    }
-
-    async cold(argv, t0, why) {
-      const r = await this.runCold({ argv, vfs: Object.assign({}, this.vfs) });
-      // a cold write is news to the session: it rides the next request
-      for (const [p, v] of Object.entries(r.written || {})) { this.vfs[p] = v; this.unsent[p] = asText(v); }
-      return Object.assign({}, r, { ms: now() - t0, resident: false, why });
+      const written = Object.fromEntries(Object.entries(r.written).map(([p, text]) => [p, te.encode(text)]));
+      Object.assign(this.vfs, written);
+      const end = lastLine(r.err), last = EXIT.exec(end);
+      return { exit: last ? Number(last[1]) : 1, out: r.out, err: last ? r.err.slice(0, -end.length) : r.err, trapped: null, tasks: 0, written,
+               kept: last ? Number(last[2]) : 0, judged: last ? Number(last[3] || 0) : 0, ms: now() - t0, memoryBytes: r.memoryBytes };
     }
 
     close() {
@@ -212,9 +190,7 @@
       });
     }
 
-    session(vfs, entry) {
-      return new Session({ spawn: this.spawn, module: this.module, memPages: this.memPages, vfs, entry, runCold: (req) => this.run(req) });
-    }
+    session(vfs) { return new Session({ spawn: this.spawn, module: this.module, memPages: this.memPages, vfs }); }
 
     // A module built from the text that `compile` answers. It throws the
     // compiler's own words where nothing was built.
@@ -244,5 +220,5 @@
     }
   }
 
-  return { Host, Session, MISS, inBrowser, inNode };
+  return { Host, Session, inBrowser, inNode };
 });

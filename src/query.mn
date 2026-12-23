@@ -358,9 +358,9 @@ type QueryResult
   // constructions from its patterns by opening each line.
   | QRRefs([(String, Span, Option(String))])
   | QRVerifyDebt([ClaimAt])
-  // The banked reports the register hears, in report order: the kind, its
-  // message, its module and the module's layer, the facts a check prints
-  | QRReports([(DiagKind, String, String, Layer)])
+  // The program's reports that the scope hears, in the order of the text: each
+  // is its kind and its module's node
+  | QRReports([(DiagKind, Int)])
   // THE SAME OBLIGATIONS, PROJECTED AS SMT-LIB — `mentl query <f> "smt"`.
   // One read (`owed_claims`), two renders: `QRVerifyDebt` speaks the
   // predicate in the medium's own voice for a person, and this one speaks
@@ -555,7 +555,7 @@ fn query_answer(q) = match q {
   // by a question of their own (`census call-claims`), so this one counts
   // the obligations the board bounded before those claims were raised.
   QVerifyDebt => QRVerifyDebt(owed_claims() |> filter(raised_beside_a_call)),
-  QReports => QRReports(filter(heard_now(diag_scope_of(), ??), diag_banked())),
+  QReports => QRReports(filter(report_heard(diag_scope_of(), ??), program_reports())),
   // The same bank, handed to the render that speaks solver. Nothing is
   // re-derived here and nothing may be: a second walk that collected the
   // obligations again would be the violation this facet's own subject —
@@ -605,21 +605,6 @@ fn query_answer(q) = match q {
   QUnplacedCauses => QRUnplacedCauses(unplaced_cause_sites()),
   QIn(inner, m) => query_answer(inner) |> sites_in(m),
   QUnknown(raw) => QRError("unknown query: {raw}"),
-}
-
-// The type of the tightest node enclosing a span, chased deep, with the
-// reason it was bound for; None where no node encloses the span. An unbound
-// node's type is its own variable, where the chase ended.
-fn type_at_span(span) = match graph_snapshot() {
-  Graph(_, span_index) => match find_tightest(span_index, span, None, 999999999) {
-    None => None,
-    Some(handle) => match graph_chase(handle) {
-      GNode(kind, reason) => match kind {
-        NBound(ty) => Some((chase_deep(ty), reason)),
-        NFree(_) | NRowBound(_) | NRecordRowBound(_, _) | NRowFree(_) | NErrorHole(_) => Some((TVar(handle), reason)),
-      },
-    },
-  },
 }
 
 // Where an `in` keeps the sites of an answer: a module of the link, by its
@@ -702,17 +687,7 @@ fn sites_at(place, answer) = match answer {
   ) => QRError("`in` keeps a site facet's sites: refs of, reads of, census, unplaced-causes, text, prose, ghosts, owed, decls, verification, smt, reports"),
 }
 
-// A banked report the register prints under the scope in force.
-fn heard_now(scope, entry) = match entry {
-  (diag, _, _, dlayer) => scope_hears(scope, diag, dlayer),
-}
-
-fn report_at_place(place, entry) = site_in_place(place, report_site(entry))
-
-// Where a banked report stands: its module and the span its kind carries.
-fn report_site(entry) = match entry {
-  (diag, _, dmod, _) => (dmod, diag_span(diag)),
-}
+fn report_at_place(place, entry) = site_in_place(place, report_place(entry))
 
 // A site stands at a module when it stands in it, and at a declaration when
 // it stands in the declaration's module and the declaration's extent holds
@@ -728,7 +703,7 @@ fn noted_at(place, site) = site_in_place(place, noted_address(site))
 
 fn named_at_place(place, named) = site_in_place(place, name_site(named))
 
-fn obligation_at(place, ob) = site_in_place(place, debt_site(ob))
+fn obligation_at(place, claim) = site_in_place(place, claim_place(claim))
 
 // Collect all env entries whose type still chases to a free `TVar`.
 // Returned by `QUnresolved` — the set of names with incomplete types
@@ -840,10 +815,26 @@ fn noted_address(site) = match site {
 // site.
 fn decl_ref_handles(d) with !Mutate = map({ (_m, _sp, h) => h }, decl_ref_sites(d))
 
-// A declaration's references, one per source site, oldest first.
+// A declaration's references, one for each place in the text and in its order.
+// A node with no span stands in no text, and of two nodes linked from one place
+// the first answers for it.
 fn decl_ref_sites(d) with !Mutate = {
-  let hs = graph_refs_of(d)
-  collect_ref_sites(hs, len(hs) - 1, make_list(0))
+  let placed =
+    graph_refs_of(d) |> filter({ h => graph_span_of(h) != span_zero() }) |> in_text_order(node_site) |> map(ref_placed)
+  match placed |> fold((None, []), site_once) {
+    (_, sites) => sites,
+  }
+}
+
+fn ref_placed(h) with !Mutate = match node_site(h) {
+  (m, sp) => (m, sp, h),
+}
+
+fn site_once(acc, site) = match acc {
+  (before, sites) => {
+    let at = noted_address(site)
+    if before == Some(at) { acc } else { (Some(at), push(sites, site)) }
+  },
 }
 
 // The declaration a name names at module level: the text boundary's one
@@ -855,44 +846,6 @@ fn name_decl(name) with !Mutate = env_resolve(name)
 fn applies_of_name(name) with !Mutate = match name_decl(name) {
   Some(d) => graph_applies_of(d),
   None => [],
-}
-
-// Whether a site stands among those collected so far, by its module and span.
-fn site_in(ref acc, ref m: String, ref sp, i) = if i >= len(acc) {
-  false
-} else {
-  match acc[i] {
-    (am, asp, _h) => if am == m && asp == sp { true } else { site_in(acc, m, sp, i + 1) },
-  }
-}
-
-fn collect_ref_sites(ref hs, i, acc) with !Mutate = if i < 0 {
-  acc
-} else {
-  // A zero span is a synthetic mint (a pre-registration ghost),
-  // not a source site — the located answer skips it. A site already
-  // collected is the SAME source site re-minted by a later judgment
-  // generation (the converged rounds re-parse; one reference
-  // rendered four times before this dedup) — the reference's
-  // identity is its source location, so it enters once. The RAW read
-  // (the 2.0 walk law at its sibling): a noted ref's span is its OWN
-  // parse site, never the union-find root's reason — the chased read
-  // greened only because VarRef roots happened to retain Located
-  // reasons, an accident-invariant this swap retires.
-  //
-  // A SOURCE LOCATION IS (MODULE, SPAN), NOT A SPAN. The handle carries
-  // its module — graph_module_of is the same read decl_site_of makes for
-  // the decls column — and this collector was dropping it, which made the
-  // dedup below compare two different files' line 42 as one site. The
-  // identity the comment above claims is only an identity once the module
-  // is in it.
-  let sp = span_of_node_raw(hs[i])
-  let m = module_name_of_handle(graph_module_of(hs[i]))
-  if sp == span_zero() || site_in(acc, m, sp, 0) {
-    collect_ref_sites(hs, i - 1, acc)
-  } else {
-    collect_ref_sites(hs, i - 1, push(acc, (m, sp, hs[i])))
-  }
 }
 
 // ─── The import edges, read for what they actually carry ────────────
@@ -1396,7 +1349,7 @@ fn unwind_row(ename: String, op) with !Mutate = match op {
           ename,
           disc_glyph(disc),
           decl_at(onode),
-          providers |> flat_map(provider_arm_lines(onode, ??))
+          providers |> in_text_order(node_site) |> flat_map(provider_arm_lines(onode, ??))
         )
       ]
     } else {
@@ -1424,26 +1377,10 @@ fn arm_mark(arm) with !Mutate = match graph_arm_grade_of(handler_arm_body(arm)) 
   None => "(not graded)",
 }
 
-// ─── The decls column's projection — one home, two readers ──────────
-//
-// decl_handles — the judged DECLARATION handles (fn, value binding,
-// handler, type, effect, alias), read from the graph's decls column. A
-// speculative judgment's rounds re-note one declaration, so each handle is
-// kept at its first sight, read off a word map in one pass; the "decls"
-// facet renders them named and located.
-fn decl_handles() = {
-  let hs = graph_decls_at()
-  match hs |> fold(([], wmap_new(len(hs) + 1)), first_sight) {
-    (kept, _) => kept,
-  }
-}
-
-fn first_sight(acc, h) = match acc {
-  (kept, seen) => match wmap_get(seen, h) {
-    Some(_) => acc,
-    None => (push(kept, h), wmap_add(seen, h, ())),
-  },
-}
+// The program's declarations, those inside a function's body among them, each
+// once and in the order of the text. The judgment's rounds note one declaration
+// more than once, so the column alone holds repeats.
+fn decl_handles() = graph_decls_at() |> distinct_handles |> in_text_order(node_site)
 
 // ─── The structural census — count + sites of a shape in the weave ──
 //
@@ -1617,11 +1554,11 @@ fn noted_answer(r) = match r {
   QRCensus(label, sites) => Some((label, sites)),
   QRGhosts(sites) => Some(("cell(s) minted and never judged", map(unnoted, sites))),
   QROwed(sites) => Some(("program(s) the medium owes", map(unnoted, sites))),
-  QRVerifyDebt(obligations) => Some(("open obligation(s)", obligations |> map(debt_site) |> map(unnoted))),
-  QRSmt(obligations) => Some(("open obligation(s)", obligations |> map(debt_site) |> map(unnoted))),
+  QRVerifyDebt(obligations) => Some(("open obligation(s)", obligations |> map(claim_place) |> map(unnoted))),
+  QRSmt(obligations) => Some(("open obligation(s)", obligations |> map(claim_place) |> map(unnoted))),
   QRDecls(names) => Some(("declared name(s)", names |> map(name_site) |> map(unnoted))),
   QRRefs(sites) => Some(("reference(s)", sites)),
-  QRReports(entries) => Some(("report(s)", entries |> map(report_site) |> map(unnoted))),
+  QRReports(entries) => Some(("report(s)", entries |> map(report_place) |> map(unnoted))),
   QRType(_, _) => None,
   QRUnresolved(_) => None,
   QREffects(_) => None,
@@ -1660,9 +1597,6 @@ fn unnoted(site) = match site {
   (m, s) => (m, s, None),
 }
 
-fn debt_site(claim: ClaimAt) =
-  (module_name_of_handle(graph_module_of(claim.node)), graph_span_of(claim.said_at))
-
 fn name_site(named) = match named {
   (name, site) => site,
 }
@@ -1678,7 +1612,7 @@ fn census_noted(shape) with !Mutate = if shape == CsWildcardOverSum {
 } else if shape == CsSilentTrap {
   silent_traps()
 } else if shape == CsCallClaim {
-  owed_claims() |> filter(raised_at_a_call) |> map(debt_site) |> map(unnoted)
+  owed_claims() |> filter(raised_at_a_call) |> map(claim_place) |> map(unnoted)
 } else if is_root_shape(shape) {
   root_sites(shape)
 } else {
@@ -1758,10 +1692,10 @@ fn root_marked(shape, r: RootRead) = if shape == CsRootOpen {
 // The catch-alls the judgment refused, read off the bank: each refusal
 // carries the arm's pattern node and the roster it stands for, which the
 // census counts and `mentl tighten` writes at the node.
-fn catch_all_refusals() = fold([], catch_all_refusal_of, diag_banked())
+fn catch_all_refusals() = program_reports() |> fold([], catch_all_refusal_of)
 
-fn catch_all_refusal_of(acc, entry) = match entry {
-  (ECatchAllOverSum(roster, pat, _), _, _, _) => push(acc, (pat, roster)),
+fn catch_all_refusal_of(acc, report) = match report {
+  (ECatchAllOverSum(roster, pat, _), _) => push(acc, (pat, roster)),
   _ => acc,
 }
 
@@ -1770,12 +1704,12 @@ fn catch_all_refusal_of(acc, entry) = match entry {
 // through the arm that answers one of its performs, to the operation the
 // arm uses.
 fn answered_breaches(name: String, e: String) = match name_decl(name) {
-  Some(d) => fold([], answered_breach_of(d, e, ??, ??), diag_banked()),
+  Some(d) => program_reports() |> fold([], answered_breach_of(d, e, ??, ??)),
   None => [],
 }
 
-fn answered_breach_of(d, e: String, acc, entry) = match entry {
-  (EEffectMismatch(_, _, chain @ EffectEnters(eff, site, _), _), _, _, _) => if site == d && eff == e { push(acc, chain) } else { acc },
+fn answered_breach_of(d, e: String, acc, report) = match report {
+  (EEffectMismatch(_, _, chain @ EffectEnters(eff, site, _), _), _) => if site == d && eff == e { push(acc, chain) } else { acc },
   _ => acc,
 }
 
@@ -2610,7 +2544,7 @@ fn decoration_step(state, b) = match state {
 // A match whose scrutinee is an arm-list literal's own minted parameter is the
 // literal applied, not a match written (`arm_list_of`).
 fn arm_list_match(s) = match graph_node_body(s) {
-  NExpr(VarRef(n)) => is_al_name(n),
+  NExpr(VarRef(n)) => minted_param_name(n),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => false,
 }
@@ -3113,7 +3047,7 @@ fn lambda_carries_row(h) with !Mutate = match graph_chase(h) {
 // declares a type and an effect both named Sample — so the answer is every
 // one of them, each at its address; a name no type-level declaration
 // claims answers as a value or a binder.
-fn where_badges(name: String, scope: String) with !Mutate + !GraphWrite + !RowWrite = match graph_decls_at() |> filter(decl_is_named(name, ??)) |> flat_map(type_level_lines) {
+fn where_badges(name: String, scope: String) with !Mutate + !GraphWrite + !RowWrite = match decl_handles() |> filter(decl_is_named(name, ??)) |> flat_map(type_level_lines) {
   [] => value_where(name, scope),
   lines => QRWhere(lines, []),
 }
@@ -3191,7 +3125,7 @@ fn back_said(answer) = match answer {
 // first line is the count; each failing head follows with what it came back
 // as.
 fn head_round_trip() = {
-  let fns = graph_decls_at() |> filter(at_module_level) |> flat_map(fn_decl_of)
+  let fns = decl_handles() |> filter(at_module_level) |> flat_map(fn_decl_of)
   let failures = flat_map(head_failures, fns)
   ["{int_to_str(len(fns))} head(s), {int_to_str(len(failures))} that do not round-trip"] ++ failures
 }
@@ -3609,7 +3543,7 @@ fn fan_site_shape(h) with !Mutate = match graph_boundary_at(h) {
 // demand to its direct callees in turn. The seeds are read off the decls
 // column; each caller's demand is walked once per fn it reaches.
 fn demanded_vias(decl: Int) with !Mutate = {
-  let seeds = fold([], decl_seeds, graph_decls_at())
+  let seeds = decl_handles() |> fold([], decl_seeds)
   seeds |> map(seed_via) |> unique |> filter(demand_reaches(seeds, decl, ??)) |> map(stmt_decl_name)
 }
 
@@ -3715,7 +3649,7 @@ fn tee_lines(h) with !Mutate = {
 // its answer is a variable of its scheme. The effect its config pins reads
 // as the instance it serves, `Sample(rate)`.
 fn handler_line(name: String, arms, h) with !Mutate = {
-  let answer = match handler_answer_of(name) {
+  let answer = match handler_answer_of(h) {
     Some(a) => ", answers {value_type(a) ~> var_names}",
     None => "",
   }
@@ -3921,20 +3855,13 @@ fn schedule_word(s) = match s {
   Persisted => "Persisted",
 }
 
-// A decl's site: its own module beside its own span, both read from the
-// columns the parser wrote. The span is the mint fact — a chased reason
-// answers the class representative's position, and a type declaration's
-// node is never bound at all, so its reason carries none.
-fn decl_site_of(handle) with !Mutate =
-  (module_name_of_handle(graph_module_of(handle)), graph_span_of(handle))
-
 // Every name a declaration declares, each at the declaration's site: its
 // own (`body_decl_name`, the one reader of it), then a type's constructors,
 // an effect's operations and a handler's state fields — the names a program
 // can say that this declaration minted.
 fn decl_names_at(handle) with !Mutate = {
   let body = graph_node_body(handle)
-  [body_decl_name(body)] ++ inner_decl_names(body) |> map(named_at(decl_site_of(handle)))
+  [body_decl_name(body)] ++ inner_decl_names(body) |> map(named_at(node_site(handle)))
 }
 
 fn named_at(site, name) = (name, site)
@@ -3958,11 +3885,11 @@ fn op_decl_name(op) = match op {
 // ─── Which handler declarations provide OP ─────────────────────────
 //
 // Each handler declaration is one of the program's declarations
-// (`graph_decls_at`), and its arms name the ops it answers. The answer is
+// (`decl_handles`), and its arms name the ops it answers. The answer is
 // every declaration with an arm for OP, at the arm's own line; which install
 // serves a given perform is the caret's Handler facet.
 fn handlers_providing_op(op_name: String) with !Mutate =
-  flat_map(arms_for_op(op_name, ??), graph_decls_at())
+  decl_handles() |> flat_map(arms_for_op(op_name, ??))
 
 fn arms_for_op(op_name: String, h) with !Mutate = match graph_node_body(h) {
   NStmt(HandlerDeclStmt(hname, _, _, _, arms, _)) => arms |> filter(arm_answers(op_name, ??)) |> map(arm_site(hname, ??)),
@@ -3982,7 +3909,7 @@ fn arm_site(hname: String, arm) with !Mutate = (hname, decl_at(arm.body))
 // that fact for every handler declaring a field of the name, each writer as
 // its first source line at its address.
 fn state_write_lines(field: String) with !Mutate =
-  flat_map(field_write_lines(field, ??), graph_decls_at())
+  decl_handles() |> flat_map(field_write_lines(field, ??))
 
 fn field_write_lines(field: String, h) with !Mutate = match graph_node_body(h) {
   NStmt(HandlerDeclStmt(hname, _, _, states, _, _)) => states |> filter(state_named(field, ??)) |> flat_map(state_writes(hname, ??)),
@@ -4006,42 +3933,6 @@ fn write_line(w) with !Mutate =
 // stores through).
 fn store_line(c) with !Mutate =
   "  store {head(split("\n", render_body_tokens(c, graph_node_body(c))))}{decl_at(c)}"
-
-// ─── Span → name — the inverse use-edge read (goto/rename anchor) ──
-//
-// The tightest node enclosing a span is a VarRef whose name the parser wrote
-// live; name_at_span reads it (one find_tightest + one graph_node_body), the
-// inverse of refs_of_name. None when the span encloses no identifier. This is
-// the resolution goto-definition / find-references start from — read live, no
-// position→symbol side-index.
-fn name_at_span(span) with !Mutate = match graph_snapshot() {
-  Graph(_, span_index) => match find_tightest(span_index, span, None, 999999999) {
-    None => None,
-    Some(handle) => match graph_node_body(handle) {
-      NExpr(VarRef(name)) => Some(name),
-      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-      | NRow(_) | NParam(_) => None,
-    },
-  },
-}
-
-// defining_span_of — the span where NAME is bound, read from its env entry's
-// Reason (the parser/infer wrote Located(span,_) at the binding). The graph
-// already proved where each name lives; goto-definition follows that edge, it
-// does not re-scan. None when the name is unbound or its reason is unlocated.
-fn defining_span_of(name) with !Mutate = match env_lookup(name) {
-  None => None,
-  Some(entry) => match entry {
-    (_, reason, _) => match reason {
-      Located(sp, _) => Some(sp),
-      Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
-      | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-      | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-      | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-      | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => None,
-    },
-  },
-}
 
 // ─── Span Index Search (Arc F.2) ───────────────────────────────────
 // The param is BARE Span — the demand law's dual face (never demand a
@@ -4164,7 +4055,7 @@ fn trap_sites() = {
 
 fn trap_roots() = match program_root() {
   Some(m) => [m],
-  None => graph_decls_at() |> filter(program_function),
+  None => decl_handles() |> filter(program_function),
 }
 
 fn program_function(d) = len(decl_body(Some(d))) > 0 && !in_library(d)

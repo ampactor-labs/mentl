@@ -1,0 +1,6 @@
+// The name on line 4 is one that the module it imports declares too.
+import asks
+
+fn six() = 7
+
+fn main() = six()

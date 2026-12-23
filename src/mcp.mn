@@ -1,98 +1,48 @@
-// mcp.mn — the gate served over MCP (`mentl mcp`)
+// mcp.mn — the agent gate (`mentl mcp`): the compiler served over the Model
+// Context Protocol, for an editor or an agent that writes Mentl.
 //
-// The Model Context Protocol face of §1's proposer closure: any external
-// intelligence connects as a client and PROPOSES source; nothing executes
-// unproven. The transport is newline-delimited JSON-RPC on stdio (the MCP
-// stdio contract); the judge is the SAME canonical judgment the stdin
-// compile runs (infer_program_converged, then the gate law batch-shaped)
-// — a transport never grows its own judge. The gate's one property:
+// The transport is one JSON-RPC message on each line of standard input, and one
+// answer on each line of standard output. Nothing else is written there: what a
+// command says beside its answer is part of the answer, and what the server says
+// of itself goes to standard error.
 //
-//   propose {source} -> PROVEN   (artifact streamed to .build/mcp/last.wat
-//                                 — only proven bytes ever land there)
-//                     | PENDING  (built, with each claim the verifier could
-//                                 not decide printed at its line)
-//                     | REFUSED  (each error named at its file-local span;
-//                                 the refusal teaches)
+// Two kinds of tool are served. `propose` takes the source of a module, judges
+// it in a context of its own and builds it where the gate lets it through:
 //
-// Beside it, the RESIDENT SESSION's reads (Hβ.session.resident-verbs):
-// query / at / audit / teach each answer from the graph the server
-// holds — the CLI verb's own projection fn, a different transport. No
-// tool re-derives what the session holds; the LOOP re-derives when the
-// tree moves (session_current), so a read is true by construction.
+//   PROVEN    every claim holds and nothing in it can stop with a trap
+//   PENDING   it was built, and each claim the verifier could not decide, and
+//             each place that can trap, is listed at its line
+//   REFUSED   nothing was built, and each error is listed at its line
 //
-// stdout carries protocol lines ONLY: the WAT streams through wat_to_file
-// (the march's write-through sink) and diagnostics render on stderr
-// through the root handler — the forwarder below re-performs every report
-// outward, so an MCP client's log pane shows the same lines the verdict
-// carries. A span names the proposal's own lines: the judge reads the
-// proposal as a module of the project, with the library it runs with.
-import types
-
-import backends/wasm
-
+// Every other tool is a command, answered from the program the server holds
+// (`command_served`), in the words the command line would say.
 import cli
 
-import driver
-
-import egraph
-
 import fs
-
-import infer
-
-import io
 
 import json
 
 import lists
 
-import lower
-
-import memory
-
-import mentl
-
 import pipeline
 
-import query
-
-import sections
+import session
 
 import strings
 
-// The session's collecting console — the address projection's transport
-// at the MCP surface. The SAME core that narrates to stdout on the CLI
-// (address_project speaking Console's print) runs under this install
-// and the lines bank instead of landing on fd 1 (io.mn's own law: WHERE
-// print lands is the installed handler's decision). Drained once per
-// tool call.
-effect ConsoleBank {
-  console_taken() -> [String]
-}
+import types
 
-handler console_bank with lines = [] {
-  print(msg) => resume() with lines = push(lines, msg),
-  console_taken() => resume(lines),
-}
-
-// mcp_judge — the canonical judgment over one proposal, batch-shaped at
-// the gate (`gated_compile`, the law the battery reads too: an error or a
-// hole refuses; no proc_exit — the server outlives every verdict). The
-// proposal is a module of the project it was proposed to: it is written
-// beside the server's artifact and linked through the walk every compile
-// uses, so its imports resolve to the library the project runs with and its
-// spans name its own lines. A sibling module of the project does not
-// resolve from there yet (PLAN §11, a module is a scope). The gate hears the
-// proposal's own layer (`Project`), as `mentl check` does. Emission streams
-// through wat_to_file so stdout stays protocol-only; a refused proposal
-// never opens the artifact at all. Returns the gated compile's record: what
-// the gate did, the errors and reports the judgment made, and the open
-// obligations the proposal's layer hears.
+// One proposal judged as a program of its own. It is written beside the server's
+// artifact and linked by the walk every compile uses, so its imports resolve to
+// the library the project runs with, and its spans name its own lines. A sibling
+// module of the project does not resolve from there yet (PLAN §11, a module is a
+// scope). The gate hears the proposal's own layer (`Project`), as `mentl check`
+// does. Its module is written to `wat_path`, and a refused proposal writes none.
 fn mcp_judge(source, wat_path) = {
   fs_mkdir(".build")
   fs_mkdir(".build/mcp")
   fs_write_file("{mcp_proposal_module()}.mn", source)
-  gated_compile(mcp_proposal_module(), wat_path, Project)
+  judged_apart(mcp_proposal_module(), Project, mcp_verdict(wat_path, ??))
 }
 
 // The module a proposal's text stands as while it is judged, beside the
@@ -105,8 +55,13 @@ fn mcp_proposal_module() with Pure = ".build/mcp/proposal"
 // trap. Each pending claim follows as `mentl check` prints it, then each
 // place that can trap as `mentl query <file> traps` prints it, then the
 // reports the judgment made, in the words check uses.
-fn mcp_verdict_text(judged, wat_path) =
-  "{mcp_verdict_head(judged, wat_path)}{str_concat_all(judged.pending)}{mcp_trap_lines(judged.traps)}{heard_lines(judged)}"
+fn mcp_verdict(wat_path, _entry) = {
+  let left = gated_link(wat_path)
+  let pending = own_debt()
+  let traps = trap_lines()
+  let heard = lines_heard(diag_scope_of())
+  "{mcp_verdict_head(wat_path, left, len(pending), len(traps))}{str_concat_all(pending)}{mcp_trap_lines(traps)}{str_concat_all(heard)}"
+}
 
 fn mcp_trap_lines(traps) = match traps {
   [] => "",
@@ -116,12 +71,12 @@ fn mcp_trap_lines(traps) = match traps {
 // A refusal writes nothing, so an artifact already at the path is the one an
 // earlier proposal left, and the headline says so. A program whose main row
 // carries `Trap` has a place that can trap, so it is never headed PROVEN.
-fn mcp_verdict_head(judged, wat_path) = match judged.left {
-  ArtifactRefused => "REFUSED — {int_to_str(judged.errors)} error(s), so nothing was built{mcp_earlier_build(wat_path)}\n",
-  ArtifactWritten(_) => if len(judged.pending) == 0 && len(judged.traps) == 0 {
+fn mcp_verdict_head(wat_path, left, pending: Int, traps: Int) = match left {
+  ArtifactRefused => "REFUSED — {int_to_str(diag_errors())} error(s), so nothing was built{mcp_earlier_build(wat_path)}\n",
+  ArtifactWritten(_) => if pending == 0 && traps == 0 {
     "PROVEN — every claim in the program is proven, nothing in it can stop with a trap, and it was built to {wat_path}\n"
   } else {
-    "PENDING — {int_to_str(len(judged.pending))} claim(s) the verifier could not decide and {int_to_str(len(judged.traps))} place(s) that can stop the program with a trap; the program was built to {wat_path}, and each is printed below at its line.\n"
+    "PENDING — {int_to_str(pending)} claim(s) the verifier could not decide and {int_to_str(traps)} place(s) that can stop the program with a trap; the program was built to {wat_path}, and each is printed below at its line.\n"
   },
 }
 
@@ -131,7 +86,6 @@ fn mcp_earlier_build(wat_path) = if fs_exists(wat_path) {
   ""
 }
 
-// ─── The protocol surface — JSON-RPC response builders ───────────────
 fn mcp_response(id, result) =
   json_serialize(JObj([("jsonrpc", JStr("2.0")), ("id", id), ("result", result)])) ++ "\n"
 
@@ -141,6 +95,15 @@ fn mcp_error(id, code, msg) = json_serialize(JObj([
   ("id", id),
   ("error", JObj([("code", JInt(code)), ("message", JStr(msg))]))
 ])) ++ "\n"
+
+// A tool's answer, as one block of text.
+fn mcp_text(id, text: String, refused) = mcp_response(
+  id,
+  JObj([
+    ("content", JArr([JObj([("type", JStr("text")), ("text", JStr(text))])])),
+    ("isError", JBool(refused))
+  ])
+)
 
 // The initialize result echoes the client's protocolVersion (the server's
 // behavior does not vary by version at this surface); capabilities name
@@ -155,376 +118,112 @@ fn mcp_tools_result() = JObj([
   (
     "tools",
     JArr([
-      JObj([
-        ("name", JStr("propose")),
-        (
-          "description",
-          JStr("Submit Mentl source to the verification gate. The medium compiles it and PROVES every claim before emission: declared effect rows, absence severances (!E — the named effect provably never performed, transitively), refinement predicates. PROVEN: the artifact is emitted to .build/mcp/last.wat beside the server. REFUSED: each undischarged claim is named at its source span and the refusal teaches the fix. Nothing executes unproven.")
-        ),
-        (
-          "inputSchema",
-          JObj([
-            ("type", JStr("object")),
-            (
-              "properties",
-              JObj([
-                (
-                  "source",
-                  JObj([
-                    ("type", JStr("string")),
-                    // drift-audit: ignore — prose inside a JSON string literal (the audit's string-literal blindness)
-                    (
-                      "description",
-                      JStr("Complete Mentl source for one module. Its imports resolve to the library the project runs with (a sibling module of the project does not resolve yet); fn main() makes it an executable.")
-                    )
-                  ])
-                )
-              ])
-            ),
-            ("required", JArr([JStr("source")]))
-          ])
-        )
-      ]),
-      JObj([
-        ("name", JStr("query")),
-        (
-          "description",
-          JStr("Ask the RESIDENT project graph a question — the session holds the derived project and re-derives whenever the tree moves, so every answer is a live read about the tree as it is (schemes with effect rows, Why chains, references). Question forms: 'type NAME', 'why NAME', 'refs of NAME'.")
-        ),
-        (
-          "inputSchema",
-          JObj([
-            ("type", JStr("object")),
-            (
-              "properties",
-              JObj([
-                (
-                  "question",
-                  JObj([
-                    ("type", JStr("string")),
-                    // drift-audit: ignore — prose inside a JSON string literal (the audit's string-literal blindness)
-                    ("description", JStr("The question, e.g. 'type main' or 'why double'."))
-                  ])
-                )
-              ])
-            ),
-            ("required", JArr([JStr("question")]))
-          ])
-        )
-      ]),
-      JObj([
-        ("name", JStr("at")),
-        (
-          "description",
-          JStr("Project the eight aspects at an address in the resident project's entry file — the same read `mentl main.mn:L:C` serves: the node's type at the span, its effect row, ownership, pending obligations, the proposal fan at a ??, and the Why chain. line counts from 1; col defaults to 1.")
-        ),
-        (
-          "inputSchema",
-          JObj([
-            ("type", JStr("object")),
-            (
-              "properties",
-              JObj([("line", JObj([("type", JStr("integer"))])), ("col", JObj([("type", JStr("integer"))]))])
-            ),
-            ("required", JArr([JStr("line")]))
-          ])
-        )
-      ]),
-      JObj([
-        ("name", JStr("audit")),
-        (
-          "description",
-          JStr("Project every entry-file function's effect-row truth from the resident graph — the row each body reaches, which effects are severable (!E provable — the named effect provably never performed), and the capabilities each severance unlocks. The same read `mentl audit main` serves, answered live from the session's one derivation. No arguments.")
-        ),
-        ("inputSchema", JObj([("type", JStr("object")), ("properties", JObj([]))]))
-      ]),
-      JObj([
-        ("name", JStr("teach")),
-        (
-          "description",
-          JStr("Project each entry-file function's next annotation from the gradient — the one input that would unlock capabilities (an effect severance, a refinement, a representation pin). The same read `mentl teach main` serves, answered live. No arguments.")
-        ),
-        ("inputSchema", JObj([("type", JStr("object")), ("properties", JObj([]))]))
-      ]),
-      JObj([
-        ("name", JStr("frontier")),
-        (
-          "description",
-          JStr("Project the entry file's whole ranked absence field from the resident graph — the oracle's frontier, the gradient's argmax uncollapsed. Every authored ?? hole first, each carrying its proven-survivor fan and tie-teaching; then the annotation-gradient positions. The same read `mentl main.mn:0` serves. Answer it, act on the head position, and ask again — the session re-derives as the tree moves. No arguments.")
-        ),
-        ("inputSchema", JObj([("type", JStr("object")), ("properties", JObj([]))]))
-      ]),
-      JObj([
-        ("name", JStr("map")),
-        (
-          "description",
-          JStr("The read path by part — PLAN.md (the substance) and docs/SYNTAX.md (the surface) listed by heading and by PLAN §11's steps, each with its line and size; with a section, the one part it names by id (§11.2, S7.3), by title, or by a word it holds. The same read `mentl map [section]` serves.")
-        ),
-        (
-          "inputSchema",
-          JObj([("type", JStr("object")), ("properties", JObj([("section", JObj([("type", JStr("string"))]))]))])
-        )
-      ])
+      mcp_tool(
+        "propose",
+        "Submit the source of one Mentl module to be checked and built. The compiler checks every claim the source states: the effects a function must never perform (with !Network), the ranges and labels on its values, and each read, cut and division that could stop the program. PROVEN: every claim holds, nothing in it can stop with a trap, and the module was built to .build/mcp/last.wat beside the server. PENDING: it was built, and each claim the compiler could not decide and each place that can trap is listed at its line. REFUSED: nothing was built, and each error is listed at its line with what to do about it.",
+        [
+          (
+            "source",
+            mcp_string("Complete Mentl source for one module. Its imports resolve to the library the project runs with (a sibling module of the project does not resolve yet); fn main() makes it an executable.")
+          )
+        ],
+        ["source"]
+      ),
+      mcp_tool(
+        "query",
+        "Ask a question about the project's program, as mentl query does. The server judges the program once and holds it, and after an edit it judges again only what the edit changed, so every answer is about the files as they are now. Questions: 'type NAME', 'why NAME', 'refs of NAME'.",
+        [("question", mcp_string("The question, e.g. 'type main' or 'why double'."))],
+        ["question"]
+      ),
+      mcp_tool(
+        "at",
+        "What is true at a place in the project's main file, as mentl main.mn:L:C answers it: the type there, its effects, who owns the value, the claims still open, the answers that fit a ??, and why each holds. Lines and columns count from 1; without col the answer is about the whole line.",
+        [("line", mcp_integer()), ("col", mcp_integer())],
+        ["line"]
+      ),
+      mcp_tool(
+        "audit",
+        "What each function in the project's main file may do, as mentl audit answers it: its effects, and what declaring each one absent would promise. No arguments.",
+        [],
+        []
+      ),
+      mcp_tool(
+        "teach",
+        "The next annotation worth writing on each function in the project's main file, with what it unlocks, as mentl teach answers it. No arguments.",
+        [],
+        []
+      ),
+      mcp_tool(
+        "frontier",
+        "Every place in the project's main file where something is still open, as mentl main.mn:0 answers it: each ?? first, with the answers that fit it or the question that tells them apart, then the annotations worth adding. Act on the first and ask again. No arguments.",
+        [],
+        []
+      ),
+      mcp_tool(
+        "map",
+        "The design documents by part, as mentl map answers it: PLAN.md and docs/SYNTAX.md by heading, each with its line and size. With a section, the one part it names by its id (§11.2, S7.3), by its title or by a word it holds.",
+        [("section", JObj([("type", JStr("string"))]))],
+        []
+      )
     ])
   )
 ])
 
-// tools/call — the gate's propose plus the resident session's reads. A
-// verdict is a SUCCESSFUL tool result whether the gate proved or refused
-// (isError is reserved for a malformed call); the head line + the
-// diagnostic lines are the content.
-fn mcp_tool_call(id, params, at_read) = {
-  // The protocol-null sentinel: no real tool name is empty, and the match
-  // below refuses "" with -32602.
-  let name = json_text_at(params, "name", "")
-  // The session's reads answer over the link the graph holds; a server
-  // started outside a project judged none.
-  let absent = len(link_modules()) == 0
-  match name {
-    "propose" => match mcp_argument(params, "source") {
-      Some(JStr(source)) => {
-        let text = mcp_judge(source, ".build/mcp/last.wat") |> mcp_verdict_text(??, ".build/mcp/last.wat")
-        mcp_response(
-          id,
-          JObj([
-            ("content", JArr([JObj([("type", JStr("text")), ("text", JStr(text))])])),
-            ("isError", JBool(false))
-          ])
-        )
-      },
-      None | Some(_) => mcp_response(
-        id,
-        JObj([
-          (
-            "content",
-            JArr([
-              JObj([
-                ("type", JStr("text")),
-                ("text", JStr("propose needs arguments.source — a string of Mentl source\n"))
-              ])
-            ])
-          ),
-          ("isError", JBool(true))
-        ])
-      ),
-    },
-    "at" => if absent {
-      mcp_response(
-        id,
-        JObj([
-          (
-            "content",
-            JArr([
-              JObj([
-                ("type", JStr("text")),
-                (
-                  "text",
-                  JStr("no project graph resident — the server started outside a project (no resolvable main); at projects the living session\n")
-                )
-              ])
-            ])
-          ),
-          ("isError", JBool(true))
-        ])
-      )
-    } else {
-      match mcp_argument(params, "line") {
-        Some(JInt(line)) => {
-          let col = match mcp_argument(params, "col") {
-            Some(JInt(c)) => c,
-            None | Some(_) => 1,
-          }
-          // The SAME address core the CLI serves, under the collecting
-          // console — the transport is the install (at_read is the
-          // closure main.mn built where the renders live).
-          let banked = at_read(line, col)
-          mcp_response(
-            id,
-            JObj([
-              ("content", JArr([JObj([("type", JStr("text")), ("text", JStr(str_concat_all(banked)))])])),
-              ("isError", JBool(false))
-            ])
-          )
-        },
-        None | Some(_) => mcp_response(
-          id,
-          JObj([
-            (
-              "content",
-              JArr([
-                JObj([("type", JStr("text")), ("text", JStr("at needs arguments.line (an integer, counting from 1)\n"))])
-              ])
-            ),
-            ("isError", JBool(true))
-          ])
-        ),
-      }
-    },
-    "frontier" => if absent {
-      mcp_response(
-        id,
-        JObj([
-          (
-            "content",
-            JArr([
-              JObj([
-                ("type", JStr("text")),
-                (
-                  "text",
-                  JStr("no project graph resident — the server started outside a project (no resolvable main); frontier projects the living session\n")
-                )
-              ])
-            ])
-          ),
-          ("isError", JBool(true))
-        ])
-      )
-    } else {
-      // The field read (address line 0 — the whole ranked absence
-      // field) through the same at transport.
-      let banked = at_read(0, 1)
-      mcp_response(
-        id,
-        JObj([
-          ("content", JArr([JObj([("type", JStr("text")), ("text", JStr(str_concat_all(banked)))])])),
-          ("isError", JBool(false))
-        ])
-      )
-    },
-    "audit" => if absent {
-      mcp_response(
-        id,
-        JObj([
-          (
-            "content",
-            JArr([
-              JObj([
-                ("type", JStr("text")),
-                (
-                  "text",
-                  JStr("no project graph resident — the server started outside a project (no resolvable main); audit projects the living session\n")
-                )
-              ])
-            ])
-          ),
-          ("isError", JBool(true))
-        ])
-      )
-    } else {
-      // The SAME projection the CLI's audit verb serves (audit_project,
-      // one home) over the declarations of the module the session holds —
-      // no derivation, a living read.
-      let text = audit_project(link_entry_decls())
-      mcp_response(
-        id,
-        JObj([
-          ("content", JArr([JObj([("type", JStr("text")), ("text", JStr(text))])])),
-          ("isError", JBool(false))
-        ])
-      )
-    },
-    "teach" => if absent {
-      mcp_response(
-        id,
-        JObj([
-          (
-            "content",
-            JArr([
-              JObj([
-                ("type", JStr("text")),
-                (
-                  "text",
-                  JStr("no project graph resident — the server started outside a project (no resolvable main); teach reads the living session\n")
-                )
-              ])
-            ])
-          ),
-          ("isError", JBool(true))
-        ])
-      )
-    } else {
-      // teach_project — the gradient's next-annotation read, the CLI
-      // verb's own projection over the declarations of the module the
-      // session holds.
-      let text = teach_project(link_entry_decls())
-      mcp_response(
-        id,
-        JObj([
-          ("content", JArr([JObj([("type", JStr("text")), ("text", JStr(text))])])),
-          ("isError", JBool(false))
-        ])
-      )
-    },
-    "query" => if absent {
-      mcp_response(
-        id,
-        JObj([
-          (
-            "content",
-            JArr([
-              JObj([
-                ("type", JStr("text")),
-                (
-                  "text",
-                  JStr("no project graph resident — the server started outside a project (no resolvable main); query reads the living session\n")
-                )
-              ])
-            ])
-          ),
-          ("isError", JBool(true))
-        ])
-      )
-    } else {
-      match mcp_argument(params, "question") {
-        Some(JStr(question)) => {
-          // The read of the LIVE graph — the session's instances answer;
-          // no derivation, no restore, no swap (the resident form the
-          // swap-crossing refutation named).
-          let text = ask(parse_query_string("", question)) |> render_query_result
-          mcp_response(
-            id,
-            JObj([
-              ("content", JArr([JObj([("type", JStr("text")), ("text", JStr("{text}\n"))])])),
-              ("isError", JBool(false))
-            ])
-          )
-        },
-        None | Some(_) => mcp_response(
-          id,
-          JObj([
-            (
-              "content",
-              JArr([
-                JObj([("type", JStr("text")), ("text", JStr("query needs arguments.question — e.g. 'type main'\n"))])
-              ])
-            ),
-            ("isError", JBool(true))
-          ])
-        ),
-      }
-    },
-    // The documents need no project: the map answers in any session.
-    "map" => {
-      let section = match mcp_argument(params, "section") {
-        Some(JStr(s)) => Some(s),
-        None | Some(_) => None,
-      }
-      match read_path_map(section) {
-        (text, code) => mcp_response(
-          id,
-          JObj([
-            ("content", JArr([JObj([("type", JStr("text")), ("text", JStr(text))])])),
-            ("isError", JBool(code != 0))
-          ])
-        ),
-      }
-    },
-    _ => mcp_error(
-      id,
-      -32602,
-      "unknown tool: {name} — the server serves propose, query, at, frontier, audit, teach, and map"
-    ),
-  }
+fn mcp_tool(name: String, description: String, properties, required) = JObj([
+  ("name", JStr(name)),
+  ("description", JStr(description)),
+  (
+    "inputSchema",
+    JObj([("type", JStr("object")), ("properties", JObj(properties))] ++ mcp_required(required))
+  )
+])
+
+fn mcp_required(names) = match names {
+  [] => [],
+  [_, ..._] => [("required", JArr(names |> map(JStr)))],
+}
+
+fn mcp_string(description: String) =
+  JObj([("type", JStr("string")), ("description", JStr(description))])
+
+fn mcp_integer() = JObj([("type", JStr("integer"))])
+
+// What a call asks of the server: a command, a proposal to judge, or something
+// it cannot do as asked, with the reason.
+type ToolAsked = AsksCommand(EntryVerb) | AsksProposal(String) | LacksArgument(String) | NoSuchTool(String)
+
+// A tool's name and arguments, as the command they stand for over the server's
+// own program. No tool has an empty name, so a call that names none is refused
+// with the rest.
+fn tool_asked(entry: String, params) = match json_text_at(params, "name", "") {
+  "propose" => match mcp_argument(params, "source") {
+    Some(JStr(source)) => AsksProposal(source),
+    None | Some(_) => LacksArgument("propose needs arguments.source — a string of Mentl source\n"),
+  },
+  "query" => match mcp_argument(params, "question") {
+    Some(JStr(question)) => AsksCommand(VQuery(entry, question)),
+    None | Some(_) => LacksArgument("query needs arguments.question — e.g. 'type main'\n"),
+  },
+  "at" => match mcp_argument(params, "line") {
+    Some(JInt(line)) => AsksCommand(VAt(entry, line, mcp_column(params))),
+    None | Some(_) => LacksArgument("at needs arguments.line (an integer, counting from 1)\n"),
+  },
+  "frontier" => AsksCommand(VAt(entry, 0, 1)),
+  "audit" => AsksCommand(VAudit(entry)),
+  "teach" => AsksCommand(VTeach(entry)),
+  "map" => AsksCommand(VMap(mcp_section(params))),
+  name => NoSuchTool(name),
+}
+
+// The column, or 0 for the whole line, as an address with no column asks.
+fn mcp_column(params) = match mcp_argument(params, "col") {
+  Some(JInt(col)) => col,
+  None | Some(_) => 0,
+}
+
+fn mcp_section(params) = match mcp_argument(params, "section") {
+  Some(JStr(section)) => Some(section),
+  None | Some(_) => None,
 }
 
 // A tool's argument by its name, read from the call's `arguments`.
@@ -533,235 +232,75 @@ fn mcp_argument(params, key: String) = match json_obj_get(params, "arguments") {
   None => None,
 }
 
+// tools/call. A proposal the gate refuses is an answer and no error: `isError`
+// marks a call that could not be done as asked, or a command that failed.
+fn mcp_tool_call(run, entry, message, id, params) = match tool_asked(entry, params) {
+  AsksCommand(verb) => mcp_command(run, message, id, Invocation(verb)),
+  AsksProposal(source) => mcp_judge(source, mcp_artifact()) |> mcp_text(id, ??, false) |> mcp_written,
+  LacksArgument(why) => mcp_text(id, why, true) |> mcp_written,
+  NoSuchTool(name) => mcp_error(
+    id,
+    -32602,
+    "unknown tool: {name} — the server serves propose, query, at, frontier, audit, teach, and map"
+  ) |> mcp_written,
+}
+
+// Where a proposal's module is built, beside the server.
+fn mcp_artifact() with Pure = ".build/mcp/last.wat"
+
+// A command's words, what it printed and what it said beside that in the order
+// it did, are the tool's answer.
+fn mcp_command(run, message, id, parsed) = match command_heard(run, message, parsed) {
+  (came @ CameAnswered(exit, _), words) => {
+    mcp_text(id, words, exit != 0) |> print
+    came
+  },
+  (came @ (CamePlain | CameElsewhere(_, _) | CameLast), _) => came,
+}
+
+fn command_heard(run, message, parsed) = {
+  let came = command_served(run, parsed, message)
+  (came, pieces_taken() |> words_said)
+} ~> words_bank
+
 fn mcp_params_of(req) = match json_obj_get(req, "params") {
   Some(p) => p,
   None => JObj([]),
 }
 
-fn mcp_request(id, method, params, at_read) = match method {
-  "initialize" => mcp_response(id, mcp_initialize_result(params)),
-  "tools/list" => mcp_response(id, mcp_tools_result()),
-  "tools/call" => mcp_tool_call(id, params, at_read),
-  "ping" => mcp_response(id, JObj([])),
-  _ => mcp_error(id, -32601, "method not found: {method}"),
+fn mcp_request(run, entry, message, id, method, params) = match method {
+  "initialize" => mcp_response(id, mcp_initialize_result(params)) |> mcp_written,
+  "tools/list" => mcp_response(id, mcp_tools_result()) |> mcp_written,
+  "tools/call" => mcp_tool_call(run, entry, message, id, params),
+  "ping" => mcp_response(id, JObj([])) |> mcp_written,
+  _ => mcp_error(id, -32601, "method not found: {method}") |> mcp_written,
 }
 
-// A message without an id is a notification (initialized, cancelled, …):
-// consumed, never answered — the empty response line is the no-response.
-// The protocol-null sentinel: no real method is empty, and `mcp_request`
-// refuses "" with -32601.
-fn mcp_dispatch(req, at_read) = match json_obj_get(req, "id") {
-  None => "",
-  Some(id) => mcp_request(id, json_text_at(req, "method", ""), mcp_params_of(req), at_read),
+// An answer that no command gave.
+fn mcp_written(answer) = {
+  print(answer)
+  CamePlain
 }
 
-fn mcp_handle(line, at_read) = match json_parse(line) {
-  JOk(req, _) => mcp_dispatch(req, at_read),
-  JErr(m, pos) => mcp_error(JNull, -32700, "parse error at byte {int_to_str(pos)}: {m}"),
-}
-
-// A client that frames with \r\n leaves the \r on the line after the
-// newline is consumed; strip it so json_parse sees the message alone.
-fn strip_cr(line) = {
-  let n = byte_len(line)
-  if n > 0 && byte_at(line, n - 1) == 13 { str_slice(line, 0, n - 1) } else { line }
-}
-
-// The LIVING check — the session graph tracks the tree (the
-// incremental cursor's session face): before a message is answered,
-// the tree's manifest recomputes and compares against the banked one;
-// a moved tree has its edit judged into the resident world at the grain
-// it was made (driver_session_cone): the statements the edit rewrote or
-// moved, and every statement whose judgment read one of them, are read
-// again and judged, the rest keep their nodes, and the manifest replaces
-// the banked one. NEVER a restore: the swap-crossing law's third
-// constraint IS this form — the image stays the session's own memory, and
-// the update is durable growth. What the session judged is said on its
-// log, so the cost of an edit is a number a person reads.
-//
-// The check reads every module's text to hash it, and on an unmoved tree
-// nothing it allocated outlives the comparison: the bytes die with the
-// answer's arena (session_line_loop). Structural == over the word-triple
-// lists.
-fn session_current(manifest) = if driver_manifest() == manifest {
-  manifest
-} else {
-  // The session's generation clear, handed to the cone as a value: the banked
-  // reports made where the edit replaced go (`diag_forget`), and every other
-  // statement's stand. The cone hands it what its judgment replaces BEFORE
-  // the judgment, since a stale generation's reports would shadow the current
-  // truth, and the modules the new link no longer holds, which no judgment
-  // would ever clear: a project opened over a lesson's session kept its
-  // libraries' reports, and the Lens over the next four-line lesson held 519
-  // of them (measured in the browser, 2026-10-06). A claim needs no clear: a
-  // claim at a replaced node is never read.
-  match driver_session_cone(diag_forget) {
-    (n, m) => said("session: tree moved — re-judged {int_to_str(n)} declaration(s) in {int_to_str(m)} module(s); the graph is current\n"),
-  }
-  driver_manifest()
-}
-
-// The serve loop — a RAW recursion over the session's manifest (the
-// battery_loop law holds; at_read is a stored value). Each message is an
-// ARENA (lib/arena.mn): the response prints inside it, and its exit
-// reclaims what the message allocated except what it published — the next
-// manifest, and what it stored into older
-// memory: a read's parse nodes and any spine page they opened, a moved
-// tree's fresh generation, every one journaled where it was stored. So
-// the server's heap holds what the session learned and nothing else,
-// every propose's full compile included. read_stdin_line answers "" at
-// EOF; a blank line is outside the newline-delimited-JSON contract, so
-// "" ends the session on either reading.
-fn mcp_loop(manifest, at_read, current) = {
-  let next = {
-    let line = read_stdin_line()
-    if byte_len(line) == 0 {
-      None
-    } else {
-      // `current` is the living check AS A VALUE (the at_read precedent):
-      // the resident path passes session_current — its derivation row
-      // absorbed by the session bracket — and the no-project path passes
-      // the Pure identity, so the loop stays row-polymorphic and the
-      // derivation effects never reach the bare root.
-      let m2 = current(manifest)
-      let out = mcp_handle(strip_cr(line), at_read)
-      if byte_len(out) > 0 { print(out) }
-      Some(m2)
-    }
-  } ~> arena
-  match next {
-    None => (),
-    Some(m2) => mcp_loop(m2, at_read, current),
-  }
-}
-
-// ─── mentl session — the resident graph as the CLI's default transport ──
-//
-// The graph derives ONCE and lives for the session, tracking the tree per
-// request (session_current — the same living check the mcp loop runs per
-// message), and answers verbs over a one-line wire speaking the CLI's OWN
-// grammar: a line is the verb's argv, tab-joined, parsed by
-// parse_cli_args — one grammar, every transport. WHICH verbs answer
-// resident is the medium's own dispatch, `answer`, passed in as a value
-// from main.mn where the verbs live (session_answer, beside the cold
-// dispatch it mirrors); a verb it does not serve answers the MISS
-// sentinel and the host falls back to the cold exec.
-//
-// ONE TRANSPORT. The host owns the process's input — a browser worker over
-// its shared-memory channel, the mentl command over a pipe — and gets one
-// answer per stdin line (session_line_loop), the answer written whole
-// before the next line is read. The listener this verb once served (a
-// socket the host preopened) is gone with the socket seam: WASI p1 has no
-// bind/listen, and a resident session the CLI shares between invocations
-// is a pair of FIFOs the shim would own
-// (`Hβ.cli.resident-session-over-fifos`), never a socket in the wheel.
-//
-// The session serves the project the person named, or this directory's
-// `main`. A name that resolves to no file is refused, since the session holds
-// a project's living graph.
-fn session_run(answer, target) = {
-  let entry = unwrap_or(target, "main")
-  if driver_module_path(entry) == None {
-    said("mentl session: `{entry}` resolves to no file here — name the project's main file, mentl session <path>, or run the session in the project's directory\n")
-    1
-  } else {
-    driver_link(entry)
-    said("mentl session: graph resident on stdin — each line is a verb's argv, tab-joined; the answer is written before the next line is read\n")
-    session_line_loop(driver_manifest(), answer, session_current)
-    0
-  }
-} ~> query_context ~> mentl_default ~> arm_state_ctx([], OneShot, None) ~> spec_registry ~> infer_context
-
-// What an answer cost the image, on the session's log. Each answer is an
-// arena (lib/arena.mn), so this is what it PUBLISHED: the nodes a question
-// minted and the spine pages they opened, the edges an accept drew, a moved
-// tree's fresh generation — what the session learned, and nothing it only
-// computed on the way to the answer.
-fn session_cost(before) =
-  said("session: the answer cost {int_to_str(addr_diff(heap_mark(), before))} bytes of image\n")
-
-// One stdin line = one answer, for a host that owns the process's input.
-// THE READ IS THE FRAME: the answer is written whole before the session
-// asks for its next line, so a host serving this input knows the answer is
-// complete at the moment the session reads again — exact by construction,
-// with no delimiter in the answer to strip. EOF (or an empty line, outside
-// the wire's grammar as in the mcp loop) ends the session.
-fn session_line_loop(manifest, answer, current) = {
-  let before = heap_mark()
-  let next = {
-    let line = strip_cr(read_stdin_line())
-    if byte_len(line) == 0 {
-      None
-    } else {
-      match answer(line, current(manifest)) {
-        (text, held) => {
-          print(text)
-          Some(held)
-        },
-      }
-    }
-  } ~> arena
-  match next {
-    None => (),
-    Some(m3) => {
-      session_cost(before)
-      session_line_loop(m3, answer, current)
+// One message, or the end of the client's input. A message without an id is a
+// notification, read and never answered.
+fn mcp_line(run, entry, line) = match next_line(line) {
+  "" => CameLast,
+  message => match json_parse(message) {
+    JOk(req, _) => match json_obj_get(req, "id") {
+      Some(id) => mcp_request(run, entry, message, id, json_text_at(req, "method", ""), mcp_params_of(req)),
+      None => CamePlain,
     },
-  }
+    JErr(m, pos) => mcp_error(JNull, -32700, "parse error at byte {int_to_str(pos)}: {m}") |> mcp_written,
+  },
 }
 
-// The wire is tab-joined argv (quoting survives the shell boundary);
-// a trailing tab leaves one empty tail element, dropped here.
-fn session_argv(line) = {
-  let parts = split("\t", line)
-  let trimmed = if len(parts) > 0 && byte_len(last(parts)) == 0 { drop_last(parts) } else { parts }
-  ["mentl"] ++ trimmed
-}
-
-// The wire's one word for "not here": a host reading it re-runs the verb
-// cold, where the whole answer — stdout, stderr and the exit code — is said
-// by the process that computed it.
-fn session_miss() = "MENTL-SESSION-MISS\n"
-
-// The RESIDENT SESSION (Hβ.session.resident-verbs): the server derives
-// the project graph ONCE, in its OWN memory, before the loop — the
-// analysis instances live for the server's whole life and every query
-// answers as a read. All three measured constraints hold by
-// construction: no swap exists, per-request strings live in the same
-// process, the image IS the session's memory. And the graph is LIVING:
-// the loop's session_current check re-derives into this same world
-// whenever the tree moves, so a read is true by construction — an
-// agent edits a file, asks, and the answer is about the tree as it is.
-// A propose still judges in its OWN nested infer_context — fresh
-// innermost instances shadow the session's (the world law), and its
-// mints die with the request region while the session's spine lives
-// below every mark. The server serves the project the person named, or
-// this directory's `main`. With no name and no `main` here, the gate serves
-// propose alone and the reads say no project is resident; a name that
-// resolves to no file is refused.
-fn mcp_run(at_read, target) = {
-  said("mentl mcp: the gate on stdio — nothing executes unproven\n")
-  let entry = unwrap_or(target, "main")
-  // ONE bracket, every path: the no-project session's tool arms carry
-  // the same static rows (audit's Tighten, query's ask) even though their
-  // guards answer "no project graph resident" at runtime — a bare mcp_loop
-  // leaked those rows to main and the executable gate refused, since a
-  // stateful handler has no default that grounds it. The conditional lives
-  // inside the bracket; the installs cost nothing on the empty path.
-  {
-    if driver_module_path(entry) != None {
-      driver_link(entry)
-      said("session: graph resident — {int_to_str(len(link_modules()))} modules; queries answer live\n")
-      // The banked manifest is the tree identity this derivation answered;
-      // session_current compares against it per message.
-      mcp_loop(driver_manifest(), at_read, session_current)
-      0
-    } else if target == None {
-      mcp_loop([], at_read, { m => m })
-      0
-    } else {
-      said("mentl mcp: `{entry}` resolves to no file here — name the project's main file, mentl mcp <path>, or run the server in the project's directory\n")
-      1
-    }
-  } ~> query_context ~> mentl_default ~> arm_state_ctx([], OneShot, None) ~> spec_registry ~> infer_context
-}
+// `mentl mcp [path]`: the tools served over the program named, or over this
+// folder's `main`. Where there is neither, `propose` and `map` work, and every
+// other tool answers what its command says of a program it cannot find.
+fn mcp_run(run, target) = serve_lines(
+  "mcp",
+  "mentl mcp: the gate on stdio — nothing executes unproven\n",
+  mcp_line(run, unwrap_or(target, "main"), ??),
+  target
+)

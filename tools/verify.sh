@@ -114,7 +114,7 @@ wheel_checks() {
   elif ! grep -q 'bound(s) hold' "$T/board"; then red "mentl verify src/main.mn answered no bounds"; fi
   grep '^  · ' "$T/board"
   local low; low=$(awk '/ — within / && $2 + 0 < $NF + 0' "$T/board")
-  [ -z "$low" ] || { red "a count fell below its ceiling: lower the ceiling in src/board.mn, with the date and the reason"; say "$low"; }
+  [ -z "$low" ] || { red "a count fell below its ceiling: lower the ceiling in src/board.mn, and say why in the commit's message"; say "$low"; }
   if ask verify src/absent.mn > /dev/null 2>&1; then red "mentl verify answers green about a module it never read"; fi
   rm -rf "$T"; return "$fail"
 }

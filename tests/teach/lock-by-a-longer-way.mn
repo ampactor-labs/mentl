@@ -1,0 +1,20 @@
+// teach 14: add with !Log
+// `kept` calls `base` twice: once under an install that answers Log, and once
+// through `longer`, where nothing does. The first call asks nothing of `base`
+// about Log. The second does, so `base` is taught the clause `kept` states.
+effect Log {
+  log(Int)
+}
+
+handler hush {
+  log(_) => resume(),
+}
+
+// One more than it is given.
+fn base(n: Int) = n + 1
+
+fn longer(n: Int) = base(n)
+
+fn kept(n: Int) with !Log = (base(n) ~> hush) + longer(n)
+
+fn main() = kept(3)

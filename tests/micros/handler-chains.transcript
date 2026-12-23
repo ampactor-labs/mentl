@@ -1,0 +1,13 @@
+$ mentl check tests/micros/mn-handler-chain-names-itself.mn
+! infer: E_HandlerChainShape error: the chain `both` leads back to itself through its member `both`, so what it installs has no end; name a handler there at tests/micros/mn-handler-chain-names-itself:14:23-14:27
+[exit 1]
+$ mentl check tests/micros/mn-handler-chain-loops-through-another.mn
+! infer: E_HandlerChainShape error: the chain `first` leads back to itself through its member `second`, so what it installs has no end; name a handler there at tests/micros/mn-handler-chain-loops-through-another:13:24-13:30
+! infer: E_HandlerChainShape error: the chain `second` leads back to itself through its member `first`, so what it installs has no end; name a handler there at tests/micros/mn-handler-chain-loops-through-another:15:25-15:30
+! infer: E_HandlerChainShape error: the chain `alone` leads back to itself through its member `alone`, so what it installs has no end; name a handler there at tests/micros/mn-handler-chain-loops-through-another:17:17-17:22
+! effects: E_EffectUnhandled error: nothing handles Ask. main uses Ask: main calls `ask` at tests/micros/mn-handler-chain-loops-through-another:19:33 → `ask` is an operation of Ask, declared at tests/micros/mn-handler-chain-loops-through-another:5:1. Nothing would answer Ask's operations when the program runs, so the program is not built. Install one around the code that uses it: ~> one. at tests/micros/mn-handler-chain-loops-through-another:19:1-19:48
+! infer: E_TypeMismatch error: () vs Handler(a, Int, b) — ~> pipe → inferred from handler attachment at tests/micros/mn-handler-chain-loops-through-another:19:33-19:47
+[exit 1]
+$ mentl check tests/micros/mn-handler-chain-shape-refuses.mn
+! infer: E_HandlerChainShape error: a member of the chain rig declares `four` — a chain is handlers applied to values; declare it beside the chain at tests/micros/mn-handler-chain-shape-refuses:18:3-18:16
+[exit 1]

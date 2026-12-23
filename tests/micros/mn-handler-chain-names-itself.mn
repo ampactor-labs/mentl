@@ -1,0 +1,16 @@
+// expect: refuse E_HandlerChainShape
+// A chain installs the handlers its members name, so one that names itself has
+// no end. It is refused where it is declared, whether or not anything installs
+// it, and the rest of the program is judged as though nothing were installed
+// there.
+effect Ask {
+  ask() -> Int
+}
+
+handler one {
+  ask() => resume(1),
+}
+
+handler both = one ~> both
+
+fn main() = ask() ~> both

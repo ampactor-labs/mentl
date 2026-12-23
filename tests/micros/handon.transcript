@@ -1,6 +1,6 @@
 $ mentl check tests/micros/mn-handon-callback-param-own-fold.mn
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-handon-callback-param-own-fold:40:24-40:56
 ! effects: E_EffectMismatch error: main is declared `with !Trap`, which does not allow Trap, and main uses Trap: at tests/micros/mn-handon-callback-param-own-fold:40:33, creating a function value at tests/micros/mn-handon-callback-param-own-fold:40:1-40:56
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-handon-callback-param-own-fold:40:24-40:56
 ! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-handon-callback-param-own-fold traps` lists each with its claim
 [exit 1]
 $ mentl check tests/micros/mn-handon-two-params-own-fold.mn
@@ -10,8 +10,8 @@ $ mentl check tests/micros/mn-handon-two-params-own-fold.mn
 ! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-handon-two-params-own-fold traps` lists each with its claim
 [exit 1]
 $ mentl check tests/micros/mn-handon-let-bound-list.mn
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-handon-let-bound-list:39:24-39:56
 ! effects: E_EffectMismatch error: main is declared `with !Trap`, which does not allow Trap, and main uses Trap: at tests/micros/mn-handon-let-bound-list:39:33, creating a function value at tests/micros/mn-handon-let-bound-list:39:1-39:56
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-handon-let-bound-list:39:24-39:56
 ! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-handon-let-bound-list traps` lists each with its claim
 [exit 1]
 $ mentl check tests/micros/mn-refine-handon-channel.mn

@@ -29,12 +29,12 @@
 // crown gate shed.
 //
 // ─── wmap: the primitive ─────────────────────────────────────────────────
-// `n` is the bucket count and MUST be a power of two — the bucket index is a
-// mask, not a modulo, so a non-power-of-two silently loses the high keys.
+// `n` is how many buckets the map has. A key's low bits pick its bucket, so
+// `n` is a power of two: with any other count some buckets are never used and
+// the keys crowd into the rest.
 //
-// A bucket is a SNOC STACK: add pushes at the END and the reads walk down
-// from the end (newest first) — the push-at-END discipline every Mentl stack
-// keeps.
+// A bucket holds its entries in the order they were added, and a read walks
+// it from the newest.
 fn wmap_new(n) = list_filled(n, [])
 
 // The key is pinned Int at every entry: the primitive's own law is that
@@ -64,17 +64,9 @@ fn wmap_bucket_scan(ref bucket, k: Int) = if len(bucket) == 0 {
   }
 }
 
-// ONE empty result for every miss: the multi-map read runs at the graph's
-// hottest writers (every row bind asks a cell for its gates and its
-// notes), and a fresh `[]` per miss was an allocation that said nothing —
-// the same law as effects.mn's shared empty mask. A hit pushes onto it,
-// which allocates the snoc and never touches the shared list.
-let wmap_none = []
-
 // The MULTI-map read — every value entered under K, newest first,
 // collected in one bucket scan: O(bucket), never O(map).
-fn wmap_get_all(ref idx, k: Int) =
-  wmap_bucket_collect(list_index(idx, wmap_bucket(idx, k)), k, wmap_none)
+fn wmap_get_all(ref idx, k: Int) = wmap_bucket_collect(list_index(idx, wmap_bucket(idx, k)), k, [])
 
 fn wmap_bucket_collect(ref bucket, k: Int, acc) = if len(bucket) == 0 {
   acc
@@ -185,19 +177,20 @@ fn smap_bucket_collect(ref bucket, name: String, i, acc) = if i >= len(bucket) {
 //
 // A node is a list of nodes and a leaf a list of cells, never a raw block,
 // because an arena's exit moves a published root through its type and
-// follows only what the type names (lib/arena.mn). A virgin child or cell is
-// the zero word, the allocator's contract: a read past one answers the zero
-// word of the column's own type, which `slot_present` tells from a value, and
-// so does a key beyond the root.
-let pt_absent_cell = make_list(1)
+// follows only what the type names (lib/arena.mn). A child or a cell that
+// nothing was written to holds the zero word, as fresh memory does, so a read
+// that reaches one, or a key beyond the root, answers `slot_absent`.
+//
+// The word of a slot nothing was written to. The compiler types it as a value
+// of the slot's own type (its face in src/canon.mn), since a column of any
+// type has such slots, and only `slot_present` tells it from one.
+fn slot_absent() = list_index(absent_cell, 0)
 
-fn pt_absent() = list_index(pt_absent_cell, 0)
+let absent_cell = make_list(1)
 
-// A slot word's presence — the Option-of-handle niche read at the repr
-// altitude (0 = absent, a value's word = present; a handle IS a word). The
-// judgment types it `a -> Bool` (its face in the substrate table), so the
-// test never pins the slot's element type onto Int; the body compares the
-// word.
+// Whether a slot was written to. A value's word is never zero, since it is
+// the address of its record. The compiler types this as a question about a
+// slot of any type, so asking it says nothing of what the slot holds.
 fn slot_present(w) with Pure = w != 0
 
 fn pt_empty() = []
@@ -215,19 +208,19 @@ fn pt_digit0(k: Int) = i32_and(k, 63)
 fn pt_get(ref root, k: Int) = {
   let i3 = pt_root_slot(k)
   if i3 >= len(root) {
-    pt_absent()
+    slot_absent()
   } else {
     let n3 = list_index(root, i3)
     if slot_present(n3) {
       let n2 = list_index(n3, pt_digit2(k))
       if slot_present(n2) {
         let n1 = list_index(n2, pt_digit1(k))
-        if slot_present(n1) { list_index(n1, pt_digit0(k)) } else { pt_absent() }
+        if slot_present(n1) { list_index(n1, pt_digit0(k)) } else { slot_absent() }
       } else {
-        pt_absent()
+        slot_absent()
       }
     } else {
-      pt_absent()
+      slot_absent()
     }
   }
 }
@@ -458,7 +451,7 @@ fn sp_find_slot(ref keys: [Int], tag: Int, slot: Int, mask: Int) = if 0 <= slot 
 }
 
 fn sp_get(ref col, k: Int) = match col {
-  SparseEmpty => pt_absent(),
+  SparseEmpty => slot_absent(),
   SparseMap(keys, vals) => sp_lookup(keys, vals, k),
 }
 
@@ -469,7 +462,7 @@ fn sp_lookup(ref keys: [Int], ref vals, k: Int) = {
   if 0 <= slot && slot < len(keys) && slot < cap && keys[slot] == tag {
     vals[slot]
   } else {
-    pt_absent()
+    slot_absent()
   }
 }
 

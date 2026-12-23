@@ -26,6 +26,7 @@ WebAssembly module and the page is its host.
 - `tokens.css` holds the colours (docs/DESIGN_SYSTEM.md), `isolate.js` the
   service worker, and `space.manifest` the list of everything the site holds.
 - `test-shim.mjs` and `browser-leg.mjs` are the two programs the gate runs.
+  `edits.mjs` holds the edits the first one makes to small programs.
 
 `space.manifest` names the compiler, its own source with the library, and the
 folders of programs: the course (`examples/pulse/course`), five programs that
@@ -47,20 +48,24 @@ headers, the page reloads once under the worker the first time it opens.
 
 ## How it answers
 
-One worker runs `mentl session FILE` on the program in the editor, and a new one
-starts when the editor holds another program. The session judges the program
-once and keeps its graph. An edit sends the changed text with the caret's
-address, and the session judges again only what the edit changed. Moving the
-caret reads the graph it holds. In headless Chrome on lesson 1 the session
-opens in about half a second and answers a caret in 7 to 17 ms (five runs of
-the gate, 2026-12-23).
+One worker runs `mentl session` for as long as the page is open. The page asks
+it everything, a command and its words as in a terminal, and hands it the
+project's files as they stand. The session holds the program the question is
+about, judged once. An edit is judged only where it changed something, and
+moving the caret judges nothing. The answer is what the command printed, what
+it said beside that and its exit code, so a refusal is an answer like any
+other, and a press on run compiles the program the page has already judged.
+Over this host in node, on the build container (pin 702, 2026-12-23), the first
+question, which starts the session and judges the program, takes 0.4 to 0.7
+seconds. After that a caret is answered in 6 to 20 milliseconds, an edit of one
+line in 28 to 72 on the lessons and the sound example and in 178 to 212 on the
+grid controller, and a press on run has the program compiled and assembled in
+109 to 230. `node ide/test-shim.mjs` fails when a caret takes more than 50.
 
-The session says a verb only when it can say it whole: the caret, the View,
-`accept`, `query`, `audit` and `teach`. For every other verb, and for every
-refusal, the page starts a fresh compiler that judges the program again. That
-second judgment leaves with L7 (PLAN §11.B).
+A compiler that stops or does not answer in time is closed. The answer says so,
+and the next question starts another over the same files.
 
-The header names the compiler the page runs, as `pin 701 · c6fbcb8c1179`: its
+The header names the compiler the page runs, as `pin 702 · a7bc67372095`: its
 place in `boot/PROVENANCE.md`'s chain and the first 12 hex digits of its
 sha256, read from the bytes the page loaded. A compiler no pin names shows as
 `candidate · <hash>` (PLAN §4㉓).
@@ -150,8 +155,8 @@ them does.
   colours against WCAG.
 - `node ide/test-shim.mjs` drives `host.js` over the pinned compiler: a program
   compiled, assembled and run, one that holds a `??` started at each answer,
-  the caret, the session's answers compared with a fresh compiler's byte for
-  byte, and what `output.js` and `choices.js` say of a run's bytes.
+  the caret, the session's answers compared with a fresh compiler's word for
+  word, after each edit of `edits.mjs` too, and what `output.js` and `choices.js` say of a run's bytes.
 - `node ide/test-shim.mjs seal` has the compiler build itself on V8, the
   JavaScript engine in Chrome and node, and compares the result with the
   pinned bytes. V8 shares no code with wasmtime, which built the pin.

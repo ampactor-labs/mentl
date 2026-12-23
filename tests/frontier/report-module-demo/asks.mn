@@ -1,0 +1,7 @@
+// What the two programs beside it import. A report about one of them names that
+// program's own file and line, whichever module was read last.
+effect Ask {
+  ask() -> Int
+}
+
+fn six() = 6

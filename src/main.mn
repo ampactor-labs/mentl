@@ -1,50 +1,9 @@
-// main.mn — the executable manifest (per the entry-handlers walkthrough §1.4
-// + the CLI vocabulary walkthrough). One file. One function. The `~>`
-// chain IS the manifest. What the program has access to is visible
-// on the page. No JSON config. No TOML lockfile. The type system
-// IS the package manager.
+// main.mn — the compiler as a command.
 //
-// IC.4: compile / check / etc take entry-MODULE names (e.g.
-// "compiler/main") instead of raw sources. The driver walks the
-// import DAG in dependency layers and infers each module; cross-run
-// module skip is the §4④ image-persist peer
-// (Hβ.persist.module-image-cache), never a side-file serializer.
-//
-// CLI canonical vocabulary (per the CLI vocabulary walkthrough):
-//
-//   mentl                       → bare: the directory PROJECTION on a tty;
-//                                 a pipe/file on fd 0 compiles stdin
-//   mentl edit [path] [--port=N] → canonical Web IDE (browser-WASM holographic)
-//   mentl doc [path]             → documentation projection (F.1 substrate)
-//   mentl serve                  → LSP transport on stdio
-//   mentl compile <path>         → emit WAT to stdout
-//   mentl run <path>             → compile; the shim executes (WASI has no exec)
-//   mentl check <path>           → diagnostics; no emit
-//   mentl test [path]            → test handler chain
-//   mentl audit <path>           → capability set + severance suggestions
-//   mentl query <path> <q>       → structured ad-hoc query
-//   mentl teach [path]           → terminal voice surface; gradient narration
-//   mentl repl                   → line REPL over current env
-//   mentl new <name>             → write <name>.mn here (one file; imports are the manifest)
-//   mentl --with <handler>       → universal escape hatch; resolves by env_lookup
-//
-// Drift 38 (mascot-as-tentacle-prefix per CLAUDE.md red-flag table):
-// project-action verbs are canonical (the binary IS named Mentl;
-// subcommand prefix is structural like `git commit` / `cargo build`).
-// Tentacle-named verbs (Trace / Why / Propose / Unlock / Verify /
-// Topology) that shadow at-cursor projections would be drift 38 —
-// see tools/drift-patterns.tsv mode 38 + the CLI vocabulary walkthrough
-// §3.3 for the line. `teach` and `query` are project-action peer
-// transports (canonical) for terminal users — those tentacle names
-// have legitimate CLI semantics that the per-cursor projection
-// inside the medium does not duplicate.
-//
-// Module names map to paths: `main` → `src/main.mn`. Strip `src/` or
-// `lib/` prefixes and `.mn` suffix from a path to get the module name.
-//
-// The outermost handlers — diagnostics, wat_stdout, wasi_filesystem,
-// terminal_transport — are the sandbox boundary. Every inward
-// handler receives narrower capability.
+// `main` reads the words after `mentl` and runs the command they name. What a
+// command reads and writes goes through the handlers `main` installs. The words
+// are read by src/cli.mn, whose commands `mentl help` lists, and what a command
+// does with a program is mostly src/pipeline.mn's.
 import pipeline
 
 import answers
@@ -83,18 +42,12 @@ import rename
 
 import sections
 
+import session
+
 import space
 
 import synth_proposer
 
-import test
-
-// The verb grammar — EntryVerb, the VerbSpec table, parse_cli_args and
-// its address/target helpers — lives in src/cli.mn now (PLAN §11 Phase
-// 3.5, the mcp→main seam: one grammar serves two transports, so it
-// lives where both can import it). This module keeps the DISPATCH:
-// running the proven verb is the entry's own job.
-//
 // ─── Entry — the process's host for one command ───────────────────
 //
 // `main` parses the words, runs the verb, and installs what the process
@@ -114,32 +67,21 @@ fn main(argv) =
 // What a command answers, said through the writers, and read from and
 // written to the files, its caller installs: what it prints goes to `print`,
 // what it says beside that goes to `said`, and every file it touches goes
-// through the `Filesystem` effect. Inside, the command's reports are banked
-// (`diagnostics_handler`), and a process intern table answers the names
-// parsed outside any judgment's bracket (`intern_table`); a judgment's
-// bracket installs its own table, which shadows this one for its extent.
-fn verb_answer(parsed) = match parsed {
+// through the `Filesystem` effect. It runs in a context of its own, which
+// holds the program it names.
+fn verb_answer(parsed) = dispatched(parsed) ~> infer_context
+
+// The command itself, over the program its caller's context holds. A session
+// and the agent gate run it here, over a program they have already judged. A
+// module trusts the judgment's proofs and refuses a `??`, unless the command
+// asks otherwise.
+fn dispatched(parsed) = match parsed {
   ParseError(msg) => print_error_and_help(msg),
   Invocation(verb) => dispatch_invocation(verb),
-} ~> diagnostics_handler ~> intern_table
+} ~> proofs(ProofsTrusted) ~> holes(HolesRefused)
 
-// dispatch_invocation — the substrate handlers (env/graph/diagnostics)
-// install ONCE at this outermost dispatch boundary: the program boundary
-// IS an install site (EH). Every verb path — including import-parse,
-// which runs BEFORE compile_source's per-compile chain — performs
-// against a rooted handler stack; the evidence chain from main downward
-// forwards real entries, never a bare closure record. Inner per-compile
-// installs shadow these (innermost wins), giving each compile_source
-// fresh graph state.
-//
-// NO schedule handler installs here: the wheel's own algorithm carries
-// zero fanouts (one sequential compile spine — §5.O layer 4 is the
-// multi-core `><` that will bring its install WITH it), and a standing
-// parallel_compose install would put the spawn arm's task-record
-// performs into the wheel's own emitted tree, flipping the wheel to the
-// shared-image/shared-cell shape for parallelism it never performs. A
-// schedule installs lexically at the fanout it schedules — SYNTAX §`><`:
-// no Schedule installed → Seq, the invisible default.
+// Each verb, run. No schedule is installed over them, so the compiler's own
+// fanouts run in sequence and its module starts no thread.
 fn dispatch_invocation(verb) = match verb {
   VEdit(target) => edit_run(target),
   VDoc(target) => doc_run(target),
@@ -148,16 +90,13 @@ fn dispatch_invocation(verb) = match verb {
   VSpace(addr) => space_run(addr),
   VTighten(target) => tighten_run(target),
   VFmt(mode, targets) => fmt_run(mode, targets),
-  VCompile(target) => compile_run(target),
+  VCompile(target) => compile(target),
   VAnswers(target, line, col, named) => answers_run(target, line, col, named),
   VAsm(source) => asm_run(source),
-  VResume(img) => resume_run(img),
-  // The bare invocation forks on the ONE substrate fact that
-  // distinguishes intent: fd 0's filetype. A pipe or file IS the
-  // compile-stdin contract (`mentl < wheel.mn` — the fixpoint path,
-  // untouched); a terminal is a human with no program yet — project
-  // the welcome instead of hanging on a read that never comes.
-  VCompileStdin => if fd_is_tty(0) { welcome_run() } else { compile_stdin_run() },
+  VResume(img) => resume_image(img),
+  // A file or a pipe on the input holds a program to compile. A terminal is
+  // a person with no program yet, who is shown where to begin.
+  VCompileStdin => if fd_is_tty(0) { welcome_run() } else { compile_stdin() },
   VRun(target, _) => run_run(target),
   VLand => land_run(),
   VCheck(target) => check_run(target),
@@ -165,87 +104,68 @@ fn dispatch_invocation(verb) = match verb {
   VAccept(target, line, col, named) => accept_run(target, line, col, named),
   VRename(target, line, col, name) => rename_run(target, line, col, name),
   VTest(mode, target) => test_run(mode, target),
-  VAudit(target) => audit_run(target),
+  VAudit(target) => audit(target),
   VQuery(target, q) => query_run(target, q),
-  VTeach(target) => teach_run(target),
+  VTeach(target) => teach(target),
   VRepl => repl_run(),
   VMarch => march_run(),
   VVerify(target) => verify_run(target),
-  VMcp(target) => mcp_run(session_at_read, target),
-  VSession(target) => session_run(session_answer, target),
+  VMcp(target) => mcp_run(dispatched, target),
+  VSession(target) => session_run(dispatched, target),
   VNew(name) => new_project(name),
   VWith(hname, target) => with_run(hname, target),
   VWelcome => welcome_run(),
-} ~> judgment_ledgers ~> env_handler(env_root()) ~> no_state_walked ~> graph_handler(root_version()) ~> diagnostics_handler ~> proofs(ProofsTrusted) ~> holes(HolesRefused)
+}
+
+// What a place in a program is read and asked with: the eight aspects there,
+// the answers offered at a `??`, and the annotations worth adding.
+handler caret_context = cursor_default ~> synth_default ~> mentl_default
+
+// The same, shown to a person whose accepted edits are written to their files.
+handler edit_context = patch_to_file ~> terminal_transport ~> caret_context
 
 // ─── edit_run — the cursor session at the terminal
 //
-// Each step reads the gradient's argmax, projects the eight-aspect
-// CursorView, surfaces it through terminal_transport, receives the
-// person's action and applies it (`patch_to_file` writes the accepted
-// patch). Silence only when nothing is left to propose — the gradient at
-// its top.
-fn edit_run(target_opt) = {
-  let entry_module = match target_opt {
-    Some(t) => t,
-    // default project entry
-    None => "main",
-  }
-  // The session's final TransportState is a record pointer, not an exit
-  // code (main's result IS the process exit); the chain is a statement —
-  // its value drops — and a completed session exits 0. The whole analysis
-  // core installs as one bracket (infer_context); cursor_default is the
-  // innermost projection handler, its arms performing Synth, Teach, Verify
-  // and Graph ops that reach the installs around them. What the session says,
-  // reads and writes goes through the handlers its caller installs.
-  mentl_edit_session(entry_module) ~> patch_to_file ~> terminal_transport ~> cursor_default ~> synth_default ~> mentl_default ~> infer_context
-  0
-}
-
-// The session reads the link the address transport projects (`driver_link`),
-// and the caret OPENS AT THE MODULE IT NAMES — its own node, line 1 of its
-// own file — so the module-aware proximity ranks that module's absences above
-// the rest of the link's.
-fn mentl_edit_session(entry_module) = match driver_link(entry_module) {
-  None => said("mentl edit: {entry_module} did not load — nothing to edit\n"),
-  Some(mh) => {
-    patch_set_target(entry_module)
-    cursor_session(entry_start_caret(mh))
-    ()
+// Each step finds the place where an edit would gain the most, shows its eight
+// aspects, reads what the person does there and applies it: an accepted edit is
+// written to its module's file, and the program is judged again. The session
+// ends where nothing is left to propose. It opens at the module it was given,
+// so what that module lacks is ranked above what the rest of the program does.
+fn edit_run(target) = match driver_link_at(target) {
+  None => {
+    said("mentl edit: {target} did not load — nothing to edit\n")
+    1
   },
-}
+  Some(mh) => {
+    cursor_session(entry_start_caret(mh))
+    0
+  },
+} ~> edit_context
 
-// The entry's opening caret stands at the entry's MODULE NODE — line 1 of
-// its own file, and the module every position the session ranks belongs
-// to. A caret at the link would name no module, so the session would rank
-// the whole link and open on the prelude.
+// The caret the session opens on stands at the module's own node, on line 1 of
+// its file. A caret at the whole program would name no module, and the session
+// would open on the library.
 fn entry_start_caret(mh) =
   Caret(mh, Located(Span(1, 1, 1, 1), Inferred("mentl edit session start — at the entry")))
 
-// ─── space_run — the ide is the page (`mentl space`), and the View at an
-// address (`mentl space <file>:<line>[:<col>]`)
+// ─── space_run — where the page is served from (`mentl space`), and what it
+// paints at an address (`mentl space <file>:<line>[:<col>]`)
 //
-// Mentl Space is static files: the page, the boot and the modules
-// ide/space.manifest names, served by any host that sets the two
-// cross-origin-isolation headers, or by the page's own service worker
-// where a host sets none. The wheel owns no listener — WASI p1 has no
-// bind/listen, and the medium carries no socket seam past it — so the bare
-// verb reached here says where the page is served from: the mentl command
-// stages the manifest and serves the staged directory.
+// The page is static files: the page itself, the compiler, and the modules that
+// ide/space.manifest names. Any host serves them that sets the two headers
+// shared memory needs, and the page's own service worker sets them where a host
+// does not. A program under WASI preview 1 cannot listen on a socket, so the
+// verb alone says where the page is served from.
 //
-// At an address the verb answers the View the page paints — the ring at
-// the caret, the Lens and the Ledger of its module — as one JSON value on
-// stdout (`space_project`), through the chain the address form runs
-// (`at_run`) with the diagnostic bank installed, so a judgment's reports
-// reach the Lens as the kinds they are and its tightenings reach the Ledger.
-// The resident session answers the same verb over the graph it keeps
-// (`session_read`).
+// At an address the verb answers what the page paints there, as one JSON value
+// on standard output (`space_project`): the aspects at the caret, the reports
+// of its module and the edits that would tighten it.
 fn space_run(addr) = match addr {
   None => {
-    said("mentl space: the page is served by the mentl command — from the repo, `bash tools/space-stage.sh && python3 tools/space-serve.py`, then open http://127.0.0.1:7397/ (the deployed page is https://space.ampactor.dev/); `mentl space <file>:<line>[:<col>]` answers the View at an address\n")
+    said("mentl space: the page is served by the mentl command — from the repo, `bash tools/space-stage.sh && python3 tools/space-serve.py`, then open http://127.0.0.1:7397/ (the deployed page is https://mentl.ampactor.dev/); `mentl space <file>:<line>[:<col>]` answers the View at an address\n")
     2
   },
-  Some(SpaceAt(target, line, col, needle)) => space_project(driver_link(target), target, line, col, needle) ~> patch_to_file ~> terminal_transport ~> cursor_default ~> synth_default ~> mentl_default ~> infer_context,
+  Some(SpaceAt(target, line, col, needle)) => space_project(driver_link_at(target), target, line, col, needle) ~> edit_context,
 }
 
 // ─── march_run — the medium judges its own generation (`mentl march`)
@@ -297,19 +217,18 @@ fn march_run() = match march_entry() {
       },
     }
   },
-} ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
+}
 
-// The link's judgment with the streaming sink, as `mentl compile` reads it
-// (cold: the fixed point never restores an image) and under ScopeAll, so the
-// census is the whole link's. The census count and the modules' names are
-// read INSIDE the install that holds the graph (the count and the counter
-// are one handler — pipeline_check's own law), and only those values cross
-// out of it.
+// The compiler's own program, judged from its source and written to the stream
+// as `mentl compile` writes it, with every module's reports heard. A saved
+// analysis is never read here, since the fixed point is a claim about a compile
+// from nothing. Answers the names of the modules it judged and how many errors
+// they hold.
 fn march_emit(entry, stream) = {
   driver_link_scoped(entry, Census)
   compile_remainder()
   (link_modules() |> map({ mh => module_of(mh).path }), diag_errors())
-} ~> wat_to_file(stream) ~> compile_context
+} ~> wat_to_file(stream) ~> emit_context
 
 // The wheel's entry: the repo's own main, or the installed shim's mount when
 // the verb runs outside the repo. The repo's is named as the CLI names it
@@ -465,8 +384,8 @@ fn fmt_render_file(path: String, src: String) = {
 // recovery minted were written back as `??` over the author's clause.
 fn parse_refusals() = len(filter(render_cannot_fix, diag_banked()))
 
-fn render_cannot_fix(entry) = match entry {
-  (d, _, _, _) => diag_applicability(d) != MachineApplicable,
+fn render_cannot_fix(report) = match report {
+  (diag, _) => diag_applicability(diag) != MachineApplicable,
 }
 
 // THE CONSERVATION GATE — the verb lexes its own render beside the source
@@ -706,64 +625,37 @@ fn comment_text_present(ref toks, t: String, i) -> Bool = if i >= len(toks) {
   }
 }
 
-// ─── tighten_run — the medium authors its own row tightening
+// ─── tighten_run — what the judgment's reports can fix, written (`mentl
+// tighten`)
 //
-// The self-authorship driver at its smallest real scope (the self-build
-// audit's step 1b): T_OverDeclared already IS a proposal — the diagnostic
-// carries the declared row, the proven body row, the fn name, and the
-// decl span, MachineApplicable. This verb turns the first authorable one
-// into the patch: rewrite the decl's with-clause to the body's proven
-// row, report old → new, and leave the verdict to a fresh check + the
-// gates. Tightening is the monotone-safe direction — a narrower
-// declaration can only shrink what callers accumulate, so it can create
-// new T_OverDeclared warnings (the next ratchet turns) but never an
-// E_EffectMismatch.
-// (The bank the candidates are read from — diag_bank, and tightenables
-// over it — lives in pipeline.mn: the analysis layer's own machinery,
-// installable by the CLI chains here AND the resident session's bracket in
-// mcp.mn; imports flow main → mcp → pipeline, so pipeline is the one
-// visible home.)
-fn tighten_run(target_opt) = {
-  let entry_module = match target_opt {
-    Some(t) => t,
-    None => "main",
+// Four kinds of report carry their own fix. An `own` marker that no use bears
+// out is dropped. A clause that lists effects the compiler infers keeps only
+// its decisions: the negations and the pinned instances. A written type that
+// the body alone fixes leaves its head. A catch-all arm over a sum becomes the
+// roster of the constructors it stands for. A narrower clause only shrinks what
+// callers are charged, so none of these can make a program refuse, though a
+// fresh check may offer another step.
+//
+// Every fix is read from one judgment, so their order is set by the lines they
+// move. The first three write inside one head and move none. A roster renders
+// its module whole, which moves lines, so the rosters come last, and a module
+// that an earlier fix changed is left for the next run.
+fn tighten_run(target) = {
+  driver_link(target)
+  let cands = tightenables()
+  let rosters = project_sites(catch_all_refusals())
+  let released = own_releases() |> fold(0, apply_own_release)
+  let n = apply_tightenings(cands)
+  let lifted = project_decls() |> fold(0, apply_lift)
+  let rostered = apply_pattern_tightenings(rosters)
+  if len(cands) + len(rosters) == 0 && released == 0 && lifted == 0 {
+    print("mentl tighten: nothing to tighten — no declared row is an inventory or over-declared, no `own` is refuted, no head writes a type the judgment derives, and no catch-all stands over a sum\n")
+    0
+  } else {
+    print("tighten: {int_to_str(n)} of {int_to_str(len(cands))} clause(s) applied, {int_to_str(released)} ownership marker(s) released, {int_to_str(lifted)} head(s) lifted of the types the judgment derives, {int_to_str(rostered)} of {int_to_str(len(rosters))} catch-all arm(s) written as the roster each stood for — the medium authored these; verify with a fresh check + the gates\n")
+    if n + released + lifted + rostered > 0 { 0 } else { 1 }
   }
-  {
-    driver_link(entry_module)
-    let cands = tightenables()
-    let rosters = project_sites(catch_all_refusals())
-    // The refuted ownership markers first: a release rewrites one word of a
-    // head and moves no line, so the clause patches below read the same line
-    // numbers whichever runs first.
-    let released = own_releases() |> fold(0, apply_own_release)
-    // Batch-apply: every proposal was computed against the CURRENT
-    // declarations, and the patch is the clause's RESIDUE — the negations
-    // and instance pins the judgment cannot infer (A4, 2026-09-27) — so a
-    // batch member never narrows below what the body proves: the positive
-    // row it drops is projected, not lost, and nothing authored is ever a
-    // row the parser cannot read back. Per file, patch bottom-up so line
-    // offsets hold.
-    let n = apply_tightenings(cands)
-    // The written types the judgment derives, lifted: every function
-    // declaration of the project's own layer, the nested among them, asked for
-    // its lifts — each proven in a fork of the judgment (`teach_lifts`) — and
-    // its head written without them. A head renders on its own line, so the
-    // clause patches above and the rosters below read the lines they judged.
-    let lifted = project_decls() |> fold(0, apply_lift)
-    // The catch-alls over sums last: each is written at its arm's pattern
-    // node and the module rendered whole, which moves lines, so every patch
-    // that reads a line number has run by now; a module those patches
-    // changed is refused here and rewritten by the next run's judgment.
-    let rostered = apply_pattern_tightenings(rosters)
-    if len(cands) + len(rosters) == 0 && released == 0 && lifted == 0 {
-      print("mentl tighten: nothing to tighten — no declared row is an inventory or over-declared, no `own` is refuted, no head writes a type the judgment derives, and no catch-all stands over a sum\n")
-      0
-    } else {
-      print("tighten: {int_to_str(n)} of {int_to_str(len(cands))} clause(s) applied, {int_to_str(released)} ownership marker(s) released, {int_to_str(lifted)} head(s) lifted of the types the judgment derives, {int_to_str(rostered)} of {int_to_str(len(rosters))} catch-all arm(s) written as the roster each stood for — the medium authored these; verify with a fresh check + the gates\n")
-      if n + released + lifted + rostered > 0 { 0 } else { 1 }
-    }
-  } ~> mentl_default ~> infer_context
-}
+} ~> mentl_default
 
 // THE WRITTEN TYPES THE JUDGMENT DERIVES, LIFTED. The function declarations
 // of the entry's own layer, read off the decls column so a nested declaration
@@ -824,7 +716,7 @@ fn roster_module(sites, acc, mh) = match filter({ (pat, _) => graph_module_of(pa
   [] => acc,
   mine => {
     let m = module_of(mh)
-    let verdict = roster_render(m.file, m.text, m.decls, mine) ~> arena
+    let verdict = roster_render(m.file, m.text, decls_of(m), mine) ~> arena
     fmt_print_refused(verdict)
     fmt_write(verdict)
     if fmt_is_render(verdict) {
@@ -836,11 +728,18 @@ fn roster_module(sites, acc, mh) = match filter({ (pat, _) => graph_module_of(pa
   },
 }
 
-// One module's render with its rosters written: its declarations off its
-// node, rendered once to prove the file canonical, then with the rosters in
-// place, re-parsed and rendered again (the formatter's own fixpoint), the
-// conservation gate stating the `_` each wildcard arm consumed.
+// One module's render with its rosters written. The render is held to the
+// reports of its own second parse, so they are kept apart from the program's.
 fn roster_render(path: String, judged: String, decls, sites) = {
+  let heard = diag_scope_of()
+  rosters_rendered(path, judged, decls, sites) ~> format_default ~> diagnostics_handler([], heard)
+}
+
+// The module's declarations off its node, rendered once to prove the file
+// canonical, then with the rosters in place, re-parsed and rendered again (the
+// formatter's own fixpoint), the conservation gate stating the `_` each
+// wildcard arm consumed.
+fn rosters_rendered(path: String, judged: String, decls, sites) = {
   let src = fs_read_file(path)
   let before = respell(src, format_program(decls))
   if src != judged {
@@ -870,7 +769,7 @@ fn roster_render(path: String, judged: String, decls, sites) = {
       }
     }
   }
-} ~> format_default ~> diag_bank
+}
 
 // One site's write: the roster written at the catch-all arm's own pattern
 // node, so the arm, its body and the comment the arm carries stay where they
@@ -1073,45 +972,25 @@ fn line_end_offset(ref text, ls) = {
   if ls >= n { n } else if byte_at(text, ls) == 10 { ls } else { line_end_offset(text, ls + 1) }
 }
 
-// ─── serve_run — LSP transport on stdio
-//
-// vim / helix / VSCode (with Mentl extension) consume this. The
-// kernel is identical to edit_run; the surface adapter (lsp_adapter)
-// is OUTERMOST. Per the LSP-adapter walkthrough substrate.
+// ─── serve_run — the language server on standard input and output (`mentl
+// serve`), for an editor that speaks LSP. Its requests are answered from the
+// graph of the document's program, held from one request to the next.
 fn serve_run() = {
-  // The transport reads a LIVE graph: handle_did_open judges the opened
-  // module, and the judgment's writes land in infer_context installed HERE,
-  // at the session boundary, so the graph persists across every hover,
-  // definition and reference the session answers.
-  lsp_session() ~> infer_context
+  lsp_session()
   0
 }
 
-// ─── doc_run — documentation projection (F.1 substrate)
-//
-// Per the doc-handler walkthrough: doc_handler reads the same graph the compile
-// handler proves on; render handlers (md / html / llms / terminal)
-// project per --target flag; transport handlers emit per stdout /
-// file_io / http_serve.
-//
-// Named follow-up: Hβ.f1.doc-handler-substrate (the lib/doc/ chunks
-// per F.1 §13 file-creation order). Today this routes through
-// mentl_default + diagnostics for the projection-only mode; the
-// dedicated doc_handler is gated.
-fn doc_run(target_opt) = {
-  let entry_module = match target_opt {
-    Some(t) => t,
-    None => "main",
-  }
-  // The link the check reads (`driver_link`): a module judged alone misses
-  // the vocabulary its layer supplies, and `mentl doc` opened with
-  // E_MissingVariable noise on a clean program.
-  {
-    driver_link(entry_module)
-    doc_render(entry_module, module_cells())
-  } ~> mentl_default ~> infer_context
-  0
-}
+// ─── doc_run — `mentl doc`: each declaration of the module named, with the type
+// the judgment gave it, the clause its author wrote and the comment attached to
+// it. Nothing here is written twice: the type is the judgment's, and the prose
+// is the graph's.
+fn doc_run(target) = match driver_link(target) {
+  None => 1,
+  Some(_) => {
+    link_entry_decls() |> each(doc_render_decl)
+    0
+  },
+} ~> mentl_default
 
 // The read path by part (src/sections.mn): the map, or the part a name
 // answers, on stdout.
@@ -1120,17 +999,6 @@ fn map_run(name) = match read_path_map(name) {
     print(text)
     code
   },
-}
-
-// The documentation projection: the entry module's declarations, each with
-// its judged type, the clause its author wrote, and its attached prose — the weave's
-// comment cells read back, the same edge `mentl <file:line>` speaks as
-// `Lede:` and the Why engine walks. Nothing here is authored twice: the
-// type is the judgment's, the prose is the graph's.
-fn doc_render(entry_module: String, cells) = each(doc_render_cell(entry_module), cells)
-
-fn doc_render_cell(entry_module: String, cell) = match cell {
-  (_h, path, _, decls) => if path == entry_module { each(doc_render_decl, decls) } else { () },
 }
 
 // Each declaration as the one head projection renders it: a function its
@@ -1182,48 +1050,19 @@ fn doc_render_lines(heads, h) = {
 
 fn doc_lede_line(line: String) = "    {trim(line)}\n"
 
-// Rendering this roster through md / html / llms handlers is the named
-// peer Hβ.f1.doc-handler-substrate; the terminal form above is the one every
-// render handler projects from.
-//
-// ─── compile_run / run_run — emit WAT / compile + execute
-//
-// compile_run emits WAT to stdout (CI use case; shell pipeline).
-// run_run = compile + a Process handler over the SAME compile graph — a
-// handler swap, not a re-invoked toolchain. On WASI no handler can actually
-// exec (see process_no_exec); the install shim owns that seam and returns the
-// program's real exit code. The process_exec op is
-// the ONLY external surface (the wasmtime wire, peer of the browser/nvim
-// wires) — its handler body crosses out of the medium into the host
-// process boundary, named Hβ.cli.process-exec-wire.
-fn compile_run(target) = {
-  compile(target) ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
-  // The dispatch exit-code contract: main's value IS the process exit.
-  // Refusal paths already exit nonzero through the gate; success is 0.
-  0
-}
-
 // `mentl compile FILE:L:C [ANSWER…]`: the module that runs each answer at the
-// `??` there, written out whole, or exit 1 where none was built.
-fn answers_run(target, line, col, named) = match answers_asked(target, line, col, named) |> answered_module {
+// `??` there, written out whole, or exit 1 where none was built. The answers are
+// asked of the program as its author wrote it. Where one of the two answers
+// nothing, stderr has said why.
+fn answers_run(target, line, col, named) = match answers_at(target, line, col, named) ~> caret_context {
   None => 1,
-  Some(module) => {
-    wat_emit(module)
-    0
+  Some((open, trials)) => match answers_built(open, trials) {
+    None => 1,
+    Some(module) => {
+      wat_emit(module)
+      0
+    },
   },
-}
-
-// The hole at an address, read from the program as its author wrote it, and the
-// answers to build there. The judgment prints nothing here: `answers_at` says
-// its errors where no answer mends them.
-fn answers_asked(target, line, col, named) =
-  answers_at(target, line, col, named) ~> cursor_default ~> synth_default ~> mentl_default ~> quiet_context
-
-// The text of the module that runs them, judged and emitted in a graph of its
-// own, or None where stderr has said why nothing was built.
-fn answered_module(asked) = match asked {
-  None => None,
-  Some((open, trials)) => answers_built(open, trials),
 }
 
 // `mentl asm [file.wat]` projects the emitter's text to wasm bytes. The file
@@ -1252,20 +1091,6 @@ fn asm_write(wat) = match assemble(wat) {
   },
 }
 
-// `mentl resume <image>` — the compile projection re-entered from a
-// persisted image (pipeline.mn resume_image); same outer belt as compile.
-fn resume_run(img) = {
-  resume_image(img) ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
-  0
-}
-
-// `mentl < FILE`: the program on stdin compiled, its module written to
-// stdout by `compile_stdin` (pipeline.mn).
-fn compile_stdin_run() = {
-  compile_stdin() ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
-  0
-}
-
 // ─── run_run — the host runs the module (`mentl run`)
 //
 // WASI has no exec, and the medium carries no seam past it: a compiled
@@ -1288,47 +1113,41 @@ fn land_run() = {
   2
 }
 
-// ─── check_run — `mentl check`: the judgment's reports, nothing emitted
-//
-// The verb exits 1 when the judgment reported an error. The count is read
-// inside the chain that did the counting, so `pipeline_check` returns it:
-// a handler installed out here would never see those reports, since the
-// nearest install answers them.
-//
-// No target is the project, whose entry is `main` wherever the resolver
-// finds it, the same default the board and the session open on.
-fn check_run(target_opt) = {
-  let entry_module = match target_opt {
-    Some(t) => t,
-    None => "main",
-  }
-  if pipeline_check(entry_module) > 0 { 1 } else { 0 }
-}
+// ─── check_run — `mentl check`: what the judgment reports, and nothing
+// written. The verb exits 1 where an error is among them.
+fn check_run(target) = if pipeline_check(target) > 0 { 1 } else { 0 }
 
-// ─── at_run — the cursor-address transport (`mentl <file>:L[:C]`)
+// ─── at_run — what is true at a place (`mentl <file>:L[:C]`)
 //
-// The smallest transport of the one read: resolve the address to a graph
-// node ONCE (the three-case line rule over the span index every node
-// writes at birth), project the eight aspects THROUGH the same CursorView
-// `mentl edit` reads (cursor_at_handle — by handle, no re-resolution),
-// and render the facets whose content is non-trivial (the voice's
-// silence predicate at the terminal). Spans render back to file:line against
-// the text the module's node carries — the text its judgment read.
+// The address leads to one node of the program, or to every place on the line
+// where a line holds several, and each of its eight aspects that has something
+// to say is printed, read from the cursor's view that `mentl edit` reads.
 fn at_run(target, line, col) =
-  address_project(driver_link(target), target, line, col) ~> patch_to_file ~> terminal_transport ~> cursor_default ~> synth_default ~> mentl_default ~> infer_context
+  address_project(driver_link_at(target), target, line, col) ~> edit_context
 
 // `mentl accept <address> [<answer>]`: the position is found as `mentl
 // <address>` finds it, the edit it decides or the one named is written there
-// (`accept_at`), and the position is shown again over the program that
-// results, whose Why walks to the proposal the value came from. Where
-// nothing is written the verb says why on stderr and exits 1.
-fn accept_run(target, line, col, named) =
-  accept_project(driver_link(target), target, line, col, named) ~> patch_written ~> terminal_transport ~> cursor_default ~> synth_default ~> mentl_default ~> infer_context
+// (`accept_at`), and the position is shown again over the program as it then
+// stands, whose Why walks to the proposal the value came from. Where nothing is
+// written the verb says why and exits 1.
+fn accept_run(target, line, col, named) = if line <= 0 {
+  said("mentl accept: an accept names one position — {target}:<line>:<col>\n")
+  1
+} else {
+  match address_node(driver_link_at(target), target, line, col) {
+    None => 1,
+    Some(ph) => if accept_at(ph, cursor_at_handle(ph), named) {
+      address_project(held_module(target), target, line, col)
+    } else {
+      1
+    },
+  }
+} ~> edit_context
 
 // The rename verb: decided by the rename module (`rename_at`), and its files
 // written only when the renamed program keeps every edge and judges clean.
 fn rename_run(target, line, col, name) =
-  rename_settle(rename_at(target, line, col, name)) ~> format_default ~> infer_context
+  rename_settle(rename_at(target, line, col, name)) ~> format_default
 
 fn rename_settle(v) = match v {
   Renamed(n, files) => {
@@ -1349,235 +1168,54 @@ fn rename_file_written(f) = match f {
   },
 }
 
-// The position is shown over the program judged again from the text the
-// accept wrote, since the module read before the write holds the old text.
-fn accept_project(found, target: String, line, col, named) = if accept_draw(found, target, line, col, named) == 0 {
-  address_project(driver_link(target), target, line, col)
-} else {
-  1
-}
-
-// Finds the position and writes the edit there. The command and a session
-// share it, and differ only in how the changed module is judged again.
-// Answers the verb's exit code.
-fn accept_draw(found, target: String, line, col, named) = if line <= 0 {
-  said("mentl accept: an accept names one position — {target}:<line>:<col>\n")
-  1
-} else {
-  match address_node(found, target, line, col) {
-    None => 1,
-    Some(ph) => {
-      patch_set_target(target)
-      if accept_at(ph, cursor_at_handle(ph), named) { 0 } else { 1 }
+// ─── test_run — `mentl test [--write] [path]`: programs held to what their
+// first lines say, and transcripts to what their commands print
+//
+// A folder is a battery: each program in it is judged and built in a context
+// of its own, and each transcript has its commands run after them. A module
+// this process writes cannot be run by it, since WASI has no way to start a
+// program, so a program's run is printed as a line for the mentl command to
+// carry out. A transcript is judged alone where it is named alone, and one
+// program is checked as `mentl check` checks it. `--write` writes what the
+// commands of the transcripts named print now.
+fn test_run(mode, target) = {
+  let named = unwrap_or(target, "test")
+  match fs_list_dir(named) {
+    Some(_) => match mode {
+      TestJudge => battery_run(named),
+      TestWrite => transcripts_written(files_ending(dir_base(named), ".transcript", Level)),
+    },
+    None => if ends_with(named, ".transcript") {
+      match mode {
+        TestJudge => transcript_step(named),
+        TestWrite => transcripts_written([named]),
+      }
+    } else {
+      match mode {
+        TestJudge => check_run(path_to_module(named)),
+        TestWrite => {
+          said("mentl test --write: writes transcripts, and {named} is neither a transcript nor a folder of them\n")
+          2
+        },
+      }
     },
   }
 }
 
-// session_answer — the resident session's verbs, beside the cold dispatch
-// they answer for (dispatch_invocation, above), and handed to session_run
-// as a value because the transports live in mcp.mn and the verbs live here
-// (imports flow main → mcp, never back). The address (its eight aspects and
-// the line-0 field), the accept, query, audit and teach run the SAME
-// projection halves the cold verbs run, over the graph the session already
-// holds. A process-level verb answers MISS and re-runs cold rather than
-// answering about the wrong graph; an address names any module the link
-// carries (its spans are its own coordinates), and a module the link does
-// not carry refuses as the cold verb does, which is MISS as well. The
-// whole-link verbs — query, audit, teach — read the ENTRY's graph, so a
-// target other than the entry is the cold verb's to answer.
-//
-// THE ACCEPT ANSWERS HERE because its edge is the session's: drawn into the
-// resident graph, the provenance survives into every read the session
-// answers after it, where the cold route drew it in a process that ended
-// with the reply — the next projection at that position said "int literal".
-//
-// An answer hands back the manifest the session LEAVES, because a writer
-// moves the tree, and the session that answered it has already judged the
-// move.
-fn session_answer(line, manifest) = match parse_cli_args(session_argv(line)) {
-  // the cold route says a parse error whole: on stderr, exit 1
-  ParseError(_) => (session_miss(), manifest),
-  Invocation(verb) => match verb {
-    VAccept(target, l, c, named) => session_accept(target, l, c, named, manifest),
-    VEdit(_) | VDoc(_) | VMap(_) | VServe | VSpace(_) | VTighten(_) | VFmt(_, _) | VCompile(_)
-    | VAnswers(_, _, _, _) | VAsm(_) | VResume(_) | VCompileStdin | VRun(_, _) | VLand | VCheck(_)
-    | VAt(_, _, _) | VRename(_, _, _, _) | VTest(_, _) | VAudit(_) | VQuery(_, _) | VTeach(_) | VRepl
-    | VMarch | VVerify(_) | VMcp(_) | VSession(_) | VNew(_) | VWith(_, _) | VWelcome => (session_read(verb), manifest),
-  },
-}
-
-// The verbs that read the session without moving it. The address and the
-// View are one resolution with two projections (src/space.mn): the text the
-// terminal reads, and the JSON the page paints.
-fn session_read(verb) = match verb {
-  VAt(target, l, c) => session_whole(session_address(target, l, c)),
-  VSpace(addr) => match addr {
-    Some(SpaceAt(target, l, c, needle)) => session_whole(session_banked(() => space_project(session_module(target), target, l, c, needle))),
-    None => session_miss(),
-  },
-  VQuery(target, q) => if session_entry(target) { query_text(q, target) } else { session_miss() },
-  VAudit(target) => if session_entry(target) { audit_project(link_entry_decls()) } else { session_miss() },
-  // A bare `teach` means "teach HERE" — the resident entry is here.
-  VTeach(target) => match target {
-    Some(m) => if session_entry(m) { teach_project(link_entry_decls()) } else { session_miss() },
-    None => teach_project(link_entry_decls()),
-  },
-  // The cold-only verbs answer MISS, so they take the cold path.
-  VEdit(_) | VDoc(_) | VMap(_) | VServe | VTighten(_) | VFmt(_, _) | VCompile(_)
-  | VAnswers(_, _, _, _) | VAsm(_) | VResume(_) | VCompileStdin | VRun(_, _) | VLand | VCheck(_)
-  | VAccept(_, _, _, _) | VRename(_, _, _, _) | VTest(_, _) | VRepl | VMarch | VVerify(_) | VMcp(_)
-  | VSession(_) | VNew(_) | VWith(_, _) | VWelcome => session_miss(),
-}
-
-// An accept in a session writes the file as the command's accept does
-// (`accept_draw`). The session then judges again what the write changed, as
-// it does after an edit made outside it, and shows the position over the
-// result. An accept that writes nothing answers a miss, so the client runs
-// the command, which says why.
-fn session_accept(target: String, l, c, named, manifest) = match session_banked(() => accept_draw(session_module(target), target, l, c, named)) {
-  (drawn, _) => if drawn != 0 {
-    (session_miss(), manifest)
-  } else {
-    let moved = session_current(manifest)
-    (session_whole(session_address(target, l, c)), moved)
-  },
-}
-
-// The module a person named at the session: the name resolved as the cold
-// verb resolves the one it is handed, then the module of the session's link
-// read from that file — so the session and the cold verb address one module,
-// and a module the link does not hold answers nothing.
-fn session_module(target: String) = match driver_module_path(target) {
-  Some(file) => find({ mh => module_of(mh).file == file }, link_modules()),
-  None => None,
-}
-
-// Whether a target names the module the session serves, the one its link
-// names as the entry.
-fn session_entry(target: String) = session_module(target) == link_entry()
-
-// AN ANSWER IS RESIDENT ONLY WHEN IT IS WHOLE. A verb that refuses says why
-// on stderr and gives its verdict as the exit code, and the session's wire
-// carries neither: the socket's stderr is the SERVER's terminal and a wire
-// answer has no exit code. Measured 2026-10-02 on boot 713745c6 with a
-// session running: `mentl main.mn:999:1` answered nothing at exit 0, where
-// the cold verb prints "main has 4 lines; 999 is past the end" and exits 1.
-// A refusal answers MISS, and the cold route says it whole.
-fn session_whole(result) = match result {
-  (exit, lines) => if exit == 0 { str_concat_all(lines) } else { session_miss() },
-}
-
-// One address projection with its lines banked: the core the CLI serves
-// (address_project, accept_draw) runs under mcp's collecting console, so the
-// lines return to the caller instead of landing on fd 1, beside the
-// projection's own exit code. A write lands through patch_written, which
-// re-derives nothing: the session re-judges what moved.
-fn session_banked(project) = {
-  let exit = project()
-  (exit, console_taken())
-} ~> console_bank ~> patch_written ~> cursor_default ~> synth_default ~> mentl_default
-
-// The address projection, banked — the one bracket the session's reads, its
-// accept's projection and the mcp gate's at tool all answer through, at the
-// module a name resolves to.
-fn session_address(target: String, l, c) = session_address_at(session_module(target), target, l, c)
-
-fn session_address_at(found, target: String, l, c) =
-  session_banked(() => address_project(found, target, l, c))
-
-// session_at_read — the mcp gate's at tool, at the module the person named,
-// read off the link; no lines where none was named. Passed INTO mcp_run as a
-// value (a stored fn carrying its row).
-fn session_at_read(line, col) = match link_entry() {
-  Some(mh) => match session_address_at(Some(mh), module_of(mh).path, line, col) {
-    (_, lines) => lines,
-  },
-  None => [],
-}
-
-// ─── test_run — Test effect handler chain
-//
-// Per EH §1.3 + lib/test.mn: assert / assert_eq / assert_near
-// dispatch through assert_reporter (runtime) + verify_assert
-// (compile-time lifting). Named follow-up: Hβ.test.lib-test-mn-substrate.
-//
-// test = the Test effect handler chain over the checked graph. The test
-// module is checked (its assertions typecheck against the one graph), then
-// its check arms dispatch through assert_reporter — assert/assert_eq are
-// the Test effect's ops, the handler decides pass/fail (lib/test.mn: "the
-// handler decides what happens"). The reporter is a handler swap: the same
-// test source runs under assert_reporter (pass/fail counts) or a benchmark
-// handler (timing). Execution of the test fns reaches the process boundary
-// (Hβ.cli.process-exec-wire, shared with run); the check + reporter chain
-// is the structural form, real now.
-fn test_run(mode, target_opt) = {
-  let entry_module = match target_opt {
-    Some(t) => t,
-    // default test entry module
-    None => "test",
-  }
-  // A DIRECTORY target is the BATTERY: every .mn inside is a self-describing
-  // gate (its first comment declares `// expect: N` — the expectation lives
-  // ON the artifact, SYNTAX §Comments), compiled IN THIS PROCESS with a
-  // fresh handler chain per micro (handler state initializes at install —
-  // per-micro isolation is the install itself), each WAT written to
-  // .build/test/, and a manifest printed for the shim's exec loop (WASI has
-  // no process-spawn; the shim owns exec — the one seam). One process
-  // replaces one wasmtime invocation per micro. Every transcript inside is
-  // judged after the programs, by running its commands. A transcript file
-  // is judged alone, and `--write` writes what a folder's transcripts, or
-  // one transcript's commands, print now.
-  {
-    match fs_list_dir(entry_module) {
-      Some(_) => match mode {
-        TestJudge => battery_run(entry_module),
-        TestWrite => transcripts_written(files_ending(dir_base(entry_module), ".transcript", Level)),
-      },
-      None => if ends_with(entry_module, ".transcript") {
-        match mode {
-          TestJudge => transcript_step(entry_module),
-          TestWrite => transcripts_written([entry_module]),
-        }
-      } else {
-        match mode {
-          TestJudge => test_check_run(path_to_module(entry_module)),
-          TestWrite => {
-            said("mentl test --write: writes transcripts, and {entry_module} is neither a transcript nor a folder of them\n")
-            2
-          },
-        }
-      },
-    }
-  } ~> diagnostics_handler
-}
-
-fn test_check_run(entry_module) =
-  pipeline_check(entry_module) ~> assert_reporter ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
-
 // ─── The battery: `mentl test <dir>` ────────────────────────────────────
-// The micro battery IS the medium reading its own gates: glob the directory,
-// read each micro's own `// expect: N` header, compile each as its own link
-// in ONE process, write the WATs, print the manifest. The
-// refusal law holds batch-shaped: a micro whose ledger shows an error or a
-// hole gets a FAILC line and NO WAT (the same read `gated_plan` makes for
-// the CLI; here the boundary is the batch, so the verdict is a manifest line
-// instead of proc_exit).
-// The fixture's own contract, first line — the expectation lives ON the
-// artifact (SYNTAX §Comments), and the grammar mirrors the medium's own
-// two verdicts: `// expect: N` (the program compiles and its run answers
-// N) and `// expect: refuse E_Class` (the gate withholds the artifact and
-// the judgment reports the named class as an error, so the battery asserts
-// exactly what the medium asserts); `// check: refuse E_Class` is the
-// judgment's half alone — the class banked with nothing lowered, so `mentl
-// check` refuses where the compile does. This contract
-// is the frontier bash's dissolution channel: a refusal leg becomes a
-// fixture the medium reads itself. `// declared L:C at L2:C2` is the
-// reference edge's: the name at L:C reads the declaration that stands at
-// L2:C2, a column no command prints yet.
-// `// run L:C: N with ANSWER` says the program run with that answer at the
-// `??` at L:C exits N.
-// `// memory: P M` is the planned module's memory: the pages it begins with
-// and the pages it may grow to, read off the start the plan settled.
+// Each program in the folder is judged and built as a program of its own, all in
+// one process, and held to the contract on its first line. A program that is
+// refused where its contract expects it to build gets a line that says so and no
+// module, and the battery goes on to the next.
+//
+// `// expect: N` says the program builds and its run exits N. `// expect: refuse
+// E_Class` says the build is refused and an error of that class is reported,
+// and `// check: refuse E_Class` asks that of the judgment alone, with nothing
+// lowered. `// declared L:C at L2:C2` says the name at L:C reads the declaration
+// that stands at L2:C2, a column no command prints yet. `// run L:C: N with
+// ANSWER` says the program run with that answer at the `??` at L:C exits N.
+// `// memory: P M` is the planned module's memory: the pages it begins with and
+// the pages it may grow to, read off the start the plan settled.
 // `// transcript` says the fixture's contract is what the commands in the
 // transcript of the same name print, which the battery judges as a member
 // of its own.
@@ -1794,7 +1432,7 @@ fn battery_declared_step(stem, path: String, line, col, dline, dcol) = {
         Span(l, c, _, _) => "{int_to_str(l)}:{int_to_str(c)}",
       },
     },
-  } ~> cursor_default ~> synth_default ~> mentl_default ~> infer_context
+  } ~> caret_context ~> infer_context
   let want = "{int_to_str(dline)}:{int_to_str(dcol)}"
   if str_eq(got, want) {
     print("PASS {stem}: declared at {want}\n")
@@ -1871,7 +1509,7 @@ fn battery_teach_step(stem, path: String, line, want) = battery_view(
 fn battery_view(path: String, line, col, judge) = judge(match address_node(driver_link(path), path, line, col) {
   None => None,
   Some(ph) => Some((body_decl_name(graph_node_body(ph)), cursor_at_handle(ph))),
-}) ~> cursor_default ~> synth_default ~> mentl_default ~> infer_context
+}) ~> caret_context ~> infer_context
 
 // The contract that states a gradient's answer.
 fn teach_want(teach) = match teach {
@@ -1919,26 +1557,22 @@ fn show_want(want) = match want {
 // hold one fixture name write two files, and two batteries can run at once.
 fn battery_wat_path(module: String) = ".build/battery/{replace(module, "/", "_")}.wat"
 
-// One micro, one fresh chain — the same chain compile_stdin drives, with
-// the emission STREAMED through wat_to_file into the battery's artifact
-// directory (the module's text is never held whole — the scope at
-// wat_to_string's decl). The HOST runs it: for a run contract the battery
-// prints a RUN line naming the module and what it must answer, and the
-// command that invoked `mentl test` assembles each one, executes it and
-// judges the exit (tools/wt-env.sh, wt_battery) — the compiler reached
-// directly can only emit, in the battery exactly as at `mentl run`.
-// Returns (what the compile left, error-count, banked classes).
-//
-// The fixture is a MODULE: its link is its import DAG plus the prelude edge,
-// judged as every compile judges one (`gated_compile`), so a run fixture
-// compiles from its module path exactly as a propose fixture is read at one,
-// and the program lowered is the one its link holds. The battery hears every
-// module (`Census`), and the refuse contract compares the reports' CLASSES,
-// never the rendered lines, so no substring scan over prose decides a verdict.
-fn battery_compile(module: String, wat: String) = {
-  let judged = gated_compile(module, wat, Census)
-  root_noted(judged.root)
-  (judged.left, judged.errors, report_classes(judged.reports))
+// A fixture compiled as any program is, with every module's reports heard, and
+// its module written among the battery's artifacts. The host runs it: for a run
+// contract the battery prints a RUN line that names the module and what it must
+// answer, and the command that started `mentl test` assembles each one, runs it
+// and judges its exit (tools/wt-env.sh, wt_battery). Answers what the compile
+// left, how many errors it reported and the classes of its reports.
+fn battery_compile(module: String, wat: String) =
+  judged_apart(module, Census, battery_compiled(wat, ??))
+
+// What the root holds is read where the judgment ends, before the lowering
+// reports anything, so a battery counts what `mentl query` counts for the same
+// program.
+fn battery_compiled(wat: String, _entry) = {
+  root_noted(root_read())
+  let left = gated_link(wat)
+  (left, diag_errors(), banked_classes())
 }
 
 // What a battery counts of the roots it judges: each fixture it compiles or
@@ -2043,7 +1677,7 @@ fn battery_run_verdict(stem, wat: String, want, said, compiled) = match compiled
 
 // A fixture run with an answer at its `??`. The host calls the start its
 // module has for that answer, whose name takes the rest of the RUN line.
-fn battery_answer_step(stem: String, module: String, wat: String, line, col, want, answer: String) = match answers_holding(module, line, col, answer) |> answered_module {
+fn battery_answer_step(stem: String, module: String, wat: String, line, col, want, answer: String) = match answer_held(module, line, col, answer) {
   None => {
     print("FAILC {stem}\n")
     1
@@ -2055,12 +1689,16 @@ fn battery_answer_step(stem: String, module: String, wat: String, line, col, wan
   },
 }
 
-// Every answer offered at a hole, as `mentl compile FILE:L:C` builds them, where
-// this one is among them, and this one alone where it is not.
-fn answers_holding(module, line, col, answer: String) = {
-  let offered = answers_asked(module, line, col, [])
-  if offered |> holds_answer(answer) { offered } else { answers_asked(module, line, col, [answer]) }
-}
+// The text of a module that runs an answer: the one that runs every answer
+// offered at the hole, as `mentl compile FILE:L:C` builds it, where this answer
+// is among them, and else one for this answer alone.
+fn answer_held(module, line, col, answer: String) = {
+  let offered = answers_at(module, line, col, [])
+  match if offered |> holds_answer(answer) { offered } else { answers_at(module, line, col, [answer]) } {
+    None => None,
+    Some((open, trials)) => answers_built(open, trials),
+  }
+} ~> caret_context ~> infer_context
 
 fn holds_answer(answer: String, asked) = match asked {
   None => false,
@@ -2203,11 +1841,12 @@ fn claim_start(span: Span) = match span {
 // The judgment as `mentl check` runs it — the link judged, nothing lowered —
 // and what it banked read back as classes beside the error count and the
 // named module's own claims left open.
-fn battery_check(module: String) = {
-  let entry = driver_link_scoped(module, Census)
+fn battery_check(module: String) = judged_apart(module, Census, battery_checked)
+
+fn battery_checked(entry) = {
   root_noted(root_read())
   (diag_errors(), banked_classes(), battery_pending(entry))
-} ~> compile_context
+}
 
 // The claims left open in the named module's layer, the ones the check
 // verb's pending summary counts; the library's own open claims are not the
@@ -2254,48 +1893,35 @@ type TranscriptCommand = TranscriptCommand(String, [String])
 // A command run with its text kept, or why a transcript cannot run it.
 type Replay = Answered([String]) | Unreplayable(String)
 
-// The streams of what a replayed verb meets: what it prints on stdout, a
-// module it writes there, what it says on stderr, what it reads from its
-// input, and the files that change between two of its reads, each a `[changed
-// PATH]` block as the transcript shows it.
-type Stream = Printed | Emitted | SaidBeside | Taken | Laid
-
-// What a verb printed, said or read while a transcript ran it, in order.
-type SaidPiece = SaidPiece(Stream, String)
-
-effect TranscriptBank {
-  pieces_taken() -> [SaidPiece]
-  // what the command has not read, as the transcript shows it
+// What the command has not read of the input its transcript gives it, as the
+// transcript shows it.
+effect GivenInput {
   input_unread() -> String
 }
 
-// The host a replayed verb runs under: each piece it prints, says or reads
-// kept in order, the progress of a step dropped, as a pipe's reader of
-// stderr drops it, and its input answered from what its transcript gives it,
-// the `<` lines and `[changed PATH]` blocks as the transcript shows them.
-// `left` is the rest of the line being read, and `ahead` the text after it.
-// A read that starts a line lays the blocks standing before it in the
-// transcript's memory, then answers from that line.
-handler transcript_bank(given: String) with pieces = [], left = "", ahead = given {
-  print(text) => resume() with pieces = push(pieces, SaidPiece(Printed, text)),
-  wat_emit(_) => resume() with pieces = push(pieces, SaidPiece(Emitted, "[module]\n")),
-  said(text) => resume() with pieces = push(pieces, SaidPiece(SaidBeside, text)),
-  linked(_) => resume(),
-  parsing(_) => resume(),
-  judging(_, _, _) => resume(),
-  phase(_) => resume(),
-  step_ended() => resume(),
+// A replayed command's input, answered from what its transcript gives it: the
+// `<` lines and the `[changed PATH]` blocks as the transcript shows them.
+// `left` is the rest of the line being read, and `ahead` the text after it. A
+// read that starts a line first lays the blocks standing before it in the
+// transcript's memory. What it lays and what it reads are pieces of the
+// command's answer, kept in order with the words it says (`words_bank`).
+handler transcript_input(given: String) with left = "", ahead = given {
   stdin_read(buf, size) => {
     let blocks = blocks_due(left, ahead)
     blocks_laid(blocks)
+    piece_met(Laid, blocks)
     let now = input_now(left, ahead)
     let taken = input_taken(now, size)
     mem_copy(buf, str_payload(taken), byte_len(taken))
-    resume(byte_len(taken)) with pieces = taken_kept(laid_kept(pieces, blocks), taken), left = input_after(now, size), ahead = ahead_past(left, ahead)
+    piece_met(Taken, taken)
+    resume(byte_len(taken)) with left = input_after(now, size), ahead = ahead_past(left, ahead)
   },
-  pieces_taken() => resume(pieces),
   input_unread() => resume(unread_given(left, ahead)),
 }
+
+// A piece the input gave. One that holds nothing, as a read at the input's end
+// does, is not kept, since it would part two pieces of one stream.
+fn piece_met(stream, text: String) = if byte_len(text) > 0 { piece_kept(SaidPiece(stream, text)) }
 
 // Where the next line of input starts in the text still ahead: the first
 // line that opens with `<`, after the blocks before it, or the text's end.
@@ -2371,9 +1997,6 @@ fn block_laid(block: String) = file_changed(
   changed_text(lines(after_first_line(block)))
 )
 
-fn laid_kept(pieces, blocks: String) =
-  if byte_len(blocks) == 0 { pieces } else { push(pieces, SaidPiece(Laid, blocks)) }
-
 // The input's next bytes, at most `size` of them. Each answer is a part of
 // `rest`, so a reader of its memory finds it there.
 fn input_taken(rest: String, size: Int) = if size <= 0 {
@@ -2392,11 +2015,6 @@ fn input_after(rest: String, size: Int) = if size <= 0 {
 } else {
   str_slice(rest, 0, 0)
 }
-
-// A read at the input's end takes nothing, and keeps no piece between two a
-// stream would join.
-fn taken_kept(pieces, taken: String) =
-  if byte_len(taken) == 0 { pieces } else { push(pieces, SaidPiece(Taken, taken)) }
 
 // What a command is given: its answer's `<` lines and the `[changed PATH]`
 // blocks between them, each line with its newline, as the transcript shows
@@ -2462,7 +2080,7 @@ fn program_argv(words) = ["mentl"] ++ words
 fn answer_kept(parsed, given) = {
   let exit = verb_answer(parsed) ~> files_kept ~> wasi_filesystem ~> fail_said
   answer_lines(exit, pieces_taken(), input_unread(), written_taken())
-} ~> transcript_bank(given)
+} ~> transcript_input(given) ~> words_bank
 
 // A transcript runs every verb whose answer is text and files. Each verb
 // that emits a module, writes past the writers a transcript keeps, or runs
@@ -2660,39 +2278,15 @@ fn command_written(pair) = match pair {
   },
 }
 
-// assert_reporter — the Test effect's pass/fail reporter handler. Each
-// check(cond, msg) folds into (passed, failed); get_results projects the
-// tally. The handler IS the test framework (no framework needed —
-// lib/test.mn). State threads the counts; a failing assertion surfaces its
-// message at the WASI boundary.
-handler assert_reporter with passed = 0, failed = 0 {
-  check(cond, msg) => if cond {
-    resume() with passed = passed + 1
-  } else {
-    said("  FAIL: {msg}\n")
-    resume() with failed = failed + 1
-  },
-  get_results() => resume((passed, failed)),
-}
-
-// ─── audit_run — capability set + severance suggestions
-//
-// Walks the ~> chain; collects effect rows transitively; emits
-// AuditReport. Per DESIGN §9.1 + traces/a-day §1400.
-fn audit_run(target) = {
-  audit(target) ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
-  0
-}
-
-// `mentl query <module> "<question>"`: a read-only question asked of a
-// module's judged graph. A DIRECTORY is a tree of independent programs, each its own
-// link as `mentl test <dir>` runs them, and a site facet answers across all
-// of them (`query_dir`), found under the roots a module name resolves
-// against (`driver_dir_path`).
+// `mentl query <module> "<question>"`: a question about the module's judged
+// program, which it leaves as it is. A folder holds independent programs, each
+// judged as `mentl test <dir>` judges it, and a question about sites is answered
+// across all of them (`query_dir`). A folder is found under the roots a module
+// name resolves against (`driver_dir_path`).
 fn query_run(target, question) = match driver_dir_path(dir_base(target)) {
   Some(dir) => query_dir(dir, question),
   None => query(target, question),
-} ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
+}
 
 // Every program in the directory judged on its own fresh chain, each inside
 // an arena so the walk's peak is one judgment's live set, and asked the
@@ -2755,69 +2349,29 @@ fn answer_label(label, answer) = match answer {
   None => label,
 }
 
-// ─── verify_run — the medium judges its own source (`mentl verify`)
+// ─── verify_run — the compiler's own source held to its limits (`mentl
+// verify`)
 //
-// Reads every bound in `board_bounds()` against the count `census_sites`
-// computes live, on ONE judged graph, and refuses when any is breached.
+// Every bound of `board_bounds()` is read against the count one judged graph
+// gives it, and a bound that is passed refuses with exit 1. The reports of every
+// module are heard, since the limits are the whole program's and not one file's.
 //
-// THE MEASUREMENT THAT MADE THIS A LANDING AND NOT A PORT: the shell gate
-// answered these same twelve counts with twelve separate invocations of the
-// medium — `query src/main.mn "census eta"`, then `"census
-// effectful-lambda"`, then nine drift shapes, then the open receiver — each
-// one a whole wheel compile thrown away after a regex read one integer out
-// of its rendering. Twelve judgments of one program to ask twelve questions
-// of one graph. The verb judges once and reads twelve columns off it, which
-// is the Carried-Truth Law at the gate layer: the graph already knew.
-//
-// The board REFUSES rather than reports. A breached bound exits nonzero
-// because a gate that narrates is a gate that stops being run (§11 tripwire
-// 4), and the one thing this verb may never do is let a rise through with a
-// note about it.
-// THE WEAVE JUDGMENT, not `pipeline_check`, and this verb learned it the way
-// `mentl query` did — by measuring twelve confident zeros on its first run.
-// `pipeline_check` judges without leaving the weave the census walks, so
-// every shape counted nothing and the board reported twelve bounds holding
-// on a graph that held no source. That is `Hβ.query.unreadable-source-
-// refusal` reproduced at a second surface, and the fix is its own ruling: a
-// board over an unread weave REFUSES the question rather than answering it,
-// because the one failure a gate may never have is a green that means
-// "nothing was measured" (§11 tripwire 4 — a gate that stops being reported
-// stops being run; a gate that measures nothing has stopped being run while
-// still being reported).
-fn verify_run(target_opt) = {
-  let entry_module = match target_opt {
-    Some(t) => t,
-    None => "main",
-  }
-  // SCOPE ALL, because this is the BOARD — the medium's standing bounds on
-  // its own source, not a user reading one file. Every other entry narrows to
-  // the module the user named so a compile never buries them in prelude
-  // narration; the board is the one reader for which that narrowing is the
-  // defect, and while it inherited the narrowing the comment-reference count
-  // could only ever see the entry module's prose (measured 2026-09-20:
-  // 0 on the entry link against 58 across the modules).
-  match driver_link_scoped(entry_module, Census) {
-    None => {
-      said("mentl verify: no source to judge — {entry_module} did not load\n")
-      1
-    },
-    // AND THE LINK MUST HAVE JUDGED CLEAN, which is the same vacuity one
-    // layer in and the instrument gate is what found it: a module whose own
-    // file loads but whose IMPORT does not still names its link, so the arm
-    // above admits it, the census walks a graph missing that module's
-    // content, and every bound reads a number too small to breach. It
-    // answered "12 bound(s) hold" for a program the driver had just refused.
-    // A partial measurement is worse than none because it looks like one, so
-    // the board reads the judgment's own error count and declines to measure
-    // rather than measuring less.
-    Some(_) => if diag_errors() > 0 {
-      said("mentl verify: {entry_module} did not judge clean — a board over a refused link measures a program nobody has\n")
-      1
-    } else {
-      verify_board(entry_module)
-    },
-  }
-} ~> mentl_default ~> infer_context
+// A program that could not be read, or that the judgment refused, is not
+// measured. A module whose own import is missing would be counted without that
+// import's code, and a count too small to pass its bound looks like one that
+// holds.
+fn verify_run(target) = match driver_link_scoped(target, Census) {
+  None => {
+    said("mentl verify: no source to judge — {target} did not load\n")
+    1
+  },
+  Some(_) => if diag_errors() > 0 {
+    said("mentl verify: {target} did not judge clean — a board over a refused link measures a program nobody has\n")
+    1
+  } else {
+    verify_board(target)
+  },
+} ~> mentl_default
 
 // The board's lines for the counts only a run measures, one after another:
 // the march's bounds on the self-compile and each battery's ceilings.
@@ -2859,113 +2413,39 @@ fn verify_board(entry_module: String) = {
 
 fn print_board_line(entry) = print(board_line(entry))
 
-// ─── with_run — the universal escape hatch (env_lookup resolution)
-//
-// `mentl --with <handler> [path]` installs an arbitrary user-defined
-// entry-handler resolved by env_lookup — the SAME mechanism every
-// built-in verb uses (the env IS the dispatch table; the type system IS
-// the package manager, §5). The handler name resolves against the
-// checked program's env; a built-in and a user verb are one lookup.
-// Resolution of the handle into the install site is the named peer
-// Hβ.cli.user-defined-entry-handler-resolution — the env overlay it
-// reads is the per-module env the driver populates (driver IC.3 chase).
-fn with_run(handler_name, target_opt) = {
-  let entry_module = match target_opt {
-    Some(t) => t,
-    None => "main",
-  }
-  pipeline_check(entry_module)
+// ─── with_run — `mentl --with <handler> [path]`: the program checked and the
+// handler found in it by name. The command line cannot install one yet, and says
+// so with exit 1.
+fn with_run(handler_name, target) = {
+  pipeline_check(target)
   match env_lookup(handler_name) {
     None => said("mentl --with: no handler named {handler_name} in the checked env\n"),
     Some(_) => said("mentl --with {handler_name}: found, but the command line cannot install a handler yet\n"),
   }
-  // The verb is named but its install path is unbuilt — the CLI refusal
-  // law: a named verb that cannot do its work exits nonzero.
   1
 }
 
-// ─── teach_run — terminal voice surface (default)
-//
-// Bare `mentl` defaults here per EH. Gradient narration; one
-// suggestion per turn; Mentl's voice in the terminal for
-// vim/helix/terminal-only users.
-fn teach_run(target_opt) = {
-  let entry_module = match target_opt {
-    Some(t) => t,
-    None => "main",
-  }
-  // teach reaches inference — the core installs as the one bracket (this
-  // chain was the eighth found missing the analysis handlers, by design
-  // pass not by trap; query_default's env_lookup / env_snapshot resolve
-  // into the bracket's env).
-  teach(entry_module) ~> query_context ~> infer_context
-  0
-}
+// ─── repl_run — `mentl repl`: one line judged as a program, and the type of
+// its `main` said. An empty line says nothing.
+fn repl_run() = match read_stdin_line() {
+  "" => 0,
+  line => {
+    driver_text_scoped(line, Project)
+    parse_query_string("", "type main") |> ask |> render_query_result |> print
+    0
+  },
+} ~> query_context
 
-// ─── repl_run — the line-eval cursor
+// ─── new_project — `mentl new <name>`: one file, `<name>.mn`, in this folder
 //
-// The REPL IS the cursor reading one line at a time: each line is a
-// frontend |> infer projection, the result spoken through the voice
-// surface (the same teach projection, scoped to one entry). It is the
-// `<~` edit loop (cursor_transport) with the line as the caret event —
-// one cursor, the terminal transport, fed line-by-line. The stdin line
-// reader is the host boundary (Hβ.repl.line-read-wire, peer of the
-// process/web/nvim wires); the eval-and-project chain is real now.
-fn repl_run() = {
-  // The line-eval runs infer; the core installs as the one bracket (the
-  // driverless-zero-state class the bounds trap unmasked lives in its law).
-  repl_eval_line(read_stdin_line()) ~> query_context ~> infer_context
-  0
-}
-
-// repl_eval_line — one cursor read of a source line: lex |> parse |> infer,
-// then project the inferred shape through the voice surface. Empty line is
-// the empty projection (the cursor at rest), never a fabricated value.
-fn repl_eval_line(line) = if byte_len(line) == 0 {
-  ""
-} else {
-  infer_program_converged(line)
-  render_query_result(ask(parse_query_string("", "type main")))
-}
-
-// ─── new — the welcome's own WRITE
-//
-// The welcome PROJECTS a directory (project_directory, the READ); `new`
-// draws the first edge into it (the WRITE) and then re-projects. One
-// graph, two operations, at the shell — `new` is the second operation,
-// never a scaffolding engine.
-//
-// ONE FILE, never a tree. A project directory exists to hold a manifest,
-// and the imports ARE the manifest (PLAN §11's novelty audit); a `.mn`
-// file carrying `fn main()` IS an executable (SYNTAX §Top-level program
-// structure), so `hello.mn` beside you IS the project — and `mentl run
-// hello` reaches it through the resolver's own first arm (driver.mn's
-// direct read). `{name}/src/main.mn` was Cargo's shape borrowed one level
-// down, and the resolver could not even see it.
-//
-// The seed is a string the medium CARRIES (new_seed). Reading it from a
-// repo file made the CLI depend on an artifact outside itself: from any
-// directory but the repo, fs_read_file found nothing, returned "" (its
-// own surrender-fallback) and `new` wrote a ZERO-BYTE file while printing
-// that it had scaffolded the file from the first lesson — a claim about
-// the world that was false.
-//
-// So `new` states nothing it did not read. It never claims "wrote
-// hello.mn"; it re-projects the directory and lets the file speak for
-// itself — a write followed by the live read is unfalsifiable, and it is
-// the same `<~` the cursor session runs (draw the edge, re-project).
-fn new_project(name) = {
-  scaffold_project(name) ~> diagnostics_handler ~> no_state_walked ~> graph_handler(root_version())
-  0
-}
-
-// String pins on this and the sibling verb/render fns below are Intent
-// Boundaries (spec_mangle's law): a param whose only use is a splice
-// generalizes, and the word-floor copy renders it as a pointer numeral.
-fn scaffold_project(name: String) = {
+// A project needs no folder of its own and no manifest, since a program's
+// imports are its manifest and a file that holds `main` is an executable, so
+// `mentl run <name>` reaches it at once. The file's text is the compiler's own
+// (`new_seed`), and what the verb says afterwards is what the folder holds, read
+// back. A file already there is never overwritten.
+fn new_project(name: String) = {
   let dest = "{name}.mn"
   if fs_exists(dest) {
-    // `mentl new` never overwrites a file, and says what to do instead.
     said("mentl new {name}: {dest} is already here, and mentl new never overwrites a file.\n")
     said("  read it:      mentl edit {name}\n")
     said("  or name another:  mentl new {name}2\n")

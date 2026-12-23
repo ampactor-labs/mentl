@@ -28,10 +28,10 @@ fn is_seq_op(cname: String) with Pure = cname == "len" || cname == "list_index" 
 // [len][bytes] record by address arithmetic (a word), and the table
 // projects the String its consumers read — the §4① seam at the text face.
 cname == "int_to_str" ||
-// The Option-of-handle niche's READ (types.mn slot_present): typed
-// `a -> Bool` so a presence test never pins its operand's element type;
-// the raw body compares the word.
-cname == "slot_present" ||
+// The word of a slot nothing was written to, and the test that tells it from
+// a value (lib/imap.mn). Their bodies read a word, and their faces hold for a
+// slot of any type, so neither says what the slot holds.
+cname == "slot_absent" || cname == "slot_present" ||
 // The show/hash surfaces: the lowering intercepts both names into structural
 // show and hash nodes, so the table carries their generic faces (a -> String,
 // a -> Int) and the raw bodies never run (is_fold_face).
@@ -57,6 +57,7 @@ fn is_fold_face(cname: String) with Pure = cname == "to_string" || cname == "has
 // the value walk reads which slot a writer stores — the one typed by the
 // element alone.
 fn seq_face(cname: String, elem) = match cname {
+  "slot_absent" => Some(([], elem)),
   "last" => Some(([TList(elem, place_none)], elem)),
   "list_index" => Some(([TList(elem, place_none), TInt], elem)),
   "int_to_str" => Some(([TInt], ty_string)),

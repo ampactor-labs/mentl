@@ -1,12 +1,10 @@
-// intern.mn — the intern table's handlers (the string identity).
-// The table stands outermost in every judging chain, and a fork reads it
-// through `intern_view`, an instance holding the table as the fork found it
-// (the fork's seed reads it through `intern_table_view`): a word is interned
-// at the text boundary or born in the table (`medium_vocabulary`), so a fork
-// mints nothing and a word first seen inside one is refused by name. effect
-// Intern declares in types.mn — the vocabulary home every performer imports
-// (lex and the EffName mints live below this module); the handlers live with
-// the table they manage.
+// intern.mn — the table of words. Every name a program writes is one String here
+// and one number, its handle, so two names are compared as numbers and a name
+// seen again allocates nothing. `Intern` is declared in types.mn, the lowest
+// module that performs it.
+//
+// A context holds one table (`intern_table`). A fork reads the table it stands
+// over and keeps the words it is the first to use above it (`intern_view`).
 import types
 
 import lexer
@@ -22,80 +20,96 @@ fn intern_probe(ref bucket, ref src, s, e, i, n) = if i >= n {
   }
 }
 
+// The bucket of the word that stands in `src` from `s` to `e`.
+fn word_bucket(src, s, e) = i32_and(str_hash_loop(src, s, e, -2128831035), 4095)
+
+// The table's row for the word that stands in `src` from `s` to `e`.
+fn table_word(table, src, s, e) = match table {
+  (buckets, _, _) => {
+    let bucket = list_index(buckets, word_bucket(src, s, e))
+    intern_probe(bucket, src, s, e, 0, len(bucket))
+  },
+}
+
+// A word met for the first time, under the handle it is given: the String that
+// stands for it from here on, and the keyword it is, where it is one.
+fn new_word(src, s, e, handle) = {
+  let canonical = list_to_flat(str_slice(src, s, e))
+  (canonical, handle, keyword_kind(canonical))
+}
+
+fn next_handle(table) = match table {
+  (_, _, count) => count,
+}
+
+// The table with one more word, whose handle is the table's next.
+fn word_added(table, word) = match (table, word) {
+  ((buckets, entries, count), (canonical, _, _)) => {
+    let b = word_bucket(canonical, 0, byte_len(canonical))
+    (
+      list_set(buckets, b, [word] ++ list_index(buckets, b)),
+      list_set(list_extend_to(entries, count + 1), count, canonical),
+      count + 1
+    )
+  },
+}
+
 // The table is one state — its buckets, its entries and the next handle —
 // BORN holding the medium's vocabulary (`vocab_seed`), so an install of it is
 // a member of a handler chain like any other and needs no body to pre-warm it.
 handler intern_table with table = vocab_seed() {
-  intern_span(src, s, e) => match table {
-    (buckets, entries, count) => {
-      let b = i32_and(str_hash_loop(src, s, e, -2128831035), 4095)
-      let bucket = list_index(buckets, b)
-      match intern_probe(bucket, src, s, e, 0, len(bucket)) {
-        Some(row) => resume(row),
-        None => {
-          let canonical = list_to_flat(str_slice(src, s, e))
-          let row = (canonical, count, keyword_kind(canonical))
-          let nbuckets = list_set(buckets, b, [row] ++ bucket)
-          let nentries = list_set(list_extend_to(entries, count + 1), count, canonical)
-          resume(row) with table = (nbuckets, nentries, count + 1)
-        },
-      }
-    },
-  },
-  intern_str(s) => match table {
-    (buckets, entries, count) => {
-      let e = byte_len(s)
-      let b = i32_and(str_hash_loop(s, 0, e, -2128831035), 4095)
-      let bucket = list_index(buckets, b)
-      match intern_probe(bucket, s, 0, e, 0, len(bucket)) {
-        Some(row) => match row {
-          (_canonical, h, _kw) => resume(h),
-        },
-        None => {
-          let canonical = list_to_flat(s)
-          let row = (canonical, count, keyword_kind(canonical))
-          let nbuckets = list_set(buckets, b, [row] ++ bucket)
-          let nentries = list_set(list_extend_to(entries, count + 1), count, canonical)
-          resume(count) with table = (nbuckets, nentries, count + 1)
-        },
-      }
+  intern_span(src, s, e) => match table_word(table, src, s, e) {
+    Some(word) => resume(word),
+    None => {
+      let word = new_word(src, s, e, next_handle(table))
+      resume(word) with table = word_added(table, word)
     },
   },
   intern_name_of(h) => match table {
     (_buckets, entries, _count) => resume(list_index(entries, h)),
   },
-  intern_table_view() => resume(table),
+  intern_table_view() => resume((table, [])),
 }
 
-// A fork's view of the table it stands over: the table as the fork found it,
-// read and never written. Every word a judgment interns is a word the text
-// boundary interned or the medium's own vocabulary, so a miss here is a word
-// first seen inside a speculation — refused by name, never minted, since a
-// handle minted in one option would name another word in the next.
-handler intern_view(table) {
-  intern_span(src, s, e) => match table {
-    (buckets, _entries, _count) => {
-      let bucket = list_index(buckets, i32_and(str_hash_loop(src, s, e, -2128831035), 4095))
-      match intern_probe(bucket, src, s, e, 0, len(bucket)) {
-        Some(row) => resume(row),
-        None => fail("intern: `{str_slice(src, s, e)}` is first interned inside a speculation; a word is interned at the text boundary or born in the table"),
-      }
-    },
-  },
-  intern_str(s) => match table {
-    (buckets, _entries, _count) => {
-      let bucket = list_index(buckets, i32_and(str_hash_loop(s, 0, byte_len(s), -2128831035), 4095))
-      match intern_probe(bucket, s, 0, byte_len(s), 0, len(bucket)) {
-        Some((_canonical, h, _kw)) => resume(h),
-        None => fail("intern: `{s}` is first interned inside a speculation; a word is interned at the text boundary or born in the table"),
-      }
+// A fork's words: the table it stands over, which it reads and never writes, and
+// above that table the words met since, in the order they were met. Their
+// handles go on from the table's, so the words of a fork that ends go with it,
+// and those of a fork that is kept are given to the table in the same order and
+// come out with the handles they had (`words_kept`).
+handler intern_view(table, met) with above = met {
+  intern_span(src, s, e) => match table_word(table, src, s, e) {
+    Some(word) => resume(word),
+    None => match intern_probe(above, src, s, e, 0, len(above)) {
+      Some(word) => resume(word),
+      None => {
+        let word = new_word(src, s, e, next_handle(table) + len(above))
+        resume(word) with above = push(above, word)
+      },
     },
   },
   intern_name_of(h) => match table {
-    (_buckets, entries, _count) => resume(list_index(entries, h)),
+    (_buckets, entries, count) => resume(if h < count {
+      list_index(entries, h)
+    } else {
+      match list_index(above, h - count) {
+        (canonical, _h, _kw) => canonical,
+      }
+    }),
   },
-  intern_table_view() => resume(table),
+  intern_table_view() => resume((table, above)),
 }
+
+// The words a fork met that the view it was seeded with did not hold.
+fn words_met(seed) = match (seed, intern_table_view()) {
+  ((_, before), (_, above)) => drop(len(before), above),
+}
+
+fn words_kept(words) = words |> each({
+  (canonical, _, _) => {
+    intern_str(canonical)
+    ()
+  },
+})
 
 // The names the compiler itself interns from a literal: the effects the
 // judgment charges by name (a construction's `Alloc`, an arena's
@@ -104,12 +118,8 @@ handler intern_view(table) {
 // reach compares with `Memory` and `Alloc` to tell a substrate op's call from
 // a perform, and the ones the teaching surface classifies (`IO`, `Network`).
 // Every table starts holding them, inserted in this order, so each has the
-// same handle in every table (1 through 10) and a
-// fork's view always finds them: a program with no literal and no library
-// (the frontier's stage-ring demo, whose link is two files) asks for
-// `Alloc` from inside a proposal once a closure mint is charged, and for
-// `Mutate` once a store is. A literal intern anywhere in the compiler names
-// one of these.
+// same handle in every table (1 through 10), and a row that names one can be
+// built before any table exists.
 fn medium_vocabulary() =
   ["Memory", "Address", "Cast", "Alloc", "IO", "Network", "Trap", "Arena", "Mutate", "Diverge"]
 
@@ -123,21 +133,8 @@ fn vocab_handle(w: String) = match medium_vocabulary() |> enumerate |> find({ (_
   None => trap(),
 }
 
-// A table born holding the vocabulary: fresh buckets and entries with the
-// words inserted in order — the same insertion the `intern_str` arm makes on
-// a miss, so a word seeded here and a word interned later are one row shape.
 fn vocab_seed() =
   fold((list_filled(4096, []), make_list(1024), 1), vocab_insert, medium_vocabulary())
 
-fn vocab_insert(table, w: String) = match table {
-  (buckets, entries, count) => {
-    let canonical = list_to_flat(w)
-    let b = i32_and(str_hash_loop(canonical, 0, byte_len(canonical), -2128831035), 4095)
-    let row = (canonical, count, keyword_kind(canonical))
-    (
-      list_set(buckets, b, [row] ++ list_index(buckets, b)),
-      list_set(list_extend_to(entries, count + 1), count, canonical),
-      count + 1
-    )
-  },
-}
+fn vocab_insert(table, w: String) =
+  word_added(table, new_word(w, 0, byte_len(w), next_handle(table)))

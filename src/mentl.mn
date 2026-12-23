@@ -184,42 +184,65 @@ fn decl_teaching(d) = match d {
   },
 }
 
-// ── The locks something stands on (T2, 2026-10-13) ────────────────────
+// The locks something stands on.
 //
 // A clause another declaration authored is a proof resting on this
 // declaration's row: `fn g() with !Alloc = f()` holds because f allocates
 // nothing, so an allocation written into f later is refused at g, far from
 // the line that made it. The lock teaches f the clause g stands on, and the
 // refusal moves to f. A declaration no clause reaches has nothing standing
-// on its absences, and no lock is taught there. Before 2026-10-13 every
-// declaration whose row lacked an effect the link performed was offered the
-// strongest clause it proved — 367 of 427 declarations across six wheel
-// modules on 2026-10-06 — and `fn main() = 42` was told to add `with Pure`.
+// on its absences, and no lock is taught there.
 //
-// The dependents are read along the application edge — the declaration's
-// in-edges that are calls (`graph_applies_of`) — and up through every
-// caller, claused or not: g's `!Alloc` stands on f through an unclaused h,
-// and k's `!Trap` stands on f through a claused g. A `~>` install between
-// the application and the clause absorbs what its handler answers, and the
-// clause stands on nothing of the row for those effects. An instance
-// negation (`!Sample(44100)`) is band A's precision and is not yet a lock.
-fn standing_clauses(decl, seen) = graph_applies_of(decl) |> flat_map(standing_at(seen, ??))
+// The dependents are the callers (`graph_applies_of`), and theirs, whether they
+// state a clause or not: g's `!Alloc` stands on f through an h that states
+// none. A `~>` install between a call and the clause absorbs what its handler
+// answers, and the clause stands on nothing of the row for those effects. An
+// instance negation (`!Sample(44100)`) is not yet a lock.
+//
+// Answers each lock with the name of the declaration that states it, in the
+// order of the text.
+fn standing_clauses(decl) = {
+  let itself = CallerWay{absorbed: [], decl}
+  callers_up(wmap_add(wmap_new(256), decl, itself), [itself], []) |> in_text_order({ way => node_site(way.decl) }) |> flat_map(locks_resting)
+}
 
-fn standing_at(seen, app_h) = match enclosing_decl(app_h) {
+// One way up from the declaration to a caller: that caller, and the effects the
+// installs on the way absorb.
+type CallerWay = {absorbed: [String], decl: Int}
+
+// The ways up to every caller, one more call away at each round. A way that
+// absorbs all that a known way to the same caller absorbs has nothing to add,
+// so a caller is read once, and again only by a way that absorbs less.
+fn callers_up(met, round, ways) = match round |> flat_map(callers_of) |> fold((met, []), way_met) {
+  (_, []) => ways,
+  (met_now, found) => callers_up(met_now, found, ways ++ found),
+}
+
+fn callers_of(way: CallerWay) = graph_applies_of(way.decl) |> flat_map(caller_by(way, ??))
+
+fn caller_by(way: CallerWay, call) = match enclosing_decl(call) {
   None => [],
-  Some(dh) => match decl_clause(dh) {
+  Some(d) => match decl_clause(d) {
     None => [],
-    Some((dname, effs)) => if any({ s => s == dh }, seen) {
-      []
-    } else {
-      let masked = masked_between(app_h, dh)
-      let here = clause_locks(effs) |> filter(clause_holds_at(dh, ??)) |> map(stood_by(dname, ??))
-      here ++ standing_clauses(dh, push(seen, dh)) |> filter(lock_unmasked(masked, ??))
-    },
+    Some(_) => [CallerWay{absorbed: way.absorbed ++ masked_between(call, d), decl: d}],
   },
 }
 
-fn stood_by(dname: String, ann) = (ann, dname)
+fn way_met(acc, way: CallerWay) = match acc {
+  (met, found) => if any(absorbs_no_more(??, way), wmap_get_all(met, way.decl)) {
+    acc
+  } else {
+    (wmap_add(met, way.decl, way), push(found, way))
+  },
+}
+
+fn absorbs_no_more(known: CallerWay, way: CallerWay) =
+  all(string_in_list(way.absorbed, ??), known.absorbed)
+
+fn locks_resting(way: CallerWay) = match decl_clause(way.decl) {
+  None => [],
+  Some((name, effs)) => clause_locks(effs) |> filter(lock_unmasked(way.absorbed, ??)) |> filter(clause_holds_at(way.decl, ??)) |> map({ lock => (lock, name) }),
+}
 
 // A clause stands on its callees' rows only while it holds: a declaration
 // whose row already carries the effect its clause negates is refused for it,
@@ -283,17 +306,15 @@ fn tee_absorbs(r) = match tee_arms(r) {
   None => [],
 }
 
-fn lock_unmasked(masked, pair) = match pair {
-  (ann, _) => match ann {
-    ANotEffect(name, _) => !string_in_list(masked, name),
-    APure(_) => len(masked) == 0,
-    ARefined(_) => false,
-    AReturns(_) => false,
-  },
+fn lock_unmasked(masked, lock) = match lock {
+  ANotEffect(name, _) => !string_in_list(masked, name),
+  APure(_) => len(masked) == 0,
+  ARefined(_) => false,
+  AReturns(_) => false,
 }
 
 // One candidate per lock, with every declaration that stands on it: `with
-// Pure` first, then the negations as the walk found them.
+// Pure` first, then the negations as the text states them.
 fn lock_candidates(pairs) = {
   let grouped = fold([], add_dependent, pairs)
   filter(is_pure_lock, grouped) ++ filter({ c => !is_pure_lock(c) }, grouped)
@@ -393,7 +414,7 @@ type Proven = Proven(Site, AnnotationSuggestion)
 // clause locks an absence the body already has — the gate every edit of the
 // body must meet — and discharges nothing.
 fn row_suggestions(f) = {
-  let candidates = standing_clauses(f.handle, [f.handle]) |> lock_candidates
+  let candidates = standing_clauses(f.handle) |> lock_candidates
   let held = {
     let c = choose(candidates)
     if lock_holds(f.handle, f.ty, c) { [c] } else { [] }
@@ -557,7 +578,7 @@ fn lean_at(b, lean) = match lean {
 fn aliases_in_reach(mh) = module_reach_of(mh) |> flat_map(module_refinements)
 
 fn module_refinements(m) = match graph_node_body(m) {
-  NModule(mod) => mod.decls |> flat_map(refinement_alias),
+  NModule(mod) => decls_of(mod) |> flat_map(refinement_alias),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
 }
 
@@ -1384,13 +1405,16 @@ fn show_leverage(lev) = match lev {
 fn unlocked_clause(locks) =
   if len(locks) == 0 { "" } else { ", which unlocks {join(" and ", locks)}" }
 
-// The declarations whose clauses stand on a lock, named. A lock is built
-// only from its dependents, so the empty case is the record's own word.
+// The declarations whose clauses stand on a lock: the first three in the order
+// of the text, and how many more there are. A lock is built only from its
+// dependents, so there is always one.
 fn stood_on(names) = match names {
   [] => "nothing stands on it",
   [one] => "`{one}` stands on it",
-  _ => "{join(", ", map(backticked, names))} stand on it",
+  _ => "{join(", ", map(backticked, take(3, names)))}{and_more(len(names) - 3)} stand on it",
 }
+
+fn and_more(n) = if n <= 0 { "" } else { " and {n} more" }
 
 fn backticked(n: String) = "`{n}`"
 

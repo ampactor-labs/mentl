@@ -1,18 +1,14 @@
-// driver.mn — the module DAG walk
+// The driver: from the name of a module to the program it heads, judged.
 //
-// Walks the import DAG from an entry module, visits each module once
-// in dependency order (post-order: leaves before importers), and
-// resolves each name to a path (`driver_module_path`, over the roots
-// `module_roots` names, tried in order). Every compile judges the DAG as ONE
-// program — each module parsed on its own, all of them inferred together —
-// so the diagnostics are whole-program truth, never per-module fragments
-// missing their cross-module names. There is no cache in this file: a
-// cross-run skip is the graph image restored whole
-// (Hβ.persist.module-image-cache).
+// A name leads to a file, and the import lines there lead to the rest of the
+// program. A context holds one program at a time. Linking a program turns the
+// one the context holds, or the empty one it starts with, into the one named:
+// what is the same keeps its judgment, and what is new or changed is read and
+// judged. So a first compile, an edit in the page and a compile that goes on
+// from a saved analysis take one route.
 //
-// The per-module env overlay is still open: env install merges flat into
-// env_handler and the graph chase walks one global graph
-// (Hβ.driver.per-module-env-overlay).
+// The declarations of every module stand in one scope for now. A module that
+// is a scope of its own is `Hβ.driver.per-module-env-overlay`.
 import types
 
 import fs
@@ -31,17 +27,14 @@ import strings
 
 import verify
 
-// Where a module's source can live, each root with the LAYER a module found
-// there belongs to, in the order an ENTRY is resolved: the direct read
-// (`mentl check foo` beside foo.mn in any directory; `sub/thing` and
-// absolute paths ride it — a user's own module), the repository's `src/`
-// (the compiler) and `lib/` (the library), then the same two under
-// `/mentl-home`, where the install shim (tools/install.sh) maps $MENTL_HOME
-// so a project outside the repo reaches the pinned boot's own vocabulary
-// with no configuration. The layer is a fact of the module from the root
-// that found it: it rides the walk's entry (`ModuleEntry`), the module's
-// node (`NModule`) and every report the module makes (`report_at`), and is
-// never a path prefix re-tested by a reader.
+// The folders a module's file can stand in, each with the layer of a module
+// found there, in the order the name a person typed is tried: as a path from
+// the folder they are in, then the repository's `src/` (the compiler) and
+// `lib/` (the library), then the same two under `/mentl-home`, where the
+// installed command shows its own. So `mentl check foo` reads the foo.mn
+// beside the person, and a project outside the repository reaches the library
+// with nothing to configure. The layer goes with the module from here on, onto
+// its node and into every report it makes.
 fn module_roots() = [
   (User, ""),
   (Compiler, "src/"),
@@ -50,16 +43,12 @@ fn module_roots() = [
   (Lib, "/mentl-home/lib/")
 ]
 
-// The roots an IMPORT edge probes, decided by the IMPORTER: a user's module
-// reaches its own folder (an entry outside the cwd finds its siblings beside
-// itself, never in the cwd) and the library, and never the compiler's roots
-// (a file the user's own folder holds is the user's, whatever it contains);
-// a library module reaches the library alone, its own root first; a compiler
-// module keeps the entry's whole order. So the library cannot import the
-// compiler and a user cannot `import graph`: E_MissingModule names the
-// places that were probed, which is the only refusal the layering needs —
-// an inversion is unconstructible rather than detected. `None` is the entry
-// itself, which no edge reached.
+// The folders an import line is tried in, which depend on the module that
+// writes it. A user's module reaches its own folder and the library, and a
+// library module the library alone. So the library cannot import the compiler,
+// and a user who writes `import graph` is told the places that were searched.
+// A module of the compiler reaches every folder. `None` is the module a person
+// named, which no import line led to.
 fn import_roots(importer) = match importer {
   None => module_roots(),
   Some((User, dir)) => [(User, dir), (Lib, "lib/"), (Lib, "/mentl-home/lib/")],
@@ -67,24 +56,22 @@ fn import_roots(importer) = match importer {
   Some((Compiler, _)) => module_roots(),
 }
 
-// The files a module's name can be under the given roots, each with the
-// layer and the root that would have found it.
-// The String pin is an Intent Boundary: unpinned, module_name's only uses
-// are splices, the fn generalizes, and a free-typed caller routes the word
-// floor — paths minted as pointer numerals.
+// The files a module's name can be under the given folders, each with the
+// layer and the folder that would have found it. The name is typed, since a
+// splice alone would leave it a value of any type.
 fn module_candidates(module_name: String, roots) =
   roots |> map({ (layer, root) => (layer, root, "{root}{module_name}.mn") })
 
-// The probe paths alone, under the entry's roots — what a verb that names a
-// module says it searched.
+// The paths a name a person typed is tried at, for a verb that says where it
+// searched.
 fn module_probes(module_name: String) =
   candidate_paths(module_candidates(module_name, module_roots()))
 
 fn candidate_paths(candidates) = map({ (_, _, path) => path }, candidates)
 
-// The directory a name names under the entry's roots, the first that exists:
-// a directory under lib/ reaches here by its bare name, the command line
-// having read the path as a module's.
+// The folder a name leads to, the first that exists. A folder under `lib/`
+// reaches here by its bare name, since the command line reads the path as a
+// module's.
 fn driver_dir_path(name: String) =
   module_roots() |> map({ (_, root) => "{root}{name}" }) |> find(is_dir)
 
@@ -93,10 +80,9 @@ fn is_dir(path) = match fs_list_dir(path) {
   None => false,
 }
 
-// The candidate a module's name resolves to under the given roots — its
-// layer, the root that found it and its path — or None. A module with no
-// file has no path, so nothing reads or writes one in its name; each caller
-// says what the absence means.
+// The file a module's name leads to under the given folders, with its layer
+// and the folder that found it, or None where no file answers. Each caller says
+// what the absence means.
 fn driver_resolve(module_name: String, roots) =
   find({ (_, _, path) => fs_exists(path) }, module_candidates(module_name, roots))
 
@@ -105,597 +91,402 @@ fn resolved_layer(resolved) = match resolved {
   None => User,
 }
 
-// The file a module's name resolves to as an ENTRY would — the first probe
-// that exists under every root, or None — the read every verb that names a
-// module by itself takes.
-fn driver_module_path(module_name: String) = match driver_resolve(module_name, module_roots()) {
-  Some((_, _, path)) => Some(path),
-  None => None,
-}
-
-// The directory a path's siblings live in, with its slash — "" for a bare
-// name in the cwd — the root a user module's own imports probe first.
-fn path_dir(path: String) = match drop_last(split("/", path)) {
-  [] => "",
-  parts => "{join("/", parts)}/",
-}
-
-// A resolved module's path as a list — empty where the name resolves to no
-// file, so an import that names nothing draws no edge.
-fn module_path_list(module_name: String) = match driver_module_path(module_name) {
-  Some(path) => [path],
-  None => [],
-}
-
-// Module DAG collection — depth-first post-order walk from entry.
-// Leaves before importers; visited set prevents cycles.
-//
-// THE PRELUDE IS PRE-IMPORTED — that is what the word means. Every module
-// speaks the prelude's vocabulary (map / fold / Option / FeedbackSpec)
-// without an import line, so the DAG seeds with `prelude` before the
-// entry: its own imports (the runtime floor) resolve first, and the
-// post-order puts the whole standard vocabulary ahead of every user
-// module. Without the seed, `mentl compile main` reached a DAG that
-// omitted the vocabulary every program speaks and
-// emitted a module that could not assemble ($ev_lookup undefined —
-// Hβ.driver.wheel-imports-are-the-manifest, the fleet's measured
-// finding).
-//
-// THE WALK IS AN ARENA (lib/arena.mn): what it publishes is the list of
-// (name, path, source, imports) it resolved, and everything it computed to
-// get there — each header's tokens, the resolver's probe paths — dies at its
-// exit. Measured 2026-10-06 when every compile became this walk (M9): the
-// heap stood at 75.6 MB once the wheel's link was discovered, of which the
-// module texts are 3.7 MB, and the judgment carried the other 72 MB to its
-// end.
-fn driver_collect_dag(ref entry_module) =
-  driver_collect_dag_resolved(entry_module, driver_resolve(entry_module, module_roots()))
-
-// The walk from an entry already resolved — the routes that enter the link
-// root with the entry's layer resolve it once, before the root, and hand the
-// resolution here rather than probing the roots again.
-// The walk answers what it found and the key the prelude was walked under,
-// the link's prelude edge.
-fn driver_collect_dag_resolved(entry_module, resolved) = match driver_seeded() {
-  ((seeded, seeded_visited), prelude_key) => match driver_collect_resolved(entry_module, resolved, None, seeded, seeded_visited) {
-    (((final_buf, final_count), _final_visited), _key) => (slice(final_buf, 0, final_count), prelude_key),
-  },
-} ~> arena
-
-// A program read from stdin is an entry like a file is: its import lines are
-// edges the same walk follows, after the same prelude seed, and the text itself
-// is the last module, named `<stdin>`. It used to be judged ALONE — its imports
-// drew nothing, so every gate that fed a program on stdin concatenated the
-// library files ahead of it, a third link model beside the DAG, and the blob's
-// repeated imports were one module's duplicates once a duplicate import refused.
-fn driver_collect_text(text) = {
-  let imports = driver_extract_imports(text)
-  match driver_seeded() {
-    ((seeded, seeded_visited), prelude_key) => match driver_collect_visit_list(imports, Some((User, "")), seeded, seeded_visited) {
-      (((buf, count), _visited), dep_keys) => {
-        let extended = list_extend_to(buf, count + 1)
-        (
-          slice(list_set(extended, count, ("<stdin>", "<stdin>", Some(text), dep_keys, User)), 0, count + 1),
-          prelude_key
-        )
-      },
-    },
-  }
-} ~> arena
-
-// The prelude edge every link starts from. The seed is conditional on
-// RESOLUTION: the prelude is pre-imported where the stdlib is reachable (the
-// repo, an installed MENTL_HOME); a bare scratch context with no lib/ compiles
-// bare programs — seeding an unresolvable prelude there would hand the ARMED
-// E_MissingModule a phantom and refuse every compile.
-// The seed answers the key the prelude was walked under beside what the walk
-// collected — the one place the prelude is named, so the link's edge to it is
-// drawn from here and never found again by its name.
-fn driver_seeded() = {
-  let buf = make_list(16)
-  match driver_resolve("prelude", module_roots()) {
-    Some(found) => match driver_collect_resolved("prelude", Some(found), None, (buf, 0), []) {
-      (collected_visited, key) => (collected_visited, Some(key)),
-    },
-    None => (((buf, 0), []), None),
-  }
-}
-
-// collected is a (buf, count) pair threaded through DAG traversal.
-// Post-order: append self AFTER visiting deps.
-//
-// THE ELEMENT CARRIES WHAT THE WALK RESOLVED — (name, path, source, imports).
-// It used to be the name alone, so every consumer downstream re-derived the
-// rest BY NAME: the weave's sort re-resolved the path for its key,
-// the compile fold re-resolved it and re-read the file, the tree scan did both
-// and re-lexed for the imports, and driver_module_in_dag_deps did all three
-// again. Path resolution is up to five fs_exists probes, so a five-module
-// prelude paid dozens of stat calls and read and lexed every file twice in one
-// compile — the canonical re-derivation, following a name instead of the edge
-// the walk had already drawn. Measured at the probe that named this: removing
-// the second read+lex alone took `fn main() = 7` from 0.74s to 0.46s.
-// A missing module carries None, not "" — the absence is the ADT's, never a
-// sentinel the consumer has to recognize.
-// `!Diagnostic` is MEASURED, not asserted: the walk's only reporting reach was
-// the discovery parse, and the header scan absorbs lex's own under diag_quiet.
-// The absence is what the comment below already claimed in prose — the walk
-// does not report, the per-module check does — so the row now proves it and a
-// future report here is a refusal rather than a surprise.
-// A MODULE'S IDENTITY IS WHAT IT RESOLVES TO, NEVER THE SPELLING THAT
-// REACHED IT. The visited set keyed the NAME and resolved on the next
-// line, so `lists` and `lib/lists` — one file, two spellings — each
-// passed the check and collected the same source twice; every
-// declaration in it then collided with itself. Resolution moves ABOVE
-// the check and the set keys the path, so a second edge to a module
-// already walked is the no-op that drawing an existing edge is.
-// The walk's step for one import edge: resolve the spelling under the
-// IMPORTER's roots, then collect. The answer carries the KEY the module was
-// walked under — its path, or its name when it has none — so the importer's
-// entry can record its deps as the identities they resolved to.
-fn driver_collect_visit(ref module_name, importer, collected, visited) with !Diagnostic = driver_collect_resolved(
-  module_name,
-  driver_resolve(module_name, import_roots(importer)),
-  importer,
-  collected,
-  visited
-)
-
-fn driver_collect_resolved(module_name, resolved, importer, collected, visited) with !Diagnostic = {
-  // A module with no file is keyed by its name: a name never ends in `.mn`,
-  // so it cannot meet a path.
-  let key = match resolved {
-    Some((_, _, path)) => path,
-    None => module_name,
-  }
-  if set_contains(visited, key) {
-    ((collected, visited), key)
-  } else {
-    let visited2 = set_insert(visited, key)
-    match resolved {
-      // No file: a terminal with no source and no deps, its path the places
-      // the resolver looked for the module that asked — E_MissingModule names
-      // them where the entry is checked. Its layer is its importer's: the
-      // world it would have joined.
-      None => match collected {
-        (buf, count) => {
-          let extended = list_extend_to(buf, count + 1)
-          let searched = join(", ", candidate_paths(module_candidates(module_name, import_roots(importer))))
-          let written = list_set(extended, count, (module_name, searched, None, [], importer_layer(importer)))
-          (((written, count + 1), visited2), key)
-        },
-      },
-      Some((layer, root, path)) => driver_collect_present(module_name, layer, root, path, collected, visited2),
-    }
-  }
-}
-
-fn importer_layer(importer) = match importer {
-  None => User,
-  Some((layer, _)) => layer,
-}
-
-fn driver_collect_present(module_name, layer, root, path, collected, visited2) = {
-  let source = fs_read_file(path)
-  let imports = driver_extract_imports(source)
-  // The module's own edges probe from where IT was found: a user module's
-  // folder, a library module's root.
-  let own_importer = Some((
-    layer,
-    match layer {
-      User => path_dir(path),
-      Lib => root,
-      Compiler => root,
-    }
-  ))
-  // Visit dependencies first, then add self (post-order); the deps ride the
-  // entry as the KEYS the walk resolved them to, so no reader re-resolves a
-  // spelling.
-  match driver_collect_visit_list(imports, own_importer, collected, visited2) {
-    ((after_deps_collected, after_deps_visited), dep_keys) => match after_deps_collected {
-      (buf, count) => {
-        let extended = list_extend_to(buf, count + 1)
-        let written = list_set(extended, count, (module_name, path, Some(source), dep_keys, layer))
-        (((written, count + 1), after_deps_visited), path)
-      },
-    },
-  }
-}
-
-// What the walk resolved about one module, carried whole: the spelling that
-// reached it (for the human in a diagnostic), the path that IS its identity,
-// the source already read, the import edges as the KEYS they resolved to,
-// and the layer of the root that found it. Naming the quint gives the layer
-// partition a pin it can state and the five projections below a subject.
-type ModuleEntry = (String, String, Option(String), [String], Layer)
-
-// The DAG element's five projections — one home each, so a consumer reads
-// the field instead of destructuring a positional quint at nine sites.
-fn module_name_of(entry) with Pure = match entry {
-  (n, _p, _s, _i, _l) => n,
-}
-
-fn module_path_of(entry) with Pure = match entry {
-  (_n, p, _s, _i, _l) => p,
-}
-
-fn module_source_of(entry) with Pure = match entry {
-  (_n, _p, s, _i, _l) => s,
-}
-
-fn module_imports_of(entry) with Pure = match entry {
-  (_n, _p, _s, i, _l) => i,
-}
-
-fn module_layer_of(entry) with Pure = match entry {
-  (_n, _p, _s, _i, l) => l,
-}
-
-// The walk over one module's import list: each spelling collected under the
-// importer's roots, the keys gathered in import order.
-fn driver_collect_visit_list(ref modules, importer, collected, visited) with !Diagnostic = fold(
-  ((collected, visited), []),
-  (acc, m) => match acc {
-    ((c, v), keys) => match driver_collect_visit(m, importer, c, v) {
-      (collected_visited, key) => (collected_visited, push(keys, key)),
-    },
-  },
-  modules
-)
-
-// The module's import edges — a LEX, never a parse.
-//
-// The dep walk asks one question of every module: which modules does it
-// name? That is answered by the token stream (parser.mn's import_edges),
-// so this read builds no tree and writes no graph cell. The former shape
-// ran a full parse_program per module and dropped the AST, which the
-// judging pass then re-derived; it needed a private graph instance to
-// contain those mints, because unbracketed they entered the live weave as
-// a SECOND generation and the duplicate holes reached the position
-// enumerators (the edit workflows focused a ghost). No mints, no instance
-// to bracket — the isolation went with the parse it isolated.
-//
-// diag_quiet STAYS: lex still reports, and a structure read is not the
-// reporting pass. Its file-local spans are unplaceable, and the weave
-// parse re-reports every one of them placeably, so the unabsorbed form
-// printed each lex diagnostic TWICE.
-fn driver_extract_imports(ref source) = source |> lex |> import_edges ~> diag_quiet
-
-// THE LINK IS THE PROGRAM, AND ITS ORDER IS THE WALK'S OWN. Every compile —
-// the fixed point, `mentl compile`, a battery fixture, a lesson on the page —
-// is the import DAG from the module a person named plus the prelude edge,
-// judged as ONE program in the walk's post-order: the prelude's closure
-// first, every module after the modules it imports, the named module last,
-// and an import cycle's members in the order the walk reached them, which no
-// verdict reads: the judgment's callee-first walk over binding groups orders
-// every declaration itself and judges each cycle as one group (the session's
-// cone is the same judgment over a subset). The link node holds that program
-// — its modules in that order, the module a person named and the prelude —
-// and every reader starts from it: the compile lowers its declarations, the
-// session watches its modules' files, the address reads its named module.
-//
-// THE RENDER SCOPE IS THE CALLER'S DECISION, NOT THIS MECHANISM'S: a
-// user-target verb hears its own project, and the medium's own board hears
-// every module (`Hβ.voice.comment-ref-gate-reads-the-flattened-link`).
-fn driver_link(entry_module) = driver_link_scoped(entry_module, Project)
-
-fn driver_link_scoped(ref entry_module, audience) = {
-  // Discovery is a STRUCTURE read: the DAG walk lexes each module only for
-  // its imports, and the parse below re-reports every shape with the
-  // module's own spans, so discovery narration is a duplicate in coordinates
-  // nothing places. ScopeNone silences exactly that copy; discovery ERRORS
-  // still render.
-  diag_scope(ScopeNone)
-  // The named module resolves ONCE, before the link: the link takes its
-  // layer (it is the program the developer asked for), and the walk takes
-  // the resolution rather than probing the roots a second time.
-  let resolved = driver_resolve(entry_module, module_roots())
-  let layer = resolved_layer(resolved)
-  let link = enter_link_root(layer)
-  match driver_collect_dag_resolved(entry_module, resolved) {
-    (entries, prelude_key) => driver_judge_link(
-      link,
-      entries,
-      resolved_key(entry_module, resolved),
-      prelude_key,
-      link_scope(audience, layer)
-    ),
-  }
-}
-
-// The stdin program's link: the same discovery register and link as a file
-// entry's, the same judgment after it. A program read from stdin is the
-// user's.
-fn driver_text_scoped(text, audience) = {
-  diag_scope(ScopeNone)
-  let link = enter_link_root(User)
-  match driver_collect_text(text) {
-    (entries, prelude_key) => driver_judge_link(link, entries, "<stdin>", prelude_key, link_scope(audience, User)),
-  }
-}
-
-// The key the walk records a resolved name under: its path, or the name
-// where no file answers.
+// What a module is known by: the path of its file, or its name where it has
+// none. A name never ends in `.mn`, so the two cannot be confused.
 fn resolved_key(module_name: String, resolved) = match resolved {
   Some((_, _, path)) => path,
   None => module_name,
 }
 
-// The render register a route's audience asks for: the census hears every
-// module; the project is the layer of the module a person named. It scopes
-// by LAYER: the module each report carries is compared with the named
-// module's, never a name and never a line range.
+// The file the name a person typed leads to.
+fn driver_module_path(module_name: String) = match driver_resolve(module_name, module_roots()) {
+  Some((_, _, path)) => Some(path),
+  None => None,
+}
+
+// The folder a path stands in, with its slash, and "" for a bare name: where
+// a user module's own imports are tried first.
+fn path_dir(path: String) = match drop_last(split("/", path)) {
+  [] => "",
+  parts => "{join("/", parts)}/",
+}
+
+// A name's file as a list, empty where it leads to none.
+fn module_path_list(module_name: String) = match driver_module_path(module_name) {
+  Some(path) => [path],
+  None => [],
+}
+
+// What the walk found where a name led: no file, with the paths that were
+// tried; a module the program held already has, whose file still holds the text
+// it was judged from; or a text to read.
+type WalkedTo = NoFile(String) | Unchanged(Int) | NewText(String)
+
+// One module of the walk: what was found, its import lines, each the name
+// written and what that name led to, what the module itself is known by, its
+// layer, and the name that reached it first.
+type ModuleEntry = {
+  found: WalkedTo,
+  imports: [(String, String)],
+  key: String,
+  layer: Layer,
+  name: String,
+}
+
+// The program a name leads to: the module named, its layer, the prelude, whose
+// words every module speaks without an import line, and every module the two
+// reach, each after the modules it imports.
+type ProgramWalk = {entries: [ModuleEntry], entry: String, layer: Layer, prelude: Option(String)}
+
+// The walk from the module a person named. It reads files, reports nothing and
+// draws nothing, and it runs in an arena, so everything it worked out on the
+// way is given back when it ends.
+fn program_walked(name: String, resolved) = match prelude_visited() {
+  (walk, prelude) => match visit_module(name, resolved, None, walk) {
+    ((entries, _), entry) => ProgramWalk{entries: list_to_flat(entries), entry, layer: resolved_layer(resolved), prelude},
+  },
+} ~> arena
+
+// The walk from a program on standard input. Its import lines are followed as
+// a file's are, and the text itself is the last module, named `<stdin>`.
+fn text_walked(text) = match prelude_visited() {
+  (walk, prelude) => match visit_imports(names_imported(text), Some((User, "")), walk) {
+    ((entries, _), imports) => ProgramWalk{
+      entries: list_to_flat(push(
+        entries,
+        ModuleEntry{found: NewText(text), imports, key: "<stdin>", layer: User, name: "<stdin>"}
+      )),
+      entry: "<stdin>",
+      layer: User,
+      prelude,
+    },
+  },
+} ~> arena
+
+// Every walk starts from the prelude, so its words stand before any module
+// that speaks them. Where no library can be reached there is none, and a
+// program that uses nothing from it still builds.
+fn prelude_visited() = match driver_resolve("prelude", module_roots()) {
+  None => (([], []), None),
+  found @ Some(_) => match visit_module("prelude", found, None, ([], [])) {
+    (walk, key) => (walk, Some(key)),
+  },
+}
+
+// One module visited: the modules it imports first, then itself. A module is
+// known by its file, so two spellings of one file are one module and are
+// visited once. `walk` is the modules visited so far and the set of what they
+// are known by, a module whose imports are being visited among them, which is
+// where an import cycle stops. Answers the walk, and what this module is known
+// by.
+fn visit_module(name: String, resolved, importer, walk) with !Diagnostic = match walk {
+  (entries, seen) => {
+    let key = resolved_key(name, resolved)
+    if set_contains(seen, key) {
+      (walk, key)
+    } else {
+      let seen_now = set_insert(seen, key)
+      match resolved {
+        None => {
+          let searched = join(", ", candidate_paths(module_candidates(name, import_roots(importer))))
+          let entry =
+            ModuleEntry{found: NoFile(searched), imports: [], key, layer: importer_layer(importer), name}
+          ((push(entries, entry), seen_now), key)
+        },
+        Some((layer, root, path)) => match module_found(path) {
+          (found, names) => match visit_imports(names, Some((layer, own_root(layer, root, path))), (entries, seen_now)) {
+            ((after, seen_after), imports) => ((push(after, ModuleEntry{found, imports, key, layer, name}), seen_after), key),
+          },
+        },
+      }
+    }
+  },
+}
+
+// A module's import lines visited in order. Answers the walk, and each name
+// with what it led to.
+fn visit_imports(names, importer, walk) with !Diagnostic =
+  fold((walk, []), visit_import(importer, ??, ??), names)
+
+fn visit_import(importer, acc, name: String) = match acc {
+  (walk, imports) => match visit_module(name, driver_resolve(name, import_roots(importer)), importer, walk) {
+    (walked, key) => (walked, push(imports, (name, key))),
+  },
+}
+
+// A module with no file belongs to the layer of the module that asked for it.
+fn importer_layer(importer) = match importer {
+  None => User,
+  Some((layer, _)) => layer,
+}
+
+// Where a module's own import lines are tried first: a user's module in its own
+// folder, any other in the folder of its layer.
+fn own_root(layer, root: String, path: String) = match layer {
+  User => path_dir(path),
+  Lib => root,
+  Compiler => root,
+}
+
+// What stands in a module's file, and the names its import lines write. Where
+// the program held was judged from the same text, both are read off the module
+// it holds, and the text is not read a second time.
+fn module_found(path: String) = {
+  let text = fs_read_file(path)
+  match find(judged_from(path, text, ??), link_modules()) {
+    Some(mh) => (Unchanged(mh), map({ (name, _) => name }, module_of(mh).imports)),
+    None => (NewText(text), names_imported(text)),
+  }
+}
+
+fn judged_from(path: String, text: String, mh) = {
+  let m = module_of(mh)
+  m.file == path && m.text == text
+}
+
+// The names a text's import lines write, read off its tokens. A mistake in the
+// text is reported where the text is parsed, so none is reported here.
+fn names_imported(text) = text |> lex |> import_edges ~> diag_quiet
+
+// The program a command names, held by the context when this returns, with its
+// reports said for the audience. Where the context holds it already, nothing is
+// read: whoever holds a program between commands brings it up to date
+// (`link_current`). Answers the node of the module named, or None where no file
+// answers its name.
+fn driver_link(entry_module) = driver_link_scoped(entry_module, Project)
+
+fn driver_link_scoped(entry_module: String, audience) = match held_program(entry_module) {
+  Some(mh) => {
+    link_told(link_scope(audience, module_of(mh).layer))
+    Some(mh)
+  },
+  None => {
+    let resolved = driver_resolve(entry_module, module_roots())
+    link_entered(resolved_layer(resolved))
+    resolved |> program_walked(entry_module) |> program_linked(audience)
+  },
+}
+
+// The module an address names: in the program the context holds, where that
+// program has it, and at the head of its own program otherwise.
+fn driver_link_at(module_name) = driver_link_at_scoped(module_name, Project)
+
+fn driver_link_at_scoped(module_name: String, audience) = match held_module(module_name) {
+  Some(mh) => {
+    link_told(link_scope(audience, module_of(mh).layer))
+    Some(mh)
+  },
+  None => driver_link_scoped(module_name, audience),
+}
+
+// The program on standard input.
+fn driver_text_scoped(text, audience) = {
+  link_entered(User)
+  text |> text_walked |> program_linked(audience)
+}
+
+// The link's own node, drawn the first time a context links anything, and the
+// module in force until a module of the program is read. What is said of no
+// module's text stands there, such as a name that leads to no file.
+fn link_entered(layer) = match graph_link() {
+  Some(link) => {
+    graph_module_enter(link)
+    link
+  },
+  None => enter_link_root(layer),
+}
+
+// The module of the program held that a name leads to, and the same where it is
+// the one the program was named by.
+fn held_module(module_name: String) = match link_modules() {
+  [] => None,
+  modules => match driver_module_path(module_name) {
+    Some(file) => find(module_read_from(file, ??), modules),
+    None => None,
+  },
+}
+
+fn held_program(module_name: String) = match held_module(module_name) {
+  Some(mh) => if link_entry() == Some(mh) { Some(mh) } else { None },
+  None => None,
+}
+
+fn program_linked(audience, walk: ProgramWalk) = {
+  let scope = link_scope(audience, walk.layer)
+  diag_scope(scope)
+  heap_line("when the link is discovered")
+  program_edited(walk)
+  link_told(scope)
+  heap_line("when the judgment ends")
+  link_entry()
+}
+
+// Whose reports are said: every module's, those of the layer the module named
+// was found in, or no one's.
 fn link_scope(audience, layer) = match audience {
   Census => ScopeAll,
   Project => ScopeProject(layer),
   Unheard => ScopeNone,
 }
 
-// What discovery found, judged as ONE program in the walk's order. Every
-// module is minted as a node before any is parsed, so each import line is an
-// edge to the node its resolution reached — an import cycle's back edge
-// included — and the link holds them all. The named module's node answers,
-// or None where it did not load.
-fn driver_judge_link(link, entries, entry_key: String, prelude_key, dscope) = {
-  let discovered = heap_mark()
-  // The render register at its one home, set BEFORE any parse or judgment
-  // can narrate (types.mn DiagScope; errors always render).
-  diag_scope(dscope)
-  // The link's own phase line beside the judgment's (infer.mn) and the
-  // compile's (pipeline.mn heap_line): where the heap stands once the walk
-  // has read every module and lexed its header.
-  match dscope {
-    ScopeAll => said("heap: {discovered} byte(s) when the link is discovered\n"),
-    ScopeNone | ScopeProject(_) => (),
-  }
-  let start = graph_next()
-  let keyed = fold([], mint_entry, entries)
-  each(draw_entry_imports(keyed, ??), entries)
-  let modules = map({ (_, mh) => mh }, keyed)
-  linked(len(modules))
-  let entry = keyed_node(keyed, entry_key)
-  link_register(link, entry, modules, keyed_opt(keyed, prelude_key))
-  infer_modules_converged(modules, start)
-  entry
+// A program's reports, said as far as the scope hears them and in the order of
+// its text, whether the program was judged for this command or before it.
+fn link_told(scope) = {
+  diag_scope(scope)
+  lines_heard(scope) |> each(said)
 }
 
-// A walked module minted as a node, keyed by the identity the walk resolved
-// it to. A module the resolver could not find is REPORTED, never skipped —
-// a skip made `mentl check` say E_MissingModule while `mentl compile` on the
-// same source shipped WAT — and is minted as nothing: the absence is the
-// walk's own None, not a second probe.
-fn mint_entry(acc, entry) = match module_source_of(entry) {
-  Some(text) => push(
-    acc,
-    (
-      module_path_of(entry),
-      mint_module(module_name_of(entry), module_path_of(entry), text, module_layer_of(entry))
-    )
-  ),
-  None => {
-    report(EMissingModule(module_name_of(entry), module_path_of(entry), span_zero()))
-    acc
-  },
-}
+fn lines_heard(scope) = program_reports() |> filter(report_heard(scope, ??)) |> map(banked_line)
 
-// A module's import edges, each to the node its key was minted as. A key no
-// node was minted for — a module with no file — draws nothing.
-fn draw_entry_imports(keyed, entry) = match keyed_node(keyed, module_path_of(entry)) {
-  Some(mh) => module_imports_draw(mh, flat_map(keyed_nodes(keyed, ??), module_imports_of(entry))),
-  None => (),
-}
-
-fn keyed_node(keyed, key: String) = match find({ (k, _) => k == key }, keyed) {
-  Some((_, mh)) => Some(mh),
+// The program the context holds, brought up to date with its files. Its walk is
+// taken again, so a file that changed, appeared or went is seen where an import
+// line leads to it. Answers how many declarations were judged and in how many
+// modules, or None where nothing moved.
+fn link_current() = match link_entry() {
   None => None,
-}
-
-fn keyed_nodes(keyed, key: String) = match keyed_node(keyed, key) {
-  Some(mh) => [mh],
-  None => [],
-}
-
-fn keyed_opt(keyed, key) = match key {
-  Some(k) => keyed_node(keyed, k),
-  None => None,
-}
-
-// The declarations of the module a person named, read off the link; none
-// where no module was named or it did not load.
-fn link_entry_decls() = match link_entry() {
-  Some(mh) => module_of(mh).decls,
-  None => [],
-}
-
-// The tree's identity as a value — the resident session's staleness read:
-// each module of the link's (path hash, byte length, content hash). A PURE
-// READ by construction: no discovery, no parsing, no graph write. Word
-// triples, deliberately: a hash IS its own value. Coverage: an edited module,
-// a deleted module, and a NEWLY-imported module (the importer's text changed)
-// all move some banked triple. The one honest hole: a module that was MISSING
-// at derivation (reported, never linked) and then created on disk moves
-// nothing banked. An mtime probe (once io carries fd_filestat) is the cheaper
-// read; content re-hash is the floor.
-// THE READ IS THE POINT — it must come from DISK, every time: this is the
-// staleness baseline the session compares against its banked copy to decide
-// whether the tree moved, and a read whose whole job is to notice that the
-// world changed cannot be served from the text the judgment read.
-fn driver_manifest() = map(module_identity, link_modules())
-
-fn module_identity(mh) = {
-  let file = module_of(mh).file
-  if fs_exists(file) {
-    let text = fs_read_file(file)
-    (str_hash(file), byte_len(text), str_hash(text))
-  } else {
-    (str_hash(file), -1, 0)
-  }
-}
-
-// The link's modules as the tree's walk keys them: each file and the hash of
-// the text its judgment read.
-fn link_text_pairs() = map(text_pair, link_modules())
-
-fn text_pair(mh) = {
-  let m = module_of(mh)
-  (m.file, str_hash(m.text))
-}
-
-// The walked modules keyed as the link's text pairs are: each file and the
-// hash of the text the walk read. A module with no file pairs nothing.
-fn walked_text_pairs(entries) = flat_map(walked_text_pair, entries)
-
-fn walked_text_pair(entry) = match module_source_of(entry) {
-  Some(text) => [(module_path_of(entry), str_hash(text))],
-  None => [],
-}
-
-// The cache path is keyed by ENTRY alone — the weave's state lives in
-// the manifest INSIDE the image, so a changed tree still finds its old
-// image and re-derives only the changed cone (a weave-keyed filename
-// could never be found again after any edit). The path is CWD-RELATIVE
-// (the shim mounts the project at "."), so a compile whose cwd sits on
-// tmpfs mints this cache into RAM — measured 2026-07-31: one fleet
-// morning parked 4.3GB of images on /tmp and fed the OOM that killed a
-// session; probe runs work under .build/probe, never /tmp. Nothing
-// prunes sibling images yet (19 entries held 7.2GB) — keep-newest-N
-// retention is this writer's own named follow-up.
-//
-// AND BY THE WORLD (`world_key`): an image restores the handler world that
-// wrote it, its output sink included, so `mentl run x` then `mentl compile x`
-// under one filename emitted the module into the executor's buffer, and the
-// reverse order printed the module and ran nothing (exit 134).
-fn driver_warm_path(ref entry_module) =
-  ".build/warm-compile-e{int_to_str(str_hash(entry_module))}-w{int_to_str(world_key())}.img"
-
-// The analysis saved at `path`, or None where nothing stands there that this
-// compiler wrote.
-fn driver_warm_image(path) = if fs_exists(path) { image_at(path) } else { None }
-
-// A program that this compiler judged before goes on from the analysis saved
-// then. Any other is judged from its text, and its analysis is saved.
-fn driver_compile_entry(ref entry_module) = match driver_warm_image(driver_warm_path(entry_module)) {
-  Some(image) => {
-    said("warm: reusing the analysis saved by the last run\n")
-    image_restore(image)
-    driver_incremental()
-  },
-  None => {
-    driver_link(entry_module)
-    driver_warm_persist(entry_module)
-  },
-}
-
-// Persist the analyzed state whole — the graph, its link included — one
-// image, whenever the analysis is CLEAN (the diagnostics ledger rides the
-// image as counts, not replayable prints). image_header and a streaming
-// write keep no second image-sized buffer, so a judgment of any size
-// persists, the wheel's own ~2.3 GB line among them.
-//
-// No continuation names this image: a warm start re-enters through the link
-// the restored graph holds, so the header's continuation word is the null
-// address.
-fn driver_warm_persist(ref entry_module) = if diag_errors() == 0 {
-  fs_mkdir(".build")
-  persist(image_header(null_addr()), driver_warm_path(entry_module))
-} else {
-  ()
-}
-
-// The warm compile, run entirely in the RESTORED world: the link the restored
-// graph holds names the module the image was derived for and carries the
-// text each of its modules was judged from, and the current tree reads fresh
-// off the host fs. An empty diff is the pure warm hit; a changed cone
-// re-derives IN the restored image — re-registration shadows the stale
-// entries (the env's latest edge wins), the graph grows monotonically, and
-// the named module is ALWAYS in a nonempty cone (every module of the DAG is
-// one of its transitive deps, so the downstream closure of any change reaches
-// it). The re-judged state re-persists, so the image tracks the tree edit by
-// edit.
-//
-// WHAT AN EMPTY DIFF SKIPS is inference alone: saturate, lower,
-// reachability, the gate and emit re-run over the restored graph — measured
-// at 3.8 s of a 5.75 s warm compile for a five-line program whose whole
-// output is 78 KB, so it is derivation and not delivery, and it goes to zero
-// when the lowered form becomes graph columns (PLAN §11, the keystone). And a cone's
-// emission is not the cold one's bytes: the superseded generations' nodes
-// stay in the graph and the twin demand reads them, so one wheel source
-// emitted 7,493 functions cold and 9,206 through a thirteen-module cone
-// (`Hβ.graph.module-nodes-are-a-column`, its emit face); a candidate compiler
-// is built cold.
-fn driver_incremental() = match link_entry() {
-  None => (),
-  Some(em) => {
-    let entry_module = module_of(em).path
-    match driver_collect_dag(entry_module) {
-      (entries, prelude_key) => {
-        let changed = changed_modules(link_text_pairs(), walked_text_pairs(entries))
-        // An unchanged program says nothing more than the line above; an
-        // edit says how much of the program was judged again.
-        if len(changed) == 0 {
-          ()
-        } else {
-          // The warm compile clears nothing an edit replaced: a claim at a
-          // replaced node is never read, since every read of the verdict
-          // column asks whether the program still holds the node, and the
-          // warm compile's reports stay as they were.
-          match edit_judged(entries, module_of(em).file, prelude_key, { _ => () }) {
-            (n, m) => said("warm: re-judged {int_to_str(n)} declaration(s) in {int_to_str(m)} module(s)\n"),
-          }
-          driver_warm_persist(entry_module)
-        }
-      },
+  Some(mh) => {
+    let name = module_of(mh).path
+    let walk = name |> driver_resolve(??, module_roots()) |> program_walked(name)
+    if any(entry_moved, walk.entries) || len(modules_gone(walk)) > 0 {
+      Some(program_edited(walk))
+    } else {
+      None
     }
   },
 }
 
-// A module changed when its current hash differs from the manifest's, or
-// the manifest never saw it. A VANISHED module needs no arm of its own:
-// whoever imported it changed by text (the dropped import), and a module
-// nothing imports is not in the DAG at all.
-fn changed_modules(ref old_pairs, ref cur_pairs) =
-  cur_pairs |> filter({ (m, h) => manifest_hash_of(old_pairs, m) != h }) |> map({ (m, _) => m })
-
-fn manifest_hash_of(ref pairs, name: String) = match find({ (m, _) => m == name }, pairs) {
-  Some(pr) => match pr {
-    (_, h) => h,
-  },
-  None => 0,
+fn entry_moved(entry: ModuleEntry) = match entry.found {
+  NewText(_) => true,
+  NoFile(_) | Unchanged(_) => len(edges_moved(entry)) > 0,
 }
 
-// The downstream closure over the walked tree: a module joins when any module
-// it imports is in it, to the fixpoint.
-fn closure_fix(ref dag, cone) = {
-  let grown = fold(
-    cone,
-    (acc, md) => match md {
-      (m, deps) => if module_in(acc, m) {
-        acc
-      } else if any((d) => module_in(acc, d), deps) {
-        push(acc, m)
-      } else {
-        acc
-      },
+// A file of the program held was just written: the program brought up to date,
+// and each line it is told now that it was not told before.
+fn link_rewritten() = {
+  let heard = diag_scope_of()
+  let before = lines_heard(heard)
+  link_current()
+  diag_scope(heard)
+  lines_heard(heard) |> filter({ line => !any({ told => told == line }, before) }) |> each(said)
+}
+
+// The program the context holds turned into the one the walk found. A name with
+// no file is reported at the link's own node, where every such report of the
+// program before it goes. Statements are judged in the order of what they call
+// and some of them twice, so nothing is said while that goes on. Whoever asked
+// says what the program is told once it is whole.
+fn program_edited(walk: ProgramWalk) = {
+  let link = link_entered(walk.layer)
+  diag_scope(ScopeNone)
+  diag_forget([module_left(link)])
+  walk.entries |> each(missing_reported)
+  edit_judged(walk)
+}
+
+fn missing_reported(entry: ModuleEntry) = match entry.found {
+  NoFile(searched) => report(EMissingModule(entry.name, searched, span_zero())),
+  Unchanged(_) | NewText(_) => (),
+}
+
+// The declarations of the module a person named; none where no program is held
+// or the module has no file.
+fn link_entry_decls() = match link_entry() {
+  Some(mh) => decls_of(module_of(mh)),
+  None => [],
+}
+
+// Where the analysis of a program is saved: one file for each name a person
+// asked for, in the folder they asked from. It is not named by the program's
+// text, so after an edit the analysis is still found, and only what the edit
+// changed is judged again. The file's name also says which verb wrote it
+// (`world_key`), since an image restores the handlers that wrote it, their
+// output among them. Nothing removes old images yet.
+fn driver_warm_path(ref entry_module) =
+  ".build/warm-compile-e{int_to_str(str_hash(entry_module))}-w{int_to_str(world_key())}.img"
+
+// The analysis saved for a name that leads to a file, or None where nothing
+// stands there that this compiler wrote. Reading a file takes as much memory as
+// it holds, and where another build wrote it that memory is given back, or the
+// analysis saved next would carry it.
+fn driver_warm_image(entry_module: String) = {
+  let path = driver_warm_path(entry_module)
+  match driver_module_path(entry_module) {
+    Some(_) => if fs_exists(path) { image_at(path) } else { None } ~> arena,
+    None => None,
+  }
+}
+
+// The program a compile starts from. One that the context holds is compiled as
+// it stands. One that this compiler judged before goes on from the analysis
+// saved then. Any other is judged from its text, and its analysis is saved.
+fn driver_compile_entry(entry_module: String) = match held_program(entry_module) {
+  Some(_) => {
+    driver_link(entry_module)
+    ()
+  },
+  None => match driver_warm_image(entry_module) {
+    Some(image) => {
+      said("warm: reusing the analysis saved by the last run\n")
+      image_restore(image)
+      driver_incremental()
     },
-    dag
-  )
-  if len(grown) == len(cone) { cone } else { closure_fix(dag, grown) }
+    None => {
+      driver_link(entry_module)
+      driver_warm_persist(entry_module)
+    },
+  },
+}
+
+// The analysis saved whole, graph and all, where no error stands in it. The
+// image is written from memory as it lies, so a judgment of any size can be
+// saved. No continuation is saved with it: a compile that reads it back starts
+// from the program its graph holds, so the header names none. The header is made
+// outside the handler that writes the file, so the chain of handlers it keeps is
+// the one the reader stands under.
+fn driver_warm_persist(ref entry_module) = if diag_errors() == 0 {
+  fs_mkdir(".build")
+  let header = image_header(null_addr())
+  let path = driver_warm_path(entry_module)
+  persist(header, path) ~> persist_to_disk
+} else {
+  ()
+}
+
+// A compile that goes on from a saved analysis. Everything in memory is the
+// image's from here on, so the program is named by what its graph holds. Its
+// files are read again, what an edit changed is judged, and the analysis is
+// saved again where anything was. Its reports are said as a first compile says
+// them. The module written is a first compile's but for the numbers in its
+// names, since nodes an edit replaced stay in the graph.
+fn driver_incremental() = match link_entry() {
+  None => (),
+  Some(em) => {
+    let entry_module = module_of(em).path
+    let heard = diag_scope_of()
+    let judged = link_current()
+    link_told(heard)
+    match judged {
+      Some((n, m)) => {
+        said("warm: re-judged {int_to_str(n)} declaration(s) in {int_to_str(m)} module(s)\n")
+        driver_warm_persist(entry_module)
+      },
+      None => (),
+    }
+  },
 }
 
 fn module_in(ref xs, m: String) = any((x) => x == m, xs)
 
-// A module's statements after an edit, in order: one the edit keeps, a run of
-// its lines to read again, or the statements such a run was read as.
-type Segment = KeptStmt(Int) | ReadLines(Int, Int) | ReadStmts([Int])
+// A module's text after an edit, in order: a passage the edit keeps, a run of
+// lines to read, or a passage that reading them gave.
+type Segment = KeptPassage(Passage) | ReadLines(Int, Int) | NewPassage(Passage)
 
-// One module of the walk as an edit leaves it: its node, the text it holds,
-// its statements before the edit beside the line extents they stood at, its
-// statements after, and the import edges a module read whole draws again.
+// One module of the program as an edit leaves it: its node, the text it holds and
+// what became of that text, and the import lines a module read whole draws again.
 type ModuleEdit = {
-  imports: Option([String]),
+  imports: Option([(String, String)]),
   node: Int,
-  old: [Int],
   segments: [Segment],
-  spans: [Span],
   text: String,
 }
 
@@ -707,327 +498,374 @@ fn edit_with(e, segments) = ModuleEdit({...edit_of(e), segments})
 
 fn edit_node(e) = edit_of(e).node
 
-// A program judged once, then edited, is judged again where the edit was
-// made. Every module the walk reads keeps each top-level statement whose text
-// and lines the edit left as they were — its nodes, and everything its
-// judgment wrote at them — and reads again, from their own lines, the
-// statements the edit rewrote or moved. A moved statement is read again
-// because its positions are copied into its reasons and its reports; a Reason
-// that is an edge to its node (PLAN §11, the keystone) lets a moved statement keep its
-// judgment. Every statement whose judgment read a replaced one is read again
-// with it: one holding a reference or a comment mention into its subtree,
-// transitively; one declaring a name a rewritten statement now declares, with
-// every reader of it; and one the bank holds a report for, since a report can
-// name what moved. A module holding a report with no position is read whole
-// once anything in it is, since such a report could have come from any of its
-// statements; so is a module whose import lines moved, or that the walk reads
-// for the first time, with every module downstream of it, since what a name
-// resolves to follows the import edges. What stays was judged against exactly
-// the program it stands in now, and what was read again is judged as one
-// judgment, the cold route's own machine over those statements. Answers how
-// many statements the edit judged and in how many modules.
-fn edit_judged(entries, entry_key: String, prelude_key, forget) = {
-  let changed = changed_modules(link_text_pairs(), walked_text_pairs(entries))
-  let reread = closure_fix(entries_dag(entries), flat_map(imports_moved, entries))
-  let zeros = unplaced_report_modules()
+// The program the context holds judged where the walk found it changed, and
+// written to what the walk found.
+//
+// A module whose file holds the text it was judged from keeps its statements,
+// each with everything its judgment wrote at its nodes. In a module whose text
+// changed, the passages before the changed lines stay, and those after them
+// where they did not move; the lines between are read (`read_runs`). A passage
+// that moved is read again because its positions are copied into its reasons and
+// its reports. Once a Reason is an edge to its node (PLAN §11, the keystone)
+// such a passage keeps its judgment.
+//
+// A passage that a report stands in is read again too, since a report can name
+// what moved. A module with a report that has no position is read whole once
+// anything in it is. So is a module whose import lines lead elsewhere than they
+// did, with every module that imports it, since what a name means follows the
+// import lines. A module the program no longer reaches goes with all its
+// statements.
+//
+// A statement that goes takes along every statement whose judgment read it: one
+// with a reference or a comment's mention into it, and the readers of that one
+// in turn; and one that declares a name which it declares too, or which a
+// statement just read does.
+//
+// What stays was judged against exactly the program it stands in now, and what
+// was read is judged as one judgment. In a context that holds no program,
+// everything is read and judged. Answers how many statements were judged, and
+// in how many modules.
+fn edit_judged(walk: ProgramWalk) = {
+  let whole = walk.entries |> flat_map(edges_moved) |> downstream(walk.entries, ??)
+  let left = modules_gone(walk)
   let start = graph_next()
-  let planned =
-    entries |> flat_map(module_edit(entries, changed, reread, zeros, ??)) |> map(read_runs)
-  let seeds =
-    flat_map(edit_gone, planned) ++ (planned |> flat_map(edit_read) |> flat_map(name_collisions)) ++ flat_map(reporting_stmts(planned, ??), diag_banked())
-  edit_round(planned, seeds, zeros, entry_key, prelude_key, forget, start, (0, 0))
+  let edits =
+    walk.entries |> flat_map(module_edit(whole, undivided_modules(), ??)) |> map(reported_read)
+  linked(len(edits))
+  let (planned, held) = edits |> modules_read(module_read(count(edit_moves, edits), ??))
+  step_ended()
+  let judged =
+    edit_round(walk, planned, held, left, edit_seeds(planned, left) ~> arena, start, (0, 0))
+  program_settled()
+  judged
 }
 
-// One round of the judgment: the cone the seeds start, its statements read
-// again, the program rewritten, and what was read judged. A replaced handler
-// whose arms now grade an op differently moves that op's discipline, which
-// every perform of it reads, so the effect declaring it starts a round of
-// its own.
-fn edit_round(planned, seeds, zeros, entry_key: String, prelude_key, forget, start, counted) = match cone_of(seeds, zeros) {
-  (gone, gone_set) => {
-    let edits = planned |> map(flip_gone(gone_set, ??)) |> map(read_runs)
-    let served_before = flat_map(handler_served, gone)
-    commit_edits(edits, gone, entry_key, prelude_key, forget)
-    let fresh = flat_map(edit_read, edits)
-    if len(fresh) > 0 { infer_program_once(fresh, start, graph_next()) } else { () }
-    let tally = match counted {
-      (n, m) => (n + len(fresh), m + len(filter(edit_reads, edits))),
+// What the edits read, read. A mistake in the new text is reported at its lines
+// there, and until the program is rewritten those lines hold the old text and
+// its reports. So what the reading reports is held, and answered beside the
+// edits, for the round to report once the old text and its reports are gone.
+fn modules_read(read, edits) = {
+  let after = map(read, edits)
+  (after, diag_banked())
+} ~> diag_branch
+
+// The statements an edit starts from: those it replaces, those of the modules
+// that left, and those that hold a name a statement just read declares.
+fn edit_seeds(edits, left) =
+  flat_map(edit_gone, edits) ++ flat_map({ mh => decls_of(module_of(mh)) }, left) ++ (edits |> flat_map(edit_read) |> flat_map(name_collisions))
+
+// One round of the judgment: the statements the seeds take along, read again;
+// the program rewritten; and what was read, judged.
+//
+// What was judged can change what the statements that still stand from before
+// the round were judged by without naming it. A claim read through the calls of
+// a declaration is asked again where the round adds or takes away one
+// (`calls_reasked`), or where the program gains or loses the `main` that the
+// host calls. A handler whose arms have other faces now changes their operations
+// for every perform (`served_moved`), and a declaration whose uses decided its
+// type may hold another type now that it lost a use or gained one
+// (`uses_moved`), so each of those starts a round of its own.
+fn edit_round(walk: ProgramWalk, planned, held, left, seeds, start, counted) = {
+  let (gone, gone_set) = cone_of(stmts_reading, seeds, flat_map(stmts_together(undivided_modules(), ??), planned))
+  let (edits, held_too) = planned |> map(flip_gone(gone_set, ??)) |> modules_read(read_runs)
+  let served_before = flat_map(handler_served, gone)
+  let used_before = uses_moved(gone)
+  let called_before = decls_called_by(gone)
+  let hosted = is_some(env_resolve("main"))
+  commit_edits(walk, edits, left, gone)
+  held ++ held_too |> reports_made
+  let fresh = flat_map(edit_read, edits)
+  if len(fresh) + len(gone) > 0 { infer_program_once(fresh, start, graph_next()) }
+  let (statements, modules) = counted
+  let tally = (statements + len(fresh), modules + count(edit_reads, edits))
+  if any(edit_keeps, edits) {
+    let called = called_before ++ decls_called_by(fresh) |> distinct_handles
+    let moved_claims = if hosted == is_some(env_resolve("main")) {
+      called |> flat_map(graph_awaits_of)
+    } else {
+      face_debt()
     }
-    match served_moved(served_before, flat_map(handler_served, fresh)) {
+    calls_reasked(moved_claims, start)
+    let moved =
+      served_moved(served_before, flat_map(handler_served, fresh)) ++ used_before ++ uses_moved(fresh)
+    match moved |> filter({ d => d < start && graph_node_current(d) }) {
       [] => tally,
-      effects => edit_round(
-        map(kept_now, edits),
-        effects,
-        zeros,
-        entry_key,
-        prelude_key,
-        forget,
-        graph_next(),
-        tally
-      ),
+      again => edit_round(walk, edits |> map(edit_node) |> map(kept_edit), [], [], again, graph_next(), tally),
     }
+  } else {
+    tally
+  }
+}
+
+// Whether an edit leaves a statement of its module as it was.
+fn edit_keeps(e) = any({ seg => len(stmts_kept(seg)) > 0 }, edit_of(e).segments)
+
+// The declarations a statement refers to, other than operations, each once. An
+// edit asks thousands of statements, so the list of one's nodes is given back
+// before the next is asked.
+fn decls_called(s) =
+  nodes_under(s) |> flat_map({ n => option_list(graph_ref_decl(n)) }) |> distinct_handles |> filter({ d => !is_an_op(d) }) ~> arena
+
+// Those that some statements refer to, each once.
+fn decls_called_by(stmts) = stmts |> flat_map(decls_called) |> distinct_handles
+
+// The declarations whose uses decided their type, and that one of the given
+// statements reads, itself or through the declarations it reads.
+fn uses_moved(stmts) = match link_program() |> filter(uses_decided) {
+  [] => [],
+  decided => match cone_of(stmts_read_by, stmts, []) {
+    (_, read) => decided |> filter({ d => !unmarked(read, d) }),
   },
 }
 
-// The program rewritten to what the edit leaves: each module that moved holds
-// its new statements, text and import edges; the replaced statements stand
-// in no current program, their declarations leave the scope, and the reports
-// and obligations they made go; the link holds the modules the walk read.
-fn commit_edits(edits, gone, entry_key: String, prelude_key, forget) = {
+// The program rewritten to what the edit leaves. Each module that moved holds
+// its new passages, text and import edges. The statements replaced stand in
+// no program from here on: the names they declared leave the scope, and so does
+// every report of such a module that stands in no passage it keeps. The link
+// holds the modules the walk found.
+fn commit_edits(walk: ProgramWalk, edits, left, gone) = {
   let keyed = map({ e => (module_of(edit_node(e)).file, edit_node(e)) }, edits)
+  diag_forget(flat_map(edit_leaves, edits) ++ map(module_left, left))
   edits |> filter(edit_moves) |> each(rewrite_module(keyed, ??))
   graph_supersede(gone)
   gone |> each(retract_stmt)
-  forget(flat_map(edit_replaced, edits))
   match graph_link() {
-    Some(link) => link_register(
+    Some(link) => graph_register_node(
       link,
-      keyed_node(keyed, entry_key),
-      map({ (_, mh) => mh }, keyed),
-      keyed_opt(keyed, prelude_key)
+      NLink({
+        entry: keyed_node(keyed, walk.entry),
+        layer: walk.layer,
+        modules: map({ (_, mh) => mh }, keyed),
+        prelude: match walk.prelude {
+          Some(key) => keyed_node(keyed, key),
+          None => None,
+        },
+      })
     ),
     None => (),
   }
+}
+
+fn keyed_node(keyed, key: String) = match find({ (k, _) => k == key }, keyed) {
+  Some((_, mh)) => Some(mh),
+  None => None,
 }
 
 fn rewrite_module(keyed, e) = {
   let r = edit_of(e)
   let m = module_of(r.node)
   let imports = match r.imports {
-    Some(keys) => flat_map(keyed_nodes(keyed, ??), keys),
+    Some(written) => map({ (name, key) => (name, keyed_node(keyed, key)) }, written),
     None => m.imports,
   }
   graph_register_node(
     r.node,
-    NModule({
-      ...m,
-      decls: flat_map(segment_stmts, r.segments),
-      imports,
-      span: Span(1, 0, count_lines(r.text) + 2, 0),
-      text: r.text,
-    })
+    NModule({...m, imports, passages: r.segments |> flat_map(segment_passage) |> import_set, text: r.text})
   )
+  graph_index_span(text_extent(r.text), r.node)
 }
 
 fn retract_stmt(s) = stmt_names(s) |> each(env_retract(??, s))
 
-// A module's text with one edit made, judged as a question: the lines the
-// edit moved are read again as `edit_round` reads them, the module holds its
-// statements as the edit leaves them, the statements they replace stand in
-// no current program and leave the scope, and what was read is judged by the
-// cold route's machine. The caller stands in a fork (`speculate`), and a
-// fork writes columns of its own over the version below, so the program as
-// it stands is not rewritten. The gradient asks what a declaration publishes
-// without a pin this way, so the live cells, which hold the pinned type
-// whichever side decided it, are never asked to answer a counterfactual; the
-// written-back question asks the proposer at a hole the edit wrote, which
-// reads the hole's place in its module as the caret does. Answers the
-// statements read again.
+// One module's text with an edit made in it, judged as a question. The lines
+// the edit changed are read and judged as an edit of the program is, and the
+// statements they replace leave the scope. The caller stands in a fork
+// (`speculate`), which writes columns of its own, so the program as it stands
+// is not rewritten. The gradient asks this way what a declaration publishes
+// without an annotation, and the written-back question what the proposer
+// offers at a hole the edit wrote. Answers the statements read.
 fn rewritten_judged(mh, text) = {
-  let m = module_of(mh)
   let start = graph_next()
-  let e = read_runs(diff_edit(mh, m.decls, m.text, text))
+  let e = read_runs(diff_edit(mh, text))
+  let gone = edit_gone(e)
   rewrite_module([], e)
-  graph_supersede(edit_gone(e))
-  edit_gone(e) |> each(retract_stmt)
+  graph_supersede(gone)
+  gone |> each(retract_stmt)
   let fresh = edit_read(e)
   infer_program_once(fresh, start, graph_next())
   fresh
 }
 
-// The module path's walk edges, as the downstream closure reads them.
-fn entries_dag(entries) = map({ e => (module_path_of(e), module_imports_of(e)) }, entries)
+// Every module that reaches one of `cone` along its import lines, with the cone
+// itself.
+fn downstream(entries, cone) = {
+  let grown = fold(cone, joined_downstream, entries)
+  if len(grown) == len(cone) { cone } else { downstream(entries, grown) }
+}
 
-// A module read whole: one the walk reads for the first time, one whose
-// import lines moved or repeat an edge (the parse refuses a repeat, and only
-// a whole read sees both lines).
-fn imports_moved(entry) = match graph_module_now(module_path_of(entry)) {
-  None => [module_path_of(entry)],
-  Some(mh) => if import_files(mh) == module_imports_of(entry) && len(unique(module_imports_of(entry))) == len(module_imports_of(entry)) {
-    []
-  } else {
-    [module_path_of(entry)]
+fn joined_downstream(cone, entry: ModuleEntry) = if module_in(cone, entry.key) || !any({ (_, key) => module_in(cone, key) }, entry.imports) {
+  cone
+} else {
+  push(cone, entry.key)
+}
+
+// A module read whole for what its import lines say: one the program did not
+// have, and one whose lines lead elsewhere than they did.
+fn edges_moved(entry: ModuleEntry) = match entry.found {
+  NoFile(_) => [],
+  Unchanged(mh) => edges_changed(mh, entry),
+  NewText(_) => match link_module_at(entry.key) {
+    Some(mh) => edges_changed(mh, entry),
+    None => [entry.key],
   },
 }
 
-fn import_files(mh) = map({ h => module_of(h).file }, module_of(mh).imports)
+fn edges_changed(mh, entry: ModuleEntry) =
+  if edges_of(mh) == entry.imports { [] } else { [entry.key] }
 
-// The modules a report with no position stands in.
-fn unplaced_report_modules() = diag_banked() |> flat_map(unplaced_report)
+// A module's import lines as the walk writes them: each name, with the file of
+// the module it reached, or the name again where it reached none.
+fn edges_of(mh) = map(edge_written, module_of(mh).imports)
 
-fn unplaced_report(entry) = match entry {
-  (diag, _, dmod, _) => match diag_span(diag) {
-    Span(line, _, _, _) => if line == 0 { [dmod] } else { [] },
+fn edge_written(edge) = match edge {
+  (name, Some(reached)) => (name, module_of(reached).file),
+  (name, None) => (name, name),
+}
+
+// The modules of the program held that the walk did not reach.
+fn modules_gone(walk: ProgramWalk) = {
+  let keys = map({ entry => entry.key }, walk.entries)
+  filter({ mh => !module_in(keys, module_of(mh).file) }, link_modules())
+}
+
+// The modules read whole once anything in them is: those with a report that has
+// no position, since it could be any statement's.
+fn undivided_modules() = diag_banked() |> flat_map(unplaced_report)
+
+fn unplaced_report(report) = match report {
+  (diag, mh) => match diag_span(diag) {
+    Span(line, _, _, _) => if line == 0 { [mh] } else { [] },
   },
 }
 
-// What the edit does to one module of the walk. A module with no file is
-// reported where an import line naming it was just read; a module read for
-// the first time is minted and read whole.
-fn module_edit(entries, changed, reread, zeros, entry) = match module_source_of(entry) {
-  None => {
-    if any(imports_key(reread, module_path_of(entry), ??), entries) {
-      report(EMissingModule(module_name_of(entry), module_path_of(entry), span_zero()))
+// What the edit does to one module of the walk. One with no file has no node.
+fn module_edit(whole, undivided, entry: ModuleEntry) = match entry.found {
+  NoFile(_) => [],
+  Unchanged(mh) => [
+    if module_in(whole, entry.key) {
+      whole_edit(mh, module_of(mh).text, Some(entry.imports))
     } else {
-      ()
+      kept_edit(mh)
     }
-    []
-  },
-  Some(text) => match graph_module_now(module_path_of(entry)) {
-    None => [
-      whole_edit(
-        mint_module(module_name_of(entry), module_path_of(entry), text, module_layer_of(entry)),
-        [],
-        text,
-        Some(module_imports_of(entry))
-      )
+  ],
+  NewText(text) => match link_module_at(entry.key) {
+    None => [whole_edit(mint_module(entry.name, entry.key, text, entry.layer), text, Some(entry.imports))],
+    Some(mh) => [
+      if module_in(whole, entry.key) {
+        whole_edit(mh, text, Some(entry.imports))
+      } else if any({ m => m == mh }, undivided) {
+        whole_edit(mh, text, None)
+      } else {
+        diff_edit(mh, text)
+      }
     ],
-    Some(mh) => [planned_edit(changed, reread, zeros, entry, mh, text)],
   },
 }
 
-fn imports_key(reread, key: String, entry) =
-  module_in(reread, module_path_of(entry)) && module_in(module_imports_of(entry), key)
+fn whole_edit(mh, text, imports) =
+  ModuleEdit{imports, node: mh, segments: [ReadLines(1, count_lines(text) + 1)], text}
 
-fn planned_edit(changed, reread, zeros, entry, mh, text) = {
+fn kept_edit(mh) = {
   let m = module_of(mh)
-  let path = module_path_of(entry)
-  if module_in(reread, path) {
-    whole_edit(mh, m.decls, text, Some(module_imports_of(entry)))
-  } else if module_in(changed, path) && module_in(zeros, module_name_of_handle(mh)) {
-    whole_edit(mh, m.decls, text, None)
-  } else if module_in(changed, path) {
-    diff_edit(mh, m.decls, m.text, text)
+  ModuleEdit{imports: None, node: mh, segments: map(KeptPassage, m.passages), text: m.text}
+}
+
+// A module whose text moved keeps the passages that end above the first line
+// the edit changed and, where the edit left the count of lines alone, those that
+// start below the last. The lines between are read.
+fn diff_edit(mh, text) = {
+  let m = module_of(mh)
+  let p = first_changed(m.text, text, 0)
+  let changed =
+    line_of(m.text, shared_ending(m.text, text, p, byte_len(m.text) - 1, byte_len(text) - 1))
+  let before = m.passages |> filter(ends_above(line_of(m.text, p), ??))
+  let after = if count_lines(m.text) == count_lines(text) {
+    m.passages |> filter(starts_below(changed, ??))
   } else {
-    kept_edit(mh, m.decls, text)
+    []
   }
-}
-
-fn whole_edit(mh, old, text, imports) = ModuleEdit{
-  imports,
-  node: mh,
-  old,
-  segments: [ReadLines(1, count_lines(text) + 1)],
-  spans: stmt_extents(old),
-  text,
-}
-
-fn kept_edit(mh, old, text) =
-  ModuleEdit{imports: None, node: mh, old, segments: map(KeptStmt, old), spans: stmt_extents(old), text}
-
-// The module as an earlier round of the same edit left it.
-fn kept_now(e) = kept_edit(edit_node(e), module_of(edit_node(e)).decls, edit_of(e).text)
-
-// A module whose text moved keeps the statements before the first line the
-// edit changed and, when the edit left its line count alone, those after the
-// last; the lines between are read again.
-fn diff_edit(mh, old, old_text, text) = {
-  let spans = stmt_extents(old)
-  let p = first_changed(old_text, text, 0)
-  let last = last_changed(old_text, text, p, byte_len(old_text) - 1, byte_len(text) - 1)
-  let same = count_lines(old_text) == count_lines(text)
   ModuleEdit{
     imports: None,
     node: mh,
-    old,
-    segments: diff_segments(line_groups(old, spans), line_of(old_text, p), line_of(old_text, last), same, text),
-    spans,
+    segments: map(KeptPassage, before) ++ [ReadLines(line_past(before), line_before(after, text))] ++ map(KeptPassage, after),
     text,
   }
 }
 
-fn diff_segments(groups, first, through, same, text) = {
-  let before = filter(group_ends_before(first, ??), groups)
-  let after = if same { filter(group_starts_after(through, ??), groups) } else { [] }
-  let from = match before {
-    [] => 1,
-    _ => group_last_line(last(before)) + 1,
-  }
-  let upto = match after {
-    [] => count_lines(text) + 1,
-    [g, ..._] => group_first_line(g) - 1,
-  }
-  flat_map(group_kept, before) ++ [ReadLines(from, upto)] ++ flat_map(group_kept, after)
+fn ends_above(line, p: Passage) = p.last < line
+
+fn starts_below(line, p: Passage) = line < p.first
+
+// The first line after these passages.
+fn line_past(passages: [Passage]) = match passages {
+  [] => 1,
+  _ => last(passages).last + 1,
 }
 
-// Each statement's line extent: from the line after the statement before it
-// ends — or its own first line, where it starts on that line — through its
-// own last line, so the comments above a statement are its own.
-fn stmt_extents(old) = match fold((0, []), extent_step, old) {
-  (_, spans) => spans,
+// The last line of a text before the first of these passages, or its end where
+// there is none.
+fn line_before(passages: [Passage], text) = match passages {
+  [] => count_lines(text) + 1,
+  [p, ..._] => p.first - 1,
 }
 
-fn extent_step(acc, s) = match acc {
-  (prev_end, spans) => match graph_span_of(s) {
-    Span(sl, _, el, _) => (el, push(spans, Span(min(prev_end + 1, sl), 0, el, 0))),
+// An edit that reads again each passage a report stands in, since a report can
+// name what moved.
+fn reported_read(e) = match flat_map(line_told(edit_node(e), ??), diag_banked()) {
+  [] => e,
+  lines => edit_with(e, map(passage_told(lines, ??), edit_of(e).segments)),
+}
+
+fn line_told(mh: Int, report) = match report {
+  (diag, m) => match diag_span(diag) {
+    Span(line, _, _, _) => if m == mh { [line] } else { [] },
   },
 }
 
-// The statements in groups that share no line: one that starts on the line
-// the statement before it ends joins its group, so a run of lines read again
-// never cuts a statement in two.
-fn line_groups(old, spans) = fold([], join_group, zip(old, spans))
-
-fn join_group(groups, pair) = match pair {
-  (s, sp) => match groups {
-    [] => [([s], sp)],
-    _ => match last(groups) {
-      (members, gsp) => if span_first_line(sp) <= span_last_line(gsp) {
-        push(drop_last(groups), (push(members, s), Span(span_first_line(gsp), 0, span_last_line(sp), 0)))
-      } else {
-        push(groups, ([s], sp))
-      },
-    },
+fn passage_told(lines, seg) = match seg {
+  KeptPassage(p) => if any({ line => p.first <= line && line <= p.last }, lines) {
+    ReadLines(p.first, p.last)
+  } else {
+    seg
   },
-}
-
-fn span_first_line(sp) = match sp {
-  Span(a, _, _, _) => a,
-}
-
-fn span_last_line(sp) = match sp {
-  Span(_, _, b, _) => b,
-}
-
-fn group_first_line(g) = match g {
-  (_, sp) => span_first_line(sp),
-}
-
-fn group_last_line(g) = match g {
-  (_, sp) => span_last_line(sp),
-}
-
-fn group_ends_before(line, g) = group_last_line(g) < line
-
-fn group_starts_after(line, g) = group_first_line(g) > line
-
-fn group_kept(g) = match g {
-  (members, _) => map(KeptStmt, members),
+  ReadLines(_, _) | NewPassage(_) => seg,
 }
 
 // The first byte, from `i` on, where two texts differ or the shorter ends.
 fn first_changed(a: String, b: String, i: WalkAt) -> WalkAt =
   if i < len(a) && i < len(b) && a[i] == b[i] { first_changed(a, b, i + 1) } else { i }
 
-// The last byte of `a` where it differs from `b`, both read back from their
-// ends: `i` and `j` are the next bytes to compare. It is no earlier than `p`,
-// the first byte where they differ.
-fn last_changed(a: String, b: String, p: WalkAt, i, j) -> Int = if p <= i && i < len(a) && p <= j && j < len(b) && a[i] == b[j] {
-  last_changed(a, b, p, i - 1, j - 1)
+// Where in `a` the ending it shares with `b` begins. Both are read back from
+// their ends: `i` and `j` are the next bytes to compare, and neither goes back
+// past `p`, the first byte where the two differ. The line it begins on is
+// changed too: what stands before it on that line is not the same in both.
+fn shared_ending(a: String, b: String, p: WalkAt, i, j) -> Int = if p <= i && i < len(a) && p <= j && j < len(b) && a[i] == b[j] {
+  shared_ending(a, b, p, i - 1, j - 1)
 } else {
-  max(p, i)
+  i + 1
 }
 
 // The line the byte at `q` stands on.
 fn line_of(text, q) = 1 + count_lines(str_slice(text, 0, max(0, q)))
 
-// The statements one module's runs of lines are read as, each run found
-// through the text's line starts, read once for the module.
+// A module of the first reading, said at the terminal where it reads anything:
+// `n` modules do.
+fn module_read(n, e) = {
+  if edit_moves(e) { parsing(n) }
+  read_runs(e)
+}
+
+// What one module's edit reads, read. Where a passage ends is the lexer's to
+// say, from the new text, so a run of lines is only where a reading starts and
+// what it has to cover. It starts at the passage above the run where the new
+// lines go on from the code that passage ends with, and a passage below the run
+// is read again where a brace or a string left open reaches into it.
 fn read_runs(e) = {
   let r = edit_of(e)
   if any(is_run, r.segments) {
-    let starts = line_starts(r.text)
-    edit_with(e, map(read_segment(r, starts, ??), r.segments))
+    match fold((1, []), segment_read(r, line_starts(r.text)), r.segments) {
+      (_, read) => edit_with(e, read),
+    }
   } else {
     e
   }
@@ -1035,130 +873,145 @@ fn read_runs(e) = {
 
 fn is_run(seg) = match seg {
   ReadLines(_, _) => true,
-  KeptStmt(_) | ReadStmts(_) => false,
+  KeptPassage(_) | NewPassage(_) => false,
 }
 
-fn read_segment(r, starts, seg) = match seg {
-  ReadLines(a, b) => ReadStmts(parse_lines(
-    r.node,
-    str_slice(r.text, nth(starts, a - 1, byte_len(r.text)), nth(starts, b, byte_len(r.text))),
-    a
-  )),
-  KeptStmt(s) => KeptStmt(s),
-  ReadStmts(f) => ReadStmts(f),
+fn is_kept(seg) = match seg {
+  KeptPassage(_) => true,
+  ReadLines(_, _) | NewPassage(_) => false,
 }
 
-fn segment_stmts(seg) = match seg {
-  KeptStmt(s) => [s],
-  ReadStmts(f) => f,
+// One segment of a module read, after the line the reading stands at and the
+// segments before it.
+fn segment_read(r, starts, reading, seg) = match reading {
+  (line, read) => match seg {
+    ReadLines(first, end) => match run_opened(r, starts, read, first) {
+      (stays, from) => lines_read(r, starts, stays, max(line, from), end),
+    },
+    KeptPassage(p) | NewPassage(p) => if line <= p.first { (line, push(read, seg)) } else { lines_read(r, starts, read, line, p.last) },
+  },
+}
+
+// What stays before a run of lines, and the line its reading starts at.
+fn run_opened(r, starts, read, first) = match read {
+  [] => (read, first),
+  _ => match last(read) {
+    KeptPassage(p) => if statement_ended(r.text, byte_of_line(r.text, starts, first), first) {
+      (read, first)
+    } else {
+      (drop_last(read), p.first)
+    },
+    ReadLines(_, _) | NewPassage(_) => (read, first),
+  },
+}
+
+fn lines_read(r, starts, read, first, end) = match parse_lines(
+  r.node,
+  r.text,
+  byte_of_line(r.text, starts, first),
+  first,
+  byte_of_line(r.text, starts, end + 1)
+) {
+  [] => (first, read),
+  passages => (line_past(passages), read ++ map(NewPassage, passages)),
+}
+
+// Where a line of a text starts, or the text's end where it has no such line.
+fn byte_of_line(text, starts, line) -> ValidOffset = max(0, nth(starts, line - 1, byte_len(text)))
+
+fn segment_passage(seg) = match seg {
+  KeptPassage(p) | NewPassage(p) => [p],
   ReadLines(_, _) => [],
 }
 
-fn kept_stmt(seg) = match seg {
-  KeptStmt(s) => [s],
-  ReadStmts(_) | ReadLines(_, _) => [],
+fn stmts_kept(seg) = match seg {
+  KeptPassage(p) => p.stmts,
+  NewPassage(_) | ReadLines(_, _) => [],
 }
 
-fn read_stmt(seg) = match seg {
-  ReadStmts(f) => f,
-  KeptStmt(_) | ReadLines(_, _) => [],
+fn stmts_read(seg) = match seg {
+  NewPassage(p) => p.stmts,
+  KeptPassage(_) | ReadLines(_, _) => [],
 }
 
-// The statements one module's edit read again, and those it replaced.
-fn edit_read(e) = flat_map(read_stmt, edit_of(e).segments)
+// The statements one module's edit read, and those it replaces.
+fn edit_read(e) = flat_map(stmts_read, edit_of(e).segments)
 
 fn edit_reads(e) = len(edit_read(e)) > 0
 
 fn edit_gone(e) = {
-  let kept = edit_of(e).segments |> flat_map(kept_stmt) |> fold(wmap_new(64), mark_handle)
-  filter(unmarked(kept, ??), edit_of(e).old)
+  let stmts = decls_of(module_of(edit_node(e)))
+  let kept = edit_of(e).segments |> flat_map(stmts_kept) |> fold(handle_set(len(stmts)), mark_handle)
+  stmts |> filter(unmarked(kept, ??))
 }
 
-fn edit_moves(e) = edit_reads(e) || len(edit_gone(e)) > 0 || match edit_of(e).imports {
-  Some(_) => true,
-  None => false,
+// A module whose passages the edit moves: it reads one, or drops one.
+fn edit_moves(e) = {
+  let segments = edit_of(e).segments
+  !all(is_kept, segments) || len(segments) < len(module_of(edit_node(e)).passages)
 }
 
-fn mark_handle(set, h: Int) = wmap_add(set, h, 1)
+// The lines whose reports stay in a module the edit moves: those of the passages
+// it keeps. None stay in a module that left the program.
+fn edit_leaves(e) =
+  if edit_moves(e) { [(edit_node(e), flat_map(lines_kept, edit_of(e).segments))] } else { [] }
 
-fn unmarked(set, h: Int) = match wmap_get(set, h) {
-  Some(_) => false,
-  None => true,
+fn module_left(mh) = (mh, [])
+
+fn lines_kept(seg) = match seg {
+  KeptPassage(p) => [Span(p.first, 0, p.last, 0)],
+  NewPassage(_) | ReadLines(_, _) => [],
 }
 
-// What a module's edit replaced, as the generation boundary's clear reads it:
-// the module whole when it kept none of its statements, else the extents of
-// the statements it replaced.
-fn edit_replaced(e) = match edit_gone(e) {
-  [] => [],
-  gone => if any({ seg => len(kept_stmt(seg)) > 0 }, edit_of(e).segments) {
-    [ReplacedExtents(module_name_of_handle(edit_node(e)), gone_extents(edit_of(e), gone))]
-  } else {
-    [ReplacedModule(module_name_of_handle(edit_node(e)))]
-  },
+// A kept passage that the cone reached is a run of lines read again.
+fn flip_gone(gone_set, e) = edit_with(e, map(segment_flipped(gone_set, ??), edit_of(e).segments))
+
+fn segment_flipped(gone_set, seg) = match seg {
+  KeptPassage(p) => if all(unmarked(gone_set, ??), p.stmts) { seg } else { ReadLines(p.first, p.last) },
+  ReadLines(_, _) | NewPassage(_) => seg,
 }
 
-fn gone_extents(r, gone) = {
-  let set = fold(wmap_new(64), mark_handle, gone)
-  zip(r.old, r.spans) |> filter({ (s, _) => !unmarked(set, s) }) |> map({ (_, sp) => sp })
+// Every statement `next` leads to from the seeds, wave by wave, each with the
+// rest of the block it stands in. Answers the statements and the set of them.
+// An edit walks to the statements whose judgment read one it replaces
+// (`stmts_reading`), and the other way to those a statement read
+// (`stmts_read_by`).
+fn cone_of(next, seeds, blocks) = cone_wave(next, handle_set(4096), seeds, blocks, [])
+
+fn cone_wave(next, met, frontier, blocks, acc) = match frontier |> filter(unmarked(met, ??)) |> flat_map(whole_block(blocks, ??)) |> filter(first_met(met, ??)) {
+  [] => (acc, met),
+  fresh => cone_wave(next, met, flat_map(next, fresh), blocks, acc ++ fresh),
 }
 
-fn module_replaced(mh) = ReplacedModule(module_name_of_handle(mh))
-
-// A module's kept statements in a group the cone reached become one run of
-// lines read again.
-fn flip_gone(gone_set, e) = {
-  let r = edit_of(e)
-  let flipped = filter(group_reached(gone_set, ??), line_groups(r.old, r.spans))
-  edit_with(e, flat_map(flip_segment(flipped, ??), r.segments))
-}
-
-fn group_reached(gone_set, g) = match g {
-  (members, _) => any({ s => !unmarked(gone_set, s) }, members),
-}
-
-fn flip_segment(flipped, seg) = match seg {
-  KeptStmt(s) => match find(group_holds(s, ??), flipped) {
-    Some(g) => match g {
-      (members, sp) => if head(members) == s { [ReadLines(span_first_line(sp), span_last_line(sp))] } else { [] },
-    },
-    None => [KeptStmt(s)],
-  },
-  ReadLines(a, b) => [ReadLines(a, b)],
-  ReadStmts(f) => [ReadStmts(f)],
-}
-
-fn group_holds(s: Int, g) = match g {
-  (members, _) => any({ m => m == s }, members),
-}
-
-// The statements the edit judges, wave by wave: the seeds, and every
-// statement whose judgment read one of them — a reference or a comment
-// mention into its subtree. A module holding a report with no position joins
-// whole. Answers the statements and the set of them.
-fn cone_of(seeds, zeros) = cone_wave(wmap_new(256), seeds, zeros, [])
-
-fn cone_wave(seen, frontier, zeros, acc) = match frontier |> flat_map(whole_if_unplaced(zeros, ??)) |> fold(([], seen), admit) {
-  (admitted, seen2) => if len(admitted) == 0 {
-    (acc, seen2)
-  } else {
-    cone_wave(seen2, flat_map(stmt_dependents, admitted), zeros, acc ++ admitted)
-  },
-}
-
-fn admit(acc, s: Int) = match acc {
-  (admitted, seen) => if unmarked(seen, s) { (push(admitted, s), mark_handle(seen, s)) } else { acc },
-}
-
-fn whole_if_unplaced(zeros, s) = match graph_parent_of(s) {
-  Some(mh) => if module_in(zeros, module_name_of_handle(mh)) { module_of(mh).decls } else { [s] },
+fn whole_block(blocks, s: Int) = match find({ block => any({ other => other == s }, block) }, blocks) {
+  Some(block) => block,
   None => [s],
 }
 
+// The blocks of one module's statements that are read again together or not at
+// all: every one of a module that is read whole, and otherwise those of each
+// passage that holds more than one.
+fn stmts_together(undivided, e) = if any({ m => m == edit_node(e) }, undivided) {
+  [decls_of(module_of(edit_node(e)))]
+} else {
+  edit_of(e).segments |> map(stmts_kept) |> filter({ members => len(members) > 1 })
+}
+
 // The statements whose judgment read a statement: each one holding a
-// reference whose edge reaches a node under it, or a comment that mentions
-// one.
-fn stmt_dependents(s) = nodes_under(s) |> flat_map(in_edge_owners) |> flat_map(owner_stmt)
+// reference whose edge reaches a node under it, a comment that mentions one,
+// or a claim read through what an arm of the handler it declares answers; and
+// each one that declares a name of its own again, which is told of the other.
+// What it reads on the way is given back, as in `decls_called`.
+fn stmts_reading(s) = {
+  let readers = flat_map(in_edge_owners, nodes_under(s)) ++ flat_map(arm_readers, handler_arms_of(s))
+  flat_map(owner_stmt, readers) ++ name_collisions(s) |> distinct_handles
+} ~> arena
+
+// The statements a statement refers to, operations left out.
+fn stmts_read_by(s) = decls_called(s) |> flat_map(owner_stmt)
+
+fn arm_readers(arm) =
+  option_list(handler_arm_op_decl(arm)) |> flat_map(graph_awaits_of) |> map({ claim => claim.node })
 
 fn in_edge_owners(n) = graph_refs_of(n) ++ graph_comment_refs_of(n)
 
@@ -1167,65 +1020,14 @@ fn owner_stmt(o) = match enclosing_decl(o) {
   None => [],
 }
 
-// A statement a rewritten one collides with: the current holder of a name the
-// rewritten one declares, which every reader of the name resolved to.
-fn name_collisions(s) = stmt_names(s) |> flat_map(name_holders)
+// Every statement that declares a name the given one declares too. Those that
+// read the name resolved to one of them, and a second declaration of it is
+// reported where it stands.
+fn name_collisions(s) = stmt_names(s) |> flat_map(env_declarations) |> flat_map(declarers)
 
-fn name_holders(name) = holder_of(env_resolve(name)) ++ holder_of(env_resolve_type(name))
-
-fn holder_of(found) = match found {
-  Some(d) => owner_stmt(d),
-  None => [],
-}
-
-// The statement a banked report stands in, read where the report placed it.
-fn reporting_stmts(edits, entry) = match entry {
-  (diag, _, dmod, _) => match diag_span(diag) {
-    Span(line, _, _, _) => if line == 0 {
-      []
-    } else {
-      edits |> filter({ e => module_name_of_handle(edit_node(e)) == dmod }) |> flat_map(stmts_at_line(line, ??))
-    },
-  },
-}
-
-fn stmts_at_line(line, e) =
-  zip(edit_of(e).old, edit_of(e).spans) |> filter({ (_, sp) => span_first_line(sp) <= line && line <= span_last_line(sp) }) |> map({ (s, _) => s })
-
-// The session's cone: driver_incremental judges an edit inside a RESTORED
-// image, and the resident session holds that world live, so the edit is
-// judged into it directly. Discovery runs as the cold route runs it —
-// silenced, its reports the link's — and a module the program no longer links
-// is handed to `forget` whole, so nothing the program left keeps a report or
-// a claim. The program is the one the link holds, walked again from the
-// module it names as its entry; a link that names none judges nothing.
-// Answers how many statements the edit judged, and in how many modules.
-fn driver_session_cone(forget) = match link_entry() {
-  Some(mh) => entry_cone(module_of(mh).path, forget),
-  None => (0, 0),
-}
-
-fn entry_cone(ref entry_module, forget) = {
-  diag_scope(ScopeNone)
-  let resolved = driver_resolve(entry_module, module_roots())
-  match graph_link() {
-    Some(link) => graph_module_enter(link),
-    None => (),
-  }
-  match driver_collect_dag_resolved(entry_module, resolved) {
-    (entries, prelude_key) => {
-      let before = link_modules()
-      diag_scope(link_scope(Project, resolved_layer(resolved)))
-      let judged = edit_judged(entries, resolved_key(entry_module, resolved), prelude_key, forget)
-      forget(map(module_replaced, left_the_link(before)))
-      judged
-    },
-  }
-}
-
-// The modules a link held that the link registered after it does not: each
-// read from a file no module of the new link was read from.
-fn left_the_link(before) = {
-  let files = map({ mh => module_of(mh).file }, link_modules())
-  filter({ mh => !module_in(files, module_of(mh).file) }, before)
+// The statement a declaration stands in. A primitive stands in none, and the
+// statements that use it, or mention it in a comment, are answered instead.
+fn declarers(d) = match owner_stmt(d) {
+  [] => in_edge_owners(d) |> flat_map(owner_stmt),
+  owners => owners,
 }

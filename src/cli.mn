@@ -1,25 +1,16 @@
-// cli.mn — the verb grammar: argv → the typed Invocation (spec EH §1.4).
-// Relocated from main.mn (PLAN §11 Phase 3.5, the mcp→main seam): one
-// grammar serves two transports — the terminal entry parses argv, the
-// MCP session parses its wire lines with the SAME parse_cli_args — so
-// the grammar lives in a module both import; the entry keeps only the
-// dispatch (running the proven verb is the entry's own job).
+// cli.mn — the command line's grammar: the words after `mentl`, read as one
+// typed command. A terminal's words, a line of a session and a line of a
+// transcript are all read by `parse_cli_args`. Running the command is
+// src/main.mn's.
 import strings
 
-// ─── EntryVerb ADT — the verb carries its target where required ───────
-//
-// Each variant IS the entry-handler, structured. A target-requiring verb
-// (Compile/Run/Check/Audit/Query) carries its module name as a NON-OPTION
-// field — so "compile with no target" is unrepresentable; no `""` sentinel
-// can flow downstream (Anchor 2: the illegal state is deleted at the type
-// level, not fabricated and re-checked). Verbs with an optional target
-// (Edit/Doc/Teach/Test) carry an Option; verbs with none (Serve/Repl) carry
-// nothing. Dispatch matches the ADT structurally — never a string re-compare
-// (drift 8): parse_cli_args proved the verb, and dispatch reads that proof.
+// One command, with what it was given. A command that is about a program carries
+// the program's name, which is the project's own `main` where none was written.
+// One that needs a name and was given none is refused by the parser, so no
+// command ever runs without one.
 type EntryVerb
-  // target optional → default "main"
-  = VEdit(Option(String))
-  | VDoc(Option(String))
+  = VEdit(String)
+  | VDoc(String)
   // the read path by part — `mentl map [<id, title or word>]` (sections.mn)
   | VMap(Option(String))
   | VServe
@@ -27,11 +18,10 @@ type EntryVerb
   // writes it as JSON (space.mn); bare `mentl space` is the page, the mentl
   // command's
   | VSpace(Option(SpaceAt))
-  | VTighten(Option(String))
+  | VTighten(String)
   // the paths to render canonical — none is the project, the working
   // directory's tree; `--check` writes nothing and lists what is not
   | VFmt(FmtMode, [String])
-  // target REQUIRED — carried non-optionally
   | VCompile(String)
   // the compile at an address: `mentl compile <path>:<line>:<col>` builds one
   // module that runs each answer offered at the `??` there
@@ -47,10 +37,9 @@ type EntryVerb
   // the landing pass — the mentl command's: the gates it sequences are
   // processes, which a WASI module cannot spawn
   | VLand
-  // no target judges the PROJECT (its main, wherever the resolver finds it);
-  // a target judges that entry's link — every module of it reports either way
-  | VCheck(Option(String))
-  // the cursor-address form — `mentl examples/pulse/course/01-tone.mn:38:5`: target, line, col (0 = whole-line). The address IS the surface; verbs are transports
+  | VCheck(String)
+  // an address alone, `mentl examples/pulse/course/01-tone.mn:38:5`: the file,
+  // the line, and the column, 0 where none was written
   | VAt(String, Int, Int)
   // the accept form — `mentl accept <path>:<line>:<col> [<answer>]`: writes
   // what the position is offered, the only edit there or the one named by
@@ -62,25 +51,49 @@ type EntryVerb
   | VRename(String, Int, Int, String)
   | VTest(TestMode, Option(String))
   | VAudit(String)
-  // target, question — both required
+  // the program, then the question
   | VQuery(String, String)
-  | VTeach(Option(String))
+  | VTeach(String)
   | VRepl
-  // the medium judges its own generation
+  // the compiler judges and writes its own next generation
   | VMarch
-  | VVerify(Option(String))
+  | VVerify(String)
   // the gate on MCP stdio over the project the path names, or this directory's
   | VMcp(Option(String))
+  // commands read from the input, over the program the path names to begin with
   | VSession(Option(String))
-  // project name — required
+  // the project's name
   | VNew(String)
-  // handler name, optional target
-  | VWith(String, Option(String))
-  // bare tty invocation / `mentl help` —
-  // the directory PROJECTION, never a hang
+  // the handler's name, then the program
+  | VWith(String, String)
+  // `mentl` alone at a terminal, and `mentl help`
   | VWelcome
 
 type EntryHandlerInvocation = Invocation(EntryVerb) | ParseError(String)
+
+// What a command is about, and so what a process that holds a program answers it
+// from. A program is named by its entry file. A place stands in any file of the
+// program held, or in a program that its own file is the entry of. An edit is
+// about a place too, and the program held keeps the edge from the text it wrote
+// to the proposal the text came from. An image becomes the whole process. Every
+// other command brings what it reads with it.
+type About = AboutProgram(String) | AboutPlace(String) | AboutEdit(String) | AboutImage | AboutNothing
+
+fn command_about(parsed) = match parsed {
+  ParseError(_) => AboutNothing,
+  Invocation(verb) => verb_about(verb),
+}
+
+fn verb_about(verb) = match verb {
+  VDoc(target) | VTighten(target) | VCompile(target) | VCheck(target) | VAudit(target)
+  | VQuery(target, _) | VTeach(target) | VVerify(target) | VWith(_, target) => AboutProgram(target),
+  VAnswers(target, _, _, _) | VAt(target, _, _) | VRename(target, _, _, _)
+  | VSpace(Some(SpaceAt(target, _, _, _))) => AboutPlace(target),
+  VEdit(target) | VAccept(target, _, _, _) => AboutEdit(target),
+  VResume(_) => AboutImage,
+  VMap(_) | VServe | VSpace(None) | VFmt(_, _) | VAsm(_) | VCompileStdin | VRun(_, _) | VLand
+  | VTest(_, _) | VRepl | VMarch | VMcp(_) | VSession(_) | VNew(_) | VWelcome => AboutNothing,
+}
 
 // ─── The verb table — ONE home the parser AND the help project ────────
 //
@@ -118,8 +131,12 @@ fn compile_verb_args(words) = match words {
   [] => ParseError("compile needs a target: mentl compile <path>, or mentl compile <path>:<line>:<col> [<answer>…] at a `??`"),
 }
 
-// The target-OPTIONAL verbs (check / edit / teach / doc / tighten /
-// verify): the first word as a module when there is one.
+// A command about the program its first word names, or about the project's own.
+fn program_target(mk, words) = Invocation(mk(named_or_main(words)))
+
+fn named_or_main(words) = unwrap_or(optional_target(words), "main")
+
+// A command that a program may be named to, and that knows when none was.
 fn opt_target(mk, words) = Invocation(mk(optional_target(words)))
 
 // The test verb takes a PATH: a directory is the battery it holds, wherever
@@ -226,7 +243,7 @@ fn verb_specs() = [
   VerbSpec(
     "check",
     "[path]",
-    opt_target(VCheck, ??),
+    program_target(VCheck, ??),
     "diagnostics over every module of the link, no emit — no path: the project"
   ),
   VerbSpec(
@@ -248,7 +265,7 @@ fn verb_specs() = [
   VerbSpec(
     "edit",
     "[path]",
-    opt_target(VEdit, ??),
+    program_target(VEdit, ??),
     "the cursor session (eight aspects + proven proposals)"
   ),
   VerbSpec(
@@ -291,8 +308,8 @@ fn verb_specs() = [
     why_verb_args,
     "the Reason chain walked to root, then where each effect of the row enters; with the effect, that chain alone"
   ),
-  VerbSpec("teach", "[path]", opt_target(VTeach, ??), "the gradient narrated"),
-  VerbSpec("doc", "[path]", opt_target(VDoc, ??), "documentation projection"),
+  VerbSpec("teach", "[path]", program_target(VTeach, ??), "the gradient narrated"),
+  VerbSpec("doc", "[path]", program_target(VDoc, ??), "documentation projection"),
   VerbSpec(
     "map",
     "[<id, title or word>]",
@@ -316,7 +333,7 @@ fn verb_specs() = [
     "session",
     "[path]",
     opt_target(VSession, ??),
-    "the resident graph of the project the path names, or of this directory's — read verbs answer live"
+    "commands read from the input, one on each line with a tab between words, each answered from the program the last one named"
   ),
   VerbSpec("serve", "", bare_verb(VServe, ??), "the transport server"),
   VerbSpec(
@@ -328,7 +345,7 @@ fn verb_specs() = [
   VerbSpec(
     "tighten",
     "[path]",
-    opt_target(VTighten, ??),
+    program_target(VTighten, ??),
     "author each declared row's residue (its negations and pins), each head without the types the judgment derives, and each catch-all's roster; the positive row and the derived type are projected"
   ),
   VerbSpec(
@@ -347,7 +364,7 @@ fn verb_specs() = [
   VerbSpec(
     "verify",
     "[path]",
-    opt_target(VVerify, ??),
+    program_target(VVerify, ??),
     "the standing bounds the medium keeps on its own source — a rise REFUSES"
   ),
   VerbSpec(
@@ -366,7 +383,7 @@ fn verb_specs() = [
     "--with",
     "<handler> [path]",
     {
-      [handler_name, ...more] => Invocation(VWith(handler_name, optional_target(more))),
+      [handler_name, ...more] => Invocation(VWith(handler_name, named_or_main(more))),
       [] => ParseError("--with needs a handler: mentl --with <handler> [path]"),
     },
     "install any handler over any verb"

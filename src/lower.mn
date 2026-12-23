@@ -755,16 +755,15 @@ fn decl_symbol(d) = match enclosing_decl(d) {
   None => trap(),
 }
 
-// The symbol a name of the compiler's own vocabulary is emitted under: the
-// declaration it resolves to at the link's scope, or the spelling where no
-// declaration answers — a function the emit writes itself.
+// The symbol that a library function the compiler calls by name is written
+// under, or the name itself where nothing declares it: a function the emit
+// writes itself.
 fn vocab_symbol(n: String) = callee_symbol(vocabulary_callee(n))
 
-// A name of the compiler's own vocabulary — a library function a lowering
-// or an emit calls by name — as the declaration it resolves to at the link's
-// scope, read where the call is minted. A name the link declares nowhere is
-// the symbol it spells.
-fn vocabulary_callee(n: String) = match env_resolve_linked(n) {
+// A library function that a lowering or an emit calls by name, as its
+// declaration (`vocabulary_decl`). A name nothing declares stands for the
+// symbol it spells.
+fn vocabulary_callee(n: String) = match vocabulary_decl(n) {
   Some(d) => DeclaredAt(d),
   None => Synthesized(n),
 }
@@ -859,7 +858,7 @@ fn lower_call_dispatch(handle, f, fbody, r_args) =
 // and `site` is the node the judgment wrote the call's facts at — the call
 // itself, or a stage's pipe or share branch (`lower_stage_call`).
 fn lower_call_lowered(handle, site, f, fbody, r_args, lo_args) = match fbody {
-  NExpr(VarRef(name)) => match ls_resolve(name) {
+  NExpr(VarRef(name)) => match ref_resolved(name, f) {
     (RGlobal, _) => {
       site_schedule_seed(f)
       lower_global_call(handle, site, f, name, r_args, lo_args)
@@ -1090,7 +1089,7 @@ type PartialCalleeForm
 // scope keeps its kinds: a top-level fn or module value (LCall through its
 // global), ADT construction (LMakeVariant), an op reified as a value.
 fn partial_callee_form(handle, fbody, fh) = match fbody {
-  NExpr(VarRef(name)) => match ls_resolve(name) {
+  NExpr(VarRef(name)) => match ref_resolved(name, fh) {
     (RGlobal, _) => partial_global_callee_form(fh, name),
     (res, local_h) => Some(PcfLocal(lower_resolved_ref(fh, name, res, local_h))),
   },
@@ -2428,7 +2427,7 @@ fn lower_expr_body(e, handle, span) = match e {
     LMakeVariant(handle, tag, [])
   },
   LitUnit => LConst(handle, LInt(0)),
-  VarRef(name) => match ls_resolve(name) {
+  VarRef(name) => match ref_resolved(name, handle) {
     (res, local_h) => lower_resolved_ref(handle, name, res, local_h),
   },
   // The boolean verbs are CONTROL, not arithmetic: `a && b` IS
@@ -2906,17 +2905,13 @@ fn feedback_line_depth(spec) = match feedback_depth(spec) {
   DepthUnstated => 1,
 }
 
-// (LF.B) Lower the LHS of a `<~`. A single-param lambda `(prev) => body`
-// Whether a callee is the declaration a vocabulary name resolves to at the
-// link's scope — the callee's identity compared, never its spelling.
+// Whether a callee is the library's own declaration of `n`.
 fn callee_is_vocabulary(c, n: String) = match c {
-  DeclaredAt(d) => match env_resolve_linked(n) {
-    Some(v) => v == d,
-    None => false,
-  },
+  DeclaredAt(d) => is_vocabulary(d, n),
   Synthesized(_) => false,
 }
 
+// (LF.B) Lower the LHS of a `<~`. A single-param lambda `(prev) => body`
 // binds prev to the feedback site's prior local and inlines the body —
 // the recurrence reads y[n-1] live. Any other LHS lowers as-is (a bare
 // expression computes on the current input only, the structural form).
@@ -4233,7 +4228,7 @@ fn seq_rep_of_fuel(h, fuel) = if fuel <= 0 {
     NExpr(IfExpr(_, t, e)) => seq_rep_join(seq_rep_of_fuel(t, fuel - 1), seq_rep_of_fuel(e, fuel - 1)),
     NExpr(MatchExpr(_, arms)) => seq_rep_arms(arms, 0, SRUnknown, true, fuel - 1),
     NExpr(BlockExpr(_, final_e)) => seq_rep_of_fuel(final_e, fuel - 1),
-    NExpr(VarRef(name)) => match ls_resolve(name) {
+    NExpr(VarRef(name)) => match ref_resolved(name, h) {
       (res, local_h) => match res {
         RLocal(_) => if local_h == 0 { SRUnknown } else { seq_rep_of_fuel(local_h, fuel - 1) },
         RUpval(_) | RGlobal | RFbPrior(_) => SRUnknown,
@@ -6125,25 +6120,33 @@ fn lower_record_update(handle, base, overrides) = {
 // binder is ever handle 0 (`Hβ.lower.binder-is-a-node`).
 fn local_ty_handle(binder_h, use_h) = if binder_h == 0 { use_h } else { binder_h }
 
-// W7.1 — called at `LambdaExpr` / `FnStmt` lower-time, BEFORE entering
-// the new frame. Each free USE is resolved against the CURRENT (enclosing)
-// scope via `ls_resolve`:
-//   `RLocal`      — name is a local of the enclosing frame; capture loads its slot value.
-//   `RUpval(slot)` — name was itself captured; capture loads through `__state` offset.
-//   `RGlobal`     — name is a top-level symbol; NOT captured. Dropped from the list.
-// The capture's value is read at `local_ty_handle(binder, use)`, so a wide
-// local is stored wide (and boxed into its word slot by the mint).
+// Where a reference finds its value: in the frame being lowered, by its name, or at
+// module scope. A reference whose edge reaches a module's declaration reads that
+// one, whatever a local of the frame is called, as the names in a handler chain's
+// member do inside the function that installs the chain (`chain_instance`).
+fn ref_resolved(name: String, h) = match ls_resolve(name) {
+  (RGlobal, at) => (RGlobal, at),
+  (res @ (RLocal(_) | RUpval(_) | RFbPrior(_)), at) => match graph_ref_decl(h) {
+    Some(d) => if bound_locally(d) { (res, at) } else { (RGlobal, 0) },
+    None => (res, at),
+  },
+}
+
+// What a function made inside another captures. Each free use is resolved in the
+// frame around it before the new frame is entered: a local is read from its
+// register, a name that frame captured itself from its record, and a declaration
+// at module scope is captured by no one. The value is read at
+// `local_ty_handle(binder, use)`, so a wide local is stored wide, and boxed into
+// its word slot where the record is made.
 //
-// Returns `(captures_names, captures_exprs, captures_handles)` — parallel
-// triples. The names half feeds `ls_enter_frame`; the exprs half feeds
-// `LMakeClosure`'s heap-record materialization at emit time. The handles
-// half stays the BINDER's handle, so each read inside the new frame keeps
-// typing itself at its own use.
+// Answers three lists that go together: the names, for `ls_enter_frame`; the
+// reads, for the record `LMakeClosure` fills; and the binders' handles, so each
+// read inside the new frame types itself at its own use.
 fn resolve_captures_outer(uses, owner_h) = if len(uses) == 0 {
   ([], [], [])
 } else {
   match last(uses) {
-    (name, use_h) => match ls_resolve(name) {
+    (name, use_h) => match ref_resolved(name, use_h) {
       (res, local_h) => match resolve_captures_outer(drop_last(uses), owner_h) {
         (rest_names, rest_exprs, rest_handles) => match res {
           RGlobal => (rest_names, rest_exprs, rest_handles),
@@ -6767,7 +6770,7 @@ fn install_target(ih) = match install_handler_expr(ih) {
   None => None,
 }
 
-fn vocabulary_target(n: String) = match env_resolve_linked(n) {
+fn vocabulary_target(n: String) = match vocabulary_decl(n) {
   Some(d) => enclosing_decl(d),
   None => None,
 }
@@ -7703,7 +7706,7 @@ fn is_structure_demand(d) = match d {
     OuterShape => true,
     MovedShape => false,
   },
-  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) => false,
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => false,
 }
 
 fn is_move_demand(d) = match d {
@@ -7712,7 +7715,7 @@ fn is_move_demand(d) = match d {
     WholeShape => false,
     OuterShape => false,
   },
-  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) => false,
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => false,
 }
 
 // Whether the program opens an arena. An arena's install charges `Arena` to

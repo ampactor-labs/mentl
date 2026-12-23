@@ -37,18 +37,25 @@ import types
 // path, its text and its render — or why it writes nothing.
 type RenameVerdict = Renamed(Int, [(String, String, String)]) | RenameRefused(String)
 
-// The rename at an address, inside the bracket of the judgment that reads
-// it: the declaration the address names, what a rename owes before it
-// writes, the write, the renders, and the judgment of what it would write.
-fn rename_at(entry: String, line, col, new: String) = match driver_link(entry) {
-  None => RenameRefused("{entry} did not load"),
-  Some(link) => match address_node(Some(link), entry, line, col) {
-    None => RenameRefused("no node stands at {entry}:{int_to_str(line)}:{int_to_str(col)}"),
+// The rename at an address, over the program that holds the module named there:
+// the declaration the address names, what a rename owes before it writes, the
+// write, the renders, and the judgment of what it would write.
+fn rename_at(named: String, line, col, new: String) = match driver_link_at(named) {
+  None => RenameRefused("{named} did not load"),
+  Some(mh) => match address_node(Some(mh), named, line, col) {
+    None => RenameRefused("no node stands at {named}:{int_to_str(line)}:{int_to_str(col)}"),
     Some(n) => match renamed_target(n) {
       None => RenameRefused("the address holds no declaration and no reference to one"),
-      Some(d) => rename_owed(entry, n, d, new),
+      Some(d) => rename_owed(program_named(named), n, d, new),
     },
   },
+}
+
+// The name of the program held, which the renamed program is judged by: that of
+// its entry, and not of the module the address names in it.
+fn program_named(named: String) = match link_entry() {
+  Some(mh) => module_of(mh).path,
+  None => named,
 }
 
 // What a rename at a node renames: the declaration the node is — a binder, a
@@ -83,7 +90,7 @@ fn rename_owed(entry: String, n, d, new: String) = {
       match typed_refusal(d, old) {
         Some(why) => RenameRefused(why),
         None => {
-          let errors = banked_errors()
+          let errors = diag_errors()
           if errors > 0 {
             RenameRefused("the program reports {int_to_str(errors)} error(s) before the rename, and a rename keeps the edges of a program that judges clean")
           } else {
@@ -148,12 +155,6 @@ fn nominal_variant(tname: String, d, v) = match v {
   _ => false,
 }
 
-fn banked_errors() = count(banked_error, diag_banked())
-
-fn banked_error(entry) = match entry {
-  (d, _, _, _) => diag_severity(d) == SError,
-}
-
 // The write and what it renders. Every module of the declaration's layer
 // renders before the write and after it, and a module whose render moved is
 // one the rename writes: its source its own render and the text it was
@@ -179,7 +180,7 @@ fn in_layer(layer, mh) = module_of(mh).layer == layer
 
 fn module_render(mh) = {
   let m = module_of(mh)
-  respell(m.text, format_program(m.decls))
+  respell(m.text, format_program(decls_of(m)))
 }
 
 fn module_written(old: String, new: String, acc, pair) = match acc {
@@ -246,13 +247,14 @@ fn op_named_as(d, new: String, op) = match op {
   (oname, ps, r, n) => if n == d { (new, ps, r, n) } else { (oname, ps, r, n) },
 }
 
-// A comment's mention, rewritten along its edge: every backticked use of the
-// old name in the owner's prose — the edge says each resolved here, since one
-// name resolves one way in one comment.
+// A comment's mention, rewritten along its edge: every use of the old name in
+// backticks in that comment, with a `$` before it or without. One name resolves
+// one way in one comment, so the edge speaks for each of them.
 fn reword_mention(old: String, new: String, owner) =
   graph_reword_comment(owner, mention_reworded(graph_comment_at(owner), old, new))
 
-fn mention_reworded(text: String, old: String, new: String) = replace(text, "`{old}`", "`{new}`")
+fn mention_reworded(text: String, old: String, new: String) =
+  text |> replace(??, "`{old}`", "`{new}`") |> replace(??, "`${old}`", "`${new}`")
 
 // What a rename may change in a file: the names it renames, a comment's
 // mention of them, and layout. The two lexes compare token for token past
@@ -296,7 +298,7 @@ fn edge_print() = {
 }
 
 fn placed_module(at, im) = match im {
-  (i, mh) => match fold((at, 0), placed_node(i, ??, ??), module_of(mh).decls) {
+  (i, mh) => match fold((at, 0), placed_node(i, ??, ??), decls_of(module_of(mh))) {
     (at2, _) => at2,
   },
 }
@@ -306,7 +308,7 @@ fn placed_node(i, acc, h) = match acc {
 }
 
 fn module_edges(at, im) = match im {
-  (_, mh) => module_of(mh).decls |> flat_map(subtree_edges(at, ??)),
+  (_, mh) => decls_of(module_of(mh)) |> flat_map(subtree_edges(at, ??)),
 }
 
 fn subtree_edges(at, h) = node_edges(at, h) ++ flat_map(subtree_edges(at, ??), node_children(h))
@@ -339,9 +341,9 @@ fn judged_again(entry: String, files, print) = {
 fn renamed_verdict(entry: String, print) = match driver_link_scoped(entry, Unheard) {
   None => Some("the renamed program does not load"),
   Some(_) => {
-    let errors = banked_errors()
+    let errors = diag_errors()
     if errors > 0 {
-      Some("the renamed program reports {int_to_str(errors)} error(s), printed above")
+      Some("the renamed program would report {int_to_str(errors)} error(s):\n{str_concat_all(standing_errors())}")
     } else {
       first_moved(print, edge_print())
     }
@@ -383,7 +385,7 @@ fn place_text(k) = match node_at_place(k) {
 }
 
 fn node_at_place(k) = match drop(k / 2097152, link_modules()) {
-  [mh, ..._] => match drop(k % 2097152, module_of(mh).decls |> flat_map(nodes_under)) {
+  [mh, ..._] => match drop(k % 2097152, decls_of(module_of(mh)) |> flat_map(nodes_under)) {
     [h, ..._] => Some(h),
     [] => None,
   },

@@ -155,7 +155,7 @@ fn called_short(h, f, nargs) = match graph_node_body(f) {
 
 // How many parameters a function this node's module declares by the name
 // takes, or −1 where the module declares none.
-fn module_fn_arity(h, name: String) = match find(declares_fn(name, ??), module_of(graph_module_of(h)).decls) {
+fn module_fn_arity(h, name: String) = match find(declares_fn(name, ??), decls_of(module_of(graph_module_of(h)))) {
   Some(d) => match graph_node_body(d) {
     NStmt(FnStmt(_, params, _, _, _)) => len(params),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -754,7 +754,7 @@ fn is_space_byte(b) with Pure = b == 32 || b == 10 || b == 9 || b == 13
 // The arms of a declaration whose only parameter an arm-list literal
 // minted — never a parameter an author named, since `fn f(o) = match o
 // { … }` is written that way on purpose.
-fn module_arm_list(params, body) = if len(params) == 1 && is_al_name(param_binder(params[0])) {
+fn module_arm_list(params, body) = if len(params) == 1 && minted_param_name(param_binder(params[0])) {
   arm_list_of(params, body)
 } else {
   None
@@ -774,10 +774,6 @@ fn render_arm_literal(arms) with !Mutate = {
     "\{\n{indent_block(strip_trailing_nl(render_match_arms(arms, 0)))}\n\}"
   }
 }
-
-// The arm-list literal's own minted parameter, read back through
-// `al_prefix`.
-fn is_al_name(nm) = name_has_prefix(nm, al_prefix)
 
 // The arms on ONE line — the literal's inline layout. A trailing comma is
 // the multi-line form's separator discipline, not the inline one's.

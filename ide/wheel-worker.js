@@ -34,7 +34,7 @@
        answers to a `??` has one export for each)
         -> creates the shared memory, instantiates, calls the start, drains the
            task fan, posts {k:"result", exit, out, err, trapped, tasks}
-     {role:"session", module, memPages?, vfs, channel, entry?}
+     {role:"session", module, memPages?, vfs, channel}
         -> ONE instance running `mentl session` for the session's life, its
            stdin and its answers riding the channel (below)
      {role:"arm", module, memory, tids, q, vfs?}
@@ -335,30 +335,29 @@ function makeFan(q, tids, pool) {
   return { spawn, drain };
 }
 
-/* ── the resident session — ONE instance for the session's life (E2) ─────
-   `mentl session` with no listener preopened serves on stdin: each line is a
-   verb's argv, tab-joined, and the answer is written whole before the
-   session reads its next line (src/mcp.mn session_line_loop). This role runs
-   that instance and keeps it: the graph is derived once and every answer is
-   a read of it, where the role it replaces re-instantiated the module over a
-   zero-filled memory per call and re-derived the whole program each time.
+/* ── the session: one instance for the page's life. `mentl session` reads a
+   command from each line of its input, its words with a tab between them, and
+   answers it whole before it reads the next (src/session.mn). It starts with
+   the program of the folder's main.mn, where there is one, and holds the
+   program that the last command named.
 
    The worker blocks INSIDE fd_read(0) between requests, and a blocked worker
-   can neither receive a postMessage nor flush one — so the channel is a
+   can neither receive a postMessage nor send one, so the channel is a
    SharedArrayBuffer, exactly as the task queue's is and for the same reason.
-   THE READ IS THE FRAME: when the wheel asks for input past the current
-   request's bytes, its answer is whole — the shim publishes what the
-   instance said and wrote since the last request, then waits for the next.
+   THE READ IS THE FRAME: when the compiler asks for input past the current
+   request's bytes, its answer is whole. The shim publishes what the instance
+   said and wrote since the last request, then waits for the next.
 
    Channel (one SAB, shared with ide/host.js, the other side):
    Int32 words [0] requests written · [1] request bytes · [2] replies
    written · [3] reply bytes · [4] state (1 serving, 2 ended) · [5] request
    region size · [6] reply region size; the request region at byte
    CH_DATA, the reply region after it. Both carry JSON: a request
-   {line, delta: {path: text}} or {close: true}; a reply {state, out, err,
-   written: {path: text}, memoryBytes, exit?, trapped?}. */
+   {line, files: {path: text}}, where a file that left has null for its text;
+   a reply {state, out, err, written: {path: text}, memoryBytes, exit?,
+   trapped?}. */
 const CH_WORDS = 8, CH_DATA = 4 * CH_WORDS;
-function sessionServe({ module, mem, vfs, channel, entry }) {
+function sessionServe({ module, mem, vfs, channel }) {
   const ctl = new Int32Array(channel, 0, CH_WORDS);
   const reqBytes = new Uint8Array(channel, CH_DATA, ctl[5]);
   const repBytes = new Uint8Array(channel, CH_DATA + ctl[5], ctl[6]);
@@ -385,14 +384,11 @@ function sessionServe({ module, mem, vfs, channel, entry }) {
     while (Atomics.load(ctl, 0) === served) Atomics.wait(ctl, 0, served);
     served = Atomics.load(ctl, 0);
     const req = JSON.parse(td.decode(reqBytes.slice(0, Atomics.load(ctl, 1))));
-    for (const [p, text] of Object.entries(req.delta || {})) vfs[p] = te.encode(text);
-    return req.close ? null : te.encode(req.line + "\n");
+    for (const [p, text] of Object.entries(req.files)) { if (text === null) delete vfs[p]; else vfs[p] = te.encode(text); }
+    return te.encode(req.line + "\n");
   };
-  shim = makeShim({ mem, argv: ["mentl", "session"].concat(entry ? [entry] : []), stdin: null, vfs, pull,
-    // the judgment spawns nothing (judge once, pin 7c9dc538), and a module that
-    // cannot spawn does not import thread-spawn; a spawn reaching here is
-    // refused loudly by the wheel, never served by a pool nobody armed
-    spawnFn: () => -1 });
+  // the compiler starts no thread, so one asked for here is refused
+  shim = makeShim({ mem, argv: ["mentl", "session"], stdin: null, vfs, pull, spawnFn: () => -1 });
   return WebAssembly.instantiate(module, shim.imports).then((inst) => {
     adopt(mem, inst);
     try { inst.exports._start(); publish(2, { exit: 0 }); }
@@ -428,7 +424,7 @@ const adopt = (mem, inst) => { if (!mem.memory) mem.memory = inst.exports.memory
 
 HOST.listen(async (msg) => {
   if (msg.role === "session") {
-    const { module, memPages, vfs, channel, dbg, entry } = msg;
+    const { module, memPages, vfs, channel, dbg } = msg;
     DEBUG = !!dbg;
     let mem = null;
     try { mem = makeMemory(module, memPages); }
@@ -440,7 +436,7 @@ HOST.listen(async (msg) => {
       Atomics.store(ctl, 3, body.length); Atomics.store(ctl, 4, 2); Atomics.add(ctl, 2, 1); Atomics.notify(ctl, 2);
       return;
     }
-    await sessionServe({ module, mem, vfs: Object.assign({}, vfs || {}), channel, entry });
+    await sessionServe({ module, mem, vfs: Object.assign({}, vfs || {}), channel });
   } else if (msg.role === "run") {
     const { module, memPages, argv, stdin, vfs, binary, start } = msg;
     DEBUG = !!msg.dbg;

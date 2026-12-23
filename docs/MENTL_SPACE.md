@@ -76,10 +76,10 @@ extension; in Mentl Space, the compiler proves what each extension can do.
 
 A decision on 2026-10-05, recorded as THE VIEW IS A PROJECTION, puts this
 design into practice: the page is a host, and the wheel renders the IDE. Each
-page runs one resident session on the program in the editor (the session
+page runs one resident session for as long as it is open (the session
 role of `ide/wheel-worker.js`, reached over a shared-memory channel through
-its host side, `ide/host.js`), and starts a new one when the
-editor holds another program. Each input event (opening a project, moving the
+its host side, `ide/host.js`). It holds the program in the editor, judged
+once, and lets it go when the editor holds another. Each input event (opening a project, moving the
 caret, changing the text, an accept, choosing a surface) goes to the session
 as one line, and the session answers with the View. The View is a structured
 tree that carries the ring's eight facets with their spans and provenance, the
@@ -906,11 +906,11 @@ uses itself as a person does and says what each check measured
   facet and stderr parsers, the Teach knob, the status bar, the footer, the
   Wavefront strip and the Module pane are deleted, §3.8). Moving the caret
   reads the graph the session holds. An edit sends the changed text under its
-  own path, and the session re-judges the cone the edit changed as one
-  judgment: the changed modules and everything downstream, through the same
-  machinery as the cold route. So the judgment's binding groups, never the
-  session, settle a chain's order and a cycle of modules. The session answers
-  with the View in one reply.
+  own path, and the session judges again, as one judgment, the declarations
+  the edit changed and those whose judgment read them. A program opened for
+  the first time is the same edit made to an empty one, so there is one route,
+  and the judgment's binding groups settle a chain's order and a cycle of
+  modules in both. The session answers with the View in one reply.
 - **The project form**: `project <dir>` in `ide/space.manifest` (staged into
   `member` lines, since a static host cannot list a folder);
   `mentl space <dir>` for a folder on the command line; the select menu
@@ -941,8 +941,9 @@ uses itself as a person does and says what each check measured
   the lanes back without a new run.
 - **The session keeps its graph** (E2): one worker instance lasts for the
   page's life and blocks in the wheel's own read between requests, over a
-  SharedArrayBuffer. A refusal answers cold with its exit code, and its
-  diagnostics still reach the Lens through the structured bank.
+  SharedArrayBuffer. It answers every command as a fresh compiler would,
+  refusals and their exit codes included, so a press on run compiles the
+  program the page has already judged, and the formatter reads it there too.
 - **The Ledger, in part**: declarations by proximity, the open obligations
   and the tightenings at the caret. Its bands (`audit`, `query performs`,
   `where`) belong to L-E.
@@ -984,14 +985,15 @@ uses itself as a person does and says what each check measured
 
 - **The View as graph content** (`Hβ.space.view-is-graph-content`): today the
   View is an arena value built for each answer. In the ultimate form it is a
-  graph node with a Why of its own. An edit still pays for the whole program
-  rather than for its cone (`Hβ.session.edit-pays-for-the-program`). Picking
-  a folder in the browser is `Hβ.felt.project-picker-outside-chromium`.
+  graph node with a Why of its own. An edit judges again only what it changed
+  and what reads that, but each View still walks every span of the program
+  (`spans_of_module`, src/space.mn; `Hβ.session.edit-pays-for-the-program`).
+  Picking a folder in the browser is
+  `Hβ.felt.project-picker-outside-chromium`.
 - **What L-D still has to build** (`Hβ.space.the-canvas`, OPEN): the
   row-flow tint along a chain (`absorb_row` at each `~>`) and a declared `!E`
   drawn as a sealed wall around what it governs; tokens read from the parse
-  that judged the text instead of lexed again from it; the formatter, run when
-  you pause, answered by the resident session instead of a cold instance; a
+  that judged the text instead of lexed again from it; a
   declaration's references found by its link instead of its name (M1's
   reference link); and the trail of graph writes across generations, used as
   its own undo (the time axis, §4.4). L-D lands when each of these is built.
@@ -1003,8 +1005,7 @@ uses itself as a person does and says what each check measured
   (`Hβ.viz.why-walk-elides-trivial-hops`). Together they make the codebase's
   shape (§4.3) and the time axis (§4.4) into surfaces.
 - **Running the program in the page** (`Hβ.felt.ide-run-in-page`): still to come
-  are a build that reads the graph the session holds, where each press on run
-  judges the program again today (L7, PLAN §11.B), a number as a dial and a
+  are a number as a dial and a
   program heard before and after an edit (H5), the fixpoint seal animated on
   the page, sound while the program is still running, and lesson 12's second
   process (§5.5).
@@ -1016,11 +1017,14 @@ uses itself as a person does and says what each check measured
   of it (an accept that outlives the process, a session reopened as a value)
   is `Hβ.felt.accept-outlives-the-process`.
 - **The LSP transport** (external editors get the same projections): the
-  server has run the frontend on an open document since 2026-07-19. Its hover
-  calls the voice's `consult` at a bare span (`handle_hover`, src/lsp.mn), and
-  the gate leg that covers it passes whether or not any contents come back;
-  making that leg able to fail is the first task. The View is the projection
-  every LSP answer should serve.
+  server holds the program of the open document and answers from its graph.
+  A hover says the type of the node the caret reads, a definition opens the
+  file that holds the declaration, and each report in the open document shows
+  as a diagnostic at its place. The gate asks for a hover on a function and on a comment and
+  fails when either answer is wrong. Still missing: a declaration in the
+  library has no file to open, text the editor has not saved is not read, a
+  missing import is not told to the editor, and no request to format is
+  answered. The View is the projection every LSP answer should serve.
 - **The living runtime** (the canonical IDE as the keystroke→parse→format→
   render loop) is `Hβ.felt.mentl-edit-runtime`; reactivity that rides on IC is
   `Hβ.felt.reactivity-typed-demand-driven`; and time travel over the trail is

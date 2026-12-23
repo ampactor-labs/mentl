@@ -413,9 +413,9 @@ order they run.
    only what the fix changed.
    It runs in the background, one compiler-sized run at a time. Read its
    output; never predict it. When a count falls, it stops at the bounds:
-   lower that limit, in `src/board.mn` with a dated reason or in
-   `tools/verify-baseline.txt` for the cost keys, and run it again. If a
-   count would rise, reshape the landing.
+   lower that limit, in `src/board.mn` or, for the cost keys, in
+   `tools/verify-baseline.txt`, say why in the commit's message, and run it
+   again. If a count would rise, reshape the landing.
 5. **Pin once, with `mentl land`, when every gate passes.** The march reports
    CLEAN (m2 equals m3, pin m2), TRANSITION (m3 equals m4, pin m3) or BROKEN.
    It also requires the candidate's peak arena memory, the "line peak" its

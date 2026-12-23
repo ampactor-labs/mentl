@@ -39,13 +39,13 @@
     async "the View"() {
       const at = `${FILE}:${lineColAt(ta.value.indexOf("fn ")).line}:4`, first = await asked(["space", at]), again = await asked(["space", at]);
       const v = JSON.parse(again.out);
-      need(first.resident && again.resident, "a fresh compiler answered it, not the page's session");
+      need(!again.judged && again.out === first.out, `asked again, the compiler judged ${again.judged} declarations again`);
       need(v.ring.length === 8 && Array.isArray(v.ledger) && !errors(v).length, `${v.ring.length} facts in the ring, ${errors(v).length} errors`);
       return `lesson 1's comes from the page's session: opened in ${session().opened.ms.toFixed(0)} ms, read again in ${again.ms.toFixed(1)} ms, ${again.out.length} bytes, eight facts and no error`;
     },
     async "a program of two files"() {
       await open("examples/wasatch/inversion.mn");
-      need(LAST.resident && VIEW && VIEW.ring.length === 8 && !errors(VIEW).length, VIEW ? `${errors(VIEW).length} errors` : REFUSAL);
+      need(VIEW && VIEW.ring.length === 8 && !errors(VIEW).length, VIEW ? `${errors(VIEW).length} errors` : REFUSAL);
       return "the score opens in the page's session with the readings it imports from the file beside it, and no error";
     },
     async "the painted page"() {

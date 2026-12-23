@@ -50,8 +50,8 @@ The principle to keep in mind:
   limit. The design must never make Mentl look like a chat bolted onto an
   editor, so the vocabulary rule in §7 is a matter of correctness.
 - It runs in the browser. `boot/mentl.wasm`, the pinned fixpoint, judges the
-  program in a worker, and the session keeps its graph. A caret read answers
-  in tens of milliseconds, and nothing leaves the page.
+  program in a worker, and the session keeps its graph, so moving the caret
+  judges nothing. Nothing leaves the page.
 
 The page names the eight aspects as follows (each is one row of the ring, §6):
 
@@ -367,11 +367,11 @@ Two layers sit around the code today:
 
 1. **The Canvas (centre)**: the program in its kernel colours over a plain
    textarea (the page never takes over the keyboard), with line numbers and
-   the verb spines. An edit sends the changed text, with the caret's address,
-   to the resident session, which re-judges the cone the edit changed and
-   returns the facets and the diagnostics in one reply (~100 ms). Moving the
-   caret reads the graph the session holds (~20 ms). The emitted module is
-   rendered on demand.
+   the verb spines. After an edit the page hands the session the project's
+   files as they stand and asks at the caret. The session judges again only
+   what the edit changed, and its answer holds the eight aspects and the
+   reports. Moving the caret reads the graph the session holds.
+   ide/README.md gives the times. The emitted module is rendered on demand.
 2. **The rail (right)**: the **Aspect ring** (§6) above the **Lens** and the
    **Ledger**. The Lens lists every banked diagnostic as the kind it is, at its
    own site, with the caret's module first and the linked modules folded under

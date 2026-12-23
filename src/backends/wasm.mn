@@ -198,14 +198,7 @@ handler emit_memory_audited(site, verdict) {
 }
 
 fn alloc_audit_emitted(site: String, verdict) = match verdict {
-  AllocFree => diag_report_at(
-    EInternalInvariant(
-      "emitting `{site}`: it allocates, and the allocation audit read nothing in it that builds",
-      span_zero()
-    ),
-    "",
-    Compiler
-  ),
+  AllocFree => invariant_broken("emitting `{site}`: it allocates, and the allocation audit read nothing in it that builds"),
   Allocates => (),
   Unaudited => (),
 }
@@ -1042,11 +1035,7 @@ fn alloc_verdict(units, name: String) = match units {
     Some(true) => Allocates,
     Some(false) => AllocFree,
     None => {
-      diag_report_at(
-        EInternalInvariant("emitting `{name}`: the allocation audit never walked it", span_zero()),
-        "",
-        Compiler
-      )
+      invariant_broken("emitting `{name}`: the allocation audit never walked it")
       Unaudited
     },
   },
@@ -2284,17 +2273,6 @@ fn names_add(acc, n: String) = if string_in_list(acc, n) { acc } else { push(acc
 
 fn name_strs_minus(names, mask) = filter({ n => !any(eff_name_is(n), mask) }, names)
 
-// The plan's own mark beside the compile's phase lines (heap_line,
-// pipeline.mn): the emitted reach is the plan's largest step — 73 of its
-// 111 MB on the wheel, 2026-09-30 — and the step whose growth a per-step
-// walk of the plan found when the cost ratchet refused a landing 22 MB
-// heavier at every other step's size, so it stands as a line of its own.
-fn reach_heap_line() = match diag_scope_of() {
-  ScopeAll => said("heap: {heap_mark()} byte(s) when the emitted reach settles\n"),
-  ScopeNone => (),
-  ScopeProject(_) => (),
-}
-
 fn emit_plan(program) = {
   // Every record lower constructed, per decl, collected ONCE: a twin is a
   // copy of one of these, so a base the module does not emit is still where
@@ -2317,7 +2295,8 @@ fn emit_plan(program) = {
   // reference reaches — the only ones emitted below.
   match emit_reach(program, all_records, roster) ~> arena {
     (spec_demands, live, settles) => {
-      reach_heap_line()
+      // The emitted reach is the plan's largest step, so it has a line.
+      heap_line("when the emitted reach settles")
       // Every name a twin was demanded of — the unreached decls whose bodies
       // still feed their twins, and the arms a keyed install runs twinned.
       let twin_base_set = fold(smap_new(), DemandBase_note, spec_demands)
@@ -3619,36 +3598,20 @@ fn emit_driver_arg_loads(n, i) = if i >= n {
   emit_driver_arg_loads(n, i + 1)
 }
 
-// band B M2b — the per-handler REDRIVE: the install driver's dispatch loop
-// factored to ONE home, called by the install bracket AND every MultiShot
-// arm's resume flag-arm (the owned-op re-dispatch — the twice-refuted
-// correction of the bank's "driver re-entry" sketch, which abandoned the
-// outer arm). (state, acc) → the last dispatched arm's value; a FOREIGN op
-// exits the loop with acc and $yield_flag INTACT — the flag global is the
-// second return channel, so the two callers differ with no mode flag: the
-// install bracket falls out with the flag up (the bubble, k1's law), the
-// resume flag-arm meets the still-raised flag and floors LOUDLY
-// (arm-remainder composition is A4/M3 territory). The driver reaches each
-// arm through the record it is handed, at the arm's slot, never by the arm's
-// name: an install whose key twinned its arms stored the twins in that
-// record, so one driver per handler serves every key an install runs.
-//
-// Emission == reachability, at the redrive seam: the env holds every
-// DECLARED MultiShot handler, uninstalled ones included, and an uninstalled
-// handler has no install bracket and no resume flag-arm, so no caller
-// either: a handler runs a driver iff each of its MultiShot arms is in the
-// module, declared or twinned.
-fn redrive_handlers(table_names, twin_base_set) = {
-  let hds = match env_snapshot() {
-    Env(entries) => ms_handler_decls(entries, len(entries), []),
-  }
-  filter(
-    (hd) => all(
-      { (op, _arity) => arm_in_module(table_names, twin_base_set, arm_fn_name(hd, op)) },
-      multishot_ops_of(hd)
-    ),
-    hds
-  )
+// The handlers whose driver the module holds. A handler with an arm that
+// keeps its continuation as a record, or that never resumes, has one driver
+// (`emit_one_redrive`). Its installs call it when their body has yielded, and
+// a held resume calls it when the rest of the body yields again. The driver
+// reaches an arm through the record it is handed, at the arm's slot
+// (`arm_slot_offset`), so it serves every install, one whose arms are copies
+// made for its types too. A handler nothing installs has no arm in the module
+// and no caller, so it has no driver either.
+fn redrive_handlers(table_names, twin_base_set) =
+  link_program() |> filter(runs_a_driver(table_names, twin_base_set, ??))
+
+fn runs_a_driver(table_names, twin_base_set, hd) = match multishot_ops_of(hd) {
+  [] => false,
+  ops => ops |> all({ (op, _) => arm_in_module(table_names, twin_base_set, arm_fn_name(hd, op)) }),
 }
 
 fn arm_in_module(table_names, twin_base_set, arm: String) = if name_seen_at(table_names, arm, 0, len(table_names)) {
@@ -3677,17 +3640,6 @@ fn arm_slot_offset(hd, op) = {
   }
   let arms = flatten(map(group_arms, handler_arm_groups(hd)))
   8 + 4 * (nstate + ls_find_str_local(arms, arm_fn_name(hd, op), 0))
-}
-
-// Every handler the environment declares with a MultiShot-graded arm, in
-// declaration order: the snapshot holds each name's latest binding once,
-// with the declaration it was published at.
-fn ms_handler_decls(entries, i, acc) = if i == 0 {
-  acc
-} else {
-  match list_index(entries, i - 1) {
-    (_name, _scheme, _reason, _kind, hd) => ms_handler_decls(entries, i - 1, if len(multishot_ops_of(hd)) > 0 { [hd] ++ acc } else { acc }),
-  }
 }
 
 // A redrive catches a yield of its pinned effect only where the instance the
@@ -6082,14 +6034,7 @@ fn evac_sig(ty) = move_sig(fold_strip(slot_ty(ty)))
 fn evac_leaf_named(sig: String) = match arena_leaf_index(sig) {
   Some(k) => LfAt(k),
   None => {
-    diag_report_at(
-      EInternalInvariant(
-        "an arena barrier asks for the leaf of `{sig}`, which the fold collection never met",
-        span_zero()
-      ),
-      "",
-      Compiler
-    )
+    invariant_broken("an arena barrier asks for the leaf of `{sig}`, which the fold collection never met")
     LfOpaque
   },
 }
@@ -9768,22 +9713,20 @@ fn fold_groups_from(members, adj, reach, placed, out) = match members {
     let cycle =
       [(i, m)] ++ filter({ (j, _) => fold_reaches(reach, i, j) && fold_reaches(reach, j, i) }, rest)
     let places = map({ (j, _) => j }, cycle)
-    let inside = fold(wmap_new(64), wmap_mark, places)
+    let inside = fold(wmap_new(64), mark_handle, places)
     let pushes =
       places |> any({ u => part_edges(adj, u) |> any({ (v, tail) => !tail && fold_reached(inside, v) }) })
     fold_groups_from(
       rest,
       adj,
       reach,
-      fold(placed, wmap_mark, places),
+      fold(placed, mark_handle, places),
       push(out, FoldCycle(map({ (_, member) => member }, cycle), pushes))
     )
   } else {
     fold_groups_from(rest, adj, reach, placed, push(out, FoldAlone(member_sig(m), member_ty(m))))
   },
 }
-
-fn wmap_mark(set, j) = wmap_add(set, j, 1)
 
 // The four families behind the one walk. Emission order (eq, compare, hash,
 // show) preserves the module layout the four separate entry fns produced.
@@ -12975,10 +12918,9 @@ fn literal_stride_class(h) = match fold_strip(lookup_ty(h)) {
     | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
     | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
   ) => {
-    diag_report_at(
-      EInternalInvariant("a list literal's type is `{show_type(other)}`, no list", graph_span_of(h)),
-      "",
-      Compiler
+    report_at(
+      h,
+      EInternalInvariant("a list literal's type is `{show_type(other)}`, no list", graph_span_of(h))
     )
     0
   },

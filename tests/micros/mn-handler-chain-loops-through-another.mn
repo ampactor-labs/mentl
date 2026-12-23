@@ -1,0 +1,19 @@
+// expect: refuse E_HandlerChainShape
+// A chain that leads back to itself through another chain has no end either, and
+// each of the two is refused at the member that leads back. `alone` holds no
+// handler at all.
+effect Ask {
+  ask() -> Int
+}
+
+handler one {
+  ask() => resume(1),
+}
+
+handler first = one ~> second
+
+handler second = one ~> first
+
+handler alone = alone
+
+fn main() = (ask() ~> first) + (ask() ~> alone)

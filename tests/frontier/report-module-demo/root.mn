@@ -1,0 +1,7 @@
+// Nothing answers Ask, so `main` and the value that starts before it are both
+// refused here, on lines 5 and 7.
+import asks
+
+let start = ask()
+
+fn main() = six() + ask() + start

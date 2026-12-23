@@ -5,8 +5,8 @@ $ mentl query tests/frontier/mn-decls-facet.mn decls in tests/frontier/mn-decls-
     main  at tests/frontier/mn-decls-facet:12:1-12:22
 $ mentl query tests/frontier/mn-refs-by-edge.mn refs of width
   → 2 reference(s)
-    at tests/frontier/mn-refs-by-edge:8:21-8:26  call
     at tests/frontier/mn-refs-by-edge:8:15-8:20  call
+    at tests/frontier/mn-refs-by-edge:8:21-8:26  call
 $ mentl query tests/frontier/imports-by-edge/main.mn imports
   → 6 import edge(s); 2 bring nothing the importing module references
     used  prelude -> import memory
@@ -40,8 +40,8 @@ $ mentl query tests/frontier/mn-debt-facet.mn verification in tests/frontier/mn-
   → 1 verification obligations pending, besides the claims open at explicit calls of a partial primitive, which `census call-claims` lists
     -1.0 <= self && self <= 1.0 at tests/frontier/mn-debt-facet:8:17-8:48
 $ mentl query tests/frontier/mn-reading-facets.mn variants Count
-  → total/0
-    add/1
+  → add/1
+    total/0
 $ mentl query tests/frontier/lede-demo/lede.mn type of apply
   → (ref f: (a) -> b with e, ref v: a) -> b with e
     Reason: at 15:1-15:22: declared as apply
