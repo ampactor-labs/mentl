@@ -53,8 +53,9 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: a `{` in a string always opens a splice (R7),
-  and then the answers still offered wrongly at a `??` (L5d to L5i).
+- What is being built now: every character of a program is read, or refused
+  where it stands (R7). The memory landings K7b and K7c come next, before
+  everything else in §11.B's order.
 - Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
@@ -69,6 +70,12 @@ Every landing's commit keeps this screen current.
     (tests/micros/mn-alias-names-itself.mn);
   - what the grid controller's battery should do when the frequency is high
     (§7, "Claims and proof");
+  - whether `match` leaves the language. `s |> { Dot => 0, Line(n) => n }`
+    already runs to the same answer as `match s { Dot => 0, Line(n) => n }`,
+    and neither allocates (pin 702). `match` is written 7,214 times in src/
+    and lib/, and a pipe into cases never. The builder would drop it, since
+    SYNTAX keeps one form for one meaning. People who come from Rust or
+    Python know the word;
   - whether Escape and then Tab should leave the page's editor, as it does
     since 2026-11-19 so that play, stop and save can be reached by keyboard.
 
@@ -2690,6 +2697,15 @@ the landing that closes it.
   the file as its text: `fn one() = 1`, `fn two() = """two` and `fn main() =
   one()` check clean, and the run exits 0, since no `main` is left
   (2026-12-23, pin 701; §11.B, R7).
+- The parser passes over tokens it has no place for, and nothing says so. Each
+  of these checks clean on pin 702 (2026-12-23; §11.B, R8). `fn double(x) = x
+  2` is `x`. `["a" "b"]` is a list of one string, and `print_string("a" "b")`
+  prints `ab`. `{ 1 2 }` is 2. `print_string("hi\n")` at the top of a file is
+  never run and prints nothing. `fn f(1, 2) = 3` and `fn f(a, own) = a` are
+  declarations. `+ 3 "x"` stands among a handler's arms, `+ - 3` among an
+  effect's operations, `3` after `type T = A | B` and after `import io`. Match
+  arms and a handler's arms need no comma between them. A handler that the end
+  of the file leaves open is closed there.
 - A default arm over a sum is refused, and the refusal says to let `mentl
   tighten` write the roster. The five operators do not share one
   precedence level. A pair does not fill a two-parameter stage (§4⑩, §4⑪,
@@ -2972,65 +2988,14 @@ test of the mechanism that owns it, and no landing of its own (§4㉞). Two
 entries are written as complete boxes: K7b and P8. The others say what
 is measured, and what must be measured before their box is exact.
 
-#### Stage 1 · A program with a hole runs once for each answer
+#### Stage 1 · Every value's memory has a place, and a list states its facts
 
-- L5d. The search counts an entry's choices once, when its index is built.
-  Today it counts them at every argument of every call it tries (§7).
-- L5e. What an answer asks of its caller goes where an argument's demand
-  goes. A contract claimed at a hole is raised on the hole alone, while an
-  argument's contract is learned by a parameter that states none
-  (`discharge_arg`, src/infer.mn) and is owed by each call of the function
-  (`learned_calls_owe`). §7's first three programs.
-- L5f. An answer is asked about every claim that stands on what the program
-  does today. Since L7 a claim whose reading went through a function's calls
-  or a handler's arms is noted at each of those places (`AwaitedBy`,
-  src/types.mn), and an edit asks it again when one of them changes. An
-  answer tried at a `??` asks only the claims that wait for the hole. It
-  reads the same edges for the call it adds, and a write into a list needs
-  such an edge of its own. §7's next four.
-- L5g. What an answer decides about a function's type reaches every use of
-  the function that was judged before it. §7's next four.
-- L5h. A pipe consumes what its stage consumes and no more, as the call it
-  stands for does. §7's next two.
-- L5i. A verdict says what it waits for. A claim is answered today by
-  `Option(Bool)`, and `None` drops the place that stopped the reading, so
-  L5a adds that place beside the verdict at each reading that can meet a
-  hole. §7's last program is one reading it missed. The form that cannot
-  forget it has four cases: proven, refuted, waiting for these places, and
-  undecided with nothing missing. "And" is refuted if a part is; otherwise
-  undecided if a part is, since no answer can then prove it; otherwise
-  waiting for the places of both; otherwise proven. "Or" is proven if a
-  part is, otherwise waiting, otherwise undecided, otherwise refuted. An
-  answer is then to blame exactly where a claim comes out refuted or
-  undecided. It replaces the noting effect and the questions L5a asks part
-  by part (`asked_by_part`, `values_under`, src/verify.mn), and the caret
-  can say from it what a claim waits for (§11.3).
-- H5, a host box. A number becomes a dial: the page's lanes play
-  the program at a half, at one and at two times a literal, then closer
-  steps, and a program is heard before and after an edit. A `??` written as
-  an argument of a piped stage marks the pipe's slot, so the number needs a
-  name of its own first (`let amount = ??`).
-- F13. A call asks what a perform asks: whether any handler of an effect its
-  callee's row names has an arm that may yield. Today a list stage whose
-  function performs such an op answers an empty list, in silence (§7,
-  `map [] []`), and a function whose callee could not write its file goes on
-  (§7, "went on after the failed write"). First measurement: what the check
-  costs the compiler's own module, since F11b's like change took it from
-  840,622 lines to 965,131.
-- L6. The medium does not stop, or answer about another program, on common
-  code (§7 has each program). Three parts, each complete alone:
-  - `mentl check` runs out of stack on a slot stored from itself,
-    `list_set(cells, 0, cells[0] + 1)` (§11.3).
-  - A compile that finds a saved image builds whatever program the image
-    holds. The restore leaves the process's own arguments alone, so the
-    entry asked for is read again after it and compared with the image's,
-    and an image of another entry is not used.
-  - The e-graph's pass reads each of 534,608 handles up to six times, once
-    for each rule. It reads a node's body once and picks the rule by the
-    operator (`apply_rules_at`, src/egraph.mn), about 2.7 million reads
-    fewer in a compile of the compiler.
+This stage comes first since 2026-12-23. Morgan asked whether everything
+points at the memory work, and it does. The compiler cannot say where a value
+lives or who else holds it, and these wait for that: a sequence built by one
+literal in place of `++` (R6, after M8), the memory a loop's old states never
+give back (§11.16), and forks on every core (M5).
 
-#### Stage 2 · Every value's memory has a place, and a list states its facts
 
 The law, in one sentence: every value's memory has a place, which is
 either the extent that owns it or a variable that whoever hands the value
@@ -3465,6 +3430,64 @@ F11. A list's facts are stated once, where they are formed, so the
      `sp_cap_for`, and 3 are not yet read. The same claim on `list_set` left
      120 of its 123 calls open on pin 691 (T1c).
 
+#### Stage 2 · A program with a hole runs once for each answer
+
+- L5d. The search counts an entry's choices once, when its index is built.
+  Today it counts them at every argument of every call it tries (§7).
+- L5e. What an answer asks of its caller goes where an argument's demand
+  goes. A contract claimed at a hole is raised on the hole alone, while an
+  argument's contract is learned by a parameter that states none
+  (`discharge_arg`, src/infer.mn) and is owed by each call of the function
+  (`learned_calls_owe`). §7's first three programs.
+- L5f. An answer is asked about every claim that stands on what the program
+  does today. Since L7 a claim whose reading went through a function's calls
+  or a handler's arms is noted at each of those places (`AwaitedBy`,
+  src/types.mn), and an edit asks it again when one of them changes. An
+  answer tried at a `??` asks only the claims that wait for the hole. It
+  reads the same edges for the call it adds, and a write into a list needs
+  such an edge of its own. §7's next four.
+- L5g. What an answer decides about a function's type reaches every use of
+  the function that was judged before it. §7's next four.
+- L5h. A pipe consumes what its stage consumes and no more, as the call it
+  stands for does. §7's next two.
+- L5i. A verdict says what it waits for. A claim is answered today by
+  `Option(Bool)`, and `None` drops the place that stopped the reading, so
+  L5a adds that place beside the verdict at each reading that can meet a
+  hole. §7's last program is one reading it missed. The form that cannot
+  forget it has four cases: proven, refuted, waiting for these places, and
+  undecided with nothing missing. "And" is refuted if a part is; otherwise
+  undecided if a part is, since no answer can then prove it; otherwise
+  waiting for the places of both; otherwise proven. "Or" is proven if a
+  part is, otherwise waiting, otherwise undecided, otherwise refuted. An
+  answer is then to blame exactly where a claim comes out refuted or
+  undecided. It replaces the noting effect and the questions L5a asks part
+  by part (`asked_by_part`, `values_under`, src/verify.mn), and the caret
+  can say from it what a claim waits for (§11.3).
+- H5, a host box. A number becomes a dial: the page's lanes play
+  the program at a half, at one and at two times a literal, then closer
+  steps, and a program is heard before and after an edit. A `??` written as
+  an argument of a piped stage marks the pipe's slot, so the number needs a
+  name of its own first (`let amount = ??`).
+- F13. A call asks what a perform asks: whether any handler of an effect its
+  callee's row names has an arm that may yield. Today a list stage whose
+  function performs such an op answers an empty list, in silence (§7,
+  `map [] []`), and a function whose callee could not write its file goes on
+  (§7, "went on after the failed write"). First measurement: what the check
+  costs the compiler's own module, since F11b's like change took it from
+  840,622 lines to 965,131.
+- L6. The medium does not stop, or answer about another program, on common
+  code (§7 has each program). Three parts, each complete alone:
+  - `mentl check` runs out of stack on a slot stored from itself,
+    `list_set(cells, 0, cells[0] + 1)` (§11.3).
+  - A compile that finds a saved image builds whatever program the image
+    holds. The restore leaves the process's own arguments alone, so the
+    entry asked for is read again after it and compared with the image's,
+    and an image of another entry is not used.
+  - The e-graph's pass reads each of 534,608 handles up to six times, once
+    for each rule. It reads a node's body once and picks the rule by the
+    operator (`apply_rules_at`, src/egraph.mn), about 2.7 million reads
+    fewer in a compile of the compiler.
+
 #### Stage 3 · A function's row travels with the function
 
 - F9d. A declared type that holds a function takes the row of that function
@@ -3652,20 +3675,65 @@ These share no reads with the chain, so each lands when its box is exact.
   a contract quotes a node number; how a fixture that declares a library's
   name is refused; and how the witness, propose, teach and transcript steps
   run inside a fork.
-- R7. A `{` in a string always opens a splice, and `\{` is the one way to write
-  a brace, as SYNTAX says ("Strings"). Today the lexer decides by the next
-  byte (`is_splice_start_byte`, src/lexer.mn, read in two places), and keeps
-  any other brace as text (§7). The function and both tests leave. An empty
-  `{}` is refused at its brace, and the refusal says to write `\{`. In the
-  whole repository one string holds a brace kept as text:
-  tests/micros/mn-interp.mn, whose comment says that doubled braces print as
-  one, which SYNTAX rules out, and whose first line passes without checking it.
-  Proved by a fixture that prints one splice for each kind of first byte.
-  The same landing refuses two more things the lexer passes over (§7): a
-  character the language does not have, at that character, and a string of
-  three quotes that is never closed, at the quotes that open it. It also gives
-  the word an absent slot reads as (`slot_absent`, lib/imap.mn) a constant for
-  its body and deletes `absent_cell`, which a compiler older than L7 needs.
+- R7. Every character of a program is read as what it is, or refused where it
+  stands, once. Exact since 2026-12-23. Fails today on pin 702: of 27 programs
+  that each hold one string, 13 with a mistake in it check clean, 9 are refused
+  with two to ten errors or away from the mistake, two of them correct, and
+  `mentl fmt` refuses every file that holds a string of several lines (§7).
+  - The lexer answers a statement's tokens and what is wrong with its text, and
+    reports nothing itself. `parse_lexed` (src/infer.mn) says what is wrong. A
+    statement whose text was refused is still parsed, for the names it declares,
+    and the parse's own complaints about it are dropped, since they are guesses
+    at text already misread. So the readers that want the tokens alone install
+    nothing to stay quiet.
+  - One reader for `"` and `"""`. `{` always opens a splice, and `\{` is the one
+    way to write a brace. A splice is code, read as the code around the string
+    is, to the `}` that closes it, so a line break in it is layout. One that
+    nothing closes, or that holds a character the language does not have, is
+    refused at its brace, which is then read as text.
+  - A string nothing closes is refused at its opening quotes, and its text is
+    the rest of that line, so the lines below it are read as the code they are.
+    A `\` that begins no escape SYNTAX has is refused where it stands.
+  - Between `"""`, the blanks that begin every line of the text are layout. A
+    line that begins inside a splice is code and is not counted. A line of blanks
+    is an empty line, and a last line that holds the closing quotes alone adds
+    nothing. Each stretch of text is one token, in both forms.
+  - A character outside every string that the language does not have is refused
+    where it stands, by its own name (`é`, U+00E9). Text between single quotes is
+    refused once and read as the string it was meant to be, and so is a comment
+    that begins with `#`.
+  - The parser reads one expression in a splice. An empty splice, one with code
+    left before its `}`, and one that holds only a string are refused at its
+    brace. The last is there because `["{", "}"]` reads as one string with a
+    splice in it, and the text of such a splice can always be written without
+    it.
+  - `mentl fmt` writes a string over several lines where its author did, and only
+    if it reads back as the one-line form does.
+  - It leaves alone what a statement's end is and what the parser makes of the
+    tokens (R8). `scan_string`, `scan_triple_string` and the eleven functions
+    under them leave, with `consume_string_parts` and the two installs of
+    `diag_quiet` over a lex. `slot_absent` (lib/imap.mn) gets a constant for its
+    body and `absent_cell` leaves, which a compiler older than L7 needed.
+  - Proved by fixtures in tests/micros: a splice for each kind of first byte in
+    both forms, a text over several lines, and a transcript that holds one refusal
+    for each mistake above; and by the same module as the pin writes for every
+    program of examples/ and for the compiler's own source.
+- R8. Every token of a program is read, or refused where it stands, once. Each
+  program §7 lists under "the parser passes over" checks clean on pin 702, and
+  `[1 2]` is refused with 4 errors, `(1 2)` in a match with 15.
+  - One function reads every comma list: parameters, arguments, elements,
+    fields, arms, operations and the rest, where about twenty loops of their own
+    do today. A missing comma is one error, and reading goes on as if it stood
+    there. A token that can open no item is one error, and the list resumes at
+    its next comma or its closer.
+  - Two things side by side on one line are refused at the second. An expression
+    at the top of a module is refused, since it never runs.
+  - A statement says its first mistake, and what follows it in the statement is
+    dropped, as R7 drops it after a refused text.
+  - A brace nothing closes ends at the next line that opens a declaration at its
+    first column, so the declarations below stay the module's.
+  - A message shows a token as it is written: `2`, where it says `<int>` today.
+  - `mentl fmt` fails on a file it did not render. Today it exits 0 (§11.5).
 - L2. A refusal offers its proven fix, one class first: a name that resolves
   nowhere. The candidates are the nearest names in scope and the import of
   each library module that declares the name. Each is an edit judged in a
