@@ -2910,9 +2910,72 @@ is measured, and what must be measured before their box is exact.
 
 #### Stage 1 · A program with a hole runs once for each answer
 
-- H4, a host box. The page plays, draws or prints what each answer does,
-  switches between them while a sound plays, and writes the one that is
-  kept.
+- H4, a host box. The page runs a program that holds `??` once for each
+  answer, and a person chooses by what each run does (§4㊲).
+  - What a person sees. `examples/choices/sound.mn` opens with the caret on
+    its `??`. They press run, or Ctrl and Enter in the editor. Four lanes
+    appear, one for each answer, with its name, the sentence its author wrote
+    above it and the sound's shape. All four play together and the lit one is
+    heard. The keys 1 to 4 switch at once, Space pauses, Enter writes the lit
+    answer in as one step of the undo, and Escape goes back to the text. The
+    lanes are matched in loudness, and the panel says so and can turn it off.
+    A picture stands in its lane, a table is drawn as lines with the other
+    lanes in grey, and in a text the lines that differ are marked.
+  - Fails today (pin 700). Run in the page on that program answers
+    "E_UnresolvedHole error: this program has a hole (??) at 54:77", and the
+    page has no other way to run it.
+  - The form. `ide/host.js` takes the place of `ide/session-client.js` and is
+    the one host of the compiler in JavaScript, for the page and for node: one
+    fresh run, one session, one build (compile, assemble, and the engine's
+    check of the bytes) and the compiler's build of itself. `ide/output.js`
+    says what a run wrote from its own bytes: a WAV file, an SVG picture, a
+    comma-separated table with a line of names, or text. A plain run and a lane
+    both use it. `ide/choices.js` holds the lanes, their player and their
+    loudness (ITU-R BS.1770). `ide/checks.js` holds what the page checks about
+    itself and is loaded only at `?smoke`.
+  - What it reads, each with the command that shows it: the answers and their
+    sentences (`mentl space FILE:L:C`, the propose fact's `answers`), where the
+    holes stand (the same View's strip), one module that runs any answer
+    (`mentl compile FILE:L:C ANSWER…`, whose exports are named `?? = ANSWER`),
+    and the write (`mentl accept FILE:L:C ANSWER`). The page reads the names
+    of the exports, never a line the compiler printed.
+  - Edge cases. More than six answers: four run, and a button runs the rest.
+    Answers whose runs wrote the same bytes share a lane. A sound over 10
+    seconds loops 8 of them, from a quarter second before the first difference
+    a person could hear. A run that traps or takes over 30 seconds is left out
+    with its reason. An answer the compile refuses is left out with the
+    compiler's words. A person can type an answer of their own, which gets a
+    lane, and keeping it writes their text. Where the `??` is a stage of a
+    `|>`, a lane without it is added once the others play. After Enter the
+    panel shows the kept lane as the program's own run, and an undo brings the
+    lanes back without a new run.
+  - Refused: a second `??`, with the compiler's sentence. No answer that fits:
+    the panel says so and offers the line for one's own.
+  - What leaves. The page's own runner, its compile and assembly, and the copy
+    of all three in `ide/test-shim.mjs`. The page's check in 140 lines that
+    every visitor downloads, and the second reading of its result in
+    `tools/ide-gate.sh`, which keeps staging, serving and starting the two
+    checks. The manifest's 21 `lib` lines, which its `wheel` line already
+    brings, and the test's list of seven.
+  - What it adds to the gate: the compiler compiled by itself on V8 equals its
+    pinned bytes (measured 2026-12-23 on pin 700: 13.2 seconds to compile and
+    3.0 to assemble, `9d9ebbfc5aa2` both), which is the second engine that
+    §4⑯ asks for.
+  - Left alone: `mentl run`, the session's protocol, and sound while a program
+    still runs. Proved by `bash tools/ide-gate.sh`.
+- L7. One session answers every verb whole, so pressing Run reads the graph
+  the page already holds. Today a session serves the caret, the View, accept,
+  query, audit and teach. Every other verb, the formatter among them, and
+  every refusal answers `MENTL-SESSION-MISS` and starts a fresh compiler that
+  links and judges the program again (`session_read` and `session_whole`,
+  src/main.mn), because the wire carries no exit code. Measured in node on
+  pin 700: the sound example's compile with four answers takes 626 ms, and
+  linking and judging it alone takes about 270 of them, twice, where a caret
+  in the session takes 5. The wire gains the exit code, `compile` lowers the
+  graph the session holds, and the miss, the cold route, the page's test for
+  the compiler's cost lines and the checks that a session's answer equals a
+  fresh process's leave. Not yet known: whether lowering leaves columns an
+  edit must clear, which decides whether it runs in a fork.
 - L5d. The search counts an entry's choices once, when its index is built.
   Today it counts them at every argument of every call it tries (§7).
 - L5e. What an answer asks of its caller goes where an argument's demand
