@@ -7,6 +7,8 @@ on:
       - 'ide/**'
       - 'boot/**'
       - 'lib/**'
+      - 'src/**'
+      - 'examples/**'
       - 'tools/space-stage.sh'
       - '.github/workflows/deploy-space.yml'
   workflow_dispatch:

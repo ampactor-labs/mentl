@@ -1,29 +1,33 @@
-/* session-client.js — the host side of the resident session (E2), one file
-   for the page (ide/index.html) and the node twin (ide/test-shim.mjs), so
-   the two cannot drift.
+/* host.js — the compiler's host in JavaScript, one file for the page
+   (ide/index.html) and for node (ide/test-shim.mjs), so what the test runs is
+   what the page runs.
 
-   The session is ONE wheel instance running `mentl session` inside a worker
-   (ide/wheel-worker.js, role "session"): the graph is derived once, and every
-   answer after that is a read of it — an edit re-judges only the cone it
-   moved (src/mcp.mn session_current). A request is a verb's argv plus the
-   files that changed since the last request; the answer is what the verb
-   printed. A verb the session does not serve answers the MISS sentinel and is
-   re-run COLD (a fresh instance, the `run` role), and so is a refusal — the
-   session says a verb resident only when it can say it whole (src/main.mn
-   session_whole), and a refusal's whole answer is its stderr and its exit
-   code, which the cold run carries.
+   `Host` runs the compiler in workers over ide/wheel-worker.js. `run` starts a
+   fresh instance and runs it to its end. `build` turns a program into a module
+   the engine can start: the compiler writes text, its own assembler writes
+   bytes, and the engine checks them. `sealed` has the compiler build itself.
+   `session` keeps one compiler running.
 
-   The worker blocks inside the wheel's own read between requests, so the
-   channel is a SharedArrayBuffer (layout in ide/wheel-worker.js) and the
-   host waits on it with Atomics.waitAsync: the page's main thread may never
-   block, and a blocked worker can neither receive nor flush a postMessage.
+   A session is one instance running `mentl session` for the page's life. It
+   judges the program once, and each answer after that reads the graph it
+   holds; an edit judges again only what it changed (src/mcp.mn,
+   session_current). A request is a verb's words and the files that changed
+   since the last request, and the answer is what the verb printed. The session
+   says a verb only when it can say it whole (src/main.mn, session_whole). For
+   any other verb, and for every refusal, it answers the MISS word, and the
+   request runs in a fresh instance, whose reply carries stderr and the exit
+   code.
 
-   Every call is timed (`ms`) and says which route answered it (`resident`),
-   so "the session answers in under 50 ms" is a measurement the twin and the
-   page report rather than a sentence. */
+   The session's worker waits inside the compiler's own read between requests,
+   so it can neither receive nor send a message then. The two sides meet in a
+   SharedArrayBuffer (laid out in ide/wheel-worker.js), and this side waits on
+   it with Atomics.waitAsync, since a page's main thread may never block.
+
+   Every answer says how long it took (`ms`) and whether the session gave it
+   (`resident`). */
 (function (root, make) {
   if (typeof module === "object" && module.exports) module.exports = make();
-  else root.MentlSession = make();
+  else root.MentlHost = make();
 })(typeof self !== "undefined" ? self : globalThis, function () {
   "use strict";
   const CH_WORDS = 8, CH_DATA = 4 * CH_WORDS;
@@ -34,7 +38,7 @@
   const asText = (v) => (typeof v === "string" ? v : td.decode(v));
   const asBytes = (v) => (typeof v === "string" ? te.encode(v) : v);
   const sameBytes = (a, b) => {
-    if (!a || a.length !== b.length) return false;
+    if (!a || !b || a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   };
@@ -57,7 +61,7 @@
   }
 
   class Session {
-    // spawn() -> {post(msg), terminate(), onError(fn)}: a fresh wheel-worker.
+    // spawn() -> a fresh worker, as `inBrowser` and `inNode` below make one.
     // runCold({argv, vfs}) -> the `run` role's reply, for MISS and refusals.
     // entry: the file the session is opened on, as `mentl session FILE` names
     // it; every module of that file's link answers from the session's graph.
@@ -173,5 +177,72 @@
       this.worker = null;
     }
   }
-  return { Session, MISS };
+  // A worker over ide/wheel-worker.js, as each side starts one.
+  const inBrowser = (url) => () => {
+    const w = new Worker(url);
+    return { post: (m) => w.postMessage(m), terminate: () => w.terminate(),
+             onMessage: (fn) => { w.onmessage = (e) => fn(e.data); }, onError: (fn) => { w.onerror = (e) => fn(e.message || e); } };
+  };
+  const inNode = (Thread, path) => () => {
+    const w = new Thread(path);
+    return { post: (m) => w.postMessage(m), terminate: () => w.terminate(),
+             onMessage: (fn) => w.on("message", fn), onError: (fn) => w.on("error", fn) };
+  };
+
+  // What a run that did not do its work says: the trap, its stderr, or its exit code.
+  const reason = (r) => ((r && (r.trapped || r.err || `exit ${r.exit}`)) || "no result").trim();
+  const isModule = (b) => !!b && b.length > 8 && b[0] === 0 && b[1] === 97 && b[2] === 115 && b[3] === 109;
+
+  class Host {
+    // `module` is the compiler, already compiled by the engine.
+    constructor({ spawn, module, memPages }) { this.spawn = spawn; this.module = module; this.memPages = memPages; }
+
+    // One fresh instance run to its end, for at most `ms` milliseconds. `req`
+    // is the worker's `run` request: argv, stdin, vfs, and `module` and `start`
+    // where it is not the compiler's own `_start` that runs.
+    run(req, ms = 120000) {
+      return new Promise((done) => {
+        const w = this.spawn();
+        const end = (r) => { clearTimeout(t); w.terminate(); done(r); };
+        const stopped = (why) => ({ exit: 1, out: "", err: "", trapped: why, tasks: 0, written: {} });
+        const t = setTimeout(() => end(stopped(`it was stopped after ${ms / 1000} seconds`)), ms);
+        w.onMessage((m) => { if (m.k === "result") end(m); });
+        w.onError((e) => end(stopped(String((e && e.message) || e))));
+        w.post(Object.assign({ role: "run", module: this.module, memPages: this.memPages }, req));
+      });
+    }
+
+    session(vfs, entry) {
+      return new Session({ spawn: this.spawn, module: this.module, memPages: this.memPages, vfs, entry, runCold: (req) => this.run(req) });
+    }
+
+    // A module built from the text that `compile` answers. It throws the
+    // compiler's own words where nothing was built.
+    async build(compile, said = () => {}) {
+      const t0 = now();
+      said("compiling the program…");
+      const c = await compile();
+      if (c.exit !== 0 || c.trapped) throw new Error(reason(c));
+      const t1 = now();
+      said("assembling it…");
+      const a = await this.run({ argv: ["mentl", "asm"], stdin: te.encode(c.out), binary: true });
+      if (a.exit !== 0 || a.trapped || !isModule(a.outBytes)) throw new Error(reason(a));
+      const module = await WebAssembly.compile(a.outBytes);
+      return { bytes: a.outBytes, module, said: (c.err || "").trim(), ms: { compile: t1 - t0, assemble: now() - t1 } };
+    }
+
+    // The compiler built by itself on this engine, from the source in `vfs`:
+    // whether the result equals `own`, the bytes of the compiler that built it.
+    // Where it differs, the new compiler builds itself once more, since a change
+    // in what the compiler writes shows one generation late.
+    async sealed(entry, vfs, own, said = () => {}) {
+      const by = (module) => this.build(() => this.run({ module, argv: ["mentl", "compile", entry], vfs }, 240000), said);
+      const first = await by(this.module);
+      if (sameBytes(first.bytes, own)) return { sealed: true, generations: 1, bytes: first.bytes };
+      const second = await by(first.module);
+      return { sealed: sameBytes(second.bytes, first.bytes), generations: 2, bytes: second.bytes };
+    }
+  }
+
+  return { Host, Session, MISS, inBrowser, inNode };
 });

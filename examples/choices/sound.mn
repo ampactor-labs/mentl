@@ -1,0 +1,76 @@
+// sound: eight notes with one stage of the chain left open
+//
+// Run it in the page and every stage that fits plays, so you choose by ear.
+import audio/wav
+
+import clock
+
+import dsp/envelope
+
+import dsp/osc
+
+import dsp/signal
+
+import dsp/spectral
+
+import io
+
+import math
+
+fn seconds() with Pure = 4
+
+// Eight notes, half a second each: A C E A, F E C B.
+fn note_hz(k) -> Hz = match k {
+  0 => 220.0,
+  1 => 261.63,
+  2 => 329.63,
+  3 => 440.0,
+  4 => 349.23,
+  5 => 329.63,
+  6 => 261.63,
+  _ => 246.94,
+}
+
+// The wave driven into a soft curve, as tape does.
+fn warm(x) with Pure = warm_shape(x, 3.0)
+
+// The peaks folded back down, which adds a metallic edge.
+fn metal(x) with Pure = fold_shape(x, 4.0)
+
+// Seven levels of loudness and none between them, as in an early video game.
+fn coarse(x) with Pure = floor(3.0 * x + 0.5) / 3.0
+
+// The low part of the wave alone.
+fn muffled(x) with !Alloc = { last => 0.05 * x + 0.95 * last } <~ delay(1)
+
+// Three copies added up. It builds a list for every sample.
+fn stacked(x) = [x, 0.5 * x, 0.25 * x] |> fold(0.0, (sum, part) => sum + part)
+
+fn rate() with Sample(48000) = sample_rate()
+
+fn frame(buf, rig, n) with !Alloc = {
+  let k = n * 2 / rate()
+  let t = float_of_int(n) / float_of_int(rate()) - 0.5 * float_of_int(k)
+  let lead = rig.voice(note_hz(k)) * adsr(0.01, 0.15, 0.5, 0.15, 0.5, t) |> ?? |> soft_clip
+  wav_frame(buf, n, lead, lead)
+}
+
+fn play(frames, frame) with !Alloc = if current_sample() >= frames {
+  ()
+} else {
+  frame(current_sample())
+  advance_sample()
+  play(frames, frame)
+}
+
+fn build_rig(sr) = {voice: saw_voice(sr)}
+
+fn main() = {
+  {
+    let frames = rate() * seconds()
+    let buf = wav_header(wav_alloc(frames), frames, rate())
+    play(frames, frame(buf, build_rig(rate())))
+    print(wav_bytes(buf))
+  } ~> stdout_console ~> sample_at(48000)
+  0
+}

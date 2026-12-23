@@ -39,20 +39,23 @@ Every landing's commit keeps this screen current.
   and it checks what an author states: a negation (`with !Network`), a range
   or a label on a value, `!Trap`, `!Alloc`. Handlers resume once, many times
   or never. A running program is saved as an image and resumed. Twelve
-  lessons on one audio chain, two scores and a grid controller are written
-  in it, and the page (`mentl space`) edits a lesson, runs it and plays it.
+  lessons on one audio chain, two scores, a grid controller and five
+  programs that each leave one choice open are written in it. The page
+  (`mentl space`) edits a program, runs it, and plays, draws or prints what
+  it wrote.
 - What does not. §7 opens with the programs the check accepts and the run
   breaks. A claim the verifier cannot decide is printed and the program
   still builds, until T1 (§4⑮).
 - Of MENTL_MEMORY.md's landings, M1 and M3 are built, M2 and M4 in part,
   and M5 to M11 have not started. K7 (§11.B) finishes M2 and carries what
   the others read.
-- What is being built now: a program that holds `??` runs once for each
-  answer that fits, and the person chooses by what each run does (§4㊲).
-  The compiler's part is built, L5a to L5c: `mentl run FILE:L:C` runs the
-  program with each answer in turn, and `mentl run FILE:L:C ANSWER` with
-  any text a person types. H4, where the page plays, draws and prints each
-  answer, is next.
+- A program that holds `??` runs once for each answer that fits, and the
+  person chooses by what each run does (§4㊲): in turn at a terminal
+  (`mentl run FILE:L:C`), and side by side in the page, where sounds play
+  together and one is heard.
+- What is being built now: one session answers every verb whole, so the page
+  judges a program once (L7), and then the answers still offered wrongly at
+  a `??` (L5d to L5i).
 - Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
@@ -633,9 +636,11 @@ effect's operation, stays a claim the flow walk decides (§11.B, T1).
 
 **⑯ The engine is the newest stable release, and a feature is adopted for
 what it lets the host enforce or the compiler delete** (Morgan,
-2026-11-12; not built). The gates run on the newest stable wasmtime,
-pinned again as releases come, and the compiler must compile itself to the
-same bytes under a second, unrelated engine. A feature behind a flag is
+2026-11-12; the second engine built 2026-12-23). The gates run on the newest
+stable wasmtime, pinned again as releases come, and the compiler must
+compile itself to the same bytes under a second, unrelated engine. That
+engine is V8, which Chrome and node run (`node ide/test-shim.mjs seal`, a
+part of the IDE gate). A feature behind a flag is
 used only as an opt-in for one program, or once a second engine also runs
 it. Exception handling ends an extent early (§11.12). Multiple memories
 hold the image and the heap apart (MENTL_MEMORY.md, "Two memories"). WASI
@@ -1027,10 +1032,8 @@ chooses between answers by what each run does** (Morgan, 2026-12-21, after
 he was told what a yes means: a program that holds `??` can run while it is
 being written, and can never be built or shipped that way; the form is the
 builder's of 2026-12-22, after Morgan's "carried truth" and "everything as
-close as possible to O(1)"; the compiler's part is built, L5a to L5c, and
-the page is H4). A hole is a
-parameter of the program, and to run the program is to call it with an
-answer. So:
+close as possible to O(1)"; built 2026-12-22 and 23). A hole is a parameter
+of the program, and to run the program is to call it with an answer. So:
 - What a place demands of its answer is written at the `??` once, when the
   place is judged, as the claims that wait for the answer. What an answer
   gives is on its own declaration's face. Whether it fits is the two
@@ -2620,6 +2623,24 @@ the landing that closes it.
   A hole is meant to be that question, and since L1b (pin 686) a hole
   offers calls with their arguments, though only for the type the
   position already fixes (§11.B, the oracle; §11.5).
+- A splice in a string is printed as it is written, with nothing said, unless
+  its first character is a letter, a digit, `_`, `(`, `[` or `!`. Measured on
+  2026-12-23 on pin 700, the whole program:
+
+  ```
+  import io
+
+  fn main() = {
+    let n = 4
+    print_string("minus {-n}, spaced { n }, empty {}, plain {n}\n")
+    0
+  }
+  ```
+
+  It prints `minus {-n}, spaced { n }, empty {}, plain 4`, where SYNTAX
+  ("Strings") makes each of the first two a splice that answers -4 and 4. A
+  record in a splice, `"{{x: n}.x}"`, is a parse error for the same reason
+  (§11.B, R7).
 - A default arm over a sum is refused, and the refusal says to let `mentl
   tighten` write the roster. The five operators do not share one
   precedence level. A pair does not fill a two-parameter stage (§4⑩, §4⑪,
@@ -2665,10 +2686,9 @@ the landing that closes it.
   took 6.6. On a lesson every verb answers in 0.07 to 0.9 seconds at about
   57 MB (§11.6).
 - `sin(3.0)` is 9e-9 from its value (§11.7).
-- The page plays a lesson's WAV file after the run ends (`bash
-  tools/ide-gate.sh`, its sound leg). It plays no sound while the program
-  is still running, and it cannot run lesson 12's second process (§11.6).
-  A link opens an answer at a caret (`?at=FILE:LINE:COL`, the link leg),
+- The page plays a sound once the run that wrote it has ended. It plays none
+  while a program is still running, and it cannot run lesson 12's second
+  process (§11.6). A link opens an answer at a caret (`?at=FILE:LINE:COL`),
   but the page has no view of what `mentl why`, `where`, `teach` or
   `audit` print, so README links those answers to the declaration they
   name (§11.6).
@@ -2910,59 +2930,6 @@ is measured, and what must be measured before their box is exact.
 
 #### Stage 1 · A program with a hole runs once for each answer
 
-- H4, a host box. The page runs a program that holds `??` once for each
-  answer, and a person chooses by what each run does (§4㊲).
-  - What a person sees. `examples/choices/sound.mn` opens with the caret on
-    its `??`. They press run, or Ctrl and Enter in the editor. Four lanes
-    appear, one for each answer, with its name, the sentence its author wrote
-    above it and the sound's shape. All four play together and the lit one is
-    heard. The keys 1 to 4 switch at once, Space pauses, Enter writes the lit
-    answer in as one step of the undo, and Escape goes back to the text. The
-    lanes are matched in loudness, and the panel says so and can turn it off.
-    A picture stands in its lane, a table is drawn as lines with the other
-    lanes in grey, and in a text the lines that differ are marked.
-  - Fails today (pin 700). Run in the page on that program answers
-    "E_UnresolvedHole error: this program has a hole (??) at 54:77", and the
-    page has no other way to run it.
-  - The form. `ide/host.js` takes the place of `ide/session-client.js` and is
-    the one host of the compiler in JavaScript, for the page and for node: one
-    fresh run, one session, one build (compile, assemble, and the engine's
-    check of the bytes) and the compiler's build of itself. `ide/output.js`
-    says what a run wrote from its own bytes: a WAV file, an SVG picture, a
-    comma-separated table with a line of names, or text. A plain run and a lane
-    both use it. `ide/choices.js` holds the lanes, their player and their
-    loudness (ITU-R BS.1770). `ide/checks.js` holds what the page checks about
-    itself and is loaded only at `?smoke`.
-  - What it reads, each with the command that shows it: the answers and their
-    sentences (`mentl space FILE:L:C`, the propose fact's `answers`), where the
-    holes stand (the same View's strip), one module that runs any answer
-    (`mentl compile FILE:L:C ANSWER…`, whose exports are named `?? = ANSWER`),
-    and the write (`mentl accept FILE:L:C ANSWER`). The page reads the names
-    of the exports, never a line the compiler printed.
-  - Edge cases. More than six answers: four run, and a button runs the rest.
-    Answers whose runs wrote the same bytes share a lane. A sound over 10
-    seconds loops 8 of them, from a quarter second before the first difference
-    a person could hear. A run that traps or takes over 30 seconds is left out
-    with its reason. An answer the compile refuses is left out with the
-    compiler's words. A person can type an answer of their own, which gets a
-    lane, and keeping it writes their text. Where the `??` is a stage of a
-    `|>`, a lane without it is added once the others play. After Enter the
-    panel shows the kept lane as the program's own run, and an undo brings the
-    lanes back without a new run.
-  - Refused: a second `??`, with the compiler's sentence. No answer that fits:
-    the panel says so and offers the line for one's own.
-  - What leaves. The page's own runner, its compile and assembly, and the copy
-    of all three in `ide/test-shim.mjs`. The page's check in 140 lines that
-    every visitor downloads, and the second reading of its result in
-    `tools/ide-gate.sh`, which keeps staging, serving and starting the two
-    checks. The manifest's 21 `lib` lines, which its `wheel` line already
-    brings, and the test's list of seven.
-  - What it adds to the gate: the compiler compiled by itself on V8 equals its
-    pinned bytes (measured 2026-12-23 on pin 700: 13.2 seconds to compile and
-    3.0 to assemble, `9d9ebbfc5aa2` both), which is the second engine that
-    §4⑯ asks for.
-  - Left alone: `mentl run`, the session's protocol, and sound while a program
-    still runs. Proved by `bash tools/ide-gate.sh`.
 - L7. One session answers every verb whole, so pressing Run reads the graph
   the page already holds. Today a session serves the caret, the View, accept,
   query, audit and teach. Every other verb, the formatter among them, and
@@ -3004,7 +2971,7 @@ is measured, and what must be measured before their box is exact.
   undecided. It replaces the noting effect and the questions L5a asks part
   by part (`asked_by_part`, `values_under`, src/verify.mn), and the caret
   can say from it what a claim waits for (§11.3).
-- H5, a host box, after H4. A number becomes a dial: the same lanes play
+- H5, a host box. A number becomes a dial: the page's lanes play
   the program at a half, at one and at two times a literal, then closer
   steps, and a program is heard before and after an edit. A `??` written as
   an argument of a piped stage marks the pipe's slot, so the number needs a
@@ -3662,6 +3629,15 @@ These share no reads with the chain, so each lands when its box is exact.
     whether a contract quotes a node number; how a fixture that declares a
     library's name is refused; and how the witness, propose, teach and
     transcript steps run inside a fork.
+- R7. A `{` in a string always opens a splice, and `\{` is the one way to write
+  a brace, as SYNTAX says ("Strings"). Today the lexer decides by the next
+  byte (`is_splice_start_byte`, src/lexer.mn, read in two places), and keeps
+  any other brace as text (§7). The function and both tests leave. An empty
+  `{}` is refused at its brace, and the refusal says to write `\{`. In the
+  whole repository one string holds a brace kept as text:
+  tests/micros/mn-interp.mn, whose comment says that doubled braces print as
+  one, which SYNTAX rules out, and whose first line passes without checking it.
+  Proved by a fixture that prints one splice for each kind of first byte.
 - L2. A refusal offers its proven fix, one class first: a name that resolves
   nowhere. The candidates are the nearest names in scope and the import of
   each library module that declares the name. Each is an edit judged in a
@@ -3711,8 +3687,7 @@ These share no reads with the chain, so each lands when its box is exact.
   can check it again, the hashes and the commands. It travels inside the
   binary. C2. A module imported with a negation may be emitted as a
   component of its own, so the engine enforces the negation (§4⑯).
-- P5. The gates move to the newest stable engine, and the compiler compiles
-  itself to the same bytes under a second one (§4⑯). Wasmtime 47 removed
+- P5. The gates move to the newest stable engine (§4⑯). Wasmtime 47 removed
   wasi-threads, and 51.0.0 is the newest stable release (2026-11-20). The
   gates run 36.0.17, a long-term release that keeps them until 2027-08-20.
   Lesson 10 does not change (§4㉒): where the engine offers no threads,
@@ -4595,8 +4570,9 @@ that `mentl asm` writes when speed matters. A lesson plays to the speaker,
 and the fixpoint seal runs in the page.
 The page's remaining parts are named: the View as graph content
 (`Hβ.space.view-is-graph-content`), a folder pick outside Chromium
-(`Hβ.felt.project-picker-outside-chromium`), the run in the page
-(`Hβ.felt.ide-run-in-page`), the ambient-world gutter
+(`Hβ.felt.project-picker-outside-chromium`), what the run in the page still
+lacks (`Hβ.felt.ide-run-in-page`: sound while the program runs, and lesson
+12's second process), the ambient-world gutter
 (`Hβ.viz.ambient-world-gutter`), the living runtime's render loop
 (`Hβ.felt.mentl-edit-runtime`), typed demand-driven reactivity
 (`Hβ.felt.reactivity-typed-demand-driven`), time travel over the forks
@@ -5032,9 +5008,8 @@ compiled by the pin and run.
 
 A difference found this way is certain. Finding none is evidence and no
 proof. Morgan decided on 2026-12-21 that a program that holds `??` runs
-while it is being written, once for each answer that fits (§4㊲; L5b, L5c
-and H4, §11.B). A seeded world is what gives such a run its inputs where
-the program reads any.
+while it is being written, once for each answer that fits (§4㊲). A seeded
+world is what gives such a run its inputs where the program reads any.
 
 ### §11.16 · What the memory law still lacks
 

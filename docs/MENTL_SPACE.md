@@ -78,7 +78,7 @@ A decision on 2026-10-05, recorded as THE VIEW IS A PROJECTION, puts this
 design into practice: the page is a host, and the wheel renders the IDE. Each
 page runs one resident session on the program in the editor (the session
 role of `ide/wheel-worker.js`, reached over a shared-memory channel through
-its host side, `ide/session-client.js`), and starts a new one when the
+its host side, `ide/host.js`), and starts a new one when the
 editor holds another program. Each input event (opening a project, moving the
 caret, changing the text, an accept, choosing a surface) goes to the session
 as one line, and the session answers with the View. The View is a structured
@@ -413,6 +413,17 @@ suspension, with no restart, no re-run and no mock. Editing and running become
 a single action. The program is always running, and your cursor marks the
 place where it is suspended, waiting for your input.
 
+What the page does today needs no suspension (PLAN §4㊲). A program that holds a
+`??` is a function of the answer, so the page runs it once for each answer that
+fits, each from the start in an instance of its own, and shows the runs side by
+side. Four sounds play together and you hear the lit one; four pictures, four
+charts or four texts stand next to each other. You choose by what the program
+does, and one key writes your choice. The compiler builds one module that holds
+every answer, so another answer costs its run and nothing else.
+`examples/choices` holds a program of each kind. The work before the `??` is
+done again for each answer until a program can be suspended at any place (PLAN
+§11, "What the memory law still lacks").
+
 Editing constraints uses the same primitive in the other direction.
 Annotations are inputs to the cursor, so tightening a constraint re-projects
 everything downstream. Type `with !Alloc` and the path that allocates gets a
@@ -669,10 +680,11 @@ The page runs a lesson: its run button compiles the program, assembles it
 with `mentl asm`, and runs the bytes in a worker. When the run's standard
 output is a WAV file, the Run tab says its length, rate and channels, draws
 the left channel's wave, and plays it through the page's audio output once
-the run has ended. The IDE gate's sound leg checks lesson 1 this way. Sound
-while the program is still running, and lesson 12's second process, are
-still PLAN §11's course item; until they land, lesson 12 renders in the
-terminal.
+the run has ended. The IDE gate checks lesson 1 this way, down to the pitch
+of its tone. Run on lesson 8 plays the chain with the stage that fits its
+`??`, beside the chain without it. Sound while the program is still running,
+and lesson 12's second process, are still PLAN §11's course item; until they
+land, lesson 12 renders in the terminal.
 
 ---
 
@@ -867,10 +879,10 @@ section gives the actual scope, measured on the built page (`ide/`,
 and which still need named work. Each piece of named work is stated as what it
 will build, together with the place where it attaches. Where a change can be
 tested, its test is shown failing first: any change under `ide/` must pass the
-IDE gate on the staged site (`tools/ide-gate.sh`, which runs the node twin over
-the worker, then the browser driver over the page's console wire, with the
-product legs: render fidelity, no `undefined` in the chrome, every facet on a
-real ring row, and a clean Lens).
+IDE gate on the staged site (`tools/ide-gate.sh`). It runs the page's host from
+node, has the compiler build itself on V8 and compares the bytes, and opens
+the site in headless Chrome, where the page uses itself as a person does and
+says what each check measured (`ide/checks.js`).
 
 ### Served now — the loop the page runs
 
@@ -919,6 +931,13 @@ real ring row, and a clean Lens).
   the compiler writes only an answer it offers there. The reply carries the
   rewritten file, the page reads the View again, and the next read's Why says
   `accepted`.
+- **A program with a hole runs** (H4, 2026-12-23): once for each answer that
+  fits its `??`, in one module, each run in a lane (`ide/choices.js`). What a
+  run wrote is known from its bytes (`ide/output.js`): a WAV file, an SVG
+  picture, a table of numbers or text. Lanes of sound play together at one
+  loudness and the lit one is heard. A person can write an answer of their own.
+  Keeping one writes it as an accept, or as their own edit, and an undo brings
+  the lanes back without a new run.
 - **The session keeps its graph** (E2): one worker instance lasts for the
   page's life and blocks in the wheel's own read between requests, over a
   SharedArrayBuffer. A refusal answers cold with its exit code, and its
@@ -982,11 +1001,12 @@ real ring row, and a clean Lens).
   Ledger's bands, and the Why walk with trivial hops left out
   (`Hβ.viz.why-walk-elides-trivial-hops`). Together they make the codebase's
   shape (§4.3) and the time axis (§4.4) into surfaces.
-- **Running the program in the page** (L-F): the assembler in the wheel
-  (`Hβ.felt.ide-run-in-page`), the worker's run role for user programs and
-  the playing of a WAV file a run wrote are served. Still to come are WABT
-  removed from every gate, the fixpoint seal animated on the page, sound while the program is still
-  running, and lesson 12's second process (§5.5).
+- **Running the program in the page** (`Hβ.felt.ide-run-in-page`): still to come
+  are a build that reads the graph the session holds, where each press on run
+  judges the program again today (L7, PLAN §11.B), a number as a dial and a
+  program heard before and after an edit (H5), the fixpoint seal animated on
+  the page, sound while the program is still running, and lesson 12's second
+  process (§5.5).
 - **Fill-and-resume, reality scrubbing, the fork tree** need band B (the
   re-execution driver and the fused search over the multi-shot producer).
   Until then, the time axis draws only the forks the medium held (§4.4), never

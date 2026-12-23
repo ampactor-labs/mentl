@@ -26,11 +26,13 @@
    page and the headless gate (ide/test-shim.mjs) drive the SAME execution
    host and cannot drift. Three roles:
 
-     {role:"run", module, memPages?, argv, stdin?, vfs?, stubSpawn?, binary?}
+     {role:"run", module, memPages?, start?, argv, stdin?, vfs?, binary?}
        (a reply carries `written`: the vfs files the wheel wrote — the
        accept's projection of the module back to its text; `binary` carries
-       stdout as `outBytes`, never through a text decoder)
-        -> creates the shared memory, instantiates, runs _start, drains the
+       stdout as `outBytes`, never through a text decoder; `start` names
+       the export to call where it is not `_start`: a module built to try the
+       answers to a `??` has one export for each)
+        -> creates the shared memory, instantiates, calls the start, drains the
            task fan, posts {k:"result", exit, out, err, trapped, tasks}
      {role:"session", module, memPages?, vfs, channel, entry?}
         -> ONE instance running `mentl session` for the session's life, its
@@ -202,13 +204,12 @@ function makeShim({ mem, argv, stdin, vfs, spawnFn, pull }) {
       }
       const all = cat(parts), n = Math.min(all.length, len);
       u8().set(all.subarray(0, n), buf); dv().setUint32(used, n, true); return 0; },
-    clock_time_get(id, pr, o) { dv().setBigUint64(o, 0n, true); return 0; },
-    random_get(p, l) { u8().fill(0, p, p + l); return 0; },
     environ_sizes_get(a, b) { dv().setUint32(a, 0, true); dv().setUint32(b, 0, true); return 0; },
     environ_get() { return 0; },
     path_create_directory() { return 44; }, path_unlink_file() { return 44; }, path_rename() { return 44; },
   };
-  // an op the page does not implement answers ENOSYS (52), never a lie
+  // an op the page does not implement answers ENOSYS (52); the clock and
+  // randomness are two, and no program Mentl compiles asks for them yet
   const proxy = new Proxy(P, { get(t, k) { return k in t ? t[k] : () => 52; } });
   const writtenFiles = () => Object.fromEntries([...written].map((n) => [n, vfs[n]]));
   // What the instance said and wrote since the last take — one session
@@ -221,8 +222,8 @@ function makeShim({ mem, argv, stdin, vfs, spawnFn, pull }) {
   // The imports are preview1, the thread-spawn a spawning module asks for,
   // and the shared memory a spawning module imports; a module that defines
   // its own memory ignores the `env` entry (WebAssembly links by import, so an
-  // unasked-for import is not an error). Running a COMPILED program in the
-  // page is `Hβ.felt.ide-run-in-page` (an in-page assembler).
+  // unasked-for import is not an error). A program the page compiled runs here
+  // as the compiler does.
   const imports = { wasi_snapshot_preview1: proxy, wasi: { "thread-spawn": spawnFn } };
   if (mem.memory) imports.env = { memory: mem.memory };
   return { imports,
@@ -349,7 +350,7 @@ function makeFan(q, tids, pool) {
    request's bytes, its answer is whole — the shim publishes what the
    instance said and wrote since the last request, then waits for the next.
 
-   Channel (one SAB, laid out by ide/session-client.js, the host side):
+   Channel (one SAB, shared with ide/host.js, the other side):
    Int32 words [0] requests written · [1] request bytes · [2] replies
    written · [3] reply bytes · [4] state (1 serving, 2 ended) · [5] request
    region size · [6] reply region size; the request region at byte
@@ -441,7 +442,7 @@ HOST.listen(async (msg) => {
     }
     await sessionServe({ module, mem, vfs: Object.assign({}, vfs || {}), channel, entry });
   } else if (msg.role === "run") {
-    const { module, memPages, argv, stdin, vfs, stubSpawn, binary } = msg;
+    const { module, memPages, argv, stdin, vfs, binary, start } = msg;
     DEBUG = !!msg.dbg;
     let mem = null, trapped = null, exit = 0, fan = null, shim = null;
     try {
@@ -450,7 +451,7 @@ HOST.listen(async (msg) => {
       Atomics.store(tids, 0, 1);
       DBG("memory ok, arming pool");
       let q = null;
-      if (!stubSpawn && spawns(module)) {
+      if (spawns(module)) {
         q = qMake();
         const pool = makePool(POOL_N, { role: "arm", module, memory: mem.memory, tids, q, vfs: vfs || null, dbg: DEBUG });
         await pool.ready;   // every pool worker LOADED + ARMED before _start can block
@@ -461,8 +462,8 @@ HOST.listen(async (msg) => {
                         spawnFn: fan ? ((a) => { const t = fan.spawn(a); DBG("spawn tid=" + t); return t; }) : (() => -1) });
       const inst = await WebAssembly.instantiate(module, shim.imports);
       adopt(mem, inst);
-      DBG("instantiated, _start");
-      try { inst.exports._start(); }
+      DBG("instantiated, starting");
+      try { inst.exports[start || "_start"](); }
       catch (e) { if (e && e.exitCode !== undefined) exit = e.exitCode; else trapped = String((e && e.message) || e); }
       DBG("_start done");
     } catch (e) { trapped = String((e && e.message) || e); }

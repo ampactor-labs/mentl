@@ -1,0 +1,41 @@
+// words: the notices on two doors, with the way they read left open
+//
+// The same facts, said four ways. Run it in the page and the notices stand
+// one under the other, a lane for each way that fits.
+import clock
+
+import io
+
+type Hour = Int where 1 <= self && self <= 12
+
+type Facts = {closes: Hour, opens: Hour, room: String}
+
+// As a timetable says it.
+fn plain(facts: Facts) = "{facts.room} is open from {facts.opens} to {facts.closes}."
+
+// As a friend says it.
+fn warm(facts: Facts) = "Come in! {facts.room} is yours from {facts.opens} until {facts.closes}."
+
+// As few words as will do.
+fn brief(facts: Facts) = "{facts.room}: {facts.opens} to {facts.closes}"
+
+// As a museum says it.
+fn formal(facts: Facts) = "{facts.room} receives visitors from {facts.opens} to {facts.closes}."
+
+// It says what time it is, so it reads the clock.
+fn current(facts: Facts) = match clock_now() {
+  Instant(now) => "It is {now}, and {facts.room} is open until {facts.closes}.",
+}
+
+// A notice is printed once and hangs on a door, so it never reads the clock.
+fn notice(facts: Facts) with !Clock = facts |> ??
+
+fn main() = {
+  {
+    print(notice(Facts{closes: 5, opens: 9, room: "Room 12"}))
+    print("\n")
+    print(notice(Facts{closes: 4, opens: 10, room: "Studio B"}))
+    print("\n")
+  } ~> stdout_console
+  0
+}

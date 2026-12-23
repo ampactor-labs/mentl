@@ -1,0 +1,58 @@
+// motion: a ball that crosses a card, with the way it moves left open
+//
+// The program writes a picture that moves. Run it in the page and the cards
+// play side by side, one for each way of moving that fits.
+import io
+
+// A crossing takes 30 moments, and its path is 900 parts long.
+type Moment = Int where 0 <= self && self <= 30
+
+type Half = Int where 0 <= self && self <= 15
+
+type Along = Int where 0 <= self && self <= 900
+
+// The same speed all the way.
+fn steady(t: Moment) -> Along = 30 * t
+
+// Slow away, quick across, slow in.
+fn gentle(t: Moment) -> Along = if t < 15 {
+  let early: Half = t
+  2 * early * early
+} else {
+  let late: Half = t - 15
+  900 - 2 * (15 - late) * (15 - late)
+}
+
+// Quick away, then a long settling.
+fn settling(t: Moment) -> Along = 900 - (30 - t) * (30 - t)
+
+// It falls to the end, bounces back once, and rests.
+fn bouncing(t: Moment) -> Along = if t < 15 {
+  let falling: Half = t
+  4 * falling * falling
+} else {
+  let after: Half = t - 15
+  900 - 4 * after * (15 - after)
+}
+
+// It swings past the end and comes back, so the ball leaves its path.
+fn swinging(t: Moment) = t * (90 - 2 * t)
+
+fn place(t: Moment) = {
+  let along: Along = t |> ??
+  40 + 320 * along / 900
+}
+
+// Where the ball is at each moment from `t` to the last, as the picture writes it.
+fn path(t: Moment) = if t < 30 { "{place(t)};{path(t + 1)}" } else { "{place(t)}" }
+
+fn main() = {
+  {
+    print("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 80\">")
+    print("<line x1=\"40\" y1=\"56\" x2=\"360\" y2=\"56\" stroke=\"#c4b49c\" stroke-width=\"2\"/>")
+    print("<circle cx=\"40\" cy=\"40\" r=\"14\" fill=\"#e69f00\">")
+    print("<animate attributeName=\"cx\" dur=\"1.6s\" repeatCount=\"indefinite\" values=\"{path(0)}\"/>")
+    print("</circle></svg>\n")
+  } ~> stdout_console
+  0
+}

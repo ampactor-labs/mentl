@@ -1,0 +1,42 @@
+// heating: a cold room warms up, with the rule for its heater left open
+//
+// It is freezing outside and you asked for 20 degrees. The program prints one
+// line a minute for three hours. Each rule is handed how far the room is below
+// what you asked for, in tenths of a degree, and answers the heater's power.
+// Run it in the page and each rule's room and heater are drawn as lines, with
+// the other rules behind them.
+import io
+
+// How hard the heater works, in percent of what it has.
+type Percent = Int where 0 <= self && self <= 100
+
+// All or nothing.
+fn switched(gap) -> Percent = if gap > 0 { 100 } else { 0 }
+
+// One percent for each tenth of a degree.
+fn steady(gap) -> Percent = if gap < 0 { 0 } else if gap > 100 { 100 } else { gap }
+
+// Four percent for each tenth of a degree.
+fn eager(gap) -> Percent = steady(4 * gap)
+
+// It adds up what has been missing so far, and asks for that much.
+fn patient(gap) -> Percent = steady({ missing => missing + gap / 25 } <~ delay(1))
+
+// It asks for more than the heater has when the room is cold.
+fn boosted(gap) = 10 * gap
+
+// The room gains up to 30 degrees from the heater and loses a fortieth of its
+// warmth to the street every minute. `room` is in hundredths of a degree.
+fn minutes(minute, room) = if minute <= 180 {
+  let power: Percent = 200 - room / 10 |> ??
+  print("{minute},{float_of_int(room) / 100.0},{power}\n")
+  minutes(minute + 1, room + 3 * power / 4 - room / 40)
+}
+
+fn main() = {
+  {
+    print("minute,room in degrees,heater in percent\n")
+    minutes(0, 0)
+  } ~> stdout_console
+  0
+}

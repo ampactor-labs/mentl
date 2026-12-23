@@ -74,7 +74,7 @@
   #gutter .gl.bad .num { color: var(--verm-b); }
   .a-query { color: var(--blue-b); } .a-propose { color: var(--verm-b); } .a-topology { color: var(--sky-b); } .a-effects { color: var(--gold-b); }
   .a-ownership { color: var(--mag-b); } .a-verify { color: var(--green-b); } .a-teach { color: var(--gold-b); } .a-why { color: var(--blue-b); }
-  #topo { position: absolute; inset: 0; left: var(--gw); pointer-events: none; z-index: 1; overflow: visible; }
+  #topo { position: absolute; top: 0; left: var(--gw); width: calc(100% - var(--gw)); height: 100%; pointer-events: none; z-index: 1; overflow: hidden; }
   .edwrap pre, .edwrap textarea {
     position: absolute; top: 0; right: 0; bottom: 0; left: var(--gw); padding: 16px 20px 40vh 16px; margin: 0;
     font: 13px/1.62 var(--mono); font-variant-ligatures: none; white-space: pre; overflow: auto; tab-size: 2; border: 0; outline: 0; resize: none;
@@ -150,7 +150,7 @@
 
   .rail-lower { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
   .tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--abyss); padding: 0 6px; }
-  .tabs div { padding: 8px 13px; color: var(--muted); cursor: pointer; font-size: 11.5px; border-bottom: 2px solid transparent; letter-spacing: .02em; }
+  .tabs div { padding: 8px 13px; color: var(--muted); cursor: pointer; font-size: 11.5px; border-bottom: 2px solid transparent; letter-spacing: .02em; white-space: nowrap; }
   .tabs div:hover { color: var(--primary); }
   .tabs div.on { color: var(--gold-b); border-bottom-color: var(--gold); }
   .tabs div .n { margin-left: 6px; font-size: 10px; color: var(--abyss); background: var(--muted); border-radius: 8px; padding: 1px 6px; font-family: var(--mono); }
@@ -189,21 +189,74 @@
   .ledger .item .at { color: var(--ghost); font-size: 11px; margin-left: 6px; font-family: var(--sans); }
   .subtle { color: var(--faint); font-size: 11px; font-style: italic; line-height: 1.5; }
   .ledger code, .lead code, .diag code { color: var(--bright); background: var(--raised2); padding: 0 4px; border-radius: 4px; }
-  .run-result { padding: 14px; font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; }
-  .run-result .status { color: var(--gold-b); margin-bottom: 10px; }
-  .run-result .status.ok { color: var(--green-b); }
-  .run-result .status.bad { color: var(--verm-b); }
-  .run-result pre { margin-top: 10px; color: var(--primary); overflow: auto; }
-  /* the sound a run wrote: one sentence, the left channel's wave, and its controls */
-  .run-result .sound { font-family: var(--sans); white-space: normal; color: var(--primary); }
-  .run-result .wave { display: block; width: 100%; height: 80px; margin: 10px 0; background: var(--raised2); border: 1px solid var(--border); border-radius: 7px; }
-  .run-result .wave line { stroke: var(--border-lift); stroke-width: 1; vector-effect: non-scaling-stroke; }
-  .run-result .wave polygon { fill: var(--green-b); stroke: var(--green-b); stroke-width: 1; vector-effect: non-scaling-stroke; }
-  .run-result .controls { display: flex; gap: 8px; }
   button.action:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
+  /* what a run wrote (ide/output.js): a status line, then a sound, a picture, a table's lines or text */
+  .run-result, .choices { padding: 14px; font-size: 12px; line-height: 1.5; }
+  .run-result .status { color: var(--gold-b); margin-bottom: 10px; white-space: pre-wrap; }
+  .run-result .status.ok { color: var(--green-b); }
+  .run-result .status.bad { color: var(--verm-b); }
+  #prun pre { margin-top: 8px; color: var(--primary); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #prun mark { background: rgba(230,159,0,.24); color: var(--bright); border-radius: 3px; }
+  #prun summary { cursor: pointer; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .wave { display: block; width: 100%; height: 80px; margin-top: 10px; background: var(--raised2); border: 1px solid var(--border); border-radius: 7px; }
+  .wave line { stroke: var(--border-lift); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .wave polygon { fill: var(--green-b); stroke: var(--green-b); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .wave .head, .chart .head { stroke: var(--gold-b); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .picture { display: block; width: 100%; margin-top: 8px; border-radius: 7px; }
+  .chart { margin-top: 8px; }
+  .chart figcaption { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 11px; }
+  .chart output { color: var(--gold-b); font-family: var(--mono); }
+  .chart .plot { display: grid; grid-template-columns: minmax(4ch, max-content) 1fr; grid-template-rows: auto 1fr auto auto; gap: 0 6px; margin-top: 3px; font: 10px/1.3 var(--mono); color: var(--faint); }
+  .chart .plot span { text-align: right; }
+  .chart .plot svg { grid-area: 1 / 2 / 4 / 3; width: 100%; height: 64px; border: solid var(--border); border-width: 0 0 1px 1px; }
+  .chart .plot .low { grid-area: 3 / 1; }
+  .chart .plot .ends { grid-area: 4 / 2; display: flex; justify-content: space-between; }
+  .chart polyline { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .chart .own { stroke: var(--green-b); }
+  .chart .other { stroke: var(--border-lift); stroke-width: 1.5; }
+
+  /* the lanes (ide/choices.js): one for each answer to a ??, the lit one heard */
+  .choices { outline: 0; }
+  .choices .ask { font-size: 12.5px; margin-bottom: 10px; }
+  /* a page that makes a sound keeps its pause in reach, however far the lanes scroll */
+  .choices .controls { position: sticky; top: 0; z-index: 1; margin: 0 -14px 2px; padding: 0 14px 8px; background: var(--raised1); }
+  .lanes { display: grid; gap: 8px; }
+  .lanes.pictures { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .lane { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 0 10px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--raised2); cursor: pointer; }
+  .lane.on { border-color: var(--gold); }
+  .lanes.pictures .lane { grid-template-rows: auto 1fr; }
+  .lanes.pictures .shown { align-self: end; }
+  .lane:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .lane .n { font: 700 12px/1.6 var(--mono); color: var(--faint); }
+  .lane.on .n { color: var(--gold-b); }
+  .lane code { color: var(--green-b); font: 700 12.5px var(--mono); margin-right: 4px; }
+  .lane .about { color: var(--muted); }
+  .lane .end { display: flex; align-items: baseline; gap: 10px; color: var(--faint); font: 11px/1.8 var(--mono); white-space: nowrap; }
+  .lane .shown { grid-column: 1 / -1; min-width: 0; }
+  .lane .wave { height: 44px; margin-top: 6px; opacity: .5; background: var(--raised1); }
+  .lane.on .wave { opacity: 1; }
+  .choices form { display: flex; gap: 8px; margin-top: 12px; }
+  .choices input { flex: 1; min-width: 0; background: var(--raised2); color: var(--primary); border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px; font: 12px var(--mono); }
+  .choices input::placeholder { color: var(--faint); font-family: var(--sans); }
+  .choices input:focus { outline: 0; border-color: var(--gold); }
+  .choices .left { margin-top: 10px; color: var(--muted); }
+  .choices .keys { margin-top: 10px; color: var(--faint); font-size: 11px; }
+  .choices > button, .facet .v .each { margin-top: 8px; }
+  [hidden] { display: none !important; }
+  /* while a person chooses, the lanes take the room the aspect ring gives up */
+  body.choosing .aspect { max-height: 22vh; }
+
   @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .rail { border-left: 0; border-top: 1px solid var(--border); } }
+  @media (max-width: 860px) {
+    main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr; } .rail { border-left: 0; border-top: 1px solid var(--border); }
+    .edwrap { --gw: 44px; } #gutter .strip { display: none; }
+    header { gap: 8px; } #find, #pin, .wordmark, .tabs .meta { display: none; } #program { flex: 0 1 auto; min-width: 0; }
+    body.choosing .aspect { display: none; } body.choosing main { grid-template-rows: 1fr 2fr; }
+    .choices button.action { min-height: 40px; padding: 5px 14px; font-size: 13px; }
+  }
+  @media (hover: none) { .choices .keys { display: none; } }
 </style>
 </head>
 <body>
@@ -219,9 +272,9 @@
   <select id="program" title="the program — a lesson, or your own"></select>
   <input id="find" spellcheck="false" autocomplete="off" placeholder="find by edge — a name, then ⏎" title="the references the graph noted under a name, and the string literals holding it">
   <div class="grow"></div>
-  <button class="action" id="run" title="compile, assemble, and run the current program in this page">run</button>
+  <button class="action" id="run" title="run this program here, or, where it holds a ??, run it once for each answer (Ctrl and Enter in the editor)">run</button>
   <button class="icon" id="download" aria-label="download wasm" title="download the current program as a wasm module">⇩</button>
-  <button class="icon" id="seal" aria-label="seal the fixpoint" title="run the wheel's fixed-point seal in this page">◇</button>
+  <button class="icon" id="seal" aria-label="seal the fixpoint" title="have the compiler build itself from its own source in this page, and compare the bytes">◇</button>
   <button class="icon" id="theme" title="obsidian / parchment">◐</button>
   <div id="dot" title="the compiler"></div>
 </header>
@@ -257,12 +310,14 @@
     </div>
   </div>
 </main>
-<script src="session-client.js"></script>
+<script src="host.js"></script>
+<script src="output.js"></script>
+<script src="choices.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const te = new TextEncoder(), td = new TextDecoder();
-const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const { esc } = MentlOutput;
 
 /* ── isolation: the page's own service worker adds COOP/COEP where the host
    cannot, and reloads once so the document is isolated (ide/isolate.js) ── */
@@ -285,7 +340,7 @@ async function ensureIsolated(){
 }
 
 /* ── the manifest — one home of what the page fetches ───────────────────── */
-let BASE = "../", WASM_PATH = "boot/mentl.wasm", LIBS = [], PROGRAMS = [], PROJECTS = [];
+let BASE = "../", WASM_PATH = "boot/mentl.wasm", PROGRAMS = [], PROJECTS = [];
 // The staged boot's pin, as staging read it from boot/PROVENANCE.md: [number, sha256], number "-" where no block names it.
 let PIN = null, PIN_KEY = "unpinned";
 let WHEEL_ENTRY = null, WHEEL_FILES = [];
@@ -300,7 +355,6 @@ async function readManifest(){
     else if (kind === "pin") PIN = line.split(/\s+/).slice(1);
     else if (kind === "wheel") WHEEL_ENTRY = path;
     else if (kind === "wheel-member") WHEEL_FILES.push(path);
-    else if (kind === "lib") LIBS.push(path);
     else if (kind === "program") PROGRAMS.push(path);
     else if (kind === "project") PROJECTS.push({ dir: path, members: [] });
     else if (kind === "member" && PROJECTS.length) PROJECTS[PROJECTS.length - 1].members.push(path);
@@ -335,7 +389,7 @@ const GLYPH = {
 };
 const glyphOf = (arm, c) => c.glyph === "refused" ? "✗" : (arm === "topology" ? (GLYPH.topology[c.word] || "▸") : (GLYPH[arm][c.glyph] || GLYPH[arm].proven));
 let CANVAS = null, CANVAS_TEXT = null, CANVAS_FILE = null;   // the module View's canvas and the text it was read off
-let CANVAS_WHY = "unasked";                                  // what the last module read answered (the smoke prints it)
+let CANVAS_WHY = "unasked";                                  // what the last module read answered; the page's checks print it
 let TOK = new Map(), STRIP = new Map();                        // canvas line → its tokens [byte start, byte end, class]; → its eight cells
 function takeCanvas(cv, text){
   CANVAS = cv; CANVAS_TEXT = text; CANVAS_FILE = FILE; TOK = new Map(); STRIP = new Map();
@@ -461,34 +515,6 @@ function renderTopology(rows, at){
 }
 function syncTopo(){ const ta = $("src"); $("topo-g").setAttribute("transform", `translate(${-ta.scrollLeft}, ${-ta.scrollTop})`); }
 
-/* ── the wheel's host (ide/wheel-worker.js) — a cold run for what the session
-   does not serve; the module compiled once, the memory from 256 MB up ──── */
-let MODULE = null, VFS = {};
-const MEM_PAGES = 4096;
-function runWheel(req, timeoutMs = 90000){
-  return new Promise(resolve => {
-    const w = new Worker("wheel-worker.js");
-    const t = setTimeout(() => { w.terminate(); resolve({ exit: 1, out: "", err: "", trapped: `timeout after ${timeoutMs} ms — the run was terminated`, tasks: 0 }); }, timeoutMs);
-    w.onmessage = e => { if (e.data.k === "result"){ clearTimeout(t); w.terminate(); resolve(e.data); } };
-    w.onerror = e => { clearTimeout(t); w.terminate(); resolve({ exit: 1, out: "", err: "", trapped: String(e.message || e), tasks: 0 }); };
-    w.postMessage(Object.assign({ role: "run", module: MODULE, memPages: MEM_PAGES, dbg: location.search.includes("dbg") }, req));
-  });
-}
-// The session serves the program in the editor: it is opened on that file,
-// as `mentl session FILE` is, so every module of the file's link answers from
-// one graph. A session opened on no file served only a main.mn, so every
-// lesson was answered by a fresh compile, about 260 ms a caret move
-// (measured 2026-11-20). When the editor holds another program, the old
-// session closes once its last answer is in, and a new one opens.
-let SESSION = null;
-function session(){
-  if (SESSION && SESSION.entry !== FILE){ const old = SESSION; old.chain.then(() => old.close()); SESSION = null; }
-  if (!SESSION) SESSION = new MentlSession.Session({
-    spawn: () => { const w = new Worker("wheel-worker.js"); return { post: m => w.postMessage(m), terminate: () => w.terminate(), onError: fn => { w.onerror = e => fn(e.message || e); } }; },
-    module: MODULE, vfs: VFS, memPages: MEM_PAGES, runCold: req => runWheel(req), entry: FILE,
-  });
-  return SESSION;
-}
 
 /* ── state: one program, one session, one caret, ONE View ──────────────────
    THE VIEW IS A PROJECTION (src/space.mn). `mentl space <address>` answers
@@ -505,98 +531,85 @@ let EXTRA_DELTA = {};        // a project's other modules, sent with the next ed
 let VIEW = null, VIEW_AT = -1, VIEW_TEXT = null, REFUSAL = null, PROJECTED = false, LAST = null;
 let NEEDLE = null;           // a name the find box asked for; the next caret move clears it
 let PROPOSAL = null, busy = false, pendingEdit = false;
-let EXECUTION = null, EXECUTING = false;
-let EXEC_STATE = { phase: "idle", text: "compile, assemble, and run the current program here." };
-const lineColAt = off => { const before = $("src").value.slice(0, off); const nl = before.lastIndexOf("\n"); return { line: before.split("\n").length, col: off - nl }; };
-const offsetOf = (line, col) => { const rows = $("src").value.split("\n"); let o = 0; for (let i = 0; i < line - 1 && i < rows.length; i++) o += rows[i].length + 1; return o + col - 1; };
+// The compiler counts a line's bytes, the editor its characters: `lineColAt` is
+// a place in the editor as the compiler says it, and `placeOf` where a span of
+// the compiler's begins and ends in the editor.
+const lineColAt = off => { const rows = $("src").value.slice(0, off).split("\n"); return { line: rows.length, col: te.encode(rows[rows.length - 1]).length + 1 }; };
+function placeOf(sp){
+  const rows = $("src").value.split("\n");
+  const at = (l, c) => rows.slice(0, l - 1).reduce((n, r) => n + r.length + 1, 0) + byteIndex(rows[l - 1] || "", c);
+  return [at(sp.line, sp.col), at(sp.end_line, sp.end_col)];
+}
 const getOffset = () => $("src").selectionStart;
 
-/* ── execution: the same three projections the terminal host performs.
-   Compile produces canonical WAT, `mentl asm` produces bytes, and the worker
-   instantiates those bytes under this page's WASI shim. The page keeps no
-   second compiler or assembler. ───────────────────────────────────────── */
-function currentProgramTree(){
-  const tree = Object.assign({}, VFS);
-  const project = PROJECTS.find(p => PROGRAM && PROGRAM.startsWith(p.dir + "/"));
-  if (project) for (const member of project.members) {
-    const local = member.slice(project.dir.length + 1);
-    tree[local] = te.encode(member === PROGRAM ? $("src").value : draftOr(member));
-  }
-  tree[FILE] = te.encode($("src").value);
-  return tree;
+/* ── the compiler's host (ide/host.js). One session answers about the program in
+   the editor: it is opened on that file, as `mentl session FILE` is, so every
+   module the file reaches answers from one graph. When the editor holds
+   another program, the old session closes once its last answer is in. ───── */
+let HOST = null, OWN = null, VFS = {}, SESSION = null;   // OWN: the bytes of the compiler this page loaded
+function session(){
+  if (SESSION && SESSION.entry !== FILE){ const old = SESSION; old.chain.then(() => old.close()); SESSION = null; }
+  return SESSION = SESSION || HOST.session(VFS, FILE);
 }
-function executionKey(){
-  const project = PROJECTS.find(p => PROGRAM && PROGRAM.startsWith(p.dir + "/"));
-  const members = project ? project.members.filter(m => m !== PROGRAM).map(draftOr).join("\u0000") : "";
-  return [PROGRAM, FILE, $("src").value, members].join("\u0000");
-}
-// A rewrite by the formatter changes only the layout, so the run's answer (a
-// refusal, a trap, an output or a sound) still describes the program and stays.
-let LAYOUT_ONLY = false;
-function invalidateExecution(){ if (LAYOUT_ONLY) return; stopSound(); EXECUTION = null; EXEC_STATE = { phase: "idle", text: "the program changed; its next run will compile and assemble this version." }; renderRun(); }
-function executionProblem(label, r){
-  const detail = r && (r.trapped || r.err || `exit ${r.exit}`);
-  return new Error(`${label}: ${(detail || "no result").trim()}`);
-}
-function renderRun(){
-  const panel = $("prun"); if (!panel) return;
-  const state = EXEC_STATE || {};
-  const cls = state.phase === "ok" ? "ok" : state.phase === "bad" ? "bad" : "";
-  const output = state.output ? `<pre>${esc(state.output)}</pre>` : "";
-  panel.innerHTML = `<div class="run-result"><div class="status ${cls}">${esc(state.text || "")}</div>${state.sound ? soundHtml(state.sound, state.wave) : ""}${output}</div>`;
-  if (!state.sound || !state.sound.frames) return;
-  $("sound-play").onclick = () => playSound(soundContext(), state.sound);
-  $("sound-stop").onclick = () => stopSound();
-  $("sound-save").onclick = () => saveSound(state.sound);
+// one question, over the text it is about; the session judges again only text it has not seen
+function asked(words, text = $("src").value){
+  const delta = Object.assign({}, EXTRA_DELTA, { [FILE]: text }); EXTRA_DELTA = {};
+  return session().call(["mentl", ...words], delta);
 }
 
-/* ── sound: a run whose standard output is a WAV file. The page knows the file
-   by its own header (RIFF, WAVE, a fmt chunk of 16-bit PCM, a data chunk), as
-   an operating system picks a player by a file's header; it parses nothing
-   the compiler printed. A header the page does not know is shown as text. ── */
-function readWav(bytes){
-  if (bytes.length < 12) return null;
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const tag = o => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
-  if (tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
-  let fmt = null, data = null;
-  for (let o = 12; o + 8 <= bytes.length && !(fmt && data); ){
-    const id = tag(o), size = dv.getUint32(o + 4, true), body = o + 8;
-    if (id === "fmt " && size >= 16 && body + 16 <= bytes.length)
-      fmt = { format: dv.getUint16(body, true), channels: dv.getUint16(body + 2, true), rate: dv.getUint32(body + 4, true), bits: dv.getUint16(body + 14, true) };
-    else if (id === "data") data = { at: body, size: Math.min(size, bytes.length - body) };
-    o = body + size + (size & 1);   // a chunk of odd size is followed by one byte of padding
-  }
-  if (!fmt || !data || fmt.format !== 1 || fmt.bits !== 16 || !fmt.channels || !fmt.rate) return null;
-  const frames = Math.floor(data.size / (2 * fmt.channels));
-  const pcm = new Int16Array(frames * fmt.channels);   // interleaved: frame f, channel c at f * channels + c
-  for (let i = 0; i < pcm.length; i++) pcm[i] = dv.getInt16(data.at + 2 * i, true);
-  return { rate: fmt.rate, channels: fmt.channels, frames, pcm, bytes };
+/* ── running the program in the editor. The compiler builds it, the host runs
+   it, and ide/output.js knows from the bytes it wrote whether that is a sound,
+   a picture, a table or text. A program that holds a `??` runs once for each
+   answer, and each run is a lane of ide/choices.js. ──────────────────────── */
+const IDLE = { phase: "idle", text: "Press run, or Ctrl and Enter in the editor, to run this program here." };
+let RUN = IDLE, SHOWN = null, EXECUTING = false;
+// What the last four runs showed, by the text they ran, so a second press or an undo reads it again.
+const RUNS = new Map();
+function textKey(){
+  const project = PROJECTS.find(p => PROGRAM && PROGRAM.startsWith(p.dir + "/"));
+  return [PROGRAM, $("src").value, ...(project ? project.members.filter(m => m !== PROGRAM).map(draftOr) : [])].join("\u0000");
 }
-// the left channel drawn as the band between its lowest and highest sample in each of 600 columns
-function waveSvg(s){
-  if (!s.frames) return "";
-  const W = 600, H = 80, cols = Math.min(W, s.frames), per = s.frames / cols, top = [], bottom = [];
-  for (let c = 0; c < cols; c++){
-    let lo = 1, hi = -1;
-    for (let f = Math.floor(c * per), end = Math.max(f + 1, Math.floor((c + 1) * per)); f < end; f++){
-      const v = s.pcm[f * s.channels] / 32768; if (v < lo) lo = v; if (v > hi) hi = v;
-    }
-    const x = ((c + .5) * W / cols).toFixed(1);
-    top.push(`${x},${(H / 2 - hi * H / 2).toFixed(1)}`); bottom.push(`${x},${(H / 2 - lo * H / 2).toFixed(1)}`);
-  }
-  return `<svg class="wave" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="the left channel's wave over the whole sound"><line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}"/><polygon points="${top.join(" ")} ${bottom.reverse().join(" ")}"/></svg>`;
+function show(state){ RUN = state; renderRun(); }
+// what a run of the text `key` showed: kept, and shown while the editor still holds that text
+function settle(key, state){
+  RUNS.delete(key); RUNS.set(key, state);
+  if (RUNS.size > 4) RUNS.delete(RUNS.keys().next().value);
+  if (textKey() === key) show(state);
 }
-function soundHtml(s, wave){
-  if (!s.frames) return `<div class="sound">The program wrote a WAV file with no frames, so there is no sound to play.</div>`;
-  const seconds = (s.frames / s.rate).toFixed(2), ch = s.channels === 1 ? "1 channel" : `${s.channels} channels`;
-  return `<div class="sound">The program wrote ${seconds} seconds of sound: ${s.frames.toLocaleString()} frames at ${s.rate.toLocaleString()} frames a second, in ${ch}.${wave}`
-    + `<div class="controls"><button class="action" id="sound-play">play</button><button class="action" id="sound-stop">stop</button><button class="action" id="sound-save">save .wav</button></div></div>`;
+// The editor holds another text. Where only the layout changed, as when the
+// formatter writes, what the run showed is this text's as well.
+let LAYOUT_ONLY = false;
+function programChanged(){
+  if (LAYOUT_ONLY){ if (RUN !== IDLE) settle(textKey(), RUN); return; }
+  stopSound(); show(RUNS.get(textKey()) || IDLE);
 }
-// A browser gives a page sound only after a person's gesture, so the context
-// is made and resumed inside the Run click or the play click. The resume is
-// never awaited: without a gesture it stays pending, and nothing waits on it.
-let AUDIO = null, VOICE = null;
+
+function renderRun(){
+  const box = $("prun"), s = RUN;
+  document.body.classList.toggle("choosing", !!s.panel && box.classList.contains("on"));
+  if (SHOWN === s) return;
+  SHOWN = s;
+  if (s.panel){ box.replaceChildren(s.panel.el); return; }
+  const sound = s.out && s.out.kind === "sound" && s.out.frames;
+  box.innerHTML = `<div class="run-result"><div class="status ${s.phase}">${esc(s.text)}</div>${s.out ? MentlOutput.draw(s.out) : ""}`
+    + (sound ? `<div class="controls"><button class="action" id="sound-play">play</button><button class="action" id="sound-stop">stop</button><button class="action" id="sound-save">save .wav</button></div>` : "")
+    + (s.err ? `<pre>${esc(s.err)}</pre>` : "") + `</div>`;
+  if (s.out && s.out.kind === "table") MentlOutput.follow(box.firstChild, () => s.out);
+  if (!sound) return;
+  $("sound-play").onclick = () => playSound(soundContext(), s.out);
+  $("sound-stop").onclick = stopSound;
+  $("sound-save").onclick = () => save(s.out.bytes, "audio/wav", ".wav");
+}
+function save(bytes, type, ending){
+  const href = URL.createObjectURL(new Blob([bytes], { type })), link = document.createElement("a");
+  link.href = href; link.download = FILE.split("/").pop().replace(/\.mn$/, ending);
+  document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(href), 0);
+  return link.download;
+}
+// A browser lets a page make sound only after a person's click or key, so the
+// context is made and resumed inside one. The resume is never awaited: without
+// the gesture it stays pending.
+let AUDIO = null, PLAYER = null;
 function soundContext(){
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
@@ -604,135 +617,149 @@ function soundContext(){
   if (AUDIO.state !== "running") AUDIO.resume().catch(() => {});
   return AUDIO;
 }
-function stopSound(){
-  const v = VOICE; VOICE = null;
-  if (v){ v.onended = null; try { v.stop(); } catch (e) {} }
-}
-// the AudioBuffer is built from the PCM the page read, sample by sample, scaled into [-1, 1)
-function playSound(ctx, s){
+function stopSound(){ if (PLAYER) PLAYER.stop(); PLAYER = null; if (RUN.panel) RUN.panel.pause(); }
+function playSound(ctx, sound){
   stopSound();
-  if (!ctx || !s || !s.frames) return;
-  const buf = ctx.createBuffer(s.channels, s.frames, s.rate);
-  for (let c = 0; c < s.channels; c++){
-    const ch = buf.getChannelData(c);
-    for (let f = 0; f < s.frames; f++) ch[f] = s.pcm[f * s.channels + c] / 32768;
-  }
-  const src = ctx.createBufferSource();
-  src.buffer = buf; src.connect(ctx.destination);
-  src.onended = () => { if (VOICE === src) VOICE = null; };
-  src.start(); VOICE = src;
+  if (!ctx || !sound || !sound.frames) return;
+  PLAYER = new MentlOutput.Player(ctx); PLAYER.add(sound); PLAYER.hear(0);
 }
-function saveSound(s){
-  const href = URL.createObjectURL(new Blob([s.bytes], { type: "audio/wav" }));
-  const link = document.createElement("a");
-  link.href = href; link.download = (FILE.split("/").pop() || "program.mn").replace(/\.mn$/, ".wav");
-  document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(href), 0);
-}
-function setExecutionBusy(on){
+
+function executing(on){
   EXECUTING = on;
-  $("run").disabled = on;
-  $("download").disabled = on;
-  $("seal").disabled = on || !WHEEL_ENTRY || WHEEL_FILES.length === 0;
-  if (on) $("dot").className = "busy";
+  $("run").disabled = $("download").disabled = on;
+  $("seal").disabled = on || !WHEEL_ENTRY;
+  $("dot").className = on ? "busy" : RUN.phase === "bad" ? "bad" : "ok";
 }
-async function assembleCurrent(){
-  const key = executionKey();
-  if (EXECUTION && EXECUTION.key === key) return EXECUTION;
-  const tree = currentProgramTree();
-  EXEC_STATE = { phase: "working", text: "compiling the current program…" }; renderRun();
-  const t0 = performance.now();
-  const compiled = await runWheel({ argv: ["mentl", "compile", FILE], vfs: tree }, 120000);
-  if (compiled.exit !== 0 || compiled.trapped) throw executionProblem("compile refused", compiled);
-  EXEC_STATE = { phase: "working", text: "assembling the compiler's WAT inside the page…" }; renderRun();
-  const t1 = performance.now();
-  const assembled = await runWheel({ argv: ["mentl", "asm"], stdin: te.encode(compiled.out), binary: true }, 120000);
-  const bytes = assembled.outBytes instanceof Uint8Array ? assembled.outBytes
-    : assembled.outBytes ? new Uint8Array(assembled.outBytes) : new Uint8Array(0);
-  if (assembled.exit !== 0 || assembled.trapped || bytes.length < 8 || bytes[0] !== 0 || bytes[1] !== 97 || bytes[2] !== 115 || bytes[3] !== 109)
-    throw executionProblem("assembly refused", assembled);
-  let module;
-  try { module = await WebAssembly.compile(bytes); }
-  catch (e) { throw new Error(`the assembled bytes do not validate in this browser: ${e.message || e}`); }
-  // the milliseconds the compile and the assembly took; the smoke's sound line
-  // prints them, and the Run tab shows no numbers
-  EXECUTION = { key, tree, bytes, module, watBytes: te.encode(compiled.out), ms: { compile: Math.round(t1 - t0), assemble: Math.round(performance.now() - t1) } };
-  return EXECUTION;
+const said = text => show({ phase: "working", text });
+// One run of a built program, over the files the session holds. Its `key` is
+// what it did: its exit code and the bytes it wrote.
+async function ran(built, start){
+  const r = await HOST.run({ module: built.module, start, argv: [FILE], vfs: session().vfs, binary: true }, 30000);
+  const bytes = r.outBytes || new Uint8Array(0), sum = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return { exit: r.exit, trapped: r.trapped, err: (r.err || "").trim(), key: [r.exit, ...sum].join(), out: MentlOutput.read(bytes) };
 }
-// The run's standard output arrives as bytes. A WAV file among them is kept as
-// sound; any other output is decoded as text. A context passed in (the Run
-// click's) plays the sound once the run ends; the smoke passes none.
-async function runProgram(ctx = null){
-  stopSound();
-  if (EXECUTING) return;
-  setExecutionBusy(true); openTab("prun");
-  // An edit or a newly opened program starts the editor's check of the text.
-  // A Run pressed during that check waits for it to end and says so, so a
-  // click is never dropped without a word.
-  if (busy){ EXEC_STATE = { phase: "working", text: "waiting for the editor's check of this text to end, then running it…" }; renderRun(); }
+// Until the compiler has judged the text in the editor; a text it has not been asked about is asked about now.
+async function judged(){
+  if (!busy && CANVAS_TEXT !== $("src").value){ clearTimeout(editDeb); project(true); }
   while (busy) await new Promise(r => setTimeout(r, 50));
-  try {
-    const artifact = await assembleCurrent();
-    EXEC_STATE = { phase: "working", text: "running the assembled module in this page…" }; renderRun();
-    const t0 = performance.now();
-    const result = await runWheel({ module: artifact.module, argv: [], vfs: artifact.tree, binary: true }, 120000);
-    const ms = Object.assign({ run: Math.round(performance.now() - t0) }, artifact.ms);
-    const bytes = result.outBytes instanceof Uint8Array ? result.outBytes : new Uint8Array(result.outBytes || 0);
-    const sound = readWav(bytes);
-    const output = [sound ? "" : td.decode(bytes), result.err, result.trapped ? `trap: ${result.trapped}` : ""].filter(Boolean).join("");
-    // a run that trapped did not complete, whatever exit code came with the trap
-    EXEC_STATE = !result.trapped && Number.isInteger(result.exit)
-      ? { phase: "ok", text: `the current program ran in this page — exit ${result.exit}; ${artifact.bytes.length.toLocaleString()} wasm bytes`, output, ms, sound, wave: sound ? waveSvg(sound) : "" }
-      : { phase: "bad", text: "the assembled program did not complete", output, ms };
-  } catch (e) {
-    EXEC_STATE = { phase: "bad", text: "the current program could not run", output: String(e.message || e) };
-  }
-  setExecutionBusy(false); $("dot").className = EXEC_STATE.phase === "bad" ? "bad" : "ok"; renderRun();
-  if (ctx && EXEC_STATE.sound) playSound(ctx, EXEC_STATE.sound);
 }
+// `ctx`, the audio context of the press that asked, plays the sound a run wrote; a check passes none.
+async function runProgram(ctx = null){
+  if (EXECUTING) return;
+  stopSound(); executing(true); openTab("prun");
+  if (busy) said("waiting for the check of this text to end…");
+  await judged();
+  const key = textKey();
+  try {
+    if (openHole()) await runAnswers(key, ctx);
+    else {
+      const built = (RUNS.get(key) || {}).built || await HOST.build(() => asked(["compile", FILE]), said);
+      said("running it…");
+      const r = await ran(built);
+      settle(key, r.trapped ? { phase: "bad", text: "The program did not finish.", err: [r.err, r.trapped].filter(Boolean).join("\n"), built }
+                            : { phase: "ok", text: `The program ran here and ended with exit code ${r.exit}.`, out: r.out, err: r.err, built });
+      if (ctx && RUN.out && RUN.out.kind === "sound") playSound(ctx, RUN.out);
+    }
+  } catch (e) { settle(key, { phase: "bad", text: "The program could not run.", err: String(e.message || e) }); }
+  executing(false);
+}
+
+// The `??` a run asks about: the one under the caret, or the first that waits
+// for an answer. The strip marks each line that holds one (src/space.mn). It is
+// read whenever it is needed, since a formatter's write can move it.
+function openHole(){
+  if (CANVAS_TEXT !== $("src").value) return null;
+  const here = VIEW && VIEW_AT === getOffset() && VIEW.ring.find(f => f.kind === "propose");
+  if (here && here.verdict !== "silent") return VIEW.at.span;
+  for (const cells of STRIP.values()) if (cells[1]) return cells[1].site;
+  return null;
+}
+const addressOf = hole => `${FILE}:${hole.line}:${hole.col}`;
+// The program run once for each answer that fits the `??`, in the compiler's
+// order. The compiler builds one module that starts at any of them. Six run at
+// once at most; where more fit, four run and the rest wait for a press.
+async function runAnswers(key, ctx){
+  const before = RUNS.get(key), hole = openHole();
+  if (before && before.panel){ show(before); before.panel.focus(); if (ctx) before.panel.play(); return; }
+  const v = await asked(["space", addressOf(hole)]);
+  if (v.exit !== 0 || v.trapped) throw new Error(v.err || v.trapped);
+  let waiting = JSON.parse(v.out).ring.find(f => f.kind === "propose").answers.map(a => ({ source: a.source, about: a.about || a.why }));
+  // The runs of `answers`, each in its lane; answers the lane of the last. The
+  // panel stands over one text, whose `??` is where `openHole` says, or gone.
+  const lanes = async (answers, quiet) => {
+    await judged();
+    const at = openHole();
+    if (!at) return -1;
+    if (!quiet) panel.say(`Building the program with ${answers.length === 1 ? "this answer" : `${answers.length} answers`} in it…`);
+    const built = await HOST.build(() => asked(["compile", addressOf(at), ...answers.map(a => a.source)]));
+    const starts = new Set(WebAssembly.Module.exports(built.module).map(e => e.name)), start = a => "?? = " + a.source;
+    if (quiet && built.said) return -1;
+    if (!quiet) panel.say("Running it with each…");
+    const runs = await Promise.all(answers.map(a => starts.has(start(a)) ? ran(built, start(a)) : null)), ended = [];
+    answers.forEach((a, i) => {
+      const r = runs[i];
+      if (!r) panel.leaveOut(a.source, "was left out", built.said);
+      else if (r.trapped) panel.leaveOut(a.source, "did not finish", [r.err, r.trapped].filter(Boolean).join("\n"));
+      else ended.push(Object.assign({}, a, r));
+    });
+    if (built.said && runs.every(Boolean)) panel.leaveOut(null, "What the compiler says about these programs", built.said);
+    return panel.add(ended);
+  };
+  const next = async () => {
+    const now = waiting.slice(0, waiting.length > 6 ? 4 : 6);
+    waiting = waiting.slice(now.length); panel.waiting = waiting.length;
+    if (now.length) await lanes(now);
+  };
+  const panel = new MentlChoices.Panel(hole.line, {
+    context: soundContext, more: () => next().catch(e => panel.say(String(e.message || e))),
+    try: own => lanes([{ source: own, about: "Your own answer.", own: true }]).then(i => { if (i >= 0) panel.light(i); }).catch(e => panel.leaveOut(own, "does not fit", String(e.message || e))),
+    keep: lane => keepAnswer(lane),
+    leave: () => { const at = openHole(), from = at ? placeOf(at)[0] : getOffset(); $("src").focus(); $("src").setSelectionRange(from, from); },
+  });
+  settle(key, { phase: "ok", panel });
+  if (waiting.length) await next(); else panel.say(`No name in scope fits the ?? on line ${hole.line}. You can write an answer of your own.`);
+  panel.focus(); if (ctx) panel.play();
+  // where the ?? is a stage that a sound flows through, one more lane has the sound without it; the others play meanwhile
+  const stage = CANVAS.frames.some(f => f.verb === "|>" && f.stages.slice(1).some(s => s.line === hole.line && s.col === hole.col));
+  if (stage && panel.sounds().length) lanes([{ source: "{ x => x }", about: "The sound goes on unchanged past this place.", without: true }], true).catch(() => {});
+}
+// Write the answer a person kept. One the compiler offers is written by `mentl
+// accept`, so its Why walks to the proposal; their own text is their edit.
+// The program now does what the lane showed, so that is its run.
+async function keepAnswer(lane){
+  await judged();
+  const hole = openHole(), ta = $("src");
+  if (!hole) return;
+  const [from, to] = placeOf(hole);
+  if (lane.own){ writeBuffer(ta.value.slice(0, from) + lane.source + ta.value.slice(to)); project(true); }
+  else if (!(await acceptAnswer(lane.source, hole))) return;
+  ta.setSelectionRange(from, from);
+  if (BY_TOUCH) ta.blur();
+  settle(textKey(), { phase: "ok", text: `${lane.source} stands where the ?? stood, and this is what the program does now. Undo takes it back.`, out: lane.out });
+}
+
 async function downloadProgram(){
   if (EXECUTING || busy) return;
-  setExecutionBusy(true); openTab("prun");
+  executing(true); openTab("prun");
+  const key = textKey();
   try {
-    const artifact = await assembleCurrent();
-    const href = URL.createObjectURL(new Blob([artifact.bytes], { type: "application/wasm" }));
-    const link = document.createElement("a");
-    link.href = href; link.download = (FILE.split("/").pop() || "program.mn").replace(/\.mn$/, ".wasm");
-    document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(href), 0);
-    EXEC_STATE = { phase: "ok", text: `downloaded ${link.download} — ${artifact.bytes.length.toLocaleString()} wasm bytes from the current program` };
-  } catch (e) {
-    EXEC_STATE = { phase: "bad", text: "the current program could not assemble for download", output: String(e.message || e) };
-  }
-  setExecutionBusy(false); renderRun();
+    const built = (RUNS.get(key) || {}).built || await HOST.build(() => asked(["compile", FILE]), said);
+    const name = save(built.bytes, "application/wasm", ".wasm");
+    settle(key, { phase: "ok", text: `Saved ${name}, ${built.bytes.length.toLocaleString()} bytes of WebAssembly.`, built });
+  } catch (e) { show({ phase: "bad", text: "The program could not be built.", err: String(e.message || e) }); }
+  executing(false);
 }
 async function sealWheel(){
-  if (EXECUTING || busy) return false;
-  if (!WHEEL_ENTRY || WHEEL_FILES.length === 0) {
-    EXEC_STATE = { phase: "bad", text: "the staged page has no compiler source tree for the fixpoint seal" }; openTab("prun"); renderRun(); return false;
-  }
-  setExecutionBusy(true); openTab("prun");
+  if (EXECUTING || busy) return;
+  executing(true); openTab("prun");
   try {
-    EXEC_STATE = { phase: "working", text: "the pinned wheel is compiling its source tree…" }; renderRun();
-    const m2 = await runWheel({ argv: ["mentl", "compile", WHEEL_ENTRY], vfs: VFS }, 240000);
-    if (m2.exit !== 0 || m2.trapped) throw executionProblem("the boot did not compile the wheel", m2);
-    EXEC_STATE = { phase: "working", text: "the wheel is assembling its own emitted bytes…" }; renderRun();
-    const assembled = await runWheel({ argv: ["mentl", "asm"], stdin: te.encode(m2.out), binary: true }, 240000);
-    const bytes = assembled.outBytes instanceof Uint8Array ? assembled.outBytes
-      : assembled.outBytes ? new Uint8Array(assembled.outBytes) : new Uint8Array(0);
-    if (assembled.exit !== 0 || assembled.trapped || bytes.length < 8) throw executionProblem("the wheel did not assemble", assembled);
-    const m2Module = await WebAssembly.compile(bytes);
-    EXEC_STATE = { phase: "working", text: "the wheel-emitted compiler is compiling the wheel again…" }; renderRun();
-    const m3 = await runWheel({ module: m2Module, argv: ["mentl", "compile", WHEEL_ENTRY], vfs: VFS }, 240000);
-    if (m3.exit !== 0 || m3.trapped) throw executionProblem("the assembled wheel did not compile the wheel", m3);
-    const same = m2.out === m3.out;
-    EXEC_STATE = same
-      ? { phase: "ok", text: `fixed point sealed in this page — m2 equals m3 (${m2.out.split("\n").length - 1} WAT lines; ${bytes.length.toLocaleString()} wasm bytes)` }
-      : { phase: "bad", text: "the page's fixed-point seal refused: m2 differs from m3" };
-  } catch (e) {
-    EXEC_STATE = { phase: "bad", text: "the page's fixed-point seal could not complete", output: String(e.message || e) };
-  }
-  setExecutionBusy(false); $("dot").className = EXEC_STATE.phase === "bad" ? "bad" : "ok"; renderRun();
-  return EXEC_STATE.phase === "ok";
+    const r = await HOST.sealed(WHEEL_ENTRY, VFS, OWN, said), size = r.bytes.length.toLocaleString();
+    show(r.sealed ? { phase: "ok", text: `The compiler this page runs built itself from its own source here, and the ${size} bytes it wrote are ${r.generations === 1 ? "its own" : "the same from its second build on"}.` }
+                  : { phase: "bad", text: `The compiler this page runs built itself from its own source here, and the ${size} bytes it wrote are not its own.` });
+  } catch (e) { show({ phase: "bad", text: "The compiler could not build itself here.", err: String(e.message || e) }); }
+  executing(false);
 }
+
 // a refusal crosses the wire as its stderr and exit code, and the compile's cost
 // lines ride the same stderr; telling them apart by spelling is the residue of
 // that text channel (Hβ.session.answer-is-out-err-and-exit names its end)
@@ -743,7 +770,7 @@ const COST_LINE = /^(heap|arena|session): /;
    the caret; a caret move alone is a read of the graph the session already
    holds, and so is a find */
 async function project(edited){
-  if (!MODULE || busy){ if (edited) pendingEdit = true; return; }
+  if (!HOST || busy){ if (edited) pendingEdit = true; return; }
   busy = true; $("dot").className = "busy";
   const off = getOffset(); const { line, col } = lineColAt(off);
   // every request carries the text it is about; the session re-judges only
@@ -751,19 +778,16 @@ async function project(edited){
   // canvas is always labeled with the text the session judged
   const text = $("src").value;
   followAddress(line, col, text);
-  const delta = Object.assign({}, EXTRA_DELTA, { [FILE]: text });
-  EXTRA_DELTA = {};
   if (edited || !CANVAS || CANVAS_FILE !== FILE || CANVAS_TEXT !== text){
-    const m = await session().call(["mentl", "space", `${FILE}:0`], delta);
-    // CANVAS_WHY: what the module read answered — the smoke prints it, so a
-    // canvas the page does not hold names its cause instead of reading as 0
+    const m = await asked(["space", `${FILE}:0`], text);
+    // CANVAS_WHY: what the module read answered; the page's checks print it, so
+    // a canvas the page does not hold names its cause instead of reading as 0
     let cv = null, why = m.exit !== 0 ? `exit${m.exit}` : m.trapped ? "trapped" : "ok";
     if (why === "ok") { try { cv = JSON.parse(m.out).canvas; if (!cv) why = "no-canvas"; } catch (e) { why = "unparsed"; } }
     CANVAS_WHY = `${why}/${text.length}b/${(m.err || "").split("\n").filter(l => l.trim())[0] || "-"}`.replace(/\s+/g, "_");
     if (why === "ok" || why === "no-canvas") takeCanvas(cv, text);
   }
-  const ask = ["mentl", "space", `${FILE}:${line}:${col}`].concat(NEEDLE ? [NEEDLE] : []);
-  const r = await session().call(ask, delta);
+  const r = await asked(["space", `${FILE}:${line}:${col}`].concat(NEEDLE ? [NEEDLE] : []), text);
   VIEW = null; REFUSAL = null;
   if (r.exit === 0 && !r.trapped){
     try { VIEW = JSON.parse(r.out); }
@@ -787,7 +811,7 @@ async function project(edited){
 function renderAll(){
   CURSOR_LINE = lineColAt(getOffset()).line;
   renderCanvas();
-  renderRing(); renderLens(); renderLedger(); renderRefs(); renderRun(); renderProposal();
+  renderRing(); renderLens(); renderLedger(); renderRefs(); renderProposal();
 }
 const stub = txt => `<span class="stub">${esc(txt)}</span>`;
 // the eight aspects, in the kernel's order — the wire's kinds and the page's hues
@@ -814,10 +838,13 @@ function noteHtml(n){
 }
 // where several answers fit a ??, each is a button that writes it, beside what
 // the function it names is for, or why the compiler offers it; then the
-// question that tells the answers apart
+// question that tells the answers apart, and a button that runs the program
+// with each
 function answersHtml(f){
-  if (f.verdict !== "ask") return "";
-  return f.answers.map((a, i) => `<button class="answer" data-i="${i}"><code>${esc(a.source)}</code>${esc(a.about || a.why)}</button>`).join("") + `<span class="sub">${esc(f.question)}</span>`;
+  if (f.verdict !== "ask" && f.verdict !== "fill") return "";
+  const each = `<button class="action each">run ${f.answers.length === 1 ? "the program with it" : "the program with each"}</button>`;
+  if (f.verdict === "fill") return `<div>${each}</div>`;
+  return f.answers.map((a, i) => `<button class="answer" data-i="${i}"><code>${esc(a.source)}</code>${esc(a.about || a.why)}</button>`).join("") + `<span class="sub">${esc(f.question)}</span>${each}`;
 }
 function renderRing(){
   const V = (VIEW_AT === getOffset()) ? VIEW : null;
@@ -833,7 +860,8 @@ function renderRing(){
       <div class="k k-${r.k}">${r.label}<span class="prov prov-${r.prov}">${r.prov}</span></div><div class="v">${r.v}</div></div>`).join("");
   $("facets").querySelectorAll(".facet.door").forEach(el => el.onclick = () => openTab(el.dataset.door));
   $("facets").querySelectorAll(".hop[data-l]").forEach(el => el.onclick = e => { e.stopPropagation(); jump(parseInt(el.dataset.l || "0", 10)); });
-  $("facets").querySelectorAll(".answer").forEach(el => el.onclick = () => acceptAnswer(V.ring.find(f => f.kind === "propose").answers[+el.dataset.i]));
+  $("facets").querySelectorAll(".answer").forEach(el => el.onclick = () => acceptAnswer(V.ring.find(f => f.kind === "propose").answers[+el.dataset.i].source));
+  $("facets").querySelectorAll(".each").forEach(el => el.onclick = () => runProgram(soundContext()));
 }
 function renderLens(){
   const p = $("plens");
@@ -905,42 +933,48 @@ function renderProposal(){
   el.innerHTML = PROPOSAL ? `<span class="tag">fill the hole</span><span class="was">??</span><span>→</span><span class="now"><span class="socket"></span>${esc(PROPOSAL.source)}</span>` +
     `<span class="why">${esc(PROPOSAL.why)}</span><span class="key"><b>⇥ Tab</b> accepts</span>` : "";
 }
-async function acceptAnswer(answer){
-  const ta = $("src"), sp = VIEW.at.span, at = offsetOf(sp.line, sp.col);
+// The answer whose text is `source`, written at the `??` that `hole` spans; whether it was.
+async function acceptAnswer(source, hole = VIEW.at.span){
+  const [at] = placeOf(hole);
   $("dot").className = "busy";
-  const r = await session().call(["mentl", "accept", `${FILE}:${sp.line}:${sp.col}`, answer.source], Object.assign({}, EXTRA_DELTA, { [FILE]: ta.value }));
-  EXTRA_DELTA = {};
+  const r = await asked(["accept", `${FILE}:${hole.line}:${hole.col}`, source]);
   const wrote = r.written && r.written[FILE];
   if (r.exit !== 0 || r.trapped || !wrote){
-    $("dot").className = "bad"; REFUSAL = (r.err || r.trapped || "the accept drew nothing").trim().split("\n").filter(l => !COST_LINE.test(l)).join("\n"); VIEW = null; renderAll(); return;
+    $("dot").className = "bad"; REFUSAL = (r.err || r.trapped || "the accept drew nothing").trim().split("\n").filter(l => !COST_LINE.test(l)).join("\n"); VIEW = null; renderAll(); openTab("plens"); return false;
   }
-  const text = typeof wrote === "string" ? wrote : td.decode(wrote);
-  writeBuffer(text);
-  ta.setSelectionRange(at, at);
-  // the session wrote the text and re-judged it before it answered, so the redraw is a read
-  saveDraft(); project(false);
+  writeBuffer(td.decode(wrote));
+  $("src").setSelectionRange(at, at);
+  // the session wrote the text and judged it before it answered, so the redraw is a read
+  project(false);
+  return true;
 }
 
-/* ── the medium's writes into the buffer — an accept, the formatter's canon —
-   go through the browser's own editing command, so each is ONE step of the
-   undo the hand already has: ⌘Z takes the medium's step back. The trail as
-   undo, measured: `setRangeText` (the form before L-D) records nothing, and
-   the smoke's undo after an accept left the accepted text in place. */
+/* ── what the compiler writes, an accept or the formatter's layout, goes into the
+   editor through the browser's own editing command, so it is one step of the
+   undo the hand already has. Only the stretch that differs is replaced, so an
+   undo leaves the caret there. The command tells the editor of the change as
+   typing does; `setRangeText`, which records no undo and tells nobody, stands
+   in where a browser lacks it. */
 function writeBuffer(text){
-  invalidateExecution();
-  const ta = $("src"); ta.focus(); ta.setSelectionRange(0, ta.value.length);
-  if (!document.execCommand("insertText", false, text)) ta.setRangeText(text, 0, ta.value.length, "end");
+  const ta = $("src"), old = ta.value, half = (s, i) => /[\uDC00-\uDFFF]/.test(s[i] || "");   // the second half of a character of two units
+  let a = 0, b = 0;
+  while (a < old.length && old[a] === text[a]) a++;
+  while (a > 0 && (half(old, a) || half(text, a))) a--;
+  while (b < Math.min(old.length, text.length) - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
+  while (b > 0 && half(old, old.length - b)) b--;
+  if (a === old.length && a === text.length) return;
+  ta.focus(); ta.setSelectionRange(a, old.length - b);
+  const part = text.slice(a, text.length - b);
+  if (part ? document.execCommand("insertText", false, part) : document.execCommand("delete")) return;
+  ta.setRangeText(part, a, old.length - b, "end"); ta.dispatchEvent(new Event("input"));
 }
 
-/* ── programs: the lessons the manifest names (each a one-file project), the
-   projects it names (a folder of modules — the session's entry is its
-   main.mn, the rest its imports, every one editable), and your own scratch.
-   A project's modules are mounted in the session's tree under their own
-   names, so `import scene` resolves beside main.mn exactly as the terminal
-   resolves it beside the entry; the module in the editor rides the delta
-   under its own path and the address targets it. A draft is kept per file
-   in this browser until the files are the project's own (the File System
-   Access API, where a host has it). ───────────────────────────────────── */
+/* ── programs: the files of the folders the manifest names, and your own
+   scratch. The file in the editor is the one the session is opened on. The
+   others of its folder stand beside it in the session's tree under their own
+   names, so an import finds them as it does at the terminal. A draft is kept
+   for each file in this browser until the files are the project's own (the
+   File System Access API, where a host has it). ─────────────────────────── */
 const programName = path => path.replace(/^.*\//, "").replace(/\.mn$/, "").replace(/^(\d\d)-/, "$1 · ");
 const ENTRIES = [];   // what the select offers: { key, label, dir, path, file }
 const VFS_TEXT = {};
@@ -958,7 +992,7 @@ function openEntry(key){
   const ta = $("src"); ta.value = draftOr(e.path);
   const [off, top] = caretOf(e.path); ta.setSelectionRange(Math.min(off, ta.value.length), Math.min(off, ta.value.length)); ta.scrollTop = top;
   VIEW = null; REFUSAL = null; VIEW_AT = -1; PROJECTED = false; NEEDLE = null; CANVAS = null; TOK = new Map(); STRIP = new Map();
-  invalidateExecution();
+  programChanged();
   project(true);
 }
 
@@ -1001,12 +1035,22 @@ function syncScroll(){ const ta = $("src"); $("hl").scrollTop = ta.scrollTop; $(
 // the painted window follows the scroll: a scroll that leaves it repaints
 function onScroll(){ const [a, b] = VIEW_RANGE, n = $("src").value.split("\n").length, [c, d] = visibleRange(n);
   if (c < a || d > b) renderCanvas(); else syncScroll(); saveCaret(); }
-function jump(line, col){ if (!line) return; const ta = $("src"); const idx = ta.value.split("\n").slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0) + Math.max(0, (col || 1) - 1);
-  ta.focus(); ta.setSelectionRange(idx, idx); if (line < VIEW_RANGE[0] + 3 || line > VIEW_RANGE[1] - 3 || ta.scrollTop > (line - 1) * LH) ta.scrollTop = Math.max(0, (line - 6) * LH); NEEDLE = null; project(false); }
-function openTab(p){ document.querySelectorAll(".tabs div[data-p]").forEach(x => x.classList.toggle("on", x.dataset.p === p)); document.querySelectorAll(".panel").forEach(x => x.classList.toggle("on", x.id === p)); }
+// Where a finger points, the editor's keyboard would cover what was asked for, so
+// there the editor has the focus only while it is touched itself.
+const BY_TOUCH = matchMedia("(hover: none)").matches;
+function jump(line, col){
+  if (!line) return;
+  const ta = $("src"), [idx] = placeOf({ line, col: col || 1, end_line: line, end_col: col || 1 }), x = (idx - ta.value.lastIndexOf("\n", idx - 1) - 1) * CW;
+  if (!BY_TOUCH) ta.focus();
+  ta.setSelectionRange(idx, idx);
+  if (line < VIEW_RANGE[0] + 3 || line > VIEW_RANGE[1] - 3 || ta.scrollTop > (line - 1) * LH) ta.scrollTop = Math.max(0, (line - 6) * LH);
+  if (x < ta.scrollLeft || x > ta.scrollLeft + ta.clientWidth - 3 * PADL) ta.scrollLeft = Math.max(0, x - ta.clientWidth / 2);
+  NEEDLE = null; project(false);
+}
+function openTab(p){ document.querySelectorAll(".tabs div[data-p]").forEach(x => x.classList.toggle("on", x.dataset.p === p)); document.querySelectorAll(".panel").forEach(x => x.classList.toggle("on", x.id === p)); renderRun(); }
 let editDeb = null, caretDeb = null;
 $("src").addEventListener("scroll", onScroll);
-$("src").addEventListener("input", () => { invalidateExecution(); CURSOR_LINE = lineColAt(getOffset()).line; renderCanvas(); saveDraft(); clearTimeout(editDeb); editDeb = setTimeout(() => project(true), 180); scheduleFmt(); });
+$("src").addEventListener("input", () => { programChanged(); CURSOR_LINE = lineColAt(getOffset()).line; renderCanvas(); saveDraft(); clearTimeout(editDeb); editDeb = setTimeout(() => project(true), 180); scheduleFmt(); });
 ["click", "keyup"].forEach(ev => $("src").addEventListener(ev, () => { saveCaret(); clearTimeout(caretDeb); caretDeb = setTimeout(() => { if (getOffset() !== VIEW_AT){ NEEDLE = null; LIT = null; project(false); } else renderAll(); }, 40); }));
 $("find").addEventListener("keydown", e => {
   if (e.key === "Enter"){ e.preventDefault(); const n = $("find").value.trim(); NEEDLE = n || null; openTab("prefs"); project(false); }
@@ -1024,10 +1068,10 @@ function scheduleFmt(){ clearTimeout(fmtDeb); if (FMT_IDLE_MS > 0) fmtDeb = setT
 async function fmtIdle(){
   if (busy){ scheduleFmt(); return; }
   const ta = $("src"), before = ta.value, gen = ++fmtGen;
-  const r = await session().call(["mentl", "fmt", FILE], Object.assign({}, EXTRA_DELTA, { [FILE]: before }));
+  const r = await asked(["fmt", FILE], before);
   if (gen !== fmtGen || ta.value !== before) return;                      // the hand moved: canon waits for the next pause
   const w = r.written && r.written[FILE];
-  const text = w ? (typeof w === "string" ? w : td.decode(w)) : null;
+  const text = w ? td.decode(w) : null;
   if (!text || text === before) return;
   const ink = s => s.replace(/\s/g, "").length;                          // the characters that are not layout
   const k = ink(before.slice(0, ta.selectionStart));
@@ -1035,18 +1079,19 @@ async function fmtIdle(){
   LAYOUT_ONLY = text.replace(/\s/g, "") === before.replace(/\s/g, "");
   try { writeBuffer(text); } finally { LAYOUT_ONLY = false; }
   ta.setSelectionRange(at, at);
-  saveDraft(); project(true);
+  project(true);
 }
 // Tab in the editor accepts a proposal or indents. Escape and then Tab leaves
 // the editor as the browser's Tab does, so the controls after it are reached
 // by keyboard alone.
 let TAB_LEAVES = false;
 $("src").addEventListener("keydown", e => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)){ e.preventDefault(); runProgram(soundContext()); return; }
   if (e.key === "Escape"){ TAB_LEAVES = true; return; }
   if (e.key === "Shift") return;
   if (e.key === "Tab" && TAB_LEAVES){ TAB_LEAVES = false; return; }
   TAB_LEAVES = false;
-  if (e.key === "Tab"){ e.preventDefault(); if (PROPOSAL){ acceptAnswer(PROPOSAL); return; } const ta = e.target; ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); }
+  if (e.key === "Tab"){ e.preventDefault(); if (PROPOSAL){ acceptAnswer(PROPOSAL.source); return; } const ta = e.target; ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end"); ta.dispatchEvent(new Event("input")); }
 });
 document.querySelectorAll(".tabs div[data-p]").forEach(t => t.onclick = () => openTab(t.dataset.p));
 $("theme").onclick = () => { const cur = document.documentElement.dataset.theme; const next = cur === "parchment" ? "obsidian" : "parchment"; document.documentElement.dataset.theme = next; try { localStorage.setItem("mentl-space-theme", next); } catch (x) {} };
@@ -1059,29 +1104,23 @@ try { const qt = new URLSearchParams(location.search).get("theme"); if (qt) docu
 
 /* ── boot ───────────────────────────────────────────────────────────────── */
 const T_BOOT = performance.now();
-// A wait for the projection on the page is bounded by the leg that runs the
-// smoke (browser-leg.mjs's 240 s), never by a settle window of its own: a
-// window that passes before the session answers reads a stale canvas, and
-// the board went RED on tokens=0 while the machine ran batteries beside it
-// (2026-10-13) — the line measured the window, not the canvas.
-const settled = async (max = 4800) => { for (let i = 0; i < max && (busy || !PROJECTED); i++) await new Promise(r => setTimeout(r, 50)); };
+// Until the page shows the answer about the text and the caret it holds. The leg
+// that drives a browser sets the only time limit (ide/browser-leg.mjs).
+const settled = async () => { while (busy || !PROJECTED) await new Promise(r => setTimeout(r, 50)); };
 async function boot(){
   try {
     await readManifest();
     if (!(await ensureIsolated())) throw new Error("the page is not cross-origin isolated and could not isolate itself — serve it with the two headers (tools/space-serve.py) or over https");
     const MEMBERS = PROJECTS.flatMap(p => p.members);
-    // The staged manifest expands `wheel src/main.mn` into the source tree.
-    // Those files are available to the seal and to a user program that names
-    // the compiler, while the compiler itself still follows its own imports.
-    const SOURCE_FILES = [...new Set([...LIBS, ...WHEEL_FILES])];
     const [wasm, ...texts] = await Promise.all([
       fetch(BASE + WASM_PATH).then(r => { if (!r.ok) throw new Error(`${WASM_PATH} is missing (${r.status})`); return r.arrayBuffer(); }),
-      ...SOURCE_FILES.map(fetchText), ...PROGRAMS.map(fetchText), ...MEMBERS.map(fetchText),
+      ...WHEEL_FILES.map(fetchText), ...PROGRAMS.map(fetchText), ...MEMBERS.map(fetchText),
     ]);
-    SOURCE_FILES.forEach((k, i) => { VFS[k] = te.encode(texts[i]); });
-    PROGRAMS.forEach((k, i) => { VFS_TEXT[k] = texts[SOURCE_FILES.length + i]; });
-    MEMBERS.forEach((k, i) => { VFS_TEXT[k] = texts[SOURCE_FILES.length + PROGRAMS.length + i]; });
-    MODULE = await WebAssembly.compile(wasm);
+    WHEEL_FILES.forEach((k, i) => { VFS[k] = te.encode(texts[i]); });
+    PROGRAMS.forEach((k, i) => { VFS_TEXT[k] = texts[WHEEL_FILES.length + i]; });
+    MEMBERS.forEach((k, i) => { VFS_TEXT[k] = texts[WHEEL_FILES.length + PROGRAMS.length + i]; });
+    OWN = new Uint8Array(wasm);
+    HOST = new MentlHost.Host({ spawn: MentlHost.inBrowser("wheel-worker.js"), module: await WebAssembly.compile(wasm), memPages: 4096 });
     // The compiler's version is its pin (PLAN §4㉓): the bytes this page loaded, named as boot/PROVENANCE.md names them.
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", wasm))].map(b => b.toString(16).padStart(2, "0")).join("");
     const pinned = PIN && PIN[1] === hash && PIN[0] !== "-";
@@ -1097,186 +1136,21 @@ async function boot(){
     }
     offer({ key: "scratch", label: "scratch", dir: null, path: "scratch", file: "main.mn" }, sel);
     $("dot").className = "ok"; measureMetrics();
-    $("seal").disabled = !WHEEL_ENTRY || WHEEL_FILES.length === 0;
+    $("seal").disabled = !WHEEL_ENTRY;
     const link = new URLSearchParams(location.search).get("at");
     if (link) openAddress(link); else openEntry(ENTRIES[0].key);
     // the one line the page prints on every open: a headless driver (ide/browser-leg.mjs) waits on it
     await settled();
-    const topology = VIEW ? (VIEW.ring.find(f => f.kind === "topology") || {}).text || "" : "";
-    console.log(`SPACE-READY boot=${(performance.now() - T_BOOT).toFixed(0)}ms program=${PROGRAM} at=${new URLSearchParams(location.search).get("at")} theme=${document.documentElement.dataset.theme || "system"} pin=${PIN_KEY} topology=${JSON.stringify(topology)}`);
-    if (location.search.includes("smoke")) smoke();
+    console.log("SPACE-READY " + JSON.stringify({ ms: Math.round(performance.now() - T_BOOT), program: PROGRAM, at: new URLSearchParams(location.search).get("at"), pin: PIN_KEY,
+      topology: VIEW ? VIEW.ring.find(f => f.kind === "topology").text : REFUSAL }));
+    if (new URLSearchParams(location.search).has("check")) document.head.appendChild(Object.assign(document.createElement("script"), { src: "checks.js" }));
   } catch (e) {
     const b = $("err-banner"); b.style.display = "block"; b.textContent = "boot failed: " + e.message;
-    if (location.search.includes("smoke")) console.log("SMOKE-BOOT-FAIL " + e.message);
+    console.log("SPACE-FAILED " + e.message);
     $("dot").className = "bad";
   }
 }
 
-/* ── the gate's wire (?smoke): the verdicts a headless browser can read ──── */
-const tick = ms => new Promise(r => setTimeout(r, ms));
-async function smoke(){
-  FMT_IDLE_MS = 0;   // the formatter's own leg below drives it; nothing else may reformat a fixture mid-measure
-  await settled();
-  // THE VIEW: the first lesson's View arrived from the session — eight ring
-  // facts, no refusing diagnostic, the ledger present — and a second read of
-  // it is resident and timed; its size in bytes is printed, never assumed
-  const { line } = lineColAt($("src").value.indexOf("fn "));
-  const a = await session().call(["mentl", "space", `${FILE}:${line}:4`]);
-  const b = await session().call(["mentl", "space", `${FILE}:${line}:4`]);
-  const diag = f => f.kind === "diag";
-  const viewOf = r => { try { return r.exit === 0 ? JSON.parse(r.out) : null; } catch (e) { return null; } };
-  let v = viewOf(b);
-  console.log(`SMOKE-VIEW open=${(session().opened ? session().opened.ms : a.ms).toFixed(0)} read=${b.ms.toFixed(1)} resident=${!!(a.resident && b.resident)} bytes=${b.out.length} ring=${v ? v.ring.length : 0} lens=${v ? v.lens.filter(diag).length : -1} refusing=${v ? v.lens.filter(f => diag(f) && f.severity === "error").length : -1} ledger=${v ? v.ledger.length : -1}`);
-  // THE PROJECT: a folder of modules the manifest names opens in the same
-  // session — its main.mn the entry, its View from the resident session
-  const pr = PROJECTS.find(p => p.members.includes(p.dir + "/main.mn")), pm = pr && ENTRIES.find(e => e.dir === pr.dir && e.file === "main.mn");
-  if (pm){
-    openEntry(pm.key); await settled();
-    const pv = VIEW, members = pr.members.length;
-    console.log(`SMOKE-PROJECT dir=${pr.dir} members=${members} file=${FILE} resident=${!!(LAST && LAST.resident)} ring=${pv ? pv.ring.length : 0} refusing=${pv ? pv.lens.filter(f => diag(f) && f.severity === "error").length : -1} module=${pv ? pv.at.module : "-"} canvas-lines=${CANVAS ? CANVAS.lines : 0} painted=${document.querySelectorAll("#hl .ln").length}`);
-    openEntry(ENTRIES[0].key); await settled();
-  }
-  // THE PRODUCT: what the page renders, measured — fidelity (every painted
-  // line shows every character the hand typed), no undefined anywhere in the
-  // chrome, eight real ring rows painted from the View, and the Lens
-  // structural: a Warning lands as a Warning at its own line and a mismatch
-  // at its own site
-  jump(line); await tick(400); await settled();
-  const ta = $("src");
-  const fidelity = linesFaithful();
-  const realRows = document.querySelectorAll(".facet.real").length;
-  ta.value = '// `nothing_here` is a reference that resolves nowhere\nfn f(x: Int) = x\n\nfn main() = f("x")\n';
-  ta.setSelectionRange(0, 0); PROJECTED = false; await project(true); await settled();
-  const warnAt = !!$("plens").querySelector(".diag.sev-Warning[data-l='1']");
-  const mismatchAt = !!$("plens").querySelector(".diag.sev-error[data-l='4']");
-  const diags = VIEW ? VIEW.lens.filter(diag).length : -1;
-  // the chrome alone: the editor layers and the page's own code are data, not the page's words
-  const chrome = document.body.cloneNode(true); for (const id of ["hl", "src", "gutter"]) chrome.querySelector("#" + id)?.remove();
-  chrome.querySelectorAll("script, style").forEach(e => e.remove());
-  const html = chrome.innerHTML; const ui = html.indexOf("undefined");
-  const undef = ui >= 0 ? JSON.stringify(html.slice(Math.max(0, ui - 70), ui + 12)) : false;
-  console.log(`SMOKE-PRODUCT fidelity=${fidelity} undefined=${undef} ring-real=${realRows} lens-warning-at-line=${warnAt} lens-mismatch-at-site=${mismatchAt} diags=${diags} program=${PROGRAM}`);
-  // THE SOUND: the course's first lesson runs through the function the Run
-  // button calls. The line reports the WAV the page decoded from the run's
-  // standard output, and counts the left channel's upward zero crossings, so
-  // a 220 Hz tone shows as 220 crossings a second. The first program is then
-  // opened again, which is where the canvas leg expects the page to be.
-  const lesson = ENTRIES.find(e => e.path === "examples/pulse/course/01-tone.mn");
-  if (lesson){
-    openEntry(lesson.key); await settled();
-    const t0 = performance.now(); await runProgram(); const total = performance.now() - t0;
-    const s = EXEC_STATE.sound, ms = EXEC_STATE.ms || {};
-    let up = 0;
-    if (s) for (let i = 1; i < s.frames; i++) if (s.pcm[(i - 1) * s.channels] < 0 && s.pcm[i * s.channels] >= 0) up++;
-    const seconds = s && s.rate ? s.frames / s.rate : 0;
-    console.log(`SMOKE-SOUND wav=${!!s} frames=${s ? s.frames : 0} rate=${s ? s.rate : 0} channels=${s ? s.channels : 0} crossings=${up} crossings-per-second=${(seconds ? up / seconds : 0).toFixed(1)} compile-ms=${ms.compile ?? "-"} assemble-ms=${ms.assemble ?? "-"} run-ms=${ms.run ?? "-"} total-ms=${total.toFixed(0)} status=${JSON.stringify(EXEC_STATE.text || "")}`);
-    openEntry(ENTRIES[0].key); await settled();
-  } else console.log("SMOKE-SOUND wav=false lesson=missing");
-  // THE CANVAS (L-D): the text painted from the wheel's own spans — no
-  // tokenizer in the page, every painted token the source sliced at the
-  // span the canvas names, every strip cell the View's own cell at its line,
-  // the frames and marks drawn from the canvas; find by edge at a caret and
-  // from the box; the formatter's canon on idle; the medium's write a step
-  // of the native undo
-  ta.value = CANVAS_FIXTURE; ta.setSelectionRange(0, 0); PROJECTED = false; await project(true); await settled();
-  const lexer = typeof tokenize === "undefined" && typeof highlight === "undefined";
-  const spans = spansFaithful();
-  const strip = stripFaithful();
-  const frames = document.querySelectorAll("#topo .frame").length, marks = document.querySelectorAll("#topo .mark").length;
-  jump(2, 16); await tick(150); await settled();   // `x` in `x * 2`: the parameter's references, by its edge
-  const atCaret = VIEW && VIEW.refs ? VIEW.refs.sites.filter(r => r.module === VIEW.at.module).length : -1;
-  const refsDrawn = document.querySelectorAll("#topo .ref").length;
-  $("find").value = "double"; NEEDLE = "double"; await project(false); await settled();
-  const needle = VIEW && VIEW.refs && VIEW.refs.needle === "double" ? VIEW.refs.sites.length + VIEW.refs.texts.length : -1;
-  const listed = $("prefs").querySelectorAll(".item").length;
-  $("find").value = ""; NEEDLE = null;
-  // the formatter on idle: a pause renders the file canonical
-  ta.value = "fn main()  =  42\n"; ta.setSelectionRange(4, 4); PROJECTED = false; await project(true); await settled();
-  FMT_IDLE_MS = 200; ta.dispatchEvent(new Event("input"));
-  for (let i = 0; i < 100 && ta.value === "fn main()  =  42\n"; i++) await tick(100);
-  FMT_IDLE_MS = 0;
-  const fmt = ta.value === "fn main() = 42\n";
-  // an accept is one step of the undo the hand already has: first Tab at a ??
-  // with one answer, then a press on `c` where six answers fit
-  const atHole = async text => {
-    ta.value = text; ta.focus(); ta.setSelectionRange(0, 0); PROJECTED = false; await project(true); await settled();
-    const hole = text.indexOf("??"); ta.setSelectionRange(hole, hole); await project(false); await settled();
-  };
-  const written = async () => { for (let i = 0; i < 100 && ta.value.includes("??"); i++) await tick(50); await settled(); return ta.value; };
-  const FILL = "type Positive = Int where 0 < self\n\nfn choose() -> Positive with Pure = ??\n\nfn main() = choose()\n";
-  await atHole(FILL);
-  const proposed = !!PROPOSAL;
-  ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
-  const filled = !(await written()).includes("??");
-  document.execCommand("undo");
-  const refilled = ta.value === FILL;
-  const TIE = "fn f(a: Int, b: Int) -> Int = {\n  let c = a + b\n  ??\n}\n\nfn main() = f(1, 2)\n";
-  await atHole(TIE);
-  const answers = [...document.querySelectorAll("#facets .answer")], c = answers.find(b => b.querySelector("code").textContent === "c");
-  if (c) c.click();
-  const accepted = filled && answers.length === 6 && (await written()) === TIE.replace("??", "c");
-  document.execCommand("undo");
-  const undone = refilled && ta.value === TIE;
-  // the page as the record's screenshot shows it: the canvas fixture, the caret on a stage of its chain
-  ta.value = CANVAS_FIXTURE; PROJECTED = false; await project(true); await settled(); jump(19, 8); await tick(200); await settled();
-  console.log(`SMOKE-CANVAS no-page-lexer=${lexer} tokens=${CANVAS ? CANVAS.tokens.length : 0} canvas-text=${!!CANVAS && CANVAS_TEXT === $("src").value} canvas-why=${CANVAS_WHY} busy=${busy} projected=${PROJECTED} text-is-fixture=${$("src").value === CANVAS_FIXTURE} spans=${spans} strip=${strip} frames=${frames} marks=${marks} refs-at-caret=${atCaret} refs-drawn=${refsDrawn} needle=${needle} needle-listed=${listed} fmt=${fmt} proposed=${proposed} answers=${answers.length} accepted=${accepted} undone=${undone}`);
-}
-// every painted line is the source's line, character for character
-function linesFaithful(){
-  const rows = $("src").value.split("\n");
-  const painted = [...document.querySelectorAll("#hl .ln")];
-  return painted.length > 0 && painted.every(el => el.textContent === rows[+el.dataset.n - 1]);
-}
-// every painted token is the source sliced at the span the canvas names, in order
-function spansFaithful(){
-  if (!CANVAS || CANVAS_TEXT !== $("src").value) return "no-canvas";
-  const rows = $("src").value.split("\n"); let want = 0, bad = 0;
-  for (const el of document.querySelectorAll("#hl .ln")){
-    const n = +el.dataset.n, line = rows[n - 1];
-    const expect = (TOK.get(n) || []).filter(t => CLS[t[2]]).map(t => line.slice(byteIndex(line, t[0]), byteIndex(line, t[1])));
-    const got = [...el.querySelectorAll("span")].map(s => s.textContent);
-    want += expect.length; if (JSON.stringify(expect) !== JSON.stringify(got)) bad++;
-  }
-  return bad === 0 && want > 0 ? `${want}` : `bad${bad}/${want}`;
-}
-// every strip cell painted is the View's cell at its line, and every cell the View has is painted
-function stripFaithful(){
-  if (!CANVAS) return "no-canvas";
-  let want = 0, bad = 0;
-  for (const g of document.querySelectorAll("#gutter .gl")){
-    const n = +g.querySelector(".num").textContent, cells = STRIP.get(n) || [];
-    const painted = [...g.querySelectorAll(".cell")].map(c => c.dataset.arm ? `${c.dataset.arm}:${[...c.classList].find(k => k.startsWith("st-")).slice(3)}` : "");
-    const expect = ARMS.map((arm, k) => cells[k] ? `${arm}:${cells[k].glyph}` : "");
-    want += expect.filter(Boolean).length; if (JSON.stringify(painted) !== JSON.stringify(expect)) bad++;
-  }
-  return bad === 0 && want > 0 ? `${want}` : `bad${bad}/${want}`;
-}
-const CANVAS_FIXTURE = [
-  "// `double` doubles — the lede",
-  "fn double(x) = x * 2",
-  "",
-  "effect Ask {",
-  "  ask() -> Int",
-  "}",
-  "",
-  "handler one {",
-  "  ask() => resume(1),",
-  "}",
-  "",
-  "fn needs() = ask() + 1",
-  "",
-  "fn inv(n) = 100 / n",
-  "",
-  "fn main(argv) = {",
-  "  let a = (ask() + needs()) ~> one",
-  "  let b = [1, 2, 3]",
-  "    |> map(double)",
-  "    |> len",
-  "  let c = 100 / 5",
-  "  a + b + c + inv(4) + 100 / (1 - len(argv)) + (\"s{a}\" |> len)",
-  "}",
-  "",
-].join("\n");
 boot();
 </script>
 </body>

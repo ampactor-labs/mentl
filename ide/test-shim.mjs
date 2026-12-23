@@ -1,17 +1,13 @@
-// Node twin of the browser runner: drives ide/wheel-worker.js — the SAME
-// execution host the page uses — and ide/session-client.js — the page's
-// own session client — headlessly, so the page and the gate cannot drift.
-//   node ide/test-shim.mjs
+// The page's host, tested in node: ide/host.js, ide/wheel-worker.js,
+// ide/output.js and ide/choices.js are the files the page itself uses.
+//   node ide/test-shim.mjs        the legs below
+//   node ide/test-shim.mjs seal   the compiler built by itself on V8
 //
-// Leg 0 — COMPILE-STDIN: argc 0, source on stdin -> WAT on stdout. The
-//   spawned-task count is REPORTED, never required: the judgment has
-//   spawned nothing since the fan's direct spawn was deleted (pin 7c9dc538,
-//   2026-09-19 — judge once, sequential by property), and the boot no
-//   longer imports wasi.thread-spawn, so the worker arms no pool for it.
-// Leg 1 — RED CONTROL: the old stub (thread-spawn -> -1) against this wasm
-//   must FAIL LOUDLY (the wheel refuses a failed spawn) — ARMED only while
-//   leg 0 spawned; with zero spawns the control is VACUOUS and says so (a
-//   control that cannot fail is not a control), never a PASS.
+// Leg 0: a program on stdin is compiled to text on stdout.
+// [build] and [answers]: a program is compiled, assembled and run, and one that
+//   holds a `??` is built once and started at each of its answers.
+// [output] and [lanes]: what a run wrote is known from its bytes, and sounds
+//   are compared by loudness and by what an ear could tell apart.
 // Leg 2 — ADDRESS MODE: a virtual filesystem + argv so the compiler's own
 //   cursor-address transport (`mentl main.mn:L:C` -> src/main.mn at_run ->
 //   cursor_at_handle) projects the eight-aspect CursorView the ring reads.
@@ -25,87 +21,112 @@
 //   the page paints, resident, in any module of the link; every resident
 //   View equals a cold process's over the same tree; and a module that
 //   leaves the link leaves nothing in either of the session's ledgers.
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 
 const HERE = new URL('.', import.meta.url);
 const REPO = new URL('../', HERE);
 const te = new TextEncoder();
-const WORKER = fileURLToPath(new URL('wheel-worker.js', HERE));
-// The twin runs the boot itself — the same bytes the page fetches at
-// ../boot/mentl.wasm — since the wheel's memory minimum fell to 32 pages
-// and its allocator grows on demand (2026-09-27); the hand-derived
-// ide/mentl-ide.wasm copy is deleted.
+const page = createRequire(import.meta.url);
+const { Host, inNode } = page('./host.js');
 const WASM = process.env.MENTL_IDE_WASM || fileURLToPath(new URL('../boot/mentl.wasm', HERE));
-const MODULE = await WebAssembly.compile(await readFile(WASM));
+const OWN = new Uint8Array(await readFile(WASM));
+const HOST = new Host({ spawn: inNode(Worker, fileURLToPath(new URL('wheel-worker.js', HERE))), module: await WebAssembly.compile(OWN) });
+const runWheel = (req, ms) => HOST.run(req, ms);
+// every module under `dir`, as the page's tree holds it
+async function modules(dir) {
+  const under = await readdir(new URL(dir + '/', REPO), { recursive: true });
+  const files = under.filter((f) => f.endsWith('.mn')).map((f) => `${dir}/${f}`);
+  return Object.fromEntries(await Promise.all(files.map(async (f) => [f, new Uint8Array(await readFile(new URL(f, REPO)))])));
+}
 
-function runWheel(req, timeoutMs = 120000) {
-  return new Promise((res) => {
-    const w = new Worker(WORKER);
-    const t = setTimeout(() => { w.terminate(); res({ exit: 1, out: '', err: '', trapped: 'timeout', tasks: 0 }); }, timeoutMs);
-    w.on('message', (m) => { if (m.k === 'result') { clearTimeout(t); w.terminate(); res(m); } });
-    w.on('error', (e) => { clearTimeout(t); w.terminate(); res({ exit: 1, out: '', err: String(e), trapped: String(e), tasks: 0 }); });
-    w.postMessage(Object.assign({ role: 'run', module: MODULE }, req));
-  });
+// ── `node ide/test-shim.mjs seal`: the compiler built by itself on V8, an
+// engine that shares nothing with the wasmtime that built the pin ───────────
+if (process.argv[2] === 'seal') {
+  const tree = Object.assign(await modules('src'), await modules('lib')), t0 = performance.now();
+  const r = await HOST.sealed('src/main.mn', tree, OWN).catch((e) => ({ why: String(e.message || e) }));
+  const hash = r.bytes ? createHash('sha256').update(r.bytes).digest('hex').slice(0, 12) : '';
+  const seconds = ((performance.now() - t0) / 1000).toFixed(0);
+  console.log(r.sealed
+    ? `[seal] V8 ${process.versions.v8.split('-')[0]} built the compiler from its source in ${seconds} seconds: ${hash}, ${r.generations === 1 ? 'the bytes of the compiler that built it' : 'the same bytes from its second build on'} -> PASS`
+    : `[seal] the compiler built by itself on V8 gives other bytes: ${r.why || hash} -> FAIL`);
+  process.exit(r.sealed ? 0 : 1);
 }
 
 const PROG = 'fn double(x) = x * 2\nfn main() = double(21)\n';
 let bad = 0;
 
-// ── Leg 0: compile-stdin — the boot judges in the worker ────────────────────
-let spawned = 0;
+// ── Leg 0: a program on stdin, compiled in the worker ───────────────────────
 {
   const r = await runWheel({ argv: [], stdin: te.encode(PROG) });
-  spawned = r.tasks;
   const hasDouble = /\(func \$\S*\.double /.test(r.out);
   const ok = !r.trapped && r.out.includes('(module') && hasDouble;
-  console.log(`[0] compile-stdin: exit ${r.exit} · has (module ${r.out.includes('(module')} · has $<module>.double ${hasDouble} · tasks ${r.tasks} (reported, not required) -> ${ok ? 'PASS' : 'FAIL'}`);
+  console.log(`[0] compile-stdin: exit ${r.exit} · has (module ${r.out.includes('(module')} · has $<module>.double ${hasDouble} -> ${ok ? 'PASS' : 'FAIL'}`);
   if (!ok) { bad++; console.log('    err: ' + r.err.trim().split('\n').slice(0, 6).join('\n    ') + (r.trapped ? '\n    trap: ' + r.trapped : '')); }
 }
-// ── Leg 1: the stub spawn REFUSES this wasm — armed only while leg 0 spawned ─
-if (spawned > 0) {
-  const r = await runWheel({ argv: [], stdin: te.encode(PROG), stubSpawn: true }, 30000);
-  const succeeded = !r.trapped && r.exit === 0 && r.out.includes('(module');
-  console.log(`[1] stub-spawn control: exit ${r.exit} · trapped ${r.trapped ? JSON.stringify(String(r.trapped).slice(0, 60)) : 'no'} -> ${succeeded ? 'FAIL (a stub shim ran the spawning wheel?!)' : 'PASS (refused loudly)'}`);
-  if (succeeded) bad++;
-} else {
-  console.log('[1] stub-spawn control: VACUOUS — the judgment spawned nothing on this path (judge once, since pin 7c9dc538); the control re-arms when the judgment schedules (PLAN §11 9.2)');
+const VFS = await modules('lib');
+// A leg that answers what is wrong, or nothing where all is as it says.
+async function leg(name, says, wrong) {
+  let why;
+  try { why = await wrong(); } catch (e) { why = String(e.message || e); }
+  console.log(`[${name}] ${says} -> ${why ? 'FAIL' : 'PASS'}`);
+  if (why) { bad++; console.log('    ' + why.split('\n').slice(0, 6).join('\n    ')); }
+}
+
+// ── A program compiled, assembled by the compiler and run ──────────────────
+const built = (words, text) => {
+  const vfs = Object.assign({}, VFS, { 'main.mn': te.encode(text) });
+  return HOST.build(() => HOST.run({ argv: ['mentl', 'compile', ...words], vfs })).then((b) => Object.assign(b, { run: (start) => HOST.run({ module: b.module, start, argv: ['main.mn'], vfs }) }));
+};
+await leg('build', 'a program is compiled, assembled and run', async () => {
+  const run = await (await built(['main.mn'], 'fn main() = 42\n')).run();
+  return run.exit === 42 && !run.trapped ? '' : `exit ${run.exit} ${run.trapped || ''}`;
+});
+await leg('answers', 'one module holds every answer to a ??, starts at each, and says why it left one out', async () => {
+  const b = await built(['main.mn:5:18', 'double', 'inc', 'nothing'], 'fn double(n: Int) -> Int = n * 2\n\nfn inc(n: Int) -> Int = n + 1\n\nfn main() = 5 |> ??\n');
+  const starts = WebAssembly.Module.exports(b.module).filter((e) => e.kind === 'function').map((e) => e.name), exits = [];
+  for (const s of ['?? = double', '?? = inc']) exits.push((await b.run(s)).exit);
+  return starts.join() === '?? = double,?? = inc' && exits.join() === '10,6' && b.said.includes('E_MissingVariable') ? '' : `${starts.join()} ended with ${exits.join()}; ${b.said}`;
+});
+
+// ── What a run wrote, and how the lanes of a sound compare ─────────────────
+{
+  const Out = page('./output.js'), Lanes = page('./choices.js');
+  const tone = (hz, rate, channels, loud, seconds, more = () => 0) => {
+    const frames = rate * seconds, pcm = new Int16Array(frames * channels);
+    for (let f = 0; f < frames; f++) pcm[f * channels] = Math.round(32767 * (loud * Math.sin(2 * Math.PI * hz * f / rate) + more(f / rate)));
+    return { kind: 'sound', rate, channels, frames, pcm };
+  };
+  const wav = (s) => {   // with a chunk of odd size before the data, as a recorder's own notes are
+    const note = Buffer.from('LIST\x03\0\0\0abc\0', 'latin1'), data = Buffer.from(s.pcm.buffer), head = Buffer.alloc(36);
+    head.write('RIFF'); head.writeUInt32LE(36 + note.length + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20);
+    head.writeUInt16LE(s.channels, 22); head.writeUInt32LE(s.rate, 24); head.writeUInt32LE(s.rate * s.channels * 2, 28); head.writeUInt16LE(s.channels * 2, 32); head.writeUInt16LE(16, 34);
+    const size = Buffer.alloc(8); size.write('data'); size.writeUInt32LE(data.length, 4);
+    return new Uint8Array(Buffer.concat([head, note, size, data]));
+  };
+  await leg('output', 'a run\'s bytes say whether it wrote a sound, a picture, a table or text', () => {
+    const kinds = [wav(tone(220, 48000, 2, 0.5, 1)), '<svg viewBox="0 0 1 1"></svg>\n', '<svg></svg> and more', 'minute,room\n0,0\n1,0.75\n', 'minute,room\n0,0\n1,cold\n', 'a, b\n', ''].map((b) => Out.read(typeof b === 'string' ? te.encode(b) : b));
+    const got = kinds.map((k) => k.kind).join(), s = kinds[0];
+    return got === 'sound,picture,text,table,text,text,text' && s.frames === 48000 && s.rate === 48000 && s.channels === 2 ? '' : `${got}; ${s.frames} frames at ${s.rate}`;
+  });
+  // The figure is the standard's own: a 997 Hz wave of full scale in one channel reads -3.01 LUFS.
+  await leg('lanes', 'loudness is what ITU-R BS.1770 says it is, and two sounds are the same when no ear could tell', () => {
+    const wrong = [], near = (got, want, what) => { if (Math.abs(got - want) > 0.02) wrong.push(`${what}: ${got}, not ${want}`); };
+    near(Lanes.loudness(tone(997, 48000, 2, 1, 3)), -3.01, 'full scale at 48,000 a second'); near(Lanes.loudness(tone(997, 44100, 1, 1, 3)), -3.01, 'at 44,100');
+    const loud = tone(440, 48000, 1, 0.8, 2), soft = tone(440, 48000, 1, 0.2, 2), other = tone(440, 48000, 1, 0.8, 2, (t) => (t > 1 ? 0.02 * Math.sin(9000 * t) : 0)), none = tone(440, 48000, 1, 0, 2);
+    const [a, b] = Lanes.levels([loud, soft]); near(a, 0.25, 'the gain of the louder'); near(b, 1, 'the gain of the quieter');
+    if (!Lanes.sameSound(loud, soft)) wrong.push('the same tone at two loudnesses reads as two sounds');
+    if (Lanes.sameSound(loud, other)) wrong.push('a tone with a whistle in its second half reads as the tone');
+    if (!Lanes.sameSound(none, none) || Lanes.sameSound(none, loud)) wrong.push('silence is compared wrongly');
+    const long = tone(220, 8000, 1, 0.5, 30), late = tone(220, 8000, 1, 0.5, 30, (t) => (t >= 20 ? 0.1 : 0)), at = Lanes.round([long, late]);
+    near(at.from, 19.75, 'where the round starts'); near(at.to, 27.75, 'where it ends'); near(Lanes.round([loud]).to, 2, 'a short sound goes round whole');
+    return wrong.join('\n');
+  });
 }
 // ── Leg 2: address mode projects the REAL CursorView (the ring wire) ────────
-const libs = ['lib/memory.mn', 'lib/strings.mn', 'lib/lists.mn', 'lib/threading.mn', 'lib/io.mn', 'lib/fs.mn', 'lib/prelude.mn'];
-const VFS = {};
-for (const p of libs) VFS[p] = new Uint8Array(await readFile(new URL(p, REPO)));
-
-// ── L-F: one in-page execution path — compile -> asm bytes -> instantiate.
-// The candidate wheel owns both projections.  `outBytes` is deliberately a
-// byte channel: decoding Wasm as text would silently change non-UTF-8 bytes.
-{
-  const help = await runWheel({ argv: ['mentl', 'help'] });
-  if (!help.out.includes('assemble WAT to wasm bytes on stdout')) {
-    console.log('[L-F] in-page assembly: TRANSITION — this boot predates `mentl asm`');
-  } else {
-    const source = 'fn main() = 42\n';
-    const vfs = Object.assign({}, VFS, { 'main.mn': te.encode(source) });
-    const compiled = await runWheel({ argv: ['mentl', 'compile', 'main.mn'], vfs });
-    const assembled = compiled.exit === 0 && !compiled.trapped
-      ? await runWheel({ argv: ['mentl', 'asm'], stdin: te.encode(compiled.out), binary: true })
-      : { exit: 1, outBytes: null, trapped: 'compile refused', err: compiled.err };
-    const bytes = assembled.outBytes instanceof Uint8Array ? assembled.outBytes
-      : assembled.outBytes ? new Uint8Array(assembled.outBytes) : new Uint8Array(0);
-    let run = { exit: 1, trapped: 'the assembler produced no module' };
-    try {
-      if (assembled.exit === 0 && !assembled.trapped && bytes[0] === 0 && bytes[1] === 97 && bytes[2] === 115 && bytes[3] === 109) {
-        run = await runWheel({ module: await WebAssembly.compile(bytes), argv: [], vfs });
-      }
-    } catch (e) { run = { exit: 1, trapped: String(e) }; }
-    const ok = compiled.exit === 0 && !compiled.trapped && assembled.exit === 0 && !assembled.trapped
-      && bytes.length > 8 && run.exit === 42 && !run.trapped;
-    console.log(`[L-F] in-page assembly and run: ${bytes.length} bytes · exit ${run.exit} -> ${ok ? 'PASS' : 'FAIL'}`);
-    if (!ok) { bad++; console.log('    ' + (compiled.err || assembled.err || run.trapped || '').trim().split('\n').slice(0, 4).join('\n    ')); }
-  }
-}
 {
   const vfs = Object.assign({}, VFS);
   vfs['main.mn'] = te.encode('fn main() with Memory + Alloc =\n  [1, 2, 3, 4, 5]\n    |> map((x) => x * x)\n    |> filter((x) => x > 3)\n    |> fold(0, (acc, x) => acc + x)\n');
@@ -126,20 +147,12 @@ for (const p of libs) VFS[p] = new Uint8Array(await readFile(new URL(p, REPO)));
   if (!ok) { bad++; console.log('    err: ' + r.err.trim().split('\n').slice(0, 6).join('\n    ')); }
 }
 // ── Legs 4–8: the resident session (E2) — ONE instance, its graph kept ────
-// The session is `mentl session` on stdin in one worker, reached through
-// ide/session-client.js — the page's own client. Every call is timed and says
-// which route answered. RED on boot 713745c6: its session refuses without a
-// listener, so every call falls back cold and no leg below is resident.
-const { Session } = createRequire(import.meta.url)('./session-client.js');
-const spawnWorker = () => {
-  const w = new Worker(WORKER);
-  return { post: (m) => w.postMessage(m), terminate: () => w.terminate(), onError: (fn) => w.on('error', fn) };
-};
+// Every call is timed and says whether the session answered it.
 const ms = (r) => `${r.ms.toFixed(1)} ms ${r.resident ? 'resident' : 'cold' + (r.why ? ' (' + r.why.trim().split('\n')[0] + ')' : '')}`;
 const READ_BAR_MS = 50;   // PLAN §1's felt loop, its bar measured here rather than asserted
 {
   const prog = 'fn double(x) = x * 2\n\nfn main() with Memory + Alloc =\n  [1, 2, 3]\n    |> map(double)\n    |> fold(0, (acc, x) => acc + x)\n';
-  const sess = new Session({ spawn: spawnWorker, module: MODULE, vfs: Object.assign({}, VFS, { 'main.mn': te.encode(prog) }), runCold: (req) => runWheel(req) });
+  const sess = HOST.session(Object.assign({}, VFS, { 'main.mn': te.encode(prog) }));
   const opened = await sess.open();
   console.log(`[4] the session opens: ${opened.ok ? 'one derivation in ' + opened.ms.toFixed(0) + ' ms' : 'FAILED — ' + opened.why}`);
   const reads = [];
@@ -388,7 +401,7 @@ const READ_BAR_MS = 50;   // PLAN §1's felt loop, its bar measured here rather 
     '}',                                        // 23
     '',
   ].join('\n');
-  const sess = new Session({ spawn: spawnWorker, module: MODULE, vfs: Object.assign({}, VFS, { 'main.mn': te.encode(prog) }), runCold: (req) => runWheel(req) });
+  const sess = HOST.session(Object.assign({}, VFS, { 'main.mn': te.encode(prog) }));
   const parseView = (r) => { try { return r.exit === 0 && !r.trapped ? JSON.parse(r.out) : null; } catch (e) { return null; } };
   const r11 = await sess.call(['mentl', 'space', 'main.mn:0']);
   const v = parseView(r11);

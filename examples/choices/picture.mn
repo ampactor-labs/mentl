@@ -1,0 +1,41 @@
+// picture: seven ridges in the evening, with their colours left open
+//
+// Run it in the page and the pictures stand side by side, one for each way of
+// colouring a ridge by how near it is.
+import io
+
+// How near a ridge is, from 0 at the horizon to 6 at your feet.
+type Near = Int where 0 <= self && self <= 6
+
+// Blue hills that pale with distance, as haze makes them.
+fn haze(near: Near) = "rgb({172 - 24 * near},{194 - 24 * near},{210 - 20 * near})"
+
+// The last light, from gold at the horizon to a dark red at your feet.
+fn ember(near: Near) = "rgb({250 - 30 * near},{168 - 26 * near},{92 - 11 * near})"
+
+// Two inks, each ridge in the one its neighbour lacks, as in a woodcut.
+fn woodcut(near: Near) = if near % 2 == 0 { "rgb(38,33,44)" } else { "rgb(238,225,200)" }
+
+// Green that deepens toward you, as a forest does.
+fn forest(near: Near) = "rgb({158 - 24 * near},{186 - 23 * near},{136 - 17 * near})"
+
+// One wave across the whole picture, lower and wider the nearer it is.
+fn ridge(near: Near) = {
+  let wide = 34 + 12 * near
+  let wave = "t{2 * wide},0 "
+  let colour = near |> ??
+  "<path d=\"M-{31 * near},{84 + 21 * near} q{wide},-{wide / 2} {2 * wide},0 {wave}{wave}{wave}{wave}{wave}{wave}V230 H-200 Z\" fill=\"{colour}\"/>"
+}
+
+fn ridges(near: Near) = if near < 6 { ridge(near) ++ ridges(near + 1) } else { ridge(near) }
+
+fn main() = {
+  {
+    print("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 225\">")
+    print("<rect width=\"400\" height=\"225\" fill=\"#f3e6cf\"/>")
+    print("<circle cx=\"286\" cy=\"58\" r=\"27\" fill=\"#f2b84b\"/>")
+    print(ridges(0))
+    print("</svg>\n")
+  } ~> stdout_console
+  0
+}
