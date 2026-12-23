@@ -1340,6 +1340,22 @@ the landing that closes it.
   over `type Job = {cmd: Trusted, n: Int}` and `fn run_job(j: Job) =
   exec(j.cmd)`, `run_job({...Job{cmd: "ls", n: 1}, cmd: read_cmd()})` checks
   clean and hands `exec` the untrusted string (§11.B, T5).
+- What a declared record's type is applied to is never asked of its field. The
+  whole program, on pin 704 (2026-12-23):
+
+  ```
+  type Positive = Int where 0 < self
+
+  type Box = {at: Int, value: a}
+
+  fn at_value(b: Box(Positive)) with !Trap = 100 / b.value
+
+  fn main() = at_value(Box{at: 1, value: 0})
+  ```
+
+  It checks clean, and `mentl run` stops with "integer divide by zero" (exit
+  134). Over a type of constructors the same argument is asked: `Some(0)`
+  handed to a parameter typed `Option(Positive)` is refused (§11.B, T5).
 - An `Int` is 32 bits wide, and arithmetic that needs more wraps around with
   nothing said. The whole program, on pin 702 (2026-12-23):
 
@@ -1970,6 +1986,19 @@ the landing that closes it.
   5], p) } else { 0 }` the guard goes to `r`, and a caller that proves `q`
   alone is refused (the other three are scratch programs of 2026-11-14;
   §11.3).
+- What a declared type states of a field is a fact only where the value is a
+  parameter of that type. With `type R = {den: Positive, n: Int}` and `fn
+  inv(r: R) with !Trap = 100 / r.den`, each of these is right and is refused
+  under `!Trap` (pin 704, 2026-12-23): `inv(R{den: 5, n: 1})`; `100 /
+  mk(1).den` over `fn mk(n: Int) -> R = R{den: 5, n: n}`; and `100 / k` under
+  `Circle(k) =>` over `type Shape = Circle(Positive) | Dot` (§11.B, T5b).
+- Two correct programs over a declared record are refused with "R vs {den: Int,
+  n: Int}" (pin 704, 2026-12-23). One takes the record apart and hands the
+  rest to a function over a plain record: `fn h(q) = { let {n, ...rest} = q`,
+  then `g(rest) + n }` over `fn g(u: {den: Int}) = u.den`, called as `h(R{den:
+  5, n: 1})`, since the rest shares the row of the record it was taken from.
+  The other keeps an `R` as its handler's state and updates it in an arm, `with
+  s = {...s, den: d}` (§11.B, T5).
 - A guard an arm writes over its handler's own state is not read as a
   fact. Inside an arm, `if 0 <= at && at < len(bytes) { byte_at(bytes,
   at) }` over the state field `at` is left pending, and the same guard
@@ -3110,30 +3139,57 @@ stand before the landings that edit the same lines by hand. T5 stands before
 them because it is a wrong proof in plain code.
 
 - T5. A record that takes on a declared type has every field asked. §7's first
-  program checks clean and divides by zero. The form: the end of a record's row
-  says what closes it, either nothing more or a declared type `R`, and the
-  judgment's own unification carries that end as it carries the fields (§4㉞).
-  - An update of an `R` that writes only fields of `R` is an `R`. Each value it
-    writes is claimed of the field `R` declares, as the literal's values are,
-    whichever is judged first, the update or what makes its base an `R`.
-  - An update that adds a field, the rest of a pattern and an update of a plain
-    record are plain records. A plain record is refused where an `R` is wanted.
-  - A function that takes any record, `fn with_n(r, n) = {...r, n: n}`, hands
-    back an `R` where it was handed one, and what it wrote is asked at that call.
-  - Red today: each program §7 names, and each becomes a fixture beside its
-    sound twin.
-  - Not yet known: how the claim on a value written inside such a function reads
-    the call that made it an `R`, and what the compiler's own updates of declared
-    records then owe.
-  - A field read straight off what a function answers is left open today
-    (`make(p).pos` over `fn make(p) -> Rec`), where the same read off a parameter
-    typed `Rec` is proven. Once every way to build a `Rec` claims its fields, the
-    first may rely on the declared type as the second does (§11.3).
-  - A value prints the name of its type wherever it is printed (§7, "What a
-    person meets").
-  - `list_eq`, `list_compare` and `list_hash`, at the end of lib/lists.mn, leave.
-    The compiler writes such walks itself (src/backends/folds.mn), and only the
-    pin before that one calls these three.
+  two programs check clean and divide by zero.
+  The law: a record is an `R` when it is written `R{…}`, or when it is an
+  update of an `R` that writes only fields of `R`, and then each value it
+  writes is claimed of the type `R` gives the field. Every other record is
+  plain, and a plain record is refused where an `R` is wanted.
+  - Who closed a record's row is kept at the row's end: `RowClosed(Option(Ty))`
+    and `RowEndClosed(Option(Ty))` (src/types.mn), `None` for a plain record
+    and the declared type otherwise. The judgment's own unification carries it
+    with the fields (§4㉞), and two closed rows meet only where one type closed
+    both, or none did.
+  - Which declared type a record has is asked of its whole field list and that
+    end, in one function: the type that closed the row, where the names are
+    exactly the names it declares. So SYNTAX's `extend`, handed a declared
+    record, hands back a plain one.
+  - The relation between an update and its base holds what the update wrote:
+    `DemandCopy(base, made, left)`, both sides as types, and for each name left
+    out of the copy the value written in its place and the uses it was handed
+    through. A pattern's rest is the same relation with nothing written, and it
+    gets a row of its own, where today it shares the row of the record it was
+    taken from. What is made is an `R` exactly when the base is one, every name
+    left out is written back, and `R` declares each. A type's own parameter is
+    fresh in what is made, so `{...box, value: "x"}` over a `Box(Int)` is a
+    `Box(String)`.
+  - The claims wait in the frame that is being judged and are raised before it
+    closes: on the value the update wrote, or, where that value is a parameter,
+    on the argument a use handed for it. So `inv(with_den(r, 0))` is refused,
+    and in `fn go(r: R, d) = inv(with_den(r, d))` the parameter `d` learns
+    `Positive`.
+  - A type's argument is asked of a declared record's fields as it is asked of
+    a constructor's (`value_parts`, src/infer.mn).
+  - One function says what known fields and the row behind them make, in place
+    of three copies in src/infer.mn, one in src/graph.mn and one in
+    src/lower.mn. `list_eq`, `list_compare` and `list_hash`, at the end of
+    lib/lists.mn, leave: the compiler writes such walks itself, and only the
+    pin before the last one calls these.
+  - Left alone: a plain record at a structural contract, `{den: Positive, n:
+    Int}`, whose open claim still builds (T1c); and two records typed with one
+    signature's `...e` behind the same fields, one declared and one plain,
+    which are refused.
+  - Red today: each program §7 names for it, and each becomes a fixture beside
+    its sound twin.
+- T5b. What a declared type states of a field is a fact of every value of the
+  type, records and constructors alike, since every way to make such a value
+  claims it once T5 has landed. §7 has the programs that are right and refused
+  today; a stage's element and what `find` answers are two more. The fact is
+  read off the value's type, so no walk computes it (§4㉞), and a more exact
+  reading, such as the constant a literal holds, is still tried first. A
+  construction whose claim is not proven pays the `Trap` where it stands, so a
+  declared record handed on owes nothing. Not yet known: the size of the wider
+  rule, by which every open claim pays where it is raised and every reader
+  relies on it, a `let`'s and a declared return's too.
 - R9. `match` leaves the language (§4㊴). Measured on pin 702: `s |> { Dot =>
   0, Line(n) => n }` and `match s { Dot => 0, Line(n) => n }` run to one answer
   and neither allocates, and the two compile to modules that differ. On pin 703
@@ -3861,7 +3917,7 @@ These share no reads with the chain, so each lands when its box is exact.
   warm image, the terminal's live line or an LSP exchange; and, for the
   relocation pins, K1 and K3. A transcript of a session also states how many
   bytes the session kept, to the byte. That number moves with the compiler's own
-  node numbers, so two to four transcripts are written again at most landings,
+  node numbers, so up to five transcripts are written again at most landings,
   and the box says how the line is held without its number.
 - P4. A document's quoted output is run again by a command that fails when
   the pin prints something else and rewrites the quote on request (§11.5).
