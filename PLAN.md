@@ -2925,19 +2925,93 @@ is measured, and what must be measured before their box is exact.
 
 #### Stage 1 · A program with a hole runs once for each answer
 
-- L7. One session answers every verb whole, so pressing Run reads the graph
-  the page already holds. Today a session serves the caret, the View, accept,
-  query, audit and teach. Every other verb, the formatter among them, and
-  every refusal answers `MENTL-SESSION-MISS` and starts a fresh compiler that
-  links and judges the program again (`session_read` and `session_whole`,
-  src/main.mn), because the wire carries no exit code. Measured in node on
-  pin 700: the sound example's compile with four answers takes 626 ms, and
-  linking and judging it alone takes about 270 of them, twice, where a caret
-  in the session takes 5. The wire gains the exit code, `compile` lowers the
-  graph the session holds, and the miss, the cold route, the page's test for
-  the compiler's cost lines and the checks that a session's answer equals a
-  fresh process's leave. Not yet known: whether lowering leaves columns an
-  edit must clear, which decides whether it runs in a fork.
+- L7. One process holds one program, and every command reads it there.
+
+  What a person sees. In the page, a press on Run reads the program the page
+  has already judged. At a terminal, `mentl session` answers every command as
+  the command line does, with the same words on stdout and stderr and the
+  same exit code. `mentl accept` judges the edit it wrote and no longer the
+  whole program twice. An agent that asks the gate about a line past the end
+  of a file is told so, where today its answer is empty.
+
+  Fails today, measured on pin 701.
+  - A session answers six commands (the caret, the View, accept, query, audit
+    and teach), and those only where they exit 0. Any other command and every
+    refusal answers the word `MENTL-SESSION-MISS` (`session_read` and
+    `session_whole`, src/main.mn), and the page then starts a fresh compiler,
+    which links and judges the program again.
+  - In node, over the page's own host: a press on Run with the sound
+    program's four answers takes 721 to 845 ms, of which assembling is 83 to
+    91. On two lessons and the grid controller it takes 345 to 465 ms, of
+    which assembling is 49 to 79. A caret in the session takes 7 to 13 ms.
+  - Each command installs a graph of its own (`infer_context`, 20 places),
+    inside another graph that the dispatch installs and nothing reads.
+
+  The form. The graph is installed once, where the process runs a command
+  (`verb_answer`, src/main.mn), and no command installs one for the program
+  it names. `driver_link` (src/driver.mn) gives a command its program. Where
+  the graph holds none, it links and judges as today. Where the graph holds
+  this program, it judges only what the files changed since then
+  (`edit_judged`) and says every report the program has. A command that names
+  an address takes its module from the program held, when that program has
+  it.
+
+  A session holds the program that a command last named. A line that names
+  that program, a module of it, or no program is answered there. A line that
+  names another ends the extent that holds the first, which gives its memory
+  back, and starts one for the second. Before each command the session brings
+  the held program up to date. The command then reads a fork of it
+  (`held_context`), which is dropped when the command ends, so what a compile
+  writes while it lowers and what a proposal tries never reach the next
+  command. `accept` alone runs on the held graph itself, since what it adds is
+  the edge from the value to its proposal.
+
+  The bank of reports and the handler that prints them become one handler: a
+  report is kept, and said where the scope hears it. After each answer the
+  session says one line on stderr, such as `session: exit 0, 8 bytes kept`.
+  That line ends the answer and is the session's own. Everything before it is
+  the command's.
+
+  The agent gate's tools are commands too. `query`, `at`, `frontier`, `audit`,
+  `teach` and `map` each become the command they name, run by the same route,
+  and what it said and its exit code are the tool's answer. `propose` judges
+  its module in a graph of its own, as today.
+
+  What it reads, and what carries it. The program held, with each module's
+  file and text: the link's node (`link_entry`, `link_modules`, `module_of`).
+  What an edit changed: `edit_judged`. The reports: the bank. What a fork
+  starts from: `graph_version`, `env_base_view` and the bank (§4⑧).
+
+  Edge cases. A name with no file gets the command's own refusal, and the
+  program held stays. A command that reads its input reads the lines after
+  it, as in a shell. A failure ends its command with exit 1 and leaves the
+  session running. `mentl resume` puts an image where the process's memory
+  is, so a session refuses it and says to run it at the command line, and a
+  compile in a session neither reads nor writes a saved analysis. A trap ends
+  the session; the page says so, and its next question opens another.
+
+  What leaves. In the compiler: `session_answer`, `session_read`,
+  `session_accept`, `session_entry`, `session_whole`, `session_banked`,
+  `session_address`, `session_at_read`, `session_miss`, `session_current`,
+  `driver_manifest`, `console_bank`, `quiet_context`, `diag_bank`, its calls
+  of `proc_exit` and its installs of `fail_exit`, and the gate's five answers
+  that say no project is resident. In the page's host: the cold route, the
+  word it waits for, and a new session for each file.
+
+  Left alone. `mentl serve`; the batteries, which judge each program in a
+  graph of its own (P10); and the saved analysis at the command line (L6).
+
+  Measured before it was written: a compile from an edited analysis writes
+  the module that a compile from nothing writes. On lessons 1 and 3 and on
+  examples/choices/heating.mn, after one edit each, both have the same
+  functions, differ in node numbers alone, and run to the same bytes.
+
+  Proves it. ide/test-shim.mjs asks a session and a fresh compiler the same
+  commands, refusals among them, and compares stdout, stderr and the exit.
+  The four sounds of examples/choices/sound.mn, built by a session after an
+  edit, equal a fresh compiler's. The transcripts of the session and of the
+  gate say what each prints. A press on Run is measured again as above. Then
+  `mentl land`.
 - L5d. The search counts an entry's choices once, when its index is built.
   Today it counts them at every argument of every call it tries (§7).
 - L5e. What an answer asks of its caller goes where an argument's demand
