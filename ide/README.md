@@ -60,7 +60,7 @@ The session says a verb only when it can say it whole: the caret, the View,
 refusal, the page starts a fresh compiler that judges the program again. That
 second judgment leaves with L7 (PLAN §11.B).
 
-The header names the compiler the page runs, as `pin 700 · 9d9ebbfc5aa2`: its
+The header names the compiler the page runs, as `pin 701 · c6fbcb8c1179`: its
 place in `boot/PROVENANCE.md`'s chain and the first 12 hex digits of its
 sha256, read from the bytes the page loaded. A compiler no pin names shows as
 `candidate · <hash>` (PLAN §4㉓).

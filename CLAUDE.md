@@ -314,9 +314,12 @@ wt_battery "$PWD/.build/probe/m2.wasm" tests/micros   # compiled, run and judged
   compared only with output of the same binary. Patch probes there, never
   the wheel.
 - `mentl land` runs every check through the candidate. By hand: `bash
-  tools/frontier-gate.sh --compiler fresh`, `wt_battery <candidate>
+  tools/frontier-gate.sh <candidate>`, `wt_battery <candidate>
   tests/crown`, `MENTL_BOOT=… mentl verify`. `bash tools/verify.sh` always
-  judges the compiler that the tree compiles to.
+  judges the compiler that the tree compiles to. A change to what the
+  compiler writes reaches the compiler itself one build later. The march
+  calls that a TRANSITION and pins the later build, so the test directories,
+  the frontier gate and the page judge that build.
 
 ## Boxes
 

@@ -449,4 +449,7 @@ wt_memo_put() {  # wt_memo_put <leg> <key> <verdict text>
 # shares (the engine binary, its flags, this file, the assembler that turns
 # each emission into the module that runs) plus the caller's own — the
 # compiler artifact and the fixtures it feeds it.
-wt_memo_key_run() { wt_memo_key "$WT" "=${WT_RUN_FLAGS[*]}" tools/wt-env.sh "$WT_ASM" "$@"; }
+wt_memo_key_run() { wt_memo_key "$WT" "=${WT_RUN_FLAGS[*]}" tools/wt-env.sh "=$(wt_asm_id)" "$@"; }
+# The assembler, for a key: the hash of its bytes, or of the first boot that a pin
+# showed to write the same modules (assembles_as, tools/march.sh).
+wt_asm_id() { local h; h=$(sha256sum < "$WT_ASM" | cut -d' ' -f1); cat ".build/gate/asm-as-$h" 2>/dev/null || echo "$h"; }

@@ -625,13 +625,11 @@ fn line_from(s: String, start) = str_slice(s, start, line_end(s, start))
 fn line_end(s: String, i) =
   if i >= byte_len(s) || byte_at(s, i) == 10 { i } else { line_end(s, i + 1) }
 
-// ─── .build/fmt.stamps — the medium's memory of its own fixpoint ─────
+// ─── .build/fmt.stamps — the files this compiler found in form ───────
 //
-// A stamp is the content's hash beside its length, so a file whose bytes
-// changed cannot read as the bytes fmt last saw canonical. The whole file
-// carries this build's identity (`image_key`, a hash of the function table,
-// the interned data and the global census) on its first line: a different
-// formatter is a different build, and a stamp it never wrote is not read.
+// A stamp is a text's hash and its length, so a file whose bytes changed is
+// read again. The first line is this compiler's own key (`image_key`), and a
+// compiler with another key reads none of the stamps below it.
 fn fmt_stamp(src: String) = "{int_to_str(str_hash(src))}:{int_to_str(byte_len(src))}"
 
 fn fmt_stamps_path() = ".build/fmt.stamps"

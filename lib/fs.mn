@@ -148,12 +148,7 @@ handler wasi_filesystem {
       }
     },
   }),
-  fs_write_image(path, hdr, hdr_len, base, len) => // ALL OR NOTHING is the contract: a reader that admits a wire on its header
-  // alone cannot tell a truncated file from a whole one, so a short write
-  // leaves NO file, and the failure is absence, which every reader handles. A
-  // length that does not fit a signed word is refused here rather than handed
-  // to the syscall as a negative.
-  resume(match fs_at(path) {
+  fs_write_image(path, hdr, hdr_len, base, len) => resume(match fs_at(path) {
     (dfd, pp, plen) => {
       let fd_cell = alloc(4)
       if path_open(dfd, 0, pp, plen, 9, 64, 64, 0, fd_cell) != 0 {
@@ -161,6 +156,7 @@ handler wasi_filesystem {
       } else {
         let fd = load_i32(fd_cell)
         let nh = fd_write_bytes(fd, hdr, hdr_len)
+        // The host reads a length past a signed word as a negative one.
         let nb = if len < 0 { -1 } else { fd_write_bytes(fd, base, len) }
         fd_close(fd)
         if nh == hdr_len && nb == len {

@@ -1,34 +1,25 @@
-// persist.mn — the rooted-image persist (§4④: persist = memcpy).
+// persist.mn — saving a running program and going on with it later.
 //
-// The image [0, heap-line) plus the mutable-global record IS the whole
-// program state: wasm call frames live engine-side, outside linear memory,
-// so one contiguous copy re-enters the exact address space with every
-// interior pointer valid — no serializer, no relocation, no reachability
-// walk. The emitter generates the module's own save/restore pair and build
-// key beside $alloc (emit_image_substrate); this file owns the wire and
-// its gate.
+// A program's whole state is its memory up to the heap line and its global
+// words. The calls in progress are the engine's and stand outside that memory.
+// So saving is one copy and going on is the same copy back: every address in
+// it is right again, with nothing to convert. The emitter writes the code that
+// saves and restores the globals beside the allocator, and this file writes an
+// image to a file and reads one back.
 //
-// ONE GATE — the build key, a refusal through Fail (the runtime policy
-// decides; fail_exit prints + exits, a test handler collects): the
-// image's baked words (fn table indices, interned data offsets, static
-// closure addresses, the globals record layout) resolve only in the
-// build that wrote them; $build_key hashes exactly those sources, so
-// equal keys admit. THE FINGERPRINT CONTRACT DISSOLVED (2026-07-25,
-// the resume-verb interrogation): its whole purpose was keeping the
-// post-swap UNWIND valid — every dispatch bracket writes back a world
-// saved before the swap — but image_resume calls the restore as a
-// DIRECT SUBSTRATE OP (no effect arm, no dispatch bracket), so the one
-// mid-trust-path stale write is gone; every remaining pre-swap-saved
-// write fires in the benign tail (extent-ends after the last perform),
-// and every post-swap dispatch walks the RESTORED $world_g — the world
-// is image-resident end to end. A gate that guards nothing is deleted,
-// not carried.
+// Only the build that wrote an image reads it. An image holds indices into the
+// function table, addresses of stored text, and records laid out by the code
+// that made them, so its header carries its build's key, the hash of the whole
+// module. An image of any other build is refused through `fail`, whose handler
+// says why and stops the program (`fail_exit`) or keeps the words for a test.
 //
-// Honest limits, named: host resources (open fds, the stdin position, live
-// sockets) are not in the image and do not restore — the shim re-derives
-// preopens per process; a spawning (shared-memory) module's heap line lives
-// in the image at cell 64 and restores consistently, but persisting one
-// mid-spawn is Phase C's fusion work, not claimed here.
+// The restore is a plain call and no effect's operation. An operation's call
+// puts the caller's chain of handlers back when it returns, and after the swap
+// that chain belongs to a memory that is gone.
+//
+// What the host holds is not in an image: open files, the place in standard
+// input, sockets. A program that spawns threads restores its heap line with its
+// image, but saving one while a branch runs is not built.
 import memory
 
 import fs
@@ -43,188 +34,105 @@ import strings
 // `join_persist : PersistHandle -> a`.
 type PersistHandle = PersistHandle(Int)
 
-// persist names a continuation-shaped record (closure = continuation = one
-// record class) and writes the whole rooted image. The restore side is NOT
-// an effect: image_resume below calls the substrate directly — an arm-form
-// restore would put a dispatch bracket's pre-swap world write on the trust
-// path (the dissolved fingerprint contract's whole reason to exist). The
-// typed re-entry channel is any root the globals record restores (a
-// top-level let the persisting process stored into); the returned address
-// is the word-face belt beside it.
+// Persist — saving the program where it stands. A process that goes on reaches
+// what was saved through a module value the saving process stored it in, which
+// comes back with its type. `image_resume` answers the address of the one record
+// the saving process named.
 effect Persist {
-  // THE WIRE, ALREADY PACKED, and the path to put it at. The op does not
-  // take a ROOT and pack it, because packing is not policy: `persist =
-  // memcpy` is the substrate operation and is identical for every handler
-  // that could answer this — disk, network, a test sink. What a handler
-  // chooses is WHERE the bytes go, which is what "this handler IS the disk
-  // policy" already says one screen down.
-  //
-  // It also has to be this way, measured. image_header snapshots the globals,
-  // and $world_g is one of them. Packed from inside an arm, the world it
-  // captures is the arm's — which by the deep-handler law EXCLUDES the very
-  // handler doing the packing. A warm run then restored a chain that could
-  // not answer `persist`, and trapped at exactly that dispatch
-  // (ev_declaring_node, i32.const 100764 = Persist, slot 0, pinned at
-  // 0x4a589 in driver_warm_persist). Building the header at the PERFORM site captures
-  // the caller's world, which still has the handler in it, so the restored
-  // image can answer the op that wrote it.
+  // The header, already built (`image_header`), and the path to write to. A
+  // handler chooses where the bytes go and nothing else about them. The caller
+  // builds the header, since the header holds the chain of handlers installed
+  // where the program saves itself, the one that answers this among them. An
+  // arm runs outside its own install, so a header built there would hold a
+  // chain without it, and the restored program could not save itself again.
   persist(String, String)
-  // Fanout storage. persist_branch checkpoints the whole image before
-  // invoking the branch; results join from live handler state. THE
-  // RESUME BARRIER lives in the param's row: a crashed branch re-enters
-  // from its wire and RE-RUNS the thunk (the SPACE=TIME fork, §4④), so
-  // an external effect in the branch would fire AGAIN on replay — the
-  // row severs image-external effects (WASI and Filesystem — the
-  // image restore rolls back Alloc/Memory but cannot un-write a file),
-  // and ordinary row checking at the argument edge is the whole gate:
-  // absorb the effect before the boundary or own the replay in a
-  // handler. The durable-execution field enforces exactly this
-  // invariant at runtime by journal-diffing; the row proves it before
-  // the first run. persist(root, path) stays word-rooted — a DATA root
-  // (the warm compile's asts) replays nothing, so it carries no gate;
-  // a thunk root's re-entry call is gated at its own call site.
+  // Saves the whole image, then runs the branch and keeps its result for
+  // `join_persist`. A branch that crashed is gone on from its image, which runs
+  // it again from its start, so whatever it did outside the image would happen
+  // twice. Its type forbids that: a branch that reaches the host or a file is
+  // refused where it is handed over. Answer the effect before that point, or
+  // keep what was done in a handler that knows of it.
   persist_branch(() -> a with !WASI + !Filesystem) -> PersistHandle
   join_persist(PersistHandle) -> a
 }
 
-// The restore, whole: read the wire, gate on the build key, swap the image
-// in. Every wire read lands in a local before the swap; after image_restore
-// returns, this process's pre-swap heap values are dead — the caller reads
-// its typed roots (the restored top-level lets), never its own old heap.
-fn image_resume(path) = {
-  let wire = fs_read_file(path)
-  let p = str_payload(wire)
-  if load_i32(p) != image_key() {
-    fail("persist: image key {int_to_str(load_i32(p))} is not this build ({int_to_str(image_key())})")
-  } else {
-    image_restore(p)
-  }
+// The image in the file at `path`: the address where its header starts, or None
+// where another build wrote it or some of its bytes are missing, as they are
+// when a process is stopped while it saves.
+fn image_at(path) = {
+  let file = fs_read_file(path)
+  let p = str_payload(file)
+  let ours = byte_len(file) >= 12 && load_i32(p) == image_key()
+  if ours && byte_len(file) == 12 + globals_area() + load_i32(addr_at(p, 8)) { Some(p) } else { None }
 }
 
-// The wire's layout, written STREAMING — the file is the only place it is
-// ever whole:
-//   +0   build key      (the same-build gate)
-//   +4   k              (the named record's address in the image)
-//   +8   image size     (the heap line at the persist moment)
-//   +12  globals count  ($image_restore's layout belt)
-//   +16  globals record (8 bytes per slot; slot 0 = the heap line,
-//                        patched below to the image extent so restore
-//                        rewinds allocation to the persisted moment)
-//   +16+8G  image bytes [0, size)
+// Goes on from the image at `path`. Its memory becomes this process's, and the
+// answer is the address of the record it names. What this process had allocated
+// is gone after that, so a caller goes on from the module values the image
+// restored and from nothing it held before.
+fn image_resume(path) = match image_at(path) {
+  Some(p) => image_restore(p),
+  None => fail("persist: {path} is not a whole image that this build of the program saved. A saved value lies where the code that made it put it, so go on with the build that saved it, or save again with this one."),
+}
+
+// The file, as it is written:
+//   +0      the build's key
+//   +4      the address, in the image, of the record the caller names
+//   +8      the image's size, which is the heap line when it was saved
+//   +12     the globals, 8 bytes for each. The first is the heap line, set to
+//           the image's size, so a restored program allocates from there.
+//   +12+G   the image: the bytes [0, size)
 //
-// THE IMAGE IS THE WIRE — nothing materializes it. A wire built by copying
-// [0, size) into a fresh buffer would double the footprint to produce bytes
-// that are already contiguous, which is the Carried-Truth Law at the
-// persistence boundary; and the doubling is not a memory nicety, it is the
-// difference between a medium that can resume its own work and one that
-// cannot. Twice an image crosses the allocator's signed-2GB bound at half the
-// judgment, so the largest programs — the wheel among them — fall out of the
-// warm path entirely and re-derive from cold on every run. A single copy here
-// costs the incremental compiler.
+// The image is never copied to be written. The header is a small buffer, and
+// the bytes behind it stream out of memory where they stand, so saving a
+// program takes no second copy of its memory.
 //
-// The header stays a buffer because it is BOUNDED (16 bytes plus the globals
-// record) — the same cost on a 4KB image as on a 2GB one. The image extent is
-// written from address 0 by the Filesystem op that streams a header and an
-// extent to one path, all or nothing (`fs_write_image`), never banked in one
-// buffer.
-//
-// The size reads FIRST: everything the persisting program built lies below it,
-// and the header allocates above, so the header stays out of the extent it
-// describes.
-// The HEADER, built at the perform site — which is not a style choice but the
-// world law above: globals_save captures $world_g, and inside an arm that
-// world excludes the arm's own handler, so a restored image could not answer
-// the op that wrote it. The header is what carries the globals, so the header
-// is what must be built out here. The EXTENT carries no world at all — it is
-// just the bytes at [0, size) — so the arm writes it, and nothing has to be
-// copied to get it there.
-// The extent's size is the heap line's distance from the null address — a
-// byte count, which a signed word carries to 2 GB (the write below refuses
-// past it).
+// The header is built where the program saves itself, never inside a handler's
+// arm. One of the globals is the chain of installed handlers, and an arm runs
+// outside its own install, so an image saved from an arm could not answer the
+// operation that saved it. The size is read first: the header is allocated
+// after it and stays out of the image. It is a byte count in a signed word, so
+// an image reaches 2 GB and no further, and the write refuses past that.
 fn image_header(k) = {
   let size = addr_diff(heap_mark(), null_addr())
-  let gsz = globals_area()
-  let hdr = bytes_buf(16 + gsz)
+  let hdr = bytes_buf(12 + globals_area())
   let p = addr_at(hdr, 8)
   store_i32(p, image_key())
   store_addr(addr_at(p, 4), k)
   store_i32(addr_at(p, 8), size)
-  store_i32(addr_at(p, 12), gsz / 8)
-  // globals_save runs AFTER the header allocation, so slot 0 holds the bumped
-  // line; the patch puts back the extent this wire actually carries, which is
-  // what restore must rewind to. The old pack had the same two lines for the
-  // same reason — the bump it was correcting was just image-sized.
-  globals_save(addr_at(p, 16))
-  store_i32(addr_at(p, 16), size)
+  // The saved line counts the header's own bytes, so it is put back.
+  globals_save(addr_at(p, 12))
+  store_i32(addr_at(p, 12), size)
   str_of_buf(hdr)
 }
 
-// The write, streaming: the header the perform site built, then the image
-// extent straight from address 0. The size is READ BACK from the header at +8
-// rather than re-read from heap_mark — by the time a handler runs, the line
-// has moved, and the extent this wire describes is the one its own header
-// states (Carried-Truth: the fact is in hand, do not re-derive it).
-// A SHORT WRITE LEAVES NO IMAGE. driver_warm_ready admits a wire on two
-// facts — at least 16 bytes, and a matching build key — and both of those
-// live in the HEADER, so a header-only file is indistinguishable from a
-// whole one to every reader. It would restore a declared extent that was
-// never written: not a failed warm start, a silently wrong program.
-//
-// This is not hypothetical and it is not the old path's problem inherited.
-// It is what this file does TODAY on the wheel, measured: the wheel's own
-// judgment line is 2,268,065,808 bytes, which as a signed word is
-// -2,026,901,488, so the extent write is handed a negative length, writes
-// nothing, and leaves exactly that 184-byte header. The capacity gate this
-// change deleted used to hide it by refusing to write at all.
-//
-// So the write states its own outcome and the file only survives if the
-// extent it declares is the extent that landed.
+// Writes the header and the image behind it, from address 0. The size is the
+// one the header states, since the heap line has moved by the time an arm runs.
 fn image_write_wire(ref hdr, ref path) = {
   let p = str_payload(hdr)
   let size = load_i32(addr_at(p, 8))
   if fs_write_image(path, p, byte_len(hdr), null_addr(), size) {
     ()
   } else {
-    eprint_string("warm: image not persisted — the judgment line is {int_to_str(size)} byte(s), past what one extent can carry; the next run derives cold\n")
+    eprint_string("persist: {path} was not written: the {size} bytes of its image did not all land there\n")
   }
 }
 
-// The disk policy's one home — both arms write the wire through it. An
-// arm's performs resolve OUTER of its own install (the world law), so an
-// arm re-performing `persist` as an OP would put Persist in this
-// handler's RESIDUAL — every install then honestly carried Persist to
-// the root and the row gate refused programs whose only Persist handler
-// was this very install. The policy is a direct write, never a re-entry.
-// The write performs the Filesystem op, because writing an image writes a
-// file: the policy's residual carries Filesystem, so every install of it
-// stands inside a `wasi_filesystem`, and `!Filesystem` over one refuses.
-// The BRANCH wire's writer, and the one place a pack still runs inside an
-// arm. persist_branch checkpoints BEFORE invoking the branch, at a path
-// derived from the handler's own state, so neither half can move to the
-// perform site the way `persist`'s did. It therefore still records the arm's
-// world — without persist_to_disk — and a branch re-entered from its wire
-// inherits a chain that cannot answer the op that wrote it. That is
-// `Hβ.persist.branch-world-tag` exactly, now with the measurement the peer
-// never had: the same shape on the `persist` arm trapped warm-inc at
-// ev_declaring_node, Persist slot 0.
+// Saves the image from inside an arm, as `persist_branch` has to: it saves
+// before it runs the branch, at a path it numbers itself. The chain of handlers
+// it saves is therefore the arm's, without this handler, so a branch gone on
+// from its image cannot save itself again (`Hβ.persist.branch-world-tag`). Both
+// arms write the file directly: performed inside an arm, `persist` would reach
+// past this install, to a handler further out or to none.
 fn persist_write(k, ref path) = image_write_wire(image_header(k), path)
 
-// persist_to_disk — the default disk policy for the rooted-image wire.
+// persist_to_disk — saves to a file, through the `Filesystem` installed around it.
 handler persist_to_disk with branch_results = [] {
-  persist(wire, path) => {
-    // This handler IS the disk policy — it writes through the Filesystem
-    // capability (the swappable point is the Persist effect itself).
-    // It writes the wire it was HANDED: the HEADER, built at the perform site
-    // where the world still contains this handler (see the op's decl). The
-    // image extent needs no world and no copy — it is already contiguous at
-    // [0, size), and this streams it straight out behind the header.
-    image_write_wire(wire, path)
+  persist(header, path) => {
+    image_write_wire(header, path)
     resume()
   },
-  persist_branch(thunk) => // Checkpoint the whole image before running the branch, then retain the
-  // result in this live handler activation; a crashed branch re-enters from
-  // its wire (the SPACE=TIME fork, §4④).
-  {
+  persist_branch(thunk) => {
     persist_write(addr(thunk), "/tmp/mn-persist-branch-{int_to_str(len(branch_results))}.k")
     // drift-audit: ignore — thunk() is the effectful branch body; result feeds the with-clause accumulator, not chain position
     let result = thunk()

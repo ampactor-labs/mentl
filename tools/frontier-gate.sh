@@ -9,93 +9,23 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || exit 2
 source "$ROOT/tools/wt-env.sh"
 
-usage() {
-  cat <<'EOF'
-usage: tools/frontier-gate.sh [--compiler boot|fresh|both|PATH]
+# The compiler it judges, named by its path: the pinned boot where none is.
+compiler=$(realpath -e "${1:-boot/mentl.wasm}") || { echo "usage: tools/frontier-gate.sh [COMPILER.wasm]" >&2; exit 2; }
 
-  boot   pinned boot/mentl.wasm (default)
-  fresh  current wheel-emitted compiler from wt_m2_ensure
-  both   run boot, then fresh
-  PATH   run one explicit compiler artifact
-EOF
-}
-
-selection=boot
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --compiler)
-      [ "$#" -ge 2 ] || { usage >&2; exit 2; }
-      selection="$2"
-      shift 2
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "frontier: unknown argument: $1" >&2
-      usage >&2
-      exit 2
-      ;;
-  esac
-done
-
-compilers=()
-labels=()
-add_compiler() {
-  labels+=("$1")
-  compilers+=("$2")
-}
-
-case "$selection" in
-  boot)
-    add_compiler boot "$ROOT/boot/mentl.wasm"
-    ;;
-  fresh)
-    cache=$(wt_m2_ensure) || { echo "frontier: fresh compiler generation trapped" >&2; exit 2; }
-    add_compiler fresh "$ROOT/$cache/m2.wasm"
-    ;;
-  both)
-    add_compiler boot "$ROOT/boot/mentl.wasm"
-    cache=$(wt_m2_ensure) || { echo "frontier: fresh compiler generation trapped" >&2; exit 2; }
-    add_compiler fresh "$ROOT/$cache/m2.wasm"
-    ;;
-  *)
-    [ -f "$selection" ] || { echo "frontier: compiler not found: $selection" >&2; exit 2; }
-    case "$selection" in
-      /*) compiler_path="$selection" ;;
-      *)  compiler_path="$ROOT/$selection" ;;
-    esac
-    add_compiler explicit "$compiler_path"
-    ;;
-esac
-
-# The memo: this gate's verdict is a function of the compiler bytes it runs
-# and the files its legs read — tests/, lib/, ide/, examples/, src/ (the
-# shim leg checks src/main.mn), tools/install.sh (the command the shim
-# legs install), this script and the baseline's ceilings.
-# When a green run already judged exactly those, the verdict is read back
-# instead of derived again, so a repin to the same bytes does not pay this
-# whole gate twice. FORCE_GATES=1 runs it again.
-frontier_key=$(wt_memo_key_run "${compilers[@]}" tests lib ide examples src tools/install.sh tools/frontier-gate.sh tools/verify-baseline.txt)
-if frontier_memo=$(wt_memo_hit frontier "$frontier_key"); then
-  printf '%s\n' "$frontier_memo"
-  echo "  (memo: these compilers already ran every leg against these inputs green — FORCE_GATES=1 re-runs)"
-  sha256sum "$ROOT/boot/mentl.wasm" | cut -d' ' -f1 > "$ROOT/.build/frontier-stamp"
+# A green run is kept under the bytes it judged: the compiler, and every file
+# its legs read. The stamp names the compiler that passed, so the commit hook,
+# which asks for the boot's name there, is never answered by another's run.
+frontier_key=$(wt_memo_key_run "$compiler" tests lib ide examples src tools/install.sh tools/frontier-gate.sh tools/verify-baseline.txt)
+stamp() { sha256sum < "$compiler" | cut -d' ' -f1 > "$ROOT/.build/frontier-stamp"; }
+if wt_memo_hit frontier "$frontier_key"; then
+  echo "  (kept: this compiler already passed every leg on these bytes; FORCE_GATES=1 runs them again)"
+  stamp
   exit 0
 fi
 
 # The prelude edge is every link's (driver_seeded): its closure — memory,
 # strings, lists, threading — needs no import of its own.
 RTLIBS=()
-
-# The persist fixture additionally needs the WASI fs layer and the Persist
-# handler itself; its runs preopen /tmp for the checkpoint files.
-PERSIST_RTLIBS=(
-  "${RTLIBS[@]}"
-  io
-  persist
-)
 
 total_pass=0
 total_fail=0
@@ -172,122 +102,33 @@ run_program() {
   fi
 }
 
-# The rooted-image persist gate: one compile, one assemble, TWO processes of
-# the same wasm against one guest /tmp. Leg A writes the wire (exit 40); leg
-# B swaps A's image in (image_resume — the direct-substrate restore) and
-# runs A's continuation-shaped record against A's heap (exit 42). A
-# per-gate dir maps as the guest's /tmp so the legs share the wire without
-# touching the host's shared /tmp. Two corruption legs see the gates RED:
-# a flipped build key refuses through fail with both keys named; a flipped
-# globals count trips $image_restore's layout belt (the structural trap).
-run_persist_image() {
-  local compiler="$1" dir="$2" label="persist-image"
-  local src="$ROOT/tests/frontier/mn-persist-image.mn"
-  local wat="$dir/$label.wat" wasm="$dir/$label.wasm"
-  local cerr="$dir/$label.compile.err" aerr="$dir/$label.assemble.err"
-  local pdir="$dir/$label.tmp" rc
-
-  wt_entry "$src" "${PERSIST_RTLIBS[@]}" | wt_rooted "$compiler" > "$wat" 2> "$cerr"
-  rc=$?
-  local normalized="$dir/$label.normalized" unexpected="$dir/$label.unexpected"
-  normalize_errors "$cerr" > "$normalized"
-  comm -23 "$normalized" "$PERSIST_SHADOW" > "$unexpected"
-  local errors; errors=$(wc -l < "$unexpected")
-  if [ "$rc" -ne 0 ] || [ "$errors" -ne 0 ]; then
-    fail "$label compile (exit=$rc new-errors=$errors; see $cerr)"
-    return
-  fi
-  pass "$label compile"
-  if ! wt_asm "$wat" "$wasm" 2> "$aerr"; then
-    fail "$label assemble ($(head -1 "$aerr"))"
-    return
-  fi
-  pass "$label assemble"
+# A program that saves itself, in two processes over one image: the first exits
+# 40 once it has saved, the second goes on from what it reads back and exits 42.
+# The guest's /tmp is a folder of this gate's own.
+run_persist() {
+  local pdir="$dir/persist.tmp" image="$ROOT/tests/frontier/mn-persist-image.mn" rc
   mkdir -p "$pdir"
-  rm -f "$pdir/mn-persist-image.img"
-  wt_run --dir "$pdir::/tmp" "$wasm" > "$dir/$label.a.out" 2> "$dir/$label.a.err"
-  rc=$?
-  if [ "$rc" -ne 40 ]; then
-    fail "$label leg-a persist (exit=$rc expected=40; see $dir/$label.a.err)"
-    return
-  fi
-  pass "$label leg-a persist (exit=40, wire $(wc -c < "$pdir/mn-persist-image.img" 2>/dev/null || echo 0)B)"
-  wt_run --dir "$pdir::/tmp" "$wasm" resume > "$dir/$label.b.out" 2> "$dir/$label.b.err"
-  rc=$?
-  if [ "$rc" -eq 42 ]; then
-    pass "$label leg-b resume (exit=42 — a fresh process re-entered the image)"
-  else
-    fail "$label leg-b resume (exit=$rc expected=42; see $dir/$label.b.err)"
-    return
-  fi
-  cp "$pdir/mn-persist-image.img" "$pdir/good.img"
-  python3 - "$pdir/mn-persist-image.img" <<'PY'
-import sys
-p = sys.argv[1]; b = bytearray(open(p,'rb').read()); b[0] ^= 0xFF
-open(p,'wb').write(bytes(b))
-PY
-  wt_run --dir "$pdir::/tmp" "$wasm" resume > "$dir/$label.k.out" 2>&1
-  rc=$?
-  if [ "$rc" -ne 0 ] && grep -q 'is not this build' "$dir/$label.k.out"; then
-    pass "$label corrupt-key refusal (exit=$rc, both keys named)"
-  else
-    fail "$label corrupt-key admitted (exit=$rc; see $dir/$label.k.out)"
-  fi
-  cp "$pdir/good.img" "$pdir/mn-persist-image.img"
-  python3 - "$pdir/mn-persist-image.img" <<'PY'
-import sys
-p = sys.argv[1]; b = bytearray(open(p,'rb').read()); b[12] ^= 0xFF
-open(p,'wb').write(bytes(b))
-PY
-  wt_run --dir "$pdir::/tmp" "$wasm" resume > "$dir/$label.g.out" 2>&1
-  rc=$?
-  if [ "$rc" -ne 0 ] && [ "$rc" -ne 42 ]; then
-    pass "$label corrupt-gcount belt (exit=$rc — the layout trap fired)"
-  else
-    fail "$label corrupt-gcount admitted (exit=$rc; see $dir/$label.g.out)"
-  fi
-}
-
-# The persist gate's arena face: the persist lib set plus lib/arena.mn, one
-# build, two processes. Leg A persists the image from inside an open arena
-# (exit 40); leg B swaps it in, opens and exits an arena of its own, and
-# reads what A's arena allocated through A's thunk (exit 42). The arena's
-# depth, mark and journal length are not in the image — they describe A's
-# stack — so B runs outside A's arenas and A's region is ordinary heap there.
-run_persist_arena() {
-  local compiler="$1" dir="$2" label="arena-persist-resumes-outside"
-  local src="$ROOT/tests/frontier/arena/persist-resumes-outside.mn"
-  local wat="$dir/$label.wat" wasm="$dir/$label.wasm"
-  local cerr="$dir/$label.compile.err" aerr="$dir/$label.assemble.err"
-  local pdir="$dir/$label.tmp" rc
-  wt_entry "$src" "${PERSIST_RTLIBS[@]}" arena | wt_rooted "$compiler" > "$wat" 2> "$cerr"
-  rc=$?
-  local normalized="$dir/$label.normalized" unexpected="$dir/$label.unexpected"
-  normalize_errors "$cerr" > "$normalized"
-  comm -23 "$normalized" "$PERSIST_SHADOW" > "$unexpected"
-  if [ "$rc" -ne 0 ] || [ -s "$unexpected" ]; then
-    fail "$label compile (exit=$rc new-errors=$(wc -l < "$unexpected"); see $cerr)"
-    return
-  fi
-  if ! wt_asm "$wat" "$wasm" 2> "$aerr"; then
-    fail "$label assemble ($(head -1 "$aerr"))"
-    return
-  fi
-  mkdir -p "$pdir"
-  rm -f "$pdir/persist-resumes-outside.img"
-  wt_run --dir "$pdir::/tmp" "$wasm" > "$dir/$label.a.out" 2> "$dir/$label.a.err"
-  rc=$?
-  if [ "$rc" -ne 40 ]; then
-    fail "$label leg-a persist inside the arena (exit=$rc expected=40; see $dir/$label.a.err)"
-    return
-  fi
-  wt_run --dir "$pdir::/tmp" "$wasm" resume > "$dir/$label.b.out" 2> "$dir/$label.b.err"
-  rc=$?
-  if [ "$rc" -eq 42 ]; then
-    pass "$label (leg A 40 inside the arena, leg B 42 outside it)"
-  else
-    fail "$label leg-b resume (exit=$rc expected=42; see $dir/$label.b.err)"
-  fi
+  build() { wt_rooted "$compiler" > "$dir/$1.wat" 2> "$dir/$1.err" && wt_asm "$dir/$1.wat" "$dir/$1.wasm" 2>> "$dir/$1.err"; }
+  leg() { wt_run --dir "$pdir::/tmp" "$dir/$1.wasm" ${2:+"$2"} > "$dir/$1.out" 2>&1; rc=$?; }
+  goes_on() {  # goes_on <name> <source> <what it shows>
+    build "$1" < "$2"; leg "$1"; [ "$rc" -eq 40 ] && leg "$1" resume
+    if [ "$rc" -eq 42 ]; then pass "persist: $3"; else fail "persist: $3 (exit=$rc; see $dir/$1.err and $dir/$1.out)"; fi
+  }
+  refused() {  # refused <name> <what it is handed>
+    leg "$1" resume
+    if [ "$rc" -eq 1 ] && grep -q "is not a whole image that this build of the program saved" "$dir/$1.out"; then pass "persist: $2 is refused"
+    else fail "persist: $2 is refused (exit=$rc; see $dir/$1.out)"; fi
+  }
+  goes_on persist-image "$image" "a second process goes on from the image"
+  # Edited inside one function, the program is another build. It lays out the two
+  # numbers that function keeps in the other order, and would go on to exit 35.
+  sed 's/b \* 2 + a + 1/a + b * 2 + 1/' "$image" | build persist-edited
+  refused persist-edited "an image saved before an edit"
+  truncate -s -1 "$pdir/mn-persist-image.img"
+  refused persist-image "an image a byte short"
+  # An arena's depth, mark and journal are not in an image, so the memory of an
+  # arena that was open at the save is ordinary heap in the second process.
+  goes_on persist-arena "$ROOT/tests/frontier/arena/persist-resumes-outside.mn" "an image saved inside an open arena goes on outside it"
 }
 
 # The warm-start gate (B-i landing 2): ONE compiler, ONE project, TWO runs.
@@ -732,26 +573,6 @@ run_warm_incremental() {
   fi
 }
 
-# The persist legs' baseline: what a program of nothing but the persist
-# libraries reports, normalized. A persist leg's compile may report nothing
-# beyond it.
-capture_persist_shadow() {
-  local compiler="$1" dir="$2"
-  local wat="$dir/persist-shadow.wat" err="$dir/persist-shadow.err"
-
-  printf 'fn main() = 0\n' | wt_entry - "${PERSIST_RTLIBS[@]}" \
-    | wt_rooted "$compiler" > "$wat" 2> "$err"
-  local rc=$?
-  if [ "$rc" -ne 0 ]; then
-    fail "persist shadow compile (exit=$rc; see $err)"
-    return 1
-  fi
-
-  PERSIST_SHADOW="$dir/persist-shadow.normalized"
-  normalize_errors "$err" > "$PERSIST_SHADOW"
-  pass "persist shadow captured ($(wc -l < "$PERSIST_SHADOW") inherited errors)"
-}
-
 # The signal crucible's oracle (tests/frontier/signal-crucible/oracle.py), an
 # independent port of lib/dsp/signal.mn's pipeline using math.mn's Taylor
 # series and no numpy, run over the recording the program reads. The
@@ -880,282 +701,261 @@ run_data_validator text-bytes "$ROOT/tests/frontier/text/corpus.txt" \
   "$ROOT/tests/frontier/text/oracle.py" \
   EXPECTED_BYTES=429 EXPECTED_COUNT_E=47 EXPECTED_COUNT_T=32 EXPECTED_TOP_LETTER=101
 
-for i in "${!compilers[@]}"; do
-  label="${labels[$i]}"
-  compiler="${compilers[$i]}"
-  [ -f "$compiler" ] || { echo "frontier: compiler not found: $compiler" >&2; exit 2; }
-  dir="$ROOT/.build/frontier-gate/$label"
-  rm -rf "$dir"
-  mkdir -p "$dir"
+dir="$ROOT/.build/frontier-gate"
+rm -rf "$dir"
+mkdir -p "$dir"
 
-  echo "frontier: compiler=$label artifact=$compiler"
-  capture_persist_shadow "$compiler" "$dir" || continue
-  # The run's stdout, which a fixture contract cannot name yet, read off a
-  # run of the leg's own.
-  wt_entry "$ROOT/tests/frontier/mn-spawn-module-init-once.mn" "${RTLIBS[@]}" | wt_rooted "$compiler" > "$dir/spawn-module-init-once.wat" 2> /dev/null \
-    && wt_asm "$dir/spawn-module-init-once.wat" "$dir/spawn-module-init-once.wasm" 2> /dev/null \
-    && wt_run "$dir/spawn-module-init-once.wasm" > "$dir/spawn-module-init-once.run.out" 2> /dev/null
-  init_lines=$(grep -c '^init$' "$dir/spawn-module-init-once.run.out" 2>/dev/null || true)
-  if [ "${init_lines:-0}" -eq 1 ]; then
-    pass "spawn-module-init-once: the init ran once across the root and both branches"
-  else
-    fail "spawn-module-init-once: the init ran ${init_lines:-0} time(s) — a spawned instance re-ran a module init"
-  fi
-  # The rooted-image persist (B-i landing 1): ONE build, TWO processes. Leg A
-  # persists the whole image mid-computation (exit 40); leg B — a fresh
-  # process of the SAME wasm — passes the build-key + world-fingerprint
-  # gates, swaps A's image in, reads the typed root through the restored
-  # globals record, and resumes A's thunk against A's heap pointees (exit
-  # 42). Seen RED on the pre-image boot: the image ops are unrecognized
-  # substrate, so the executable refuses at compile.
-  run_persist_image "$compiler" "$dir"
-  # The arena face of the same gate: an image persisted inside an open arena
-  # resumes outside it (2026-10-03).
-  run_persist_arena "$compiler" "$dir"
-  # B-i landing 2: the warm-start cache — run 2 restores run 1's analyzed
-  # image and must emit byte-identical WAT. RED before the landing: the
-  # warm line never prints (every run re-derives).
-  run_warm_start "$compiler" "$dir"
-  # B-i landing 3: the incremental cursor — patch one module, re-derive
-  # only its cone off the restored image. RED before the landing: a
-  # changed weave missed the weave-keyed cache and re-derived everything
-  # with no cone line.
-  run_warm_incremental "$compiler" "$dir"
-  # A warm image carries the handler world that wrote it, output sink
-  # included. RED on boot 43aeb30f: `run` then `compile` on one file printed
-  # ZERO lines — the compile restored run's image and emitted into run's
-  # sink. Images are filed under world_key() now (run_warm_world's header).
-  run_warm_world "$compiler" "$dir"
-  # The cone's proof ledger forgets before it re-accrues (run_warm_debt's
-  # header): RED on boot 713745c6, the edited claim reported twice.
-  run_warm_debt "$compiler" "$dir"
-  # Pulse scene 1: the flagship renders, the oracle judges the file, and its
-  # three one-line twins refuse (run_pulse_render's own header).
-  run_pulse_render "$compiler" "$dir"
-  # The course beside it: every lesson the compiler builds rendered and
-  # judged, lesson 8 accepted first, the course's twins refusing (run_course's
-  # own header); then Wasatch's score and its network twin (run_wasatch).
-  run_course "$compiler" "$dir"
-  run_wasatch "$compiler" "$dir"
-  # Configuration is an effect and the demand is the manifest (E1,
-  # run_env_protocol's header).
-  run_env_protocol "$compiler" "$dir"
-  # The compile says where it is (PLAN §11): at a terminal a check draws the
-  # link, each module parsed and the judging, then clears its row; into a pipe
-  # it writes no live line. The only text after the last clear is the trap summary. RED on boot 30605949: 0 bytes at a terminal.
-  live=$(cd "$ROOT" && script -qec "$WT run ${WT_RUN_FLAGS[*]} --dir . --dir $ROOT::/mentl-home $compiler check examples/pulse/course/01-tone.mn" /dev/null)
-  piped=$(cd "$ROOT" && wt_run --dir . --dir "$ROOT::/mentl-home" "$compiler" check examples/pulse/course/01-tone.mn 2>&1 >/dev/null | grep -c $'\r')
-  linked=$(printf '%s' "$live" | grep -o 'linked [0-9]* modules' | grep -o '[0-9]*')
-  if [ -n "$linked" ] && [[ "$live" == *"parsing $linked/$linked modules"* && "$live" == *"judging 1/"* && "${live##*$'\e[K'}" == "verify: "* ]] && [ "$piped" = 0 ]; then
-    pass "the compile says where it is: $linked modules linked and parsed, the judging drawn, its row cleared before the trap summary; a pipe gets no live line"
-  else
-    fail "the compile's live line (linked='$linked', carriage returns into a pipe=$piped)"
-  fi
-  run_lsp_hover "$compiler" "$dir" lsp
+echo "frontier: $compiler"
+# The run's stdout, which a fixture contract cannot name yet, read off a
+# run of the leg's own.
+wt_entry "$ROOT/tests/frontier/mn-spawn-module-init-once.mn" "${RTLIBS[@]}" | wt_rooted "$compiler" > "$dir/spawn-module-init-once.wat" 2> /dev/null \
+  && wt_asm "$dir/spawn-module-init-once.wat" "$dir/spawn-module-init-once.wasm" 2> /dev/null \
+  && wt_run "$dir/spawn-module-init-once.wasm" > "$dir/spawn-module-init-once.run.out" 2> /dev/null
+init_lines=$(grep -c '^init$' "$dir/spawn-module-init-once.run.out" 2>/dev/null || true)
+if [ "${init_lines:-0}" -eq 1 ]; then
+  pass "spawn-module-init-once: the init ran once across the root and both branches"
+else
+  fail "spawn-module-init-once: the init ran ${init_lines:-0} time(s) — a spawned instance re-ran a module init"
+fi
+run_persist
+# B-i landing 2: the warm-start cache — run 2 restores run 1's analyzed
+# image and must emit byte-identical WAT. RED before the landing: the
+# warm line never prints (every run re-derives).
+run_warm_start "$compiler" "$dir"
+# B-i landing 3: the incremental cursor — patch one module, re-derive
+# only its cone off the restored image. RED before the landing: a
+# changed weave missed the weave-keyed cache and re-derived everything
+# with no cone line.
+run_warm_incremental "$compiler" "$dir"
+# A warm image carries the handler world that wrote it, output sink
+# included. RED on boot 43aeb30f: `run` then `compile` on one file printed
+# ZERO lines — the compile restored run's image and emitted into run's
+# sink. Images are filed under world_key() now (run_warm_world's header).
+run_warm_world "$compiler" "$dir"
+# The cone's proof ledger forgets before it re-accrues (run_warm_debt's
+# header): RED on boot 713745c6, the edited claim reported twice.
+run_warm_debt "$compiler" "$dir"
+# Pulse scene 1: the flagship renders, the oracle judges the file, and its
+# three one-line twins refuse (run_pulse_render's own header).
+run_pulse_render "$compiler" "$dir"
+# The course beside it: every lesson the compiler builds rendered and
+# judged, lesson 8 accepted first, the course's twins refusing (run_course's
+# own header); then Wasatch's score and its network twin (run_wasatch).
+run_course "$compiler" "$dir"
+run_wasatch "$compiler" "$dir"
+# Configuration is an effect and the demand is the manifest (E1,
+# run_env_protocol's header).
+run_env_protocol "$compiler" "$dir"
+# The compile says where it is (PLAN §11): at a terminal a check draws the
+# link, each module parsed and the judging, then clears its row; into a pipe
+# it writes no live line. The only text after the last clear is the trap summary. RED on boot 30605949: 0 bytes at a terminal.
+live=$(cd "$ROOT" && script -qec "$WT run ${WT_RUN_FLAGS[*]} --dir . --dir $ROOT::/mentl-home $compiler check examples/pulse/course/01-tone.mn" /dev/null)
+piped=$(cd "$ROOT" && wt_run --dir . --dir "$ROOT::/mentl-home" "$compiler" check examples/pulse/course/01-tone.mn 2>&1 >/dev/null | grep -c $'\r')
+linked=$(printf '%s' "$live" | grep -o 'linked [0-9]* modules' | grep -o '[0-9]*')
+if [ -n "$linked" ] && [[ "$live" == *"parsing $linked/$linked modules"* && "$live" == *"judging 1/"* && "${live##*$'\e[K'}" == "verify: "* ]] && [ "$piped" = 0 ]; then
+  pass "the compile says where it is: $linked modules linked and parsed, the judging drawn, its row cleared before the trap summary; a pipe gets no live line"
+else
+  fail "the compile's live line (linked='$linked', carriage returns into a pipe=$piped)"
+fi
+run_lsp_hover "$compiler" "$dir" lsp
 
-  # ── tighten and fmt write files; a program run keeps what they mean ──
-  # What `mentl tighten` and `mentl fmt` write, and the checks around each,
-  # are the transcripts tests/frontier/tighten.transcript and
-  # tests/frontier/fmt.transcript. Running a program is the host's, so the
-  # legs below write a copy on disk and run it: the rostered match runs to 5,
-  # and a type check cannot tell (a+b)*c from a+b*c, so each fmt fixture
-  # answers the same before and after its render.
-  tdemo="$dir/tighten-demo"
-  mkdir -p "$tdemo"
-  cp "$ROOT/tests/frontier/tighten-demo/wild.mn" "$tdemo/wild.mn"
-  (cd "$tdemo" && "$WT" run "${WT_RUN_FLAGS[@]}" --dir "$tdemo" --dir /tmp --dir "$ROOT::/mentl-home" "$compiler" tighten wild.mn) >"$dir/wild-tighten.out" 2>&1
-  # The wheel only emits; running is the mentl command's (run_module).
-  run_module "$compiler" "$tdemo" wild "$dir/wild-run.out" "$dir/wild-run.err"
-  wrun=$?
-  if [ $wrun -eq 5 ]; then
-    pass "the rostered match runs to 5"
-  else
-    fail "wildcard-over-sum run (exit=$wrun; see $dir/wild-run.err)"
-  fi
+# ── tighten and fmt write files; a program run keeps what they mean ──
+# What `mentl tighten` and `mentl fmt` write, and the checks around each,
+# are the transcripts tests/frontier/tighten.transcript and
+# tests/frontier/fmt.transcript. Running a program is the host's, so the
+# legs below write a copy on disk and run it: the rostered match runs to 5,
+# and a type check cannot tell (a+b)*c from a+b*c, so each fmt fixture
+# answers the same before and after its render.
+tdemo="$dir/tighten-demo"
+mkdir -p "$tdemo"
+cp "$ROOT/tests/frontier/tighten-demo/wild.mn" "$tdemo/wild.mn"
+(cd "$tdemo" && "$WT" run "${WT_RUN_FLAGS[@]}" --dir "$tdemo" --dir /tmp --dir "$ROOT::/mentl-home" "$compiler" tighten wild.mn) >"$dir/wild-tighten.out" 2>&1
+# The wheel only emits; running is the mentl command's (run_module).
+run_module "$compiler" "$tdemo" wild "$dir/wild-run.out" "$dir/wild-run.err"
+wrun=$?
+if [ $wrun -eq 5 ]; then
+  pass "the rostered match runs to 5"
+else
+  fail "wildcard-over-sum run (exit=$wrun; see $dir/wild-run.err)"
+fi
 
-  fdemo2="$dir/fmt-demo"
-  mkdir -p "$fdemo2"
-  for fx in rich voicey; do
-    cp "$ROOT/tests/frontier/fmt-demo/$fx.mn" "$fdemo2/$fx.mn"
-    wt_entry "$fdemo2/$fx.mn" "${RTLIBS[@]}" | wt_rooted "$compiler" > "$fdemo2/$fx-pre.wat" 2>/dev/null \
-      && wt_asm "$fdemo2/$fx-pre.wat" "$fdemo2/$fx-pre.wasm" 2>/dev/null \
-      && "$WT" run "${WT_RUN_FLAGS[@]}" "$fdemo2/$fx-pre.wasm" >/dev/null 2>&1
-    fmt_pre=$?
-    (cd "$fdemo2" && "$WT" run "${WT_RUN_FLAGS[@]}" --dir "$fdemo2" --dir /tmp "$compiler" fmt "$fx.mn") >"$dir/fmt-$fx.out" 2>&1
-    fmt_rc=$?
-    wt_entry "$fdemo2/$fx.mn" "${RTLIBS[@]}" | wt_rooted "$compiler" > "$fdemo2/$fx-post.wat" 2>/dev/null \
-      && wt_asm "$fdemo2/$fx-post.wat" "$fdemo2/$fx-post.wasm" 2>/dev/null \
-      && "$WT" run "${WT_RUN_FLAGS[@]}" "$fdemo2/$fx-post.wasm" >/dev/null 2>&1
-    fmt_post=$?
-    if [ $fmt_rc -eq 0 ] && [ "$fmt_pre" = "42" ] && [ "$fmt_post" = "42" ]; then
-      pass "fmt keeps what $fx.mn does (42 before and after the canonical render)"
-    else
-      fail "fmt behavioral $fx.mn (fmt=$fmt_rc pre=$fmt_pre post=$fmt_post; see $dir/fmt-$fx.out)"
-    fi
-  done
-  wt_entry "$ROOT/tests/frontier/fmt-demo/lets.mn" "${RTLIBS[@]}" | wt_rooted "$compiler" > "$fdemo2/lets.wat" 2>/dev/null \
-    && wt_asm "$fdemo2/lets.wat" "$fdemo2/lets.wasm" 2>/dev/null \
-    && "$WT" run "${WT_RUN_FLAGS[@]}" "$fdemo2/lets.wasm" >/dev/null 2>&1
-  lets_run=$?
-  if [ "$lets_run" = "22" ]; then
-    pass "the destructuring lets fmt keeps as written run to 22"
+fdemo2="$dir/fmt-demo"
+mkdir -p "$fdemo2"
+for fx in rich voicey; do
+  cp "$ROOT/tests/frontier/fmt-demo/$fx.mn" "$fdemo2/$fx.mn"
+  wt_entry "$fdemo2/$fx.mn" "${RTLIBS[@]}" | wt_rooted "$compiler" > "$fdemo2/$fx-pre.wat" 2>/dev/null \
+    && wt_asm "$fdemo2/$fx-pre.wat" "$fdemo2/$fx-pre.wasm" 2>/dev/null \
+    && "$WT" run "${WT_RUN_FLAGS[@]}" "$fdemo2/$fx-pre.wasm" >/dev/null 2>&1
+  fmt_pre=$?
+  (cd "$fdemo2" && "$WT" run "${WT_RUN_FLAGS[@]}" --dir "$fdemo2" --dir /tmp "$compiler" fmt "$fx.mn") >"$dir/fmt-$fx.out" 2>&1
+  fmt_rc=$?
+  wt_entry "$fdemo2/$fx.mn" "${RTLIBS[@]}" | wt_rooted "$compiler" > "$fdemo2/$fx-post.wat" 2>/dev/null \
+    && wt_asm "$fdemo2/$fx-post.wat" "$fdemo2/$fx-post.wasm" 2>/dev/null \
+    && "$WT" run "${WT_RUN_FLAGS[@]}" "$fdemo2/$fx-post.wasm" >/dev/null 2>&1
+  fmt_post=$?
+  if [ $fmt_rc -eq 0 ] && [ "$fmt_pre" = "42" ] && [ "$fmt_post" = "42" ]; then
+    pass "fmt keeps what $fx.mn does (42 before and after the canonical render)"
   else
-    fail "fmt destructuring let run (exit=$lets_run)"
+    fail "fmt behavioral $fx.mn (fmt=$fmt_rc pre=$fmt_pre post=$fmt_post; see $dir/fmt-$fx.out)"
   fi
-
-  # THE TEACH BATTERY REFUSES A CONTRACT AT NO DECLARATION (Landing 3,
-  # 2026-10-13): a `teach L: none` whose line L holds no declaration met the
-  # view of whatever node the address resolved to, which teaches nothing, and
-  # PASSED — a contract that drifted onto a blank line as its fixture's
-  # comment grew went green on boot 1b59f63c. The battery reads the
-  # declaration's name inside the judgment and refuses the line that has
-  # none; this directory holds the one fixture that must FAIL.
-  tbr_out=$(wt_run --dir . "$compiler" test tests/frontier/teach-battery-refuses 2>/dev/null)
-  if printf '%s' "$tbr_out" | grep -q '^FAIL(teach) blank-line: no declaration at' \
-     && ! printf '%s' "$tbr_out" | grep -q '^PASS'; then
-    pass "teach battery refuses a contract at a line with no declaration"
-  else
-    fail "teach battery refuses a contract at no declaration (got: $(printf '%s' "$tbr_out" | head -2))"
-  fi
-  # ── the user's link is the user's (2026-10-12) ─────────────────────
-  # A module's LAYER (User | Lib | Compiler) is read off the root that
-  # resolved it and rides every report from its writer; on the file route
-  # the register renders the modules of the entry's own layer and the debt
-  # summary counts only them. RED on boot 454c3aaf: a clean program's check
-  # printed the library's unresolved comment references (41 through main's
-  # library, where lib/io.mn still imported src/types.mn; none through this
-  # tree's), and a program owing ONE obligation reported the runtime
-  # library's seventeen beside it (18). The fixtures are copied out so the
-  # warm image a compile files under `.build/` never lands in the tree.
-  uld="$dir/user-link"
-  rm -rf "$uld"; mkdir -p "$uld"
-  cp "$ROOT/tests/frontier/user-link/hello.mn" "$ROOT/tests/frontier/user-link/owes.mn" "$uld/"
-  ulhello=$(wt_run --dir "$uld::." --dir "$ROOT::/mentl-home" "$compiler" check hello.mn 2>&1); ulrc=$?
-  if [ "$ulrc" = 0 ] && [ -z "$ulhello" ]; then
-    pass "user link: hello's check prints nothing (printing cannot trap; no library narration, no library debt)"
-  else
-    fail "user link hello (exit=$ulrc, $(printf '%s\n' "$ulhello" | grep -c .) line(s): $(printf '%s' "$ulhello" | head -1 | cut -c1-120))"
-  fi
-  ulowes=$(wt_run --dir "$uld::." --dir "$ROOT::/mentl-home" "$compiler" compile owes.mn 2>&1 >/dev/null); ulorc=$?
-  ulpend=$(printf '%s\n' "$ulowes" | grep -c 'V_Pending' || true)
-  ullines=$(printf '%s\n' "$ulowes" | grep -c . || true)
-  if [ "$ulorc" = 0 ] && [ "$ulpend" = 1 ] && [ "$ullines" = 2 ] && printf '%s' "$ulowes" | grep -q ' 1 verification obligations pending at owes:'; then
-    pass "user link: a program's debt summary counts its own obligation (1) and nothing of the library's"
-  else
-    fail "user link debt (exit=$ulorc V_Pending=$ulpend lines=$ullines: $(printf '%s' "$ulowes" | tail -1 | cut -c1-140))"
-  fi
-  # The shim's half: a path-shaped argument whose directory lies outside the
-  # cwd is rewritten to its absolute form (a `:L:C` suffix kept), since the
-  # guest opens it against the cwd preopen and WASI refuses `..` above it.
-  # RED on the 454c3aaf shim: `mentl run ../owes.mn` was E_MissingModule.
-  ulbin="$dir/user-link-bin"
-  rm -rf "$ulbin"; mkdir -p "$ulbin/sub"
-  MENTL_BIN_DIR="$ulbin" bash "$ROOT/tools/install.sh" >/dev/null 2>&1
-  (cd "$ulbin/sub" && MENTL_BOOT="$compiler" "$ulbin/mentl" run ../../user-link/owes.mn >/dev/null 2>"$dir/user-link-shim.err"); ulsrc=$?
-  if [ "$ulsrc" = 20 ]; then
-    pass "user link: the shim runs a program above the cwd (\`mentl run ../owes.mn\` exits 20)"
-  else
-    fail "user link shim (exit=$ulsrc: $(grep -v '^verify:' "$dir/user-link-shim.err" | head -1 | cut -c1-140))"
-  fi
-  # Two spellings of one file — sub/c from the entry, c from its sibling in
-  # sub/ — are one module (the walk keys the path it resolved, and a user
-  # module's own folder is its first root), and one name spelling two files
-  # — the program's lists.mn and the library's — is two: a module is a node
-  # of the link, its imports edges to nodes. RED on boot 037aea22: the
-  # library's `lists` was matched by name to the program's, E_MissingImport.
-  cp -r "$ROOT/tests/frontier/user-link/nest" "$uld/"
-  (cd "$uld" && MENTL_BOOT="$compiler" "$ulbin/mentl" run nest/a.mn >/dev/null 2>"$dir/user-link-nest.err"); ulnrc=$?
-  if [ "$ulnrc" = 20 ] && ! grep -qv '^verify:' "$dir/user-link-nest.err"; then
-    pass "user link: one file two spellings is one module, one name two files is two (nest/a.mn exits 20, silent)"
-  else
-    fail "user link nest (exit=$ulnrc: $(grep -v '^verify:' "$dir/user-link-nest.err" | head -1 | cut -c1-140))"
-  fi
-  # The installed command hands the compiler a path under the cwd as it was
-  # typed, since the spelling is the module's identity: `src/main.mn` is the
-  # compiler's own main, and the same file by its whole path is a person's
-  # module, whose imports are looked for beside it and in the library.
-  # The command under test is installed from this tree into a folder of its own.
-  shim_dir="$dir/shim-bin"
-  rm -rf "$shim_dir"
-  if MENTL_BIN_DIR="$shim_dir" bash "$ROOT/tools/install.sh" > "$dir/shim-install.out" 2>&1 \
-     && shim_out=$(cd "$ROOT" && MENTL_BOOT="$compiler" "$shim_dir/mentl" check src/main.mn 2>&1) \
-     && [ -z "$(printf '%s\n' "$shim_out" | grep -v '^verify: ')" ]; then
-    pass "shim-path-under-cwd (the installed command checks src/main.mn from the repo root through the compiler's own layer)"
-  else
-    fail "shim-path-under-cwd ($(printf '%s' "$shim_out" | head -1 | cut -c1-160))"
-  fi
-  shim_out=$(cd "$ROOT" && for words in "" "{ x => x * 7 }"; do MENTL_BOOT="$compiler" "$shim_dir/mentl" run tests/proposals/run-a-stage.mn:8:18 ${words:+"$words"} 2>&1; echo "status $?"; done)
-  if [ "$shim_out" = $'?? = double\nexit 10\n?? = inc\nexit 6\nstatus 0\nstatus 35' ]; then
-    pass "shim-runs-answers (\`mentl run FILE:L:C\` runs the program once for each answer at its \`??\`, and with a text typed after it runs that one alone)"
-  else
-    fail "shim-runs-answers ($(printf '%s' "$shim_out" | tr '\n' ' ' | cut -c1-300))"
-  fi
-  # `mentl space` is the page — static files the mentl command stages and
-  # serves (tools/space-stage.sh, tools/space-serve.py) — and its gate is
-  # tools/ide-gate.sh's leg 2 over the staged artifact; the wheel serves no
-  # socket since 2026-10-05.
-  run_accepted_fill "$compiler" "$dir"
-
-  # ─── The cost facet, and the prelude floor it makes a contract: the nodes
-  # the medium mints to judge a bare `fn main() = 7`-class module — the
-  # prelude vocabulary it processes to answer nothing. A count of nodes is
-  # the same every run and moves with what the judgment does, never with the
-  # layout the formatter projects; it may only FALL, and a landing that
-  # raises it pays it down in the modules a bare program links. The ceiling
-  # is `prelude_floor_nodes_max` in tools/verify-baseline.txt, where the
-  # obey gate refuses a raise.
-  cost_ceiling=$(grep -E '^prelude_floor_nodes_max:' "$ROOT/tools/verify-baseline.txt" | head -1 | cut -d: -f2 | tr -d ' ')
-  ct_out=$(wt_run --dir "$ROOT" --dir /tmp --dir "$ROOT::/mentl-home" "$compiler" query "$ROOT/tests/frontier/mn-bare-floor.mn" "cost" 2>/dev/null)
-  ct_nodes=$(printf '%s' "$ct_out" | grep -o '[0-9]* node(s) minted' | grep -o '[0-9]*' | head -1)
-  if [ -n "$ct_nodes" ] && [ "$ct_nodes" -le "$cost_ceiling" ]; then
-    pass "cost facet + prelude floor: $ct_nodes node(s) minted within the $cost_ceiling ceiling (monotone DOWN)"
-  else
-    fail "prelude floor (got: $(printf '%s' "$ct_out" | head -1), ceiling $cost_ceiling)"
-  fi
-
-  # ─── The relocation pins (Hβ.lower.lowering-is-a-column, the demand
-  # worklist's written decisions — each seen red by inverting its own
-  # assertion against the base wat before the leg landed):
-  # LIBRARY-WHOLE — a no-main module seeds ALL decls; the unreferenced
-  # beta emits beside alpha.
-  # The wat goes to a FILE before it is read — the idiom every other
-  # wat-scale leg here already uses, and the reason is measured: piping
-  # 800KB into `grep -q` lets grep exit at its first match, the writer
-  # takes SIGPIPE, and under `set -o pipefail` the condition reads FALSE
-  # while both functions are present. This leg reported RED at alpha=1
-  # beta=1 until the pipe came out.
-  wt_run --dir "$ROOT" --dir /tmp --dir "$ROOT::/mentl-home" "$compiler" compile "$ROOT/tests/frontier/mn-reach-library-whole.mn" > "$dir/reach-library.wat" 2>/dev/null
-  lw_a=$(grep -cE '\(func \$[^ ]*\.alpha ' "$dir/reach-library.wat")
-  lw_b=$(grep -cE '\(func \$[^ ]*\.beta ' "$dir/reach-library.wat")
-  if [ "$lw_a" -ge 1 ] && [ "$lw_b" -ge 1 ]; then
-    pass "relocation library pin: a no-main module emits whole (alpha + unreferenced beta)"
-  else
-    fail "relocation library pin (alpha=$lw_a beta=$lw_b — a library decl went missing)"
-  fi
-  # EMISSION-ORDER — the module emits in SOURCE order (zeta, alpha, main),
-  # never the demand order the worklist constructs in (main, alpha, zeta).
-  eo_elem=$(wt_run --dir "$ROOT" --dir /tmp --dir "$ROOT::/mentl-home" "$compiler" compile "$ROOT/tests/frontier/mn-reach-emission-order.mn" 2>/dev/null | grep -F 'elem $fns')
-  if printf '%s' "$eo_elem" | grep -qE '\.zeta \$[^ ]*\.alpha \$[^ ]*\.main( |\))'; then
-    pass "relocation order pin: emission is source order (zeta alpha main)"
-  else
-    fail "relocation order pin (elem order: $eo_elem)"
-  fi
-
-
-  # (The per-module solo sweep moved to tools/verify.sh on 2026-09-26: it is a
-  # census of the wheel's own source, and it was the one leg here that read
-  # src/, which made this whole gate's verdict depend on every comment edit.)
 done
+wt_entry "$ROOT/tests/frontier/fmt-demo/lets.mn" "${RTLIBS[@]}" | wt_rooted "$compiler" > "$fdemo2/lets.wat" 2>/dev/null \
+  && wt_asm "$fdemo2/lets.wat" "$fdemo2/lets.wasm" 2>/dev/null \
+  && "$WT" run "${WT_RUN_FLAGS[@]}" "$fdemo2/lets.wasm" >/dev/null 2>&1
+lets_run=$?
+if [ "$lets_run" = "22" ]; then
+  pass "the destructuring lets fmt keeps as written run to 22"
+else
+  fail "fmt destructuring let run (exit=$lets_run)"
+fi
+
+# THE TEACH BATTERY REFUSES A CONTRACT AT NO DECLARATION (Landing 3,
+# 2026-10-13): a `teach L: none` whose line L holds no declaration met the
+# view of whatever node the address resolved to, which teaches nothing, and
+# PASSED — a contract that drifted onto a blank line as its fixture's
+# comment grew went green on boot 1b59f63c. The battery reads the
+# declaration's name inside the judgment and refuses the line that has
+# none; this directory holds the one fixture that must FAIL.
+tbr_out=$(wt_run --dir . "$compiler" test tests/frontier/teach-battery-refuses 2>/dev/null)
+if printf '%s' "$tbr_out" | grep -q '^FAIL(teach) blank-line: no declaration at' \
+   && ! printf '%s' "$tbr_out" | grep -q '^PASS'; then
+  pass "teach battery refuses a contract at a line with no declaration"
+else
+  fail "teach battery refuses a contract at no declaration (got: $(printf '%s' "$tbr_out" | head -2))"
+fi
+# ── the user's link is the user's (2026-10-12) ─────────────────────
+# A module's LAYER (User | Lib | Compiler) is read off the root that
+# resolved it and rides every report from its writer; on the file route
+# the register renders the modules of the entry's own layer and the debt
+# summary counts only them. RED on boot 454c3aaf: a clean program's check
+# printed the library's unresolved comment references (41 through main's
+# library, where lib/io.mn still imported src/types.mn; none through this
+# tree's), and a program owing ONE obligation reported the runtime
+# library's seventeen beside it (18). The fixtures are copied out so the
+# warm image a compile files under `.build/` never lands in the tree.
+uld="$dir/user-link"
+rm -rf "$uld"; mkdir -p "$uld"
+cp "$ROOT/tests/frontier/user-link/hello.mn" "$ROOT/tests/frontier/user-link/owes.mn" "$uld/"
+ulhello=$(wt_run --dir "$uld::." --dir "$ROOT::/mentl-home" "$compiler" check hello.mn 2>&1); ulrc=$?
+if [ "$ulrc" = 0 ] && [ -z "$ulhello" ]; then
+  pass "user link: hello's check prints nothing (printing cannot trap; no library narration, no library debt)"
+else
+  fail "user link hello (exit=$ulrc, $(printf '%s\n' "$ulhello" | grep -c .) line(s): $(printf '%s' "$ulhello" | head -1 | cut -c1-120))"
+fi
+ulowes=$(wt_run --dir "$uld::." --dir "$ROOT::/mentl-home" "$compiler" compile owes.mn 2>&1 >/dev/null); ulorc=$?
+ulpend=$(printf '%s\n' "$ulowes" | grep -c 'V_Pending' || true)
+ullines=$(printf '%s\n' "$ulowes" | grep -c . || true)
+if [ "$ulorc" = 0 ] && [ "$ulpend" = 1 ] && [ "$ullines" = 2 ] && printf '%s' "$ulowes" | grep -q ' 1 verification obligations pending at owes:'; then
+  pass "user link: a program's debt summary counts its own obligation (1) and nothing of the library's"
+else
+  fail "user link debt (exit=$ulorc V_Pending=$ulpend lines=$ullines: $(printf '%s' "$ulowes" | tail -1 | cut -c1-140))"
+fi
+# The shim's half: a path-shaped argument whose directory lies outside the
+# cwd is rewritten to its absolute form (a `:L:C` suffix kept), since the
+# guest opens it against the cwd preopen and WASI refuses `..` above it.
+# RED on the 454c3aaf shim: `mentl run ../owes.mn` was E_MissingModule.
+ulbin="$dir/user-link-bin"
+rm -rf "$ulbin"; mkdir -p "$ulbin/sub"
+MENTL_BIN_DIR="$ulbin" bash "$ROOT/tools/install.sh" >/dev/null 2>&1
+(cd "$ulbin/sub" && MENTL_BOOT="$compiler" "$ulbin/mentl" run ../../user-link/owes.mn >/dev/null 2>"$dir/user-link-shim.err"); ulsrc=$?
+if [ "$ulsrc" = 20 ]; then
+  pass "user link: the shim runs a program above the cwd (\`mentl run ../owes.mn\` exits 20)"
+else
+  fail "user link shim (exit=$ulsrc: $(grep -v '^verify:' "$dir/user-link-shim.err" | head -1 | cut -c1-140))"
+fi
+# Two spellings of one file — sub/c from the entry, c from its sibling in
+# sub/ — are one module (the walk keys the path it resolved, and a user
+# module's own folder is its first root), and one name spelling two files
+# — the program's lists.mn and the library's — is two: a module is a node
+# of the link, its imports edges to nodes. RED on boot 037aea22: the
+# library's `lists` was matched by name to the program's, E_MissingImport.
+cp -r "$ROOT/tests/frontier/user-link/nest" "$uld/"
+(cd "$uld" && MENTL_BOOT="$compiler" "$ulbin/mentl" run nest/a.mn >/dev/null 2>"$dir/user-link-nest.err"); ulnrc=$?
+if [ "$ulnrc" = 20 ] && ! grep -qv '^verify:' "$dir/user-link-nest.err"; then
+  pass "user link: one file two spellings is one module, one name two files is two (nest/a.mn exits 20, silent)"
+else
+  fail "user link nest (exit=$ulnrc: $(grep -v '^verify:' "$dir/user-link-nest.err" | head -1 | cut -c1-140))"
+fi
+# The installed command hands the compiler a path under the cwd as it was
+# typed, since the spelling is the module's identity: `src/main.mn` is the
+# compiler's own main, and the same file by its whole path is a person's
+# module, whose imports are looked for beside it and in the library.
+# The command under test is installed from this tree into a folder of its own.
+shim_dir="$dir/shim-bin"
+rm -rf "$shim_dir"
+if MENTL_BIN_DIR="$shim_dir" bash "$ROOT/tools/install.sh" > "$dir/shim-install.out" 2>&1 \
+   && shim_out=$(cd "$ROOT" && MENTL_BOOT="$compiler" "$shim_dir/mentl" check src/main.mn 2>&1) \
+   && [ -z "$(printf '%s\n' "$shim_out" | grep -v '^verify: ')" ]; then
+  pass "shim-path-under-cwd (the installed command checks src/main.mn from the repo root through the compiler's own layer)"
+else
+  fail "shim-path-under-cwd ($(printf '%s' "$shim_out" | head -1 | cut -c1-160))"
+fi
+shim_out=$(cd "$ROOT" && for words in "" "{ x => x * 7 }"; do MENTL_BOOT="$compiler" "$shim_dir/mentl" run tests/proposals/run-a-stage.mn:8:18 ${words:+"$words"} 2>&1; echo "status $?"; done)
+if [ "$shim_out" = $'?? = double\nexit 10\n?? = inc\nexit 6\nstatus 0\nstatus 35' ]; then
+  pass "shim-runs-answers (\`mentl run FILE:L:C\` runs the program once for each answer at its \`??\`, and with a text typed after it runs that one alone)"
+else
+  fail "shim-runs-answers ($(printf '%s' "$shim_out" | tr '\n' ' ' | cut -c1-300))"
+fi
+# `mentl space` is the page — static files the mentl command stages and
+# serves (tools/space-stage.sh, tools/space-serve.py) — and its gate is
+# tools/ide-gate.sh's leg 2 over the staged artifact; the wheel serves no
+# socket since 2026-10-05.
+run_accepted_fill "$compiler" "$dir"
+
+# ─── The cost facet, and the prelude floor it makes a contract: the nodes
+# the medium mints to judge a bare `fn main() = 7`-class module — the
+# prelude vocabulary it processes to answer nothing. A count of nodes is
+# the same every run and moves with what the judgment does, never with the
+# layout the formatter projects; it may only FALL, and a landing that
+# raises it pays it down in the modules a bare program links. The ceiling
+# is `prelude_floor_nodes_max` in tools/verify-baseline.txt, where the
+# obey gate refuses a raise.
+cost_ceiling=$(grep -E '^prelude_floor_nodes_max:' "$ROOT/tools/verify-baseline.txt" | head -1 | cut -d: -f2 | tr -d ' ')
+ct_out=$(wt_run --dir "$ROOT" --dir /tmp --dir "$ROOT::/mentl-home" "$compiler" query "$ROOT/tests/frontier/mn-bare-floor.mn" "cost" 2>/dev/null)
+ct_nodes=$(printf '%s' "$ct_out" | grep -o '[0-9]* node(s) minted' | grep -o '[0-9]*' | head -1)
+if [ -n "$ct_nodes" ] && [ "$ct_nodes" -le "$cost_ceiling" ]; then
+  pass "cost facet + prelude floor: $ct_nodes node(s) minted within the $cost_ceiling ceiling (monotone DOWN)"
+else
+  fail "prelude floor (got: $(printf '%s' "$ct_out" | head -1), ceiling $cost_ceiling)"
+fi
+
+# ─── The relocation pins (Hβ.lower.lowering-is-a-column, the demand
+# worklist's written decisions — each seen red by inverting its own
+# assertion against the base wat before the leg landed):
+# LIBRARY-WHOLE — a no-main module seeds ALL decls; the unreferenced
+# beta emits beside alpha.
+# The wat goes to a FILE before it is read — the idiom every other
+# wat-scale leg here already uses, and the reason is measured: piping
+# 800KB into `grep -q` lets grep exit at its first match, the writer
+# takes SIGPIPE, and under `set -o pipefail` the condition reads FALSE
+# while both functions are present. This leg reported RED at alpha=1
+# beta=1 until the pipe came out.
+wt_run --dir "$ROOT" --dir /tmp --dir "$ROOT::/mentl-home" "$compiler" compile "$ROOT/tests/frontier/mn-reach-library-whole.mn" > "$dir/reach-library.wat" 2>/dev/null
+lw_a=$(grep -cE '\(func \$[^ ]*\.alpha ' "$dir/reach-library.wat")
+lw_b=$(grep -cE '\(func \$[^ ]*\.beta ' "$dir/reach-library.wat")
+if [ "$lw_a" -ge 1 ] && [ "$lw_b" -ge 1 ]; then
+  pass "relocation library pin: a no-main module emits whole (alpha + unreferenced beta)"
+else
+  fail "relocation library pin (alpha=$lw_a beta=$lw_b — a library decl went missing)"
+fi
+# EMISSION-ORDER — the module emits in SOURCE order (zeta, alpha, main),
+# never the demand order the worklist constructs in (main, alpha, zeta).
+eo_elem=$(wt_run --dir "$ROOT" --dir /tmp --dir "$ROOT::/mentl-home" "$compiler" compile "$ROOT/tests/frontier/mn-reach-emission-order.mn" 2>/dev/null | grep -F 'elem $fns')
+if printf '%s' "$eo_elem" | grep -qE '\.zeta \$[^ ]*\.alpha \$[^ ]*\.main( |\))'; then
+  pass "relocation order pin: emission is source order (zeta alpha main)"
+else
+  fail "relocation order pin (elem order: $eo_elem)"
+fi
+
+
+# (The per-module solo sweep moved to tools/verify.sh on 2026-09-26: it is a
+# census of the wheel's own source, and it was the one leg here that read
+# src/, which made this whole gate's verdict depend on every comment edit.)
 
 echo "frontier: $total_pass pass / $total_fail red"
 
-# A green run records the boot's sha256, so the pre-commit hook can demand
-# that the frontier ran green against exactly the boot being committed. A red
-# run stamps nothing and clears any stamp left before it. The stamp binds the
-# gate to the boot; the boot's agreement with the source is the march's
-# (m2 == m3).
 if [ "$total_fail" -eq 0 ]; then
-  sha256sum "$ROOT/boot/mentl.wasm" | cut -d' ' -f1 > "$ROOT/.build/frontier-stamp"
+  stamp
   wt_memo_put frontier "$frontier_key" "frontier: $total_pass pass / $total_fail red"
 else
   rm -f "$ROOT/.build/frontier-stamp"

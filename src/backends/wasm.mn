@@ -64,6 +64,21 @@ handler wat_to_file(stream) {
   },
 }
 
+// WrittenText — the hash of the module's text up to here.
+effect WrittenText {
+  written_hash() -> Int
+}
+
+// Hashes every byte written under it and hands each piece on to the sink around
+// it. The pieces are hashed as one text, so where one ends changes nothing.
+handler text_hashed with h = str_hash("") {
+  wat_emit(s) => {
+    wat_emit(s)
+    resume() with h = str_hash_loop(s, 0, byte_len(s), h)
+  },
+  written_hash() => resume(h),
+}
+
 // wat_to_string — buffer wat_emit calls into a flat String; wat_collect
 // materializes ONCE at the end via str_concat_all. Handles BOTH
 // WasmOut.wat_emit AND WatBuffer.wat_collect — one handler, two effects.
@@ -2554,10 +2569,25 @@ fn handed_value() = match graph_holes_at() |> find(handed_in) {
 fn k_helper_names(yields, arena_on) =
   if !yields { [] } else if arena_on { ["__k_compose", "__k_arena"] } else { ["__k_compose"] }
 
-// The module, written from its plan. Nothing here decides: every fact it
-// reads was settled before the gate, and the registries the writes consult
-// (the twins, the string offsets, the per-fn lines) were seeded by the plan.
-fn emit_planned(plan) = match plan {
+// The module, written from its plan. One that asks for its build's key states
+// it after everything else, since the key is the hash of all of that.
+fn emit_planned(plan) = {
+  if any({ op => op == "image_key" }, plan.wasi_ops) {
+    {
+      emit_module(plan)
+      emit_build_key()
+    } ~> text_hashed
+  } else {
+    emit_module(plan)
+  }
+  emit_footer()
+}
+
+// Every part of the module but its key and its last line. Nothing here
+// decides: every fact it reads was settled before the gate, and the registries
+// the writes consult (the twins, the string offsets, the per-fn lines) were
+// seeded by the plan.
+fn emit_module(plan) = match plan {
   {adjoint_registers, alloc_units, arena_on, env_roster, fn_records, fold_closures, fold_families, jvp_faces, jvp_names, jvp_recs, line_owners, lowered, redrives, spec_names, spec_recs, start, static_at, static_names, string_entries, table_fn_names, tangent_rings, top_fn_names, value_lets, vectors, wasi_ops, yield_arity, yield_seen} => {
     let line_globals = line_global_slots(line_owners)
     // Each step of the module's head is an extent of its own (lib/arena.mn),
@@ -2634,9 +2664,7 @@ fn emit_planned(plan) = match plan {
       line_globals ++ tangent_ring_slots(tangent_rings),
       value_lets,
       yield_seen,
-      start.fold_stack,
-      table_all,
-      string_entries
+      start.fold_stack
     ) ~> arena
     emit_functions(fn_records, alloc_units)
     emit_wide_wrappers(fn_records)
@@ -2691,7 +2719,6 @@ fn emit_planned(plan) = match plan {
     emit_init_lines(line_owners, tangent_rings)
     emit_init_lets(value_lets)
     emit_start(top_fn_names, value_lets, len(line_owners) > 0, yield_seen, start, arena_on, env_roster)
-    emit_footer()
   } ~> unwind_scope(yield_seen > 0),
 }
 
@@ -4290,62 +4317,44 @@ fn top_let_width(init) = {
   }
 }
 
-// ─── The rooted-image persist substrate (§4④: persist = memcpy) ─────
-// Emitted only when the reachable tree performs an image op (Law 7: an
-// image-free module — the wheel included — stays byte-identical). The
-// module projects three facts over ITSELF:
-//   $build_key — a hash of the fn table names, the interned data, and the
-//     mutable-global census: exactly the same-build-only word classes a
-//     restored image's baked words depend on (table indices, interned
-//     offsets, the globals record layout). Equal keys ⟺ the image's
-//     pointers and indices resolve identically in this module.
-//   $globals_save / $globals_restore — the mutable-global record, slot
-//     order = image_global_slots below, 8 bytes per slot (a wide feedback
-//     slot stores at its own repr). Slot 0 is the heap line; the persist
-//     packer patches it to the image extent so a restore rewinds
-//     allocation to the persisted moment.
-//   $image_restore — read the wire header into locals, restore the
-//     globals FROM THE WIRE (before the copy: the wire may lie inside the
-//     image range), then ONE memory.copy of the image over [0, size).
-//     memory.copy has memmove semantics — the overlapping self-copy is
-//     exact by spec — so no staging buffer exists; wasm call frames live
-//     engine-side, so the executing stack survives its own image swap.
-fn emit_image_substrate(wasi_ops, line_globals, value_lets, yield_seen, fold_stack, table_all, string_entries) = {
-  let used =
-    ls_find_str_local(wasi_ops, "image_key", 0) >= 0 || ls_find_str_local(wasi_ops, "globals_area", 0) >= 0 || ls_find_str_local(wasi_ops, "globals_save", 0) >= 0 || ls_find_str_local(wasi_ops, "image_restore", 0) >= 0
-  if used {
-    // In a module that spawns, the restored line is the image's frontier and
-    // the run this process held is gone with the swap: the run restarts
-    // empty at the line, so the next allocation takes a chunk from the
-    // restored frontier rather than bump through memory the frontier hands
-    // to the next chunk.
-    let run_reset = if ls_find_str_local(wasi_ops, "spawn_task", 0) >= 0 {
-      "(global.set $seg_base (global.get $heap_ptr))(global.set $seg_end (global.get $heap_ptr))"
-    } else {
-      ""
-    }
-    let slots = image_global_slots(line_globals, value_lets, yield_seen, fold_stack)
-    emit_build_key(table_all, string_entries, slots)
-    wat_emit("  (func $globals_area_impl (result i32)(i32.const ")
-    wat_emit(int_to_str(8 * len(slots)))
-    wat_emit("))\n")
-    emit_globals_pair(slots)
-    // VIRGINITY IS THE RESTORE'S CONTRACT TOO (the arena exit's law at the
-    // image altitude — memory above the line reads zero): the restored heap line rewinds to the image
-    // extent, so [size, old-bump) — this process's dead pre-swap heap —
-    // must read as never-allocated, or post-restore allocations serve
-    // stale bytes as unwritten slots (measured: the warm path's saturate
-    // walk read a dead spine as a canon table and faulted; the two-process
-    // fixture survived only by allocating almost nothing after its swap).
-    // Order: capture the old bump first; restore globals from the wire
-    // BEFORE the copy (the wire may lie inside the image range); copy the
-    // image down; zero everything between the restored line and the old.
-    //
-    wat_emit("  (func $image_restore (param $p i32) (result i32) (local $k i32) (local $size i32) (local $g i32) (local $old i32)(local.set $old (call $heap_mark_impl))(local.set $k (i32.load offset=4 (local.get $p)))(local.set $size (i32.load offset=8 (local.get $p)))(local.set $g (i32.mul (i32.load offset=12 (local.get $p)) (i32.const 8)))(if (i32.ne (local.get $g) (call $globals_area_impl))(then {stop_here(StopImage)}))(call $globals_restore (i32.add (local.get $p) (i32.const 16))){run_reset}(call $memory_reach (local.get $size))(memory.copy (i32.const 0)(i32.add (i32.add (local.get $p) (i32.const 16)) (local.get $g))(local.get $size))(if (i32.gt_u (local.get $old) (local.get $size))(then (memory.fill (local.get $size)(i32.const 0)(i32.sub (local.get $old) (local.get $size)))))(local.get $k))\n")
+// ─── What a program that saves itself carries ───────────────────────
+// A program's whole state is its memory up to the heap line and its global
+// words (lib/persist.mn). A module that saves or restores one is given:
+//   $globals_area_impl — the size of the record that holds the globals.
+//   $globals_save / $globals_restore — that record, 8 bytes for each slot in
+//     the order `image_global_slots` gives, a wide slot stored at its own
+//     width. Slot 0 is the heap line, which the writer sets to the end of the
+//     memory it saves, so a restored program allocates from there.
+//   $image_restore — reads the header's words into locals and the globals out
+//     of the file's bytes, since those may lie where the image goes, and then
+//     moves the image down over [0, size) in one `memory.copy`, which is exact
+//     where the two ranges overlap. The engine keeps the calls in progress
+//     outside this memory, so the restore itself runs on through the swap.
+// Its key stands last in the module (`emit_build_key`).
+fn emit_image_substrate(wasi_ops, line_globals, value_lets, yield_seen, fold_stack) = if any(is_image_op, wasi_ops) {
+  // In a module that spawns, the restored line is the image's frontier and
+  // the run this process held is gone with the swap: the run restarts
+  // empty at the line, so the next allocation takes a chunk from the
+  // restored frontier rather than bump through memory the frontier hands
+  // to the next chunk.
+  let run_reset = if ls_find_str_local(wasi_ops, "spawn_task", 0) >= 0 {
+    "(global.set $seg_base (global.get $heap_ptr))(global.set $seg_end (global.get $heap_ptr))"
   } else {
-    ()
+    ""
   }
+  let slots = image_global_slots(line_globals, value_lets, yield_seen, fold_stack)
+  wat_emit("  (func $globals_area_impl (result i32)(i32.const ")
+  wat_emit(int_to_str(8 * len(slots)))
+  wat_emit("))\n")
+  emit_globals_pair(slots)
+  // What this process allocated before the swap lies above the restored
+  // line, where memory has to read zero, so the restore clears it. The old
+  // line is read first, and the globals before the image is moved, since the
+  // file's bytes may lie where the image goes.
+  wat_emit("  (func $image_restore (param $p i32) (result i32) (local $k i32) (local $size i32) (local $g i32) (local $old i32)(local.set $old (call $heap_mark_impl))(local.set $k (i32.load offset=4 (local.get $p)))(local.set $size (i32.load offset=8 (local.get $p)))(local.set $g (call $globals_area_impl))(call $globals_restore (i32.add (local.get $p) (i32.const 12))){run_reset}(call $memory_reach (local.get $size))(memory.copy (i32.const 0)(i32.add (i32.add (local.get $p) (i32.const 12)) (local.get $g))(local.get $size))(if (i32.gt_u (local.get $old) (local.get $size))(then (memory.fill (local.get $size)(i32.const 0)(i32.sub (local.get $old) (local.get $size)))))(local.get $k))\n")
 }
+
+fn is_image_op(op) = op == "globals_area" || op == "globals_save" || op == "image_restore"
 
 // The census: the mutable globals an image carries, in the record's slot
 // order — the substrate trio, the yield quartet when the module yields, the
@@ -4413,32 +4422,11 @@ fn emit_globals_pair(slots) = {
   wat_emit("  )\n")
 }
 
-// The key mixes name content order-sensitively (FNV-style, wrapping i32
-// arithmetic): a reordered table, a changed literal, or a reshaped
-// globals record all move the key, and nothing else the image depends on
-// exists outside those three sources.
-fn emit_build_key(table_all, string_entries, slots) = {
-  let h1 = fold(16777619, image_key_mix, table_all)
-  let h2 = fold(
-    h1,
-    (h, entry) => match entry {
-      (s, _) => image_key_mix(h, s),
-    },
-    string_entries
-  )
-  let h3 = fold(
-    h2,
-    (h, sl) => match sl {
-      (nm, _) => image_key_mix(h, nm),
-    },
-    slots
-  )
-  wat_emit("  (global $build_key i32 (i32.const ")
-  wat_emit(int_to_str(h3))
-  wat_emit("))\n")
-}
-
-fn image_key_mix(h, s) = i32_xor(h * 16777619, str_hash(s))
+// A build's key: the hash of everything its module wrote before this line. An
+// image holds indices into the function table, addresses of stored text, and
+// records laid out by the code that made them, so only the build that wrote it
+// can read it.
+fn emit_build_key() = wat_emit("  (global $build_key i32 (i32.const {written_hash()}))\n")
 
 // The module init fn — every top-level value let's init expression runs in
 // initialization order (each value after every value its initializer reaches,
@@ -4809,19 +4797,18 @@ fn emit_runtime_imports(wasi_ops) = {
 // claim that failed — and then executes the instruction, so the
 // engine's backtrace still follows the line. fd_write is imported with
 // proc_exit for it: the allocator's exhaustion is a stop, and every module
-// allocates. The kinds are the ways the emit's own hand stops a run: a claim
+// allocates. The kinds are the reasons the emitted code stops a run: a claim
 // the row states (a pattern's, a precondition `trap()` checks, or a partial
-// instruction's the fragment left open, checked where the instruction would
-// trap), an exhaustion Alloc states, an image another compiler wrote, the
-// compiler's own invariant, and the arena's witness: a barrier that journaled
-// inside an extent the judgment proved root-free, which is the store-age
-// walk wrong at the install the stop names.
+// instruction's that the verifier left open, checked where the instruction
+// would trap), memory that ran out, a thread the host refused, the compiler's
+// own invariant, and a barrier that journaled inside an extent the judgment
+// proved root-free, which means that the store-age walk was wrong at the
+// install the stop names.
 type Stop
   = StopClaim
   | StopPrecondition
   | StopExhausted
   | StopNoThread
-  | StopImage
   | StopInvariant
   | StopNoHandler
   | StopWitness
@@ -4831,7 +4818,6 @@ fn stop_said(k) with Pure = match k {
   StopPrecondition => "a precondition failed",
   StopExhausted => "memory is exhausted",
   StopNoThread => "the host refused a thread",
-  StopImage => "the image was written by another compiler",
   StopInvariant => "the compiler broke its own invariant",
   StopNoHandler => "a perform found no handler — the compiler broke its own invariant",
   StopWitness => "a barrier journaled inside an extent the judgment proved root-free — the store-age walk is wrong",
@@ -4846,7 +4832,6 @@ fn stop_literals() = map(
     StopPrecondition,
     StopExhausted,
     StopNoThread,
-    StopImage,
     StopInvariant,
     StopNoHandler,
     StopWitness
@@ -8769,9 +8754,7 @@ fn emit_expr(expr) = match expr {
       } else if import_name == "tangent_out" {
         wat_emit("    (global.set $__dt)(i32.const 0)\n")
       } else if import_name == "image_key" {
-        // The build's identity word — an immutable global computed at emit
-        // (emit_image_substrate); equal keys ⟺ a restored image's baked
-        // words (table indices, interned offsets) resolve identically.
+        // Written last in the module (`emit_build_key`).
         wat_emit("    (global.get $build_key)\n")
       } else if import_name == "globals_area" {
         wat_emit("    (call $globals_area_impl)\n")

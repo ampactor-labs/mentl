@@ -68,7 +68,7 @@ board_crown() {  # the programs that must not slip past a `!E`, asked of the boo
 }
 board_frontier() {
   local line red
-  line=$(bash tools/frontier-gate.sh --compiler boot 2>&1 | grep -E '^frontier: [0-9]+ pass' | tail -1)
+  line=$(bash tools/frontier-gate.sh 2>&1 | grep -E '^frontier: [0-9]+ pass' | tail -1)
   [ -n "$line" ] || { echo "NOT RUN (the gate printed no summary)"; return; }
   red=$(grep -oE '[0-9]+ red' <<<"$line" | grep -oE '[0-9]+')
   echo "${line#frontier: }$([ "${red:-0}" -gt 0 ] && echo " — RED: a leg failed")"
@@ -287,7 +287,6 @@ read_wall() {  # read_wall <leg> <compiler>
   echo "  (selfcompile_wall_pct_max in $BASELINE) — the landing pays it down; repin refused."
   costok=0
 }
-read_wall m3 "$OUT/m2.wasm"
 # ── a count that grows with the code it reads, held to the pinned boot's on the
 # same wheel (PLAN §4㉗): both compilers answer one census question over the
 # hermetic root, each answer cached by compiler and wheel as a leg is.
@@ -403,51 +402,51 @@ probe_m4() {  # 0 when m3 == m4; sets m4rc and m4done
   echo "· m3 ≠ m4 ($(diff "$OUT/m3.wat" "$OUT/m4.wat" 2>/dev/null | grep -c '^[<>]') diff lines; m4 exit=$m4rc)"
   return 1
 }
-# The stamp is keyed to the boot sha it measured, exactly as the frontier
-# stamp is, so a later repin invalidates it by construction and state.sh can
-# report its absence as a visible blank.
-# After a clean pin the new boot is the candidate, byte for byte, and every
-# battery already judged those bytes. Their kept verdicts are stored under a
-# key that also names the assembler, which is the boot and has just changed. So
-# one question stands in for running them all again: does the new boot assemble
-# as the old one did? It assembles m2.wat, everything the compiler itself writes,
-# and tests/asm/coverage.wat, every form the assembler knows, and both must come
-# out as before. Then each verdict is kept under the new boot's key too, and
-# `mentl land` reads it back. A boot that assembles differently keeps nothing,
-# and the batteries run.
-# The same answer fills the m2 cache: the new boot is m2, so what it compiles
-# the wheel to is what the verb-parity leg wrote, when that file is this march's
-# (its bytes equal m3.wat).
-transplant_memos() {  # transplant_memos <old-boot> — after the CLEAN copy of m2 over boot/mentl.wasm
-  local old="$1" dir leg okey nkey verdict
-  wt_asm "$OUT/m2.wat" "$OUT/m2.asm-parity.wasm" 2>/dev/null || return 0
-  wt_asm tests/asm/coverage.wat "$OUT/coverage.asm-parity.wasm" 2>/dev/null || return 0
-  if ! cmp -s "$OUT/m2.asm-parity.wasm" "$OUT/m2.wasm" || ! cmp -s "$OUT/coverage.asm-parity.wasm" tests/asm/coverage.wasm; then
-    echo "· asm parity: the new boot assembles to different bytes, so every battery runs again"
-    return 0
-  fi
-  for dir in "${WT_BATTERIES[@]}"; do
-    leg="battery-${dir//\//_}"
-    okey=$(WT_ASM="$old" wt_memo_key_run "$OUT/m2.wasm" "$dir" lib examples)
-    verdict=$(wt_memo_hit "$leg" "$okey") || continue
-    nkey=$(wt_memo_key_run "$OUT/m2.wasm" "$dir" lib examples)
-    wt_memo_put "$leg" "$nkey" "$verdict"
-    echo "· asm parity holds: the $dir verdict the candidate earned ($verdict) is the new boot's"
-  done
+# The stamp names the boot whose fixed point was measured, so it says nothing of
+# a later one.
+stamp_fixpoint() {
+  mkdir -p .build/gate
+  sha256sum boot/mentl.wasm 2>/dev/null | awk '{print $1}' > .build/gate/fixpoint-stamp
+}
+# Does the new boot assemble as the old one did? It assembles its own text, which
+# holds everything the compiler writes, and tests/asm/coverage.wat, which holds
+# every form the assembler knows. Where both come out as before, an answer kept
+# under the old assembler stands under the new one (wt_asm_id), so what the new
+# boot was judged on as the candidate is not judged again. Then the wheel as the
+# new boot compiles it is known too: it is what the verb-parity leg wrote.
+assembles_as() {  # assembles_as <old id> <generation>
+  local gen="$2"
+  wt_asm "$OUT/$gen.wat" "$OUT/$gen.asm-parity.wasm" 2>/dev/null && cmp -s "$OUT/$gen.asm-parity.wasm" "$OUT/$gen.wasm" \
+    && wt_asm tests/asm/coverage.wat "$OUT/coverage.asm-parity.wasm" 2>/dev/null && cmp -s "$OUT/coverage.asm-parity.wasm" tests/asm/coverage.wasm \
+    || { echo "· asm parity: the new boot assembles to different bytes, so every battery runs again"; return 0; }
+  mkdir -p .build/gate; echo "$1" > ".build/gate/asm-as-$(sha256sum < boot/mentl.wasm | cut -d' ' -f1)"
+  echo "· asm parity holds: every answer kept for the candidate is the new boot's"
   [ "$parityok" = 1 ] && cmp -s "$OUT/compile.wat" "$OUT/m3.wat" || return 0
   (
     mkdir -p "$WT_M2CACHE"
     exec 9>"$WT_M2CACHE/lock"; flock 9
     : > "$WT_M2CACHE/key"
-    cp -f "$OUT/compile.wat" "$WT_M2CACHE/m2.wat" && cp -f "$OUT/m2.wasm" "$WT_M2CACHE/m2.wasm" \
-      && cp -f "$OUT/compile.err" "$WT_M2CACHE/m2.err" && printf '%s' "$(wt_m2_key)" > "$WT_M2CACHE/key" \
-      && echo "· asm parity holds: the new boot's m2 is the verb-parity leg's compile — the m2 cache is seeded, nothing re-derived"
+    cp -f "$OUT/compile.wat" "$WT_M2CACHE/m2.wat" && cp -f "$OUT/$gen.wasm" "$WT_M2CACHE/m2.wasm" \
+      && cp -f "$OUT/compile.err" "$WT_M2CACHE/m2.err" && printf '%s' "$(wt_m2_key)" > "$WT_M2CACHE/key"
   )
 }
-
-stamp_fixpoint() {
-  mkdir -p .build/gate
-  sha256sum boot/mentl.wasm 2>/dev/null | awk '{print $1}' > .build/gate/fixpoint-stamp
+# Pin a generation: it becomes the boot, and stays the boot only where its cost,
+# its census, verb parity and tests/micros all hold for it.
+bless() {  # bless <generation> <verdict>
+  local asm; asm=$(wt_asm_id)
+  cp boot/mentl.wasm "$OUT/boot.prev.wasm"
+  cp "$OUT/$1.wasm" boot/mentl.wasm
+  assembles_as "$asm" "$1"
+  if [ "$costok" = 1 ] && [ "$censusok" = 1 ] && [ "$parityok" = 1 ] && wt_battery boot/mentl.wasm tests/micros > "$OUT/repin-battery.log" 2>&1; then
+    echo "· REPIN: boot ← $1  sha256 $(sha256sum boot/mentl.wasm | cut -c1-16)…  ($2)"
+    stamp_fixpoint
+    emit_provenance "$1" "$2" "$(wc -l < "$OUT/$1.wat")" "$(grep -cE 'E_[A-Za-z]+ error' "$OUT/m3.err")"
+  else
+    cp "$OUT/boot.prev.wasm" boot/mentl.wasm
+    echo "✗ REPIN REFUSED: the cost ratchet, verb parity or the micro battery refused the candidate (the ✗ above names which) — boot restored."
+    tail -8 "$OUT/repin-battery.log"
+    fixok=0
+  fi
 }
 # SIZE-GUARD the compare (the empty-wat trap: two empty legs diff equal and a
 # gate that cannot fail reads as a fixpoint — 2026-07-22's own lesson).
@@ -457,6 +456,7 @@ if [ ! -s "$OUT/m2.wat" ] || [ ! -s "$OUT/m3.wat" ]; then
 elif [ "$m3rc" = 0 ]; then
   if diff -q "$OUT/m2.wat" "$OUT/m3.wat" >/dev/null 2>&1; then
     echo "✓✓ FIXED POINT holds: m2 == m3"
+    read_wall m3 "$OUT/m2.wasm"
     if [ "${MARCH_REPIN:-0}" = 1 ] && ! probe_m4; then
       # THE DETERMINISM LEG GATES THE BLESSING (2026-10-06): a candidate that
       # does not reproduce itself is not blessable, and the boot is untouched
@@ -464,34 +464,7 @@ elif [ "$m3rc" = 0 ]; then
       echo "✗ REPIN REFUSED: m3 ≠ m4 — the candidate does not reproduce itself; boot unchanged."
       fixok=0
     elif [ "${MARCH_REPIN:-0}" = 1 ]; then
-      # THE BATTERY GATES THE BLESSING (2026-07-31): a pin the micros have
-      # not judged is not blessable — the OOM'd session repinned mid-gate
-      # and three red micros (findtag/mapelem/mapfield) rode hidden into
-      # the tree. The gate runs THROUGH the candidate (the repin changes
-      # the m2cache key, so the battery re-derives against the new boot);
-      # red restores the prior boot and refuses.
-      cp boot/mentl.wasm "$OUT/boot.prev.wasm"
-      cp "$OUT/m2.wasm" boot/mentl.wasm
-      transplant_memos "$OUT/boot.prev.wasm"
-      if [ "$costok" = 1 ] && [ "$censusok" = 1 ] && [ "$parityok" = 1 ] && wt_battery boot/mentl.wasm tests/micros > "$OUT/repin-battery.log" 2>&1; then
-        # A repin is a new build: the warm-compile images were written by
-        # the old one, and their $build_key (table+strings+globals) does
-        # NOT move on a body-only change — a key-matching stale image
-        # trapped the board twice (2026-08-07/08). Clearing at the bless
-        # is the scaffold-tier fix; the key gaining the build identity is
-        # the peer (Hβ.persist.image-key-compiler-build).
-        rm -f .build/warm-compile-*.img
-        echo "· REPIN (clean): boot ← m2  sha256 $(sha256sum boot/mentl.wasm | cut -c1-16)…  (battery green; m3 == m4)"
-        stamp_fixpoint
-        emit_provenance m2 "CLEAN m2 == m3" \
-          "$(wc -l < "$OUT/m2.wat" 2>/dev/null)" \
-          "$(grep -cE 'E_[A-Za-z]+ error' "$OUT/m3.err" 2>/dev/null)"
-      else
-        cp "$OUT/boot.prev.wasm" boot/mentl.wasm
-        echo "✗ REPIN REFUSED: the cost ratchet, verb parity or the micro battery refused the candidate (the ✗ above names which) — boot restored."
-        tail -8 "$OUT/repin-battery.log"
-        fixok=0
-      fi
+      bless m2 "CLEAN m2 == m3"
     fi
   else
     # THE TRANSITION FORM — native, never hand-driven. A change to the wheel's
@@ -507,25 +480,11 @@ elif [ "$m3rc" = 0 ]; then
       echo "m4: exit=$m4rc, $(wc -l < "$OUT/m4.wat" 2>/dev/null) lines"
       read_cost m4 "$OUT/m3.wasm"
       read_line m4 "$OUT/m3.wasm"
+      read_wall m4 "$OUT/m3.wasm"
       if [ "$m4rc" = 0 ] && diff -q "$OUT/m3.wat" "$OUT/m4.wat" >/dev/null 2>&1; then
         echo "✓✓ TRANSITION: m3 == m4 — the NEW wheel reproduces itself; the m2/m3 diff was the emit change crossing one generation."
         if [ "${MARCH_REPIN:-0}" = 1 ]; then
-          # The battery gates this blessing too (2026-07-31; see the clean
-          # arm's comment) — through the candidate, restore-and-refuse on red.
-          cp boot/mentl.wasm "$OUT/boot.prev.wasm"
-          cp "$OUT/m3.wasm" boot/mentl.wasm
-          if [ "$costok" = 1 ] && [ "$censusok" = 1 ] && [ "$parityok" = 1 ] && wt_battery boot/mentl.wasm tests/micros > "$OUT/repin-battery.log" 2>&1; then
-            rm -f .build/warm-compile-*.img
-            echo "· REPIN (transition): boot ← m3  sha256 $(sha256sum boot/mentl.wasm | cut -c1-16)…  (battery green; blessing m2 here is the trusting-trust mistake this arbitration exists to prevent)"
-            emit_provenance m3 "TRANSITION m3 == m4" \
-              "$(wc -l < "$OUT/m3.wat" 2>/dev/null)" \
-              "$(grep -cE 'E_[A-Za-z]+ error' "$OUT/m3.err" 2>/dev/null)"
-          else
-            cp "$OUT/boot.prev.wasm" boot/mentl.wasm
-            echo "✗ REPIN REFUSED: the cost ratchet, verb parity or the micro battery refused the candidate (the ✗ above names which) — boot restored."
-            tail -8 "$OUT/repin-battery.log"
-            fixok=0
-          fi
+          bless m3 "TRANSITION m3 == m4"
         else
           echo "   Re-pin to bless: cp $OUT/m3.wasm boot/mentl.wasm  (or rerun with MARCH_REPIN=1; then update boot/PROVENANCE.md — the recipe is in that file)"
         fi

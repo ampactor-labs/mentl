@@ -3,4 +3,4 @@ $ mentl where tests/micros/mn-arm-never-ends.mn halt
 $ mentl where tests/micros/mn-arm-never-ends.mn bail
   → bail : Bail op — resume a ->0 answer  at tests/micros/mn-arm-never-ends:10
 $ mentl where examples/pulse/course/11-footprint.mn exhausted
-  → exhausted : Alloc op — resume a ->! answer  at memory:189
+  → exhausted : Alloc op — resume a ->! answer  at memory:181

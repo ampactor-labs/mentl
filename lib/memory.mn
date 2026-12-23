@@ -62,20 +62,12 @@ effect Memory {
   //
   // (addr) -> value
   load_f64(Addr) -> Float
-  // The image [0, heap-line) plus the mutable globals IS the whole program
-  // state (wasm call frames live engine-side, outside linear memory), so a
-  // persisted process is one contiguous copy + one globals record — no
-  // serializer, no relocation: a same-build restore re-enters the exact
-  // address space. The emitter owns the census (it declared every mutable
-  // global), so the save/restore pair and the build key are PROJECTIONS of
-  // the module over itself, emitted beside $alloc.
-  //
-  // image_key — this build's identity word: a hash of the fn table (indices),
-  // the interned data (offsets), and the mutable-global census (record
-  // layout) — exactly the three same-build-only word classes an image copy
-  // depends on. Equal keys ⟺ the image's baked words resolve identically.
+  // This build's key: the hash of everything its module holds, written last by
+  // the compiler. A saved image, and any answer kept on disk by a program that
+  // must not believe another build's, is read back only under an equal key.
   image_key() -> Int
-  // globals_area — the globals record's byte size (8 bytes per global).
+  // The size of the record that holds the global words, 8 bytes for each
+  // (lib/persist.mn).
   globals_area() -> Int
 }
 

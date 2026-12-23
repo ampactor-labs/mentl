@@ -1,22 +1,16 @@
-# Frontier gates
+# tests/frontier
 
-These tests state executable contracts that are not green yet. Run them with:
+Programs whose first line states what each must do: the exit it answers, the
+class of error that refuses it, or what the compiler offers at a `??`. `mentl
+test tests/frontier` judges them all. A `.transcript` beside a program holds the
+commands typed about it and what each printed.
+
+A script checks what neither a first line nor a transcript can state yet, such
+as two processes over one saved image:
 
 ```sh
-bash tools/frontier-gate.sh --compiler boot
-bash tools/frontier-gate.sh --compiler fresh
+bash tools/frontier-gate.sh
 ```
 
-`boot` uses the pinned fixpoint compiler. `fresh` uses the compiler emitted from
-the current wheel via `wt_m2_ensure`; at a fixed point it is the same compiler as
-the march's next generation.
-
-The gate exits nonzero until every contract holds. It stays separate from
-`tools/verify.sh` while red; once green, its cases become ordinary regressions.
-
-The scheduled fanout matrix pins representation at the scheduler boundary. The
-constrained-hole crucibles pin one complete authoring cycle: filter candidates,
-retain survivor and rejection Reasons, apply the patch to a scratch copy,
-discharge all proof debt, compile, assemble, and execute the patched program.
-The capability fixture requires `!Network` to reject direct, transitive, and
-higher-order effect paths while retaining `pure_seven()`.
+It judges the pinned compiler, or the one whose path follows it, as in `bash
+tools/frontier-gate.sh .build/probe/m2.wasm`.

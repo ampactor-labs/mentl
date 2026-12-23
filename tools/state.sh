@@ -54,19 +54,19 @@ joined() {
 # The board: everything this repository claims, judged by one compiler, the
 # cheapest first. It stops at the first stage that fails, since the work is then
 # what that stage measures.
-board() {  # board <compiler> <boot|fresh> [--wheel]
-  local d
-  # `mentl fmt` remembers which files it found in form under an identity that
-  # leaves its own code out (PLAN §7), so this check starts with nothing remembered.
-  rm -f .build/fmt.stamps
+board() {  # board <compiler> [--wheel]
+  local d judged="$1"
   kept_gate "FORMAT (every source file as mentl fmt writes it)" format "$1" =format env MENTL_BOOT="$1" mentl fmt --check src lib examples &&
-  gate "VERIFY (the bounds, and what no command holds yet)" bash tools/verify.sh ${3:-} &&
+  gate "VERIFY (the bounds, and what no command holds yet)" bash tools/verify.sh ${2:-} &&
   kept_gate "MARCH (the fixed point, and what the self-compile costs)" march "$PWD/boot/mentl.wasm" tools/march.sh bash tools/march.sh || return 1
-  for d in "${WT_BATTERIES[@]}"; do side gate "BATTERY $d" wt_battery "$1" "$d"; done
-  side gate "FRONTIER (what no first line and no transcript can state yet)" bash tools/frontier-gate.sh --compiler "$2"
+  # A change to what the compiler writes reaches the compiler itself one build
+  # later. The march pins that build, so the rest judges that build.
+  if cmp -s "$1" .build/march/m2.wasm && [ -s .build/march/m3.wasm ]; then judged="$PWD/.build/march/m3.wasm"; fi
+  for d in "${WT_BATTERIES[@]}"; do side gate "BATTERY $d" wt_battery "$judged" "$d"; done
+  side gate "FRONTIER (what no first line and no transcript can state yet)" bash tools/frontier-gate.sh "$judged"
   joined &&
   # The browser part of this gate skips, and says so, on a machine without one.
-  kept_gate "IDE (the page's host, the self-compile on V8, headless Chrome)" ide "$1" tools/ide-gate.sh env MENTL_IDE_WASM="$1" bash tools/ide-gate.sh
+  kept_gate "IDE (the page's host, the self-compile on V8, headless Chrome)" ide "$judged" tools/ide-gate.sh env MENTL_IDE_WASM="$judged" bash tools/ide-gate.sh
 }
 
 if [ "${1:-}" = "--land" ]; then
@@ -75,7 +75,7 @@ if [ "${1:-}" = "--land" ]; then
   if cmp -s "$cand" boot/mentl.wasm; then
     echo "▸ LAND: the boot is what this tree compiles to, so the board judges it"
   else
-    board "$cand" fresh --wheel && gate "REPIN (the march blesses the candidate)" env MARCH_REPIN=1 bash tools/march.sh ||
+    board "$cand" --wheel && gate "REPIN (the march blesses the candidate)" env MARCH_REPIN=1 bash tools/march.sh ||
       { echo "▸ LAND STOPPED: the work is what failed above."; exit 1; }
     if grep -q 'NARRATIVE UNWRITTEN' boot/PROVENANCE.md; then
       echo "▸ LANDED at boot $(sha256sum boot/mentl.wasm | cut -c1-12): write the pin's narrative line in boot/PROVENANCE.md"
@@ -103,5 +103,5 @@ stamped "frontier gate" .build/frontier-stamp "bash tools/frontier-gate.sh, whic
 stamped "same bytes twice (m3 == m4)" .build/gate/fixpoint-stamp "bash tools/march.sh --fixpoint"
 
 if [ "${1:-}" = "--quick" ]; then gate "VERIFY (the bounds, and what no command holds yet)" bash tools/verify.sh; exit; fi
-if board "$PWD/boot/mentl.wasm" boot; then echo "▸ THE BOARD IS WHOLE — every gate green."
+if board "$PWD/boot/mentl.wasm"; then echo "▸ THE BOARD IS WHOLE — every gate green."
 else echo "▸ THE BOARD STOPPED at what failed above."; exit 1; fi

@@ -567,28 +567,22 @@ fn walked_text_pair(entry) = match module_source_of(entry) {
 fn driver_warm_path(ref entry_module) =
   ".build/warm-compile-e{int_to_str(str_hash(entry_module))}-w{int_to_str(world_key())}.img"
 
-fn driver_warm_ready(path) = if fs_exists(path) {
-  let wire = fs_read_file(path)
-  if byte_len(wire) >= 16 {
-    let p = str_payload(wire)
-    load_i32(p) == image_key()
-  } else {
-    false
-  }
-} else {
-  false
-}
+// The analysis saved at `path`, or None where nothing stands there that this
+// compiler wrote.
+fn driver_warm_image(path) = if fs_exists(path) { image_at(path) } else { None }
 
-fn driver_compile_entry(ref entry_module) = {
-  let path = driver_warm_path(entry_module)
-  if driver_warm_ready(path) {
+// A program that this compiler judged before goes on from the analysis saved
+// then. Any other is judged from its text, and its analysis is saved.
+fn driver_compile_entry(ref entry_module) = match driver_warm_image(driver_warm_path(entry_module)) {
+  Some(image) => {
     said("warm: reusing the analysis saved by the last run\n")
-    image_resume(path)
+    image_restore(image)
     driver_incremental()
-  } else {
+  },
+  None => {
     driver_link(entry_module)
     driver_warm_persist(entry_module)
-  }
+  },
 }
 
 // Persist the analyzed state whole — the graph, its link included — one

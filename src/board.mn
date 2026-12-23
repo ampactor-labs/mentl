@@ -191,43 +191,14 @@ fn board_bounds() = [
   // without claiming the language is wrong. Retires when the shape is a
   // refusal rather than a count.
   Bound({ceiling: 0, question: QCensus(CsEta)}),
-  // The one line here that is a COUNTDOWN rather than a held zero: a
-  // REFERENCE WRITTEN AS A MINT. `mentl <file>:<line>` at a lambda renders
-  // its row, so the row has a home; what a counted lambda carries is a name
-  // nothing needed — pattern dispatch paying a wrapper to reach the arm list
-  // the language already has (`Hβ.syntax.function-literal-is-an-arm-list`),
-  // or a call whose params pass straight through, which is a hole. The
-  // ceiling is the wheel's count and follows it DOWN: a ratchet that only
-  // rises to meet a breach has stopped ratcheting, which is why the board
-  // reports the counts it is inside as well as the ones it is over. 137 ->
-  // 136 (2026-10-16): the parameters' minted cells left with their lambdas
-  // when a parameter became its node. 136 -> 135 the same day: the walk that
-  // paired each state field's name with its init left when the name became
-  // its binder. 135 -> 132: the lowering's spine of capture points left when
-  // a continuation was captured at any position. 132 -> 131: the forking
-  // handler's step is one lambda more, and two wrappers of the specializer's
-  // substitution became the holes they were. 131 -> 128 (2026-10-21): the
-  // perform's pin walk over its declared row left when an instance became a
-  // variable the perform, the declaration and the install bind. 128 -> 127
-  // (2026-10-22): the count read 127 at the pin before. 127 -> 126
-  // (2026-10-30): the start's call of main writes each empty list through a
-  // named function, where a lambda wrote it. 126 -> 123 (2026-11-05): the
-  // install's effect groups are laid out and pushed onto the world chain by
-  // named stages, where three lambdas did it. 123 -> 122 (2026-11-06): the
-  // walk that took a stage's filled hole off the pending list left, since
-  // the lowering never visits a hole a pipe filled. 122 -> 121 (2026-12-04):
-  // `row_of_subtree` reads the joined row directly from the node's cell
-  // instead of folding a list of row notes through a closure. 121 -> 120
-  // (2026-12-07): the query's own deep chase of a type left, and with it the
-  // lambda that rebuilt each parameter around its chased type, because every
-  // reader of a declaration's type now takes `chase_deep`, which also folds
-  // its rows. 120 -> 117 (2026-12-12): the join of the rows of the
-  // configuration functions an install passes into its handler's residual
-  // left with its three lambdas, since each install reads the residual off
-  // its own copy of the handler's type. 117 -> 116 (2026-12-22): the library
-  // searched for one string inside another in two functions, and the one
-  // whose lambda compared each window left.
-  Bound({ceiling: 116, question: QCensus(CsEffectfulLambda)}),
+  // Function literals that perform an effect. Most stand where a name or a hole
+  // would do: one that only takes its argument apart is an arm list
+  // (`Hβ.syntax.function-literal-is-an-arm-list`), and one that hands its
+  // parameters straight on is a call with a hole. `mentl <file>:<line>` at a
+  // literal shows its row. The ceiling is the compiler's own count and follows
+  // it down: 114 since 2026-12-23, when a build's key became the hash of its
+  // module's text and two folds over lists of names left.
+  Bound({ceiling: 114, question: QCensus(CsEffectfulLambda)}),
   // Drift mode 10 — a wildcard answering zero. A catch-all over a sum
   // refuses (E_CatchAllOverSum), so a zero answers by meaning: a roster for
   // an honest total, a demand where a name is required, an invariant's

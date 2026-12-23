@@ -30,10 +30,9 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `9d9ebbfc5aa2` (pin 700, L5c: one module runs any answer to a `??`,
-  and the list of places that can stop a program follows the functions the
-  pipe operators run), on wasmtime 36.0.17. `mentl land --quick` says where
-  the tree stands against it.
+- The pin is `c6fbcb8c1179` (pin 701, F14: a program that saved itself goes on
+  only under the build that saved it), on wasmtime 36.0.17. `mentl land
+  --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
   and it checks what an author states: a negation (`with !Network`), a range
@@ -53,8 +52,7 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: a saved program is read back only by the build
-  that saved it (F14), then one session answers every verb whole, so the page
+- What is being built now: one session answers every verb whole, so the page
   judges a program once (L7), and then the answers still offered wrongly at
   a `??` (L5d to L5i).
 - Everything is built toward two things (Morgan, 2026-11-12): one
@@ -1714,65 +1712,6 @@ the landing that closes it.
   callee's parameter scope, so `g` is `calle`'s own `f` and the answer is
   5. With no `f` where the call stands, `fn main() = calle(() => 7)` is
   refused with "E_MissingVariable error: f" at the default (§11.3).
-- A program edited inside one function goes on from an image it saved before
-  the edit, and its values land in the wrong places. Measured on 2026-12-23
-  on pin 700, the whole program:
-
-  ```
-  import choice
-
-  import fs
-
-  import io
-
-  import memory
-
-  import persist
-
-  let paused = [{ i => [i] }]
-
-  handler audition with picked = -1 {
-    choose(options) => if picked < 0 {
-      list_set(paused, 0, { i => resume(options[0] + i) with picked = i })
-      persist(image_header(null_addr()), "choice.img")
-      []
-    } else {
-      resume(options[0])
-    },
-  }
-
-  fn program(tens: Int, ones: Int) = {
-    let battery = choose([200, 100, 300])
-    print_string("{tens * 10 + ones} and {battery}\n")
-    [battery]
-  }
-
-  fn world(i) = {
-    let _k = image_resume("choice.img")
-    let go_on = list_index(paused, 0)
-    go_on(i)
-  }
-
-  fn main(argv) = {
-    let _ran = if len(argv) > 1 { world(len(argv) - 2) } else { program(len(argv) + 6, len(argv) + 1) ~> audition }
-    0
-  } ~> persist_to_disk ~> wasi_filesystem ~> fail_exit
-  ```
-
-  `mentl run FILE` saves the program at its choice, and `mentl run FILE x`
-  goes on from there and prints `72 and 200`. Write `{tens * 10 + ones}` as
-  `{ones + tens * 10}`, which means the same, and run the edited file with
-  `x`: it reads the first one's image without a word and prints `27 and
-  200`. An image's header holds its build's key (`emit_build_key`,
-  src/backends/wasm.mn), a hash of the function table, the stored text and
-  the names of the global words. No function's code is in it, while the
-  layout of a saved continuation follows the code. Two more readers trust
-  the same key. A compile reuses the analysis that another compiler saved
-  (`driver_warm_path`, src/driver.mn). And `mentl fmt` skips each file that
-  `.build/fmt.stamps` says it found in form: a compiler whose line width was
-  changed from 100 to 60 passed `mentl fmt --check src lib examples` with
-  the pin's stamps, and without them it named 81 of the 88 files. The board
-  removes the stamps before it asks (§11.B, F14).
 - A wrong proof is caught only where a fixture asks for a witness build
   with `// witness: N` on its first line, as
   tests/micros/mn-witness-proven-read-stops.mn does. No battery builds its
@@ -2802,7 +2741,7 @@ mentl where <file> <name>           # a declaration's head, row, widths and addr
 mentl <file>:<line>[:<col>]         # the eight aspects at the caret, with the Lede
 mentl map [<id, title or word>]     # the read path by part: PLAN and SYNTAX by heading and §11 step; a name serves one
 bash tools/march.sh                 # the fixed point: boot→m2→m3, m4 on a difference, TRANSITION or BROKEN; MARCH_REPIN=1 pins
-bash tools/frontier-gate.sh         # what no fixture contract names yet: the verbs' text, the authoring workflows, the project routes (--compiler fresh for the current wheel)
+bash tools/frontier-gate.sh         # what no fixture contract names yet: the verbs' text, the authoring workflows, the project routes (a compiler's path after it: that one, not the boot)
 wt_battery C.wasm tests/crown       # each leak refuses with its class, each sound twin is accepted
 bash tools/ide-gate.sh              # the page: its colours, its host from node, the self-compile on V8, headless Chrome
 bash tools/verify.sh                # `mentl verify` and what no command holds yet: raw file calls, heads that read back, modules the compiler never imports, threads, the assembler, the documents
@@ -2986,15 +2925,6 @@ is measured, and what must be measured before their box is exact.
 
 #### Stage 1 · A program with a hole runs once for each answer
 
-- F14. A saved image is read back only by the build that wrote it. A build's
-  key becomes the hash of everything its module writes: one handler on the
-  emitter's `wat_emit` keeps the running hash, and the key's global is
-  written last. The three hashes that make the key today leave, and so does
-  the board's line that removes the formatter's stamps, since all three
-  readers (§7) then ask the right question. The refusal says that another
-  build of the program saved the image and what to do. Two builds of one
-  file that differ inside one function are its test. First measurement: what
-  the hash of 31 MB of text adds to the compiler's compile of itself.
 - L7. One session answers every verb whole, so pressing Run reads the graph
   the page already holds. Today a session serves the caret, the View, accept,
   query, audit and teach. Every other verb, the formatter among them, and
