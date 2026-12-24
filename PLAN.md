@@ -3194,12 +3194,12 @@ them because it is a wrong proof in plain code.
     `fn go(r: R, d) = {...r, den: d}` the parameter `d` learns `Positive`, so
     `go(r, 0)` is refused at the call. Where a use of a general function decides
     what its update made, the claim is said at that use. The judgment follows no
-    value through a call. The verifier does that for every claim (`or_handed`,
-    src/verify.mn), and it asks a claim said at a use of that use's own argument
-    first. So `inv(with_den(r, 5))` is proven, also beside a use that writes 0
-    into a plain record, and `inv(with_den(r, 0))` leaves the claim open at that
-    call, as `fn mk(n) = R{den: n - 1, n: 1}` leaves one on pin 704, until T1c
-    refuses such a build.
+    value through a call. The verifier does that for every claim, over every
+    call of the function that wrote the value (`or_handed`, src/verify.mn). So
+    `inv(with_den(r, 5))` is proven where each call of `with_den` hands it a
+    number above 0. `inv(with_den(r, 0))` leaves the claim open at that call, as
+    `fn mk(n) = R{den: n - 1, n: 1}` leaves one on pin 704, until T1c refuses
+    such a build.
   - A claim stands where it was said: its verdict is written under that node, and
     the module it is printed with is that node's. Today it is written under the
     node of the value it is about, and two things go wrong on pin 704. With `fn
@@ -3215,9 +3215,13 @@ them because it is a wrong proof in plain code.
     lib/lists.mn, leave: the compiler writes such walks itself, and only the
     pin before the last one calls these.
   - Left alone: a plain record at a structural contract, `{den: Positive, n:
-    Int}`, whose open claim still builds (T1c); and two records typed with one
+    Int}`, whose open claim still builds (T1c); two records typed with one
     signature's `...e` behind the same fields, one declared and one plain,
-    which are refused.
+    which are refused; and a general updater that one call hands a number above
+    0 for an `R` and another hands 0 for a plain record, whose claim stays open.
+    What one use hands cannot decide it, since a function also calls itself:
+    `fn walk(r, d, k) = if k == 0 { r } else { walk({...r, den: d}, d - 1, k - 1)
+    }`, used once with an `R`, 3 and 5, writes 3, 2, 1, 0 and -1.
   - Red today: each program §7 names for it, and each becomes a fixture beside
     its sound twin.
 - T5b. What a declared type states of a field is a fact of every value of the
