@@ -56,6 +56,8 @@ Every landing's commit keeps this screen current.
   together and one is heard.
 - What is being built now: a wrong proof is closed, by which a record made from
   another one takes on a declared type with a field nobody asked about (T5).
+  Then the compiler's longest files are cut up by subject, by a verb that anyone
+  can use on their own program (F17).
   Three changes to how Mentl is written follow. `match` leaves (R9), the five
   operators share one level (R10), and one default arm replaces the long lists
   of names (R11). Then come the memory landings K7b and K7c, and numbers that
@@ -1378,6 +1380,29 @@ the landing that closes it.
   It checks clean, and `mentl run` stops with "integer divide by zero" (exit
   134). Over a type of constructors the same argument is asked: `Some(0)`
   handed to a parameter typed `Option(Positive)` is refused (§11.B, T5).
+- Two types can share the one function that compares, orders, hashes or prints
+  them. The whole program, on pins 701 to 704 (2026-12-24):
+
+  ```
+  import io
+
+  fn main() = {
+    let one = {a: [1, 2]} == {a: [1, 2]}
+    let two = {al: 5} == {al: 6}
+    print_string("{one} {two}\n")
+    0
+  }
+  ```
+
+  It checks clean and prints `True True`, where `True False` is right. Without
+  the line that compares the lists, the other comparison answers `False`. Such a
+  function is named by how its type is spelled, and a field's name runs into its
+  type, so `{a: [Int]}` and `{al: Int}` have one name. A copy of a generic
+  function is named the same way. With `type R = {p: Int}`, `type Ri = {q:
+  [Int]}`, `type A = {s: [Int]}`, `type Ai = {t: Int}` and `fn shown(a, b, c) =
+  "{a} {b} {c}"`, a program that calls `shown(R{p: 1}, 2, Ai{t: 3})` and
+  `shown(Ri{q: [4]}, A{s: [5]}, 6)` prints `Ri{q: []} A{s: []} 68264` for the
+  first call (§11.B, T5).
 - An `Int` is 32 bits wide, and arithmetic that needs more wraps around with
   nothing said. The whole program, on pin 702 (2026-12-23):
 
@@ -2749,6 +2774,12 @@ the landing that closes it.
   a` brings 63. `let len = 4` brings 126 there and none at its own line, since
   only a second function is refused where it stands (2026-12-23, pin 702;
   §11.4).
+- A correct program is refused where two arms of handlers get one name in the
+  module the compiler writes. With `effect E1 { c() -> Int }`, `effect E2 {
+  b_c() -> Int }`, `handler a_b { c() => resume(1) }` and `handler a { b_c() =>
+  resume(2) }`, `fn main() = (c() ~> a_b) * 10 + (b_c() ~> a)` is told
+  E_EmittedNameCollision, since both arms are named `op_main.a_b_c`. The answer
+  is 12 (2026-12-24, pin 704; §11.B, T5).
 - A handler cannot be declared inside a function body. In `fn under(run)
   = { handler asking { ask() => run(() => resume(1)) }`, then `ask() + 1
   ~> asking }`, the parser reads `handler` as a name and stops at the
@@ -3158,7 +3189,8 @@ measured, and what must be measured before their box is exact.
 Morgan asked on 2026-12-23 for the best order of the work. R9 to R11 rewrite
 most of the compiler's source, and the formatter does the writing. So they
 stand before the landings that edit the same lines by hand. T5 stands before
-them because it is a wrong proof in plain code.
+them because it is a wrong proof in plain code. F17 stands before them because
+every landing after it reads and edits files that hold one subject each.
 
 - T5. A record that takes on a declared type has every field asked. §7's first
   two programs check clean and divide by zero.
@@ -3214,6 +3246,13 @@ them because it is a wrong proof in plain code.
     src/lower.mn. `list_eq`, `list_compare` and `list_hash`, at the end of
     lib/lists.mn, leave: the compiler writes such walks itself, and only the
     pin before the last one calls these.
+  - The name of a function that the compiler writes tells its type from every
+    other. Each name in a type's spelling (`sig_of`, src/types.mn), of a type or
+    of a field, ends with a mark that no name can hold. A copy of a generic
+    function is named by who closed the row it was made for as well as by the
+    fields, so a function that prints its argument is written once for an `R` and
+    once for a plain record with the same fields. A handler's arm is named by the
+    handler, the same mark and the operation.
   - Left alone: a plain record at a structural contract, `{den: Positive, n:
     Int}`, whose open claim still builds (T1c); two records typed with one
     signature's `...e` behind the same fields, one declared and one plain,
@@ -3224,6 +3263,34 @@ them because it is a wrong proof in plain code.
     }`, used once with an `R`, 3 and 5, writes 3, 2, 1, 0 and -1.
   - Red today: each program §7 names for it, and each becomes a fixture beside
     its sound twin.
+- F17. A source file holds one subject. Morgan asked on 2026-12-24 whether there
+  are best practices for how long a file should be, and how that is managed now
+  that agents write code. No study gives a number, and every guide says to cut a
+  file by subject. A long file has a measured cost for an agent that reads it:
+  over 465 reviews, the size of the files carried what unhealthy code cost (arXiv
+  2610.21914), and over 660 runs, cleaner code took 7 to 8% fewer tokens and 34%
+  fewer readings of a file again (arXiv 2605.20049). Asking an agent for quality
+  did not slow how fast its code got worse (arXiv 2603.24755), so a limit that is
+  checked holds the line, and advice does not.
+  - Measured on pin 704's source: `src/infer.mn` holds 21,713 lines and 1,605
+    declarations, and the five longest files hold 53,819 of the compiler's 95,128
+    lines. Nothing keeps them whole. The largest set of declarations that all lead
+    to each other, counted by the names in the text, is 46 of `src/infer.mn`'s, in
+    2,086 lines. In the other four it is at most 63 declarations and at most 1,802
+    lines. Two files may import each other.
+  - `mentl query FILE groups` lists each declaration that code outside its file
+    uses, beside what only it leads to: how many declarations and how many lines.
+    A group that few names lead into is a file waiting to be cut out.
+  - `mentl move FILE:L:C MODULE` puts a declaration and what only it leads to into
+    a module of its own. The text moves as it stands, comments with it, and the
+    import lines of every file follow. As a rename does, it judges the program
+    again before it writes, and it writes nothing where a reference would reach
+    another declaration.
+  - The board holds the longest file, by a limit that only falls. A new subject
+    is a new file.
+  - Then the five longest files are cut up with it. Proved by the march: the
+    compiler compiles itself to the module it compiled to before, but for the
+    names of the files in the names of its functions.
 - T5b. What a declared type states of a field is a fact of every value of the
   type, records and constructors alike, since every way to make such a value
   claims it once T5 has landed. §7 has the programs that are right and refused
@@ -4635,12 +4702,11 @@ handles once. So a user's own `effect Thread` is an ordinary effect, no
 string literal in src spells an effect, and the performs the lowering
 writes for a schedule name their ops by edge. An install that absorbs
 nothing is reported (`T_InstallAbsorbsNothing`), and an op that nothing
-performs is deleted along with its arms. A module splits along its
-reference clusters (a `clusters` facet; lib/strings and src/types first),
-and its prefixes become module names. A decoration banner drawn by hand is
-read as the cluster it marks: the facet proposes the split the banner
-names, and the banner is removed with the split, never before it, so the
-grouping is kept. In src/types.mn the first split is the part that prints
+performs is deleted along with its arms. A module splits where its
+declarations form groups (§11.B, F17, builds the question and the move), and
+the prefix that a group's names share becomes the module's name. A banner that
+a comment draws by hand names the group below it, so it leaves with the split
+and never before. In src/types.mn the first split is the part that prints
 types and reports: it reads a row through the row algebra (src/effects.mn),
 which reads the types, so the two modules import each other until that part is
 a module above both. The page's collapsed "reports in linked modules" section
