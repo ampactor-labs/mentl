@@ -31,6 +31,8 @@ import graph
 
 import backends/wasm
 
+import cli
+
 import derive
 
 import driver
@@ -1653,6 +1655,8 @@ type QueryVerb
   | QVTraps
   | QVWrittenBack
   | QVUnplacedCauses
+  | QVGroups
+  | QVCycles
   | QVUnknownVerb
 
 fn classify_query_verb(w: String) with Pure = if w == "type" {
@@ -1725,6 +1729,10 @@ fn classify_query_verb(w: String) with Pure = if w == "type" {
   QVWrittenBack
 } else if w == "unplaced-causes" {
   QVUnplacedCauses
+} else if w == "groups" {
+  QVGroups
+} else if w == "cycles" {
+  QVCycles
 } else {
   QVUnknownVerb
 }
@@ -1755,7 +1763,7 @@ fn parse_query_string(scope: String, q) = {
           | QVReports | QVFlow | QVClaim | QVCensus | QVWhere | QVDecls | QVVariants | QVModules | QVImports
           | QVUnreferenced | QVUnreachable | QVPerforms | QVUnwinds | QVEnv | QVOrphanClaims | QVCost
           | QVGhosts | QVHeads | QVSmt | QVText | QVProse | QVWrites | QVReads | QVTraps | QVWrittenBack
-          | QVUnplacedCauses | QVUnknownVerb
+          | QVUnplacedCauses | QVGroups | QVCycles | QVUnknownVerb
         ) => build_question(verb, w2, q, scope),
       }
     },
@@ -1815,6 +1823,15 @@ fn build_question(verb, arg, raw, scope: String) = match verb {
   QVTraps => QTraps,
   QVWrittenBack => QWrittenBack,
   QVUnplacedCauses => QUnplacedCauses,
+  QVGroups => if arg == "" {
+    QGroups(file_lines_most)
+  } else {
+    match addr_int(arg) {
+      Some(most) => QGroups(most),
+      None => QUnknown(raw),
+    }
+  },
+  QVCycles => QCycles,
   QVUnknownVerb => QUnknown(raw),
 }
 

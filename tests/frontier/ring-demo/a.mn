@@ -1,0 +1,5 @@
+import b
+
+fn even(n) = if n == 0 { true } else { odd(n - 1) }
+
+fn main() = if even(4) { 0 } else { 1 }

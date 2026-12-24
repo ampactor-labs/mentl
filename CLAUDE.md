@@ -285,8 +285,8 @@ wt_battery "$PWD/.build/probe/m2.wasm" tests/micros   # compiled, run and judged
   fixture whose first line is `// transcript` has the transcript of its
   name as its contract. What a command writes is kept in the transcript's
   memory and shown in its answer under `[wrote PATH]`, and the commands
-  after it read it, so `fmt`, `tighten`, `accept`, `rename` and `new` run
-  in a transcript and the repository is never written. A command's input
+  after it read it, so `fmt`, `tighten`, `accept`, `rename`, `move` and `new`
+  run in a transcript and the repository is never written. A command's input
   is its answer's lines after `< `, each one line, shown where the command
   read it, so `edit` and a `-` target run in a transcript too. A file that
   changes between two of a command's reads is a block among those lines,
@@ -483,6 +483,18 @@ The hooks and gates enforce these rules. They are not suggestions.
   holds the decisions, and the compiler derives the rest. Delete dead code,
   side indexes, workarounds, decoration and leftovers from history on sight
   (`mentl query src/main.mn unreachable`, `census`, `mentl verify`).
+- **A source file holds one subject, and no two files import each other.**
+  `mentl query src/main.mn groups` says how a long file comes apart, `mentl
+  move` makes the cut and writes the import lines, and `cycles` lists the
+  files that import each other. The board counts the files longer than 1,500
+  lines and the import lines between files that import each other, and
+  neither count may rise. Code for a new subject goes into a new file, whose
+  head comment says what the file holds. Morgan asked for this on 2026-12-24.
+  No study gives a right length, and every guide says to cut a file by
+  subject. Over 660 runs, cleaner code took an agent 7 to 8% fewer tokens and
+  34% fewer readings of a file again (arXiv 2605.20049), and asking an agent
+  for quality did not slow how fast its code got worse (arXiv 2603.24755), so
+  the limit is a count that is checked.
 - **The session does the work itself and starts no agent.** Morgan,
   2026-12-22: "please no more sub agents, do the work yourself". That ends
   the permissions of 2026-11-11, 2026-12-06 and 2026-12-17, so no agent, no

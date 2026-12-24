@@ -197,6 +197,13 @@ fn board_bounds() = [
   // added to a sum must be added to each of them. A default that answers the empty
   // value (PLAN §4⑪), a record or an edge takes their place.
   Bound({ceiling: 1285, question: QCensus(CsWildcardRoster)}),
+  // The files longer than a reader takes in one go (`file_lines_most`). `mentl
+  // query src/main.mn groups` says how each comes apart, and `mentl move` parts
+  // it. A new subject is a new file.
+  Bound({ceiling: 16, question: QCensus(CsLongFile)}),
+  // The import lines between files that import each other (`mentl query
+  // src/main.mn cycles`). Two such files are one file written as two.
+  Bound({ceiling: 2, question: QCycles}),
   // The cells the parser made and the judgment never bound (`mentl query
   // src/main.mn ghosts`).
   Bound({ceiling: 0, question: QGhosts}),

@@ -279,6 +279,30 @@ fn driver_link_at_scoped(module_name: String, audience) = match held_module(modu
   None => driver_link_scoped(module_name, audience),
 }
 
+// The module an edit names, in the widest program known to have it: the one the
+// context holds, or else the project's own where its import lines lead to the
+// file, or else the one the file heads. So an edit asked at a terminal is judged
+// against every use the project makes of the file.
+fn driver_link_edited(module_name: String) = match held_module(module_name) {
+  Some(_) => driver_link_at(module_name),
+  None => {
+    driver_link(program_of(module_name))
+    held_module(module_name)
+  },
+}
+
+fn program_of(module_name: String) = match driver_module_path(module_name) {
+  Some(file) => if project_reaches(file) { "main" } else { module_name },
+  None => module_name,
+}
+
+fn project_reaches(file: String) = {
+  let main = driver_resolve("main", module_roots())
+  is_some(main) && any(walked_to(file, ??), program_walked("main", main).entries)
+}
+
+fn walked_to(file: String, entry: ModuleEntry) = entry.key == file
+
 // The program on standard input.
 fn driver_text_scoped(text, audience) = {
   link_entered(User)

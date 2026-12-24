@@ -1,0 +1,471 @@
+// move.mn — a declaration moves to another file with what only it needs
+//
+// `mentl move FILE:L MODULE` takes the declarations that stand on the lines
+// named out of one file and puts them at the end of another, which it makes
+// where there is none. Every declaration of the file that nothing else in the
+// program refers to goes with them. The text moves as it stands. Each file's
+// import lines then follow what the file needs, which the references and the
+// mentions in comments say. Nothing is written where two files would come to
+// import each other, where the program would report an error, or where a name
+// would reach another declaration (src/rewrite.mn).
+import driver
+
+import fs
+
+import graph
+
+import groups
+
+import order
+
+import pipeline
+
+import rewrite
+
+import strings
+
+import types
+
+// What a move does: how many declarations and how many lines it moves, and each
+// file it writes with the text it holds then, or why it writes nothing.
+type MoveVerdict = Moved(Int, Int, [(String, String)]) | MoveRefused(String)
+
+// Where the text goes: a file the program holds, or one to make.
+type Target = TargetHeld(Int) | TargetNew(String) | TargetRefused(String)
+
+// One move, read. `from` is the file's node and `to` the node of the file the
+// text goes to, or a number no node has where that file is still to make, and
+// `made` is then its path. `leaves` holds the statements that move, `left`
+// marks them, `parts` is their text, `stays` holds the file's other statements
+// and `there` those the other file has already.
+type Moving = {
+  from: Int,
+  leaves: [Int],
+  left: [[(Int, Int)]],
+  made: Option(String),
+  parts: [Passage],
+  stays: [Int],
+  there: [Int],
+  to: Int,
+}
+
+fn move_asked(named: String, ranges, target: String) = match driver_link_edited(named) {
+  None => MoveRefused("{named} did not load"),
+  Some(mh) => {
+    let errors = diag_errors()
+    if errors > 0 {
+      MoveRefused("the program reports {int_to_str(errors)} error(s) before the move, and a move keeps the edges of a program that judges clean")
+    } else {
+      match target_found(mh, target) {
+        TargetRefused(why) => MoveRefused(why),
+        TargetHeld(mt) => move_taken(named, mh, mt, None, module_stmts(mt), ranges),
+        TargetNew(path) => move_taken(named, mh, graph_next(), Some(path), [], ranges),
+      }
+    }
+  },
+}
+
+fn target_found(mh, target: String) = {
+  let m = module_of(mh)
+  let folder = own_folder(m)
+  match driver_resolve(target, [(m.layer, folder)]) {
+    Some((_, _, path)) => match link_module_at(path) {
+      Some(mt) => if mt == mh {
+        TargetRefused("{path} is the file the declarations stand in")
+      } else {
+        TargetHeld(mt)
+      },
+      None => TargetRefused("{path} is a file the program does not hold; import it first, or name a file that is not there yet"),
+    },
+    None => TargetNew("{folder}{target}.mn"),
+  }
+}
+
+// The folder a module's own import lines are tried in first.
+fn own_folder(m) = match m.layer {
+  User => path_dir(m.file),
+  Lib => layer_folder(m),
+  Compiler => layer_folder(m),
+}
+
+fn layer_folder(m) = match find({ (_, root) => "{root}{m.path}.mn" == m.file }, module_roots()) {
+  Some((_, root)) => root,
+  None => path_dir(m.file),
+}
+
+fn move_taken(named: String, mh, to, made, there, ranges) = {
+  let pieces = pieces_of(mh)
+  let asked = enumerate(pieces) |> filter(on_lines(ranges, ??)) |> map({ (i, _) => i })
+  let taken = only_theirs(mh, pieces, asked) |> flat_map(piece_at(pieces, ??))
+  let leaves = taken |> flat_map(piece_stmts)
+  let left = fold(handle_set(len(leaves) + 1), mark_handle, leaves)
+  if len(asked) == 0 {
+    MoveRefused("no declaration of {module_of(mh).file} stands on the lines named")
+  } else if any(piece_misread, taken) {
+    MoveRefused("a declaration on those lines is not read whole; repair its text first")
+  } else {
+    move_planned(
+      named,
+      Moving{
+        from: mh,
+        leaves,
+        left,
+        made,
+        parts: map(piece_passage, taken),
+        stays: module_stmts(mh) |> filter(unmarked(left, ??)),
+        there,
+        to,
+      }
+    )
+  }
+}
+
+fn on_lines(ranges, placed) = match placed {
+  (_, p) => any(range_meets(piece_passage(p), ??), ranges),
+}
+
+fn range_meets(passage: Passage, range) = match range {
+  (a, b) => a <= passage.last && passage.first <= b,
+}
+
+fn piece_passage(p: Piece) = p.passage
+
+fn piece_stmts(p: Piece) = p.passage.stmts
+
+fn piece_misread(p: Piece) = p.passage.misread
+
+// The pieces asked for, with every piece that nothing else refers to. Pieces
+// that need each other are one group and go or stay together, so the question
+// is asked of the file's groups. A group joins when one already taken needs it,
+// every group of the file that needs it is taken, and no other file refers to
+// what it declares.
+fn only_theirs(mh, pieces: [Piece], asked) = {
+  let groups = groups_of(pieces)
+  let homes = enumerate(groups) |> fold(handle_set(len(pieces)), group_placed)
+  let users = enumerate(groups) |> fold(handle_set(len(groups)), users_noted)
+  let first = asked |> flat_map(place_among(homes, ??)) |> distinct_handles
+  taken_grown(mh, pieces, groups, users, first) |> flat_map(group_at(groups, ??)) |> flat_map(group_members) |> sort
+}
+
+fn group_placed(homes, placed) = match placed {
+  (g, group) => fold(homes, placed_at(g, ??, ??), group_members(group)),
+}
+
+fn users_noted(users, placed) = match placed {
+  (g, group) => fold(users, placed_at(g, ??, ??), group_needs(group)),
+}
+
+fn group_members(group: Group) = group.members
+
+fn group_needs(group: Group) = group.needs
+
+fn group_at(groups: [Group], g) = match drop(g, groups) {
+  [group, ..._] => [group],
+  [] => [],
+}
+
+fn taken_grown(mh, pieces: [Piece], groups: [Group], users, taken) = {
+  let held = fold(handle_set(len(groups) + 1), mark_handle, taken)
+  let more =
+    taken |> flat_map(group_at(groups, ??)) |> flat_map(group_needs) |> distinct_handles |> filter(joins_taken(mh, pieces, groups, users, held, ??))
+  if len(more) == 0 { taken } else { taken_grown(mh, pieces, groups, users, taken ++ more) }
+}
+
+fn joins_taken(mh, pieces: [Piece], groups: [Group], users, held, g) =
+  unmarked(held, g) && all(marked(held, ??), all_among(users, g)) && !(group_at(groups, g) |> flat_map(group_members) |> any(used_elsewhere(mh, pieces, ??)))
+
+fn marked(set, h) = !unmarked(set, h)
+
+fn used_elsewhere(mh, pieces: [Piece], q) =
+  piece_at(pieces, q) |> flat_map(piece_stmts) |> flat_map(users_of) |> any(stands_outside(mh, ??))
+
+fn stands_outside(mh, u) = home_of(u) != mh
+
+// The file a node stands in. A comment at the top of a file hangs on the file's
+// own node.
+fn home_of(u) = if is_module(u) { u } else { graph_module_of(u) }
+
+// The file a node stands in once the move is made.
+fn home_after(mv: Moving, u) = match enclosing_decl(u) {
+  Some(s) => if marked(mv.left, s) { mv.to } else { home_of(u) },
+  None => home_of(u),
+}
+
+// The files whose import lines the move can change: the two it names, and each
+// file that uses what moves.
+fn files_touched(mv: Moving) =
+  [mv.from, mv.to] ++ (mv.leaves |> flat_map(users_of) |> map(home_of)) |> distinct_handles |> filter(file_held(mv, ??))
+
+fn file_held(mv: Moving, f) = match mv.made {
+  Some(_) => f != mv.to,
+  None => true,
+}
+
+// Every use made in the files touched, as the node that uses and the statement
+// used: a reference, and a comment's mention of a declaration.
+fn uses_within(touched) = {
+  let held = fold(handle_set(len(touched) + 1), mark_handle, touched)
+  let refs = touched |> flat_map(module_stmts) |> flat_map(stmt_uses_within)
+  refs ++ (link_program() |> flat_map(stmt_mentions) |> filter(owner_marked(held, ??)))
+}
+
+fn stmt_uses_within(s) = led_to(s) |> map(used_by(s, ??))
+
+fn used_by(u, t) = (u, t)
+
+fn stmt_mentions(t) = decl_links_of(t) |> flat_map(link_mentions) |> map(used_by(??, t))
+
+fn link_mentions(link) = match link {
+  (_, d) => graph_comment_refs_of(d),
+}
+
+fn owner_marked(held, use) = match use {
+  (u, _) => marked(held, home_of(u)),
+}
+
+// The files each file needs, before the move and after it.
+type Needs = {after: [[(Int, Int)]], before: [[(Int, Int)]]}
+
+fn needs_read(mv: Moving, uses) = {
+  let size = len(link_modules()) + 1
+  Needs{
+    after: fold(handle_set(size), need_noted(home_after(mv, ??), ??, ??), uses),
+    before: fold(handle_set(size), need_noted(home_of, ??, ??), uses),
+  }
+}
+
+fn need_noted(home, needs, use) = match use {
+  (u, t) => {
+    let a = home(u)
+    let b = home(t)
+    if a == b { needs } else { placed_at(b, needs, a) }
+  },
+}
+
+fn needed(needs, f) = all_among(needs, f) |> distinct_handles
+
+fn imported(mv: Moving, f) = if f == mv.to && is_some(mv.made) { [] } else { imports_reached(f) }
+
+// The lines a file gains: one for each file it needs after the move that it does
+// not import and the prelude does not bring.
+fn lines_gained(mv: Moving, needs: Needs, f) = {
+  let has = imported(mv, f) ++ ambient_closure()
+  needed(needs.after, f) |> filter({ b => !handles_contain(has, b) })
+}
+
+// The lines a file loses: those to a file it needed before and does not after.
+fn lines_lost(mv: Moving, needs: Needs, f) = {
+  let after = needed(needs.after, f)
+  needed(needs.before, f) |> filter({ b => handles_contain(imported(mv, f), b) && !handles_contain(after, b) })
+}
+
+fn lines_after(mv: Moving, needs: Needs, touched, f) = if handles_contain(touched ++ [mv.to], f) {
+  let lost = lines_lost(mv, needs, f)
+  (imported(mv, f) |> filter({ b => !handles_contain(lost, b) })) ++ lines_gained(mv, needs, f)
+} else {
+  imports_reached(f)
+}
+
+// The files that would import each other after the move and do not today, each
+// ring as its files.
+fn rings_made(mv: Moving, needs: Needs, touched) = {
+  let files = link_modules() ++ if is_some(mv.made) { [mv.to] } else { [] }
+  let at = enumerate(files) |> fold(handle_set(len(files)), file_placed)
+  let before = file_rings(files, map(file_leads(at, imported(mv, ??), ??), files))
+  file_rings(files, map(file_leads(at, lines_after(mv, needs, touched, ??), ??), files)) |> filter({ ring => !any({ old => old == ring }, before) })
+}
+
+fn file_placed(at, placed) = match placed {
+  (i, f) => placed_at(i, at, f),
+}
+
+fn file_leads(at, reached, f) = reached(f) |> flat_map(place_among(at, ??))
+
+fn file_rings(files, leads) =
+  scc_groups(leads, []) |> filter({ ring => len(ring) > 1 }) |> map({ ring => ring |> sort |> flat_map(file_at(files, ??)) })
+
+fn file_at(files, i) = match drop(i, files) {
+  [f, ..._] => [f],
+  [] => [],
+}
+
+fn file_named(mv: Moving, f) = match mv.made {
+  Some(path) => if f == mv.to { path } else { module_of(f).file },
+  None => module_of(f).file,
+}
+
+fn ring_refusal(mv: Moving, uses, ring) = {
+  let back =
+    uses |> filter({ (u, t) => home_after(mv, u) == mv.to && home_after(mv, t) == mv.from }) |> flat_map({ (_, t) => stmt_names(t) |> take(1) }) |> unique
+  if len(ring) == 2 && len(back) > 0 {
+    "{file_named(mv, mv.to)} would need {back |> take(8) |> map({ name => "`{name}`" }) |> join(", ")}{more_said(len(back) - 8)} of {file_named(mv, mv.from)}, and {file_named(mv, mv.from)} needs what moves. Name them too, or move them first"
+  } else {
+    "these files would come to import each other: {ring |> map(file_named(mv, ??)) |> join(", ")}"
+  }
+}
+
+fn more_said(n) = if n > 0 { " and {int_to_str(n)} more" } else { "" }
+
+fn move_planned(named: String, mv: Moving) = {
+  let touched = files_touched(mv)
+  let uses = uses_within(touched)
+  let needs = needs_read(mv, uses)
+  match rings_made(mv, needs, touched) {
+    [ring, ..._] => MoveRefused(ring_refusal(mv, uses, ring)),
+    [] => match find(file_changed_since, touched) {
+      Some(f) => MoveRefused("{module_of(f).file} changed since it was judged"),
+      None => move_written(named, mv, needs, touched |> flat_map(file_after(mv, needs, ??))),
+    },
+  }
+}
+
+fn file_changed_since(f) = fs_read_file(module_of(f).file) != module_of(f).text
+
+fn move_written(named: String, mv: Moving, needs: Needs, files) = {
+  let written = files ++ made_file(mv, needs)
+  match find({ (_, text) => text == "" }, written) {
+    Some((path, _)) => MoveRefused("{path} has no way to import a file it would need"),
+    None => match judged_again(program_named(named), written, edges_over(stmts_woven(mv)), "moved") {
+      Some(why) => MoveRefused(why),
+      None => Moved(len(mv.leaves), mv.parts |> map(passage_lines) |> sum, written),
+    },
+  }
+}
+
+fn passage_lines(p: Passage) = p.last - p.first + 1
+
+// The program's statements as the move leaves them, in the order the program
+// judged again has them by file.
+fn stmts_woven(mv: Moving) =
+  link_modules() ++ if is_some(mv.made) { [mv.to] } else { [] } |> sort_by(file_named(mv, ??)) |> flat_map(stmts_left(mv, ??))
+
+fn stmts_left(mv: Moving, f) =
+  if f == mv.from { mv.stays } else if f == mv.to { mv.there ++ mv.leaves } else { module_stmts(f) }
+
+// One file's text after the move, where the move changes it: its import lines
+// brought up to what it needs, the text that leaves cut out of the file it
+// leaves, and that text at the end of the file it goes to. A text of no letters
+// says that a line the file needs cannot be written.
+fn file_after(mv: Moving, needs: Needs, f) = {
+  let m = module_of(f)
+  let gained = lines_gained(mv, needs, f) |> map(import_spelled(mv, m, ??)) |> sort
+  let lost = lines_lost(mv, needs, f)
+  if len(gained) == 0 && len(lost) == 0 && f != mv.from && f != mv.to {
+    []
+  } else if any({ name => name == "" }, gained) {
+    [(m.file, "")]
+  } else {
+    let ls = lines(m.text)
+    let imports = m.passages |> filter(passage_imports)
+    let kept = imports |> flat_map(import_left(f, ls, lost, ??))
+    let cuts = map(passage_cut, imports) ++ if f == mv.from { map(passage_cut, mv.parts) } else { [] }
+    let body = enumerate(ls) |> flat_map(line_kept(cuts, ??)) |> past_empty
+    let text = (fold(kept, import_put, gained) |> flat_map(import_said)) ++ body |> join("\n")
+    [(m.file, if f == mv.to { lines_under(text, moved_lines(mv)) } else { text })]
+  }
+}
+
+// The file that is made: a line for each file the moved text needs, then the
+// text.
+fn made_file(mv: Moving, needs: Needs) = match mv.made {
+  None => [],
+  Some(path) => {
+    let names =
+      needed(needs.after, mv.to) |> filter({ b => !handles_contain(ambient_closure(), b) }) |> map(import_spelled(mv, module_of(mv.from), ??)) |> sort
+    if any({ name => name == "" }, names) {
+      [(path, "")]
+    } else {
+      [
+        (
+          path,
+          lines_under(names |> flat_map({ name => ["import {name}", ""] }) |> join("\n"), moved_lines(mv))
+        )
+      ]
+    }
+  },
+}
+
+// The name one file writes to import another: the other's path from the nearest
+// folder the first one's import lines are tried in. "" where no such folder
+// holds it.
+fn import_spelled(mv: Moving, m, b) = {
+  let file = file_named(mv, b)
+  match import_roots(Some((m.layer, own_folder(m)))) |> flat_map({ (_, root) => name_under(root, file) }) |> sort_by(byte_len) {
+    [name, ..._] => name,
+    [] => "",
+  }
+}
+
+fn name_under(root: String, file: String) = if starts_with(file, root) {
+  [join("/", drop(len(split("/", root)) - 1, split("/", file))) |> split(".mn") |> join("")]
+} else {
+  []
+}
+
+// The lines of the text that moves, without the empty lines above its first.
+fn moved_lines(mv: Moving) = {
+  let all_lines = lines(module_of(mv.from).text)
+  mv.parts |> flat_map({ p => all_lines |> drop(p.first - 1) |> take(p.last - p.first + 1) }) |> past_empty
+}
+
+fn past_empty(ls) = match ls {
+  ["", ...more] => past_empty(more),
+  other => other,
+}
+
+// A text with some lines at its end, one empty line between the two.
+fn lines_under(text: String, more) = {
+  let kept = lines(text) |> reverse |> past_empty |> reverse
+  if len(kept) == 0 { more } else { kept ++ [""] ++ more } ++ [""] |> join("\n")
+}
+
+fn passage_cut(p: Passage) = (p.first, p.last)
+
+fn line_kept(cuts, placed) = match placed {
+  (i, line) => if any({ (a, b) => a <= i + 1 && i + 1 <= b }, cuts) { [] } else { [line] },
+}
+
+fn passage_imports(p: Passage) = len(p.stmts) > 0 && all(is_import, p.stmts)
+
+// One import of a file as it is written: its name, and its lines with the
+// comment above them.
+fn import_lines(ls, p: Passage) = (
+  passage_name(p),
+  ls |> drop(p.first - 1) |> take(p.last - p.first + 1) |> filter({ line => line != "" })
+)
+
+fn passage_name(p: Passage) = match p.stmts |> flat_map(import_name) {
+  [name, ..._] => name,
+  [] => "",
+}
+
+// An import as it stays: whole, or the comment above it alone where its line
+// goes.
+fn import_left(f, ls, lost, p: Passage) = if any(import_reaches(f, passage_name(p), ??), lost) {
+  comment_left(import_lines(ls, p))
+} else {
+  [import_lines(ls, p)]
+}
+
+fn comment_left(entry) = match entry {
+  (_, said) => match filter({ line => !starts_with(line, "import ") }, said) {
+    [] => [],
+    above => [("", above)],
+  },
+}
+
+// The imports with one more: behind the last that sorts before it, or else
+// behind the first, which often carries the file's own comment.
+fn import_put(held, name: String) = {
+  let last = enumerate(held) |> fold(-1, sorts_before(name, ??, ??))
+  let at = if last >= 0 { last + 1 } else if len(held) > 0 { 1 } else { 0 }
+  take(at, held) ++ [(name, ["import {name}"])] ++ drop(at, held)
+}
+
+fn sorts_before(name: String, best, placed) = match placed {
+  (i, (other, _)) => if other < name { i } else { best },
+}
+
+fn import_said(entry) = match entry {
+  (_, said) => said ++ [""],
+}

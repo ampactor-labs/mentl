@@ -34,6 +34,8 @@ import lsp
 
 import mcp
 
+import move
+
 import own
 
 import query
@@ -103,6 +105,7 @@ fn dispatch_invocation(verb) = match verb {
   VAt(target, line, col) => at_run(target, line, col),
   VAccept(target, line, col, named) => accept_run(target, line, col, named),
   VRename(target, line, col, name) => rename_run(target, line, col, name),
+  VMove(target, ranges, module) => move_run(target, ranges, module),
   VTest(mode, target) => test_run(mode, target),
   VAudit(target) => audit(target),
   VQuery(target, q) => query_run(target, q),
@@ -1168,6 +1171,27 @@ fn rename_file_written(f) = match f {
   },
 }
 
+// The move verb: decided by the move module (`move_asked`), and its files
+// written only when the program keeps every edge and judges clean.
+fn move_run(target, ranges, module) = match move_asked(target, ranges, module) {
+  Moved(n, lines, files) => {
+    each(move_file_written, files)
+    print("move: {int_to_str(n)} declaration(s) in {int_to_str(lines)} line(s) moved, {int_to_str(len(files))} file(s) written; the program draws every edge it drew\n")
+    0
+  },
+  MoveRefused(why) => {
+    print("move: nothing written — {why}\n")
+    1
+  },
+}
+
+fn move_file_written(f) = match f {
+  (path, text) => {
+    fs_write_file(path, text)
+    print("move: wrote {path}\n")
+  },
+}
+
 // ─── test_run — `mentl test [--write] [path]`: programs held to what their
 // first lines say, and transcripts to what their commands print
 //
@@ -2105,6 +2129,7 @@ fn verb_refusal(verb) = match verb {
   VTighten(_) => None,
   VAccept(_, _, _, _) => None,
   VRename(_, _, _, _) => None,
+  VMove(_, _, _) => None,
   VNew(_) => None,
   VEdit(_) => None,
   VRepl => None,

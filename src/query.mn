@@ -19,6 +19,8 @@ import fs
 
 import graph
 
+import groups
+
 import imap
 
 import infer
@@ -139,6 +141,10 @@ type CensusShape
   // write declared as a read, which a `!...Write` clause cannot see. The
   // board holds the count at zero.
   | CsReadOpWrites
+  // A file longer than a reader takes in one go (`file_lines_most`). `mentl
+  // query FILE groups` says how it comes apart, and the board holds the count,
+  // which falls as each file is parted by subject.
+  | CsLongFile
   // A match arm whose pattern lists three or more constructors, each written
   // bare or with only `_` for its arguments. Such an arm answers a sum by
   // naming the cases it does not take apart, so a constructor added to the
@@ -329,6 +335,11 @@ type Question
   // "unplaced-causes" — every value expression whose memory the verifier's
   // walk cannot place, classified by what stopped the walk (`unplaced_cause_of`)
   | QUnplacedCauses
+  // "groups [LINES]" — which declarations of a file belong together: the parts
+  // that a file longer than so many lines comes apart into (`file_parts_said`)
+  | QGroups(Int)
+  // "cycles" — the files that import each other (`module_cycles`)
+  | QCycles
   // "QUESTION in MODULE" — a site facet's answer kept to one module's sites:
   // the link answers every module it judged, and a developer asking about the
   // module they are writing reads that module's sites alone
@@ -603,6 +614,12 @@ fn query_answer(q) = match q {
   QHeads => QRWhere(head_round_trip(), []),
   QWrittenBack => QRWhere(back_lines(written_back()), []),
   QUnplacedCauses => QRUnplacedCauses(unplaced_cause_sites()),
+  QGroups(most) => QRWhere(own_files() |> filter(longer_than(most, ??)) |> flat_map(file_parts_said(most, ??)), []),
+  QIn(QGroups(most), m) => match find({ mh => module_of(mh).path == m }, link_modules()) {
+    Some(mh) => QRWhere(file_parts_said(most, mh), []),
+    None => QRError("no module `{m}` in the link"),
+  },
+  QCycles => QRCensus("import line(s) between files that import each other", module_cycles()),
   QIn(inner, m) => query_answer(inner) |> sites_in(m),
   QUnknown(raw) => QRError("unknown query: {raw}"),
 }
@@ -943,34 +960,7 @@ fn last_segment(s: String) = match split("/", s) {
 }
 
 fn import_edges_of(cell) = match cell {
-  (_, _, _, decls) => fold([], import_edge_join, decls),
-}
-
-fn import_edge_join(acc, d) = match graph_node_body(d) {
-  NStmt(ImportStmt(p)) => push(acc, p),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => acc,
-}
-
-// What a statement declares that a reference can link to, each name with the
-// handle its references link to: a function or a handler its own node, a
-// type its own node (the names annotations write) and its constructors their
-// variants, an alias, a refinement or a named row its own node, an effect its
-// own node (the names rows write) and its ops theirs, and a module value's
-// let the binders it writes, each at its own node.
-fn decl_links_of(d) = match graph_node_body(d) {
-  NStmt(s) => match s {
-    FnStmt(n, _, _, _, _) => [(n, d)],
-    TypeDefStmt(n, ctors) => [(n, d)] ++ map({ (cn, _, vn) => (cn, vn) }, ctors),
-    AliasStmt(n, _) => [(n, d)],
-    RefineStmt(n, _, _) => [(n, d)],
-    RowAliasStmt(n, _) => [(n, d)],
-    EffectDeclStmt(n, _, ops) => [(n, d)] ++ map({ (on, _, _, onode) => (on, onode) }, ops),
-    HandlerDeclStmt(n, _, _, _, _, _) => [(n, d)],
-    LetStmt(pat, _, _) => pat_binders(pat),
-    HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_) => [],
-  },
-  NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
+  (_, _, _, decls) => flat_map(import_name, decls),
 }
 
 // A reference stands inside a declaration when the declaration is among its
@@ -1410,6 +1400,7 @@ fn census_label(shape) = match shape {
   CsArenaState => "arena install(s) whose stores all reach handler state",
   CsUnplaced => "value(s) whose memory the verifier's walk cannot place",
   CsReadOpWrites => "resume(s) writing a handler's state in the arm of a Read effect's op",
+  CsLongFile => "file(s) longer than {int_to_str(file_lines_most)} lines",
   CsWildcardRoster => "match arm(s) listing three or more constructors with only `_` arguments",
   CsSilentTrap => "place(s) in the program that can trap with no claim checked there",
   CsCallClaim => "claim(s) left open at an explicit call of a partial primitive",
@@ -1464,6 +1455,7 @@ fn census_name(shape) = match shape {
   CsArenaState => "arena-state",
   CsUnplaced => "unplaced",
   CsReadOpWrites => "read-op-writes",
+  CsLongFile => "long-file",
   CsWildcardRoster => "wildcard-roster",
   CsSilentTrap => "silent-trap",
   CsCallClaim => "call-claims",
@@ -1515,6 +1507,7 @@ fn census_roster() = [CsAnonymous, CsEta, CsEffectfulLambda, CsIterationCostume]
   CsArenaState,
   CsUnplaced,
   CsReadOpWrites,
+  CsLongFile,
   CsWildcardRoster,
   CsSilentTrap,
   CsCallClaim,
@@ -1605,6 +1598,8 @@ fn census_noted(shape) with !Mutate = if shape == CsWildcardOverSum {
   catch_all_refusals() |> map(refusal_noted)
 } else if shape == CsSilentTrap {
   silent_traps()
+} else if shape == CsLongFile {
+  long_files(file_lines_most)
 } else if shape == CsCallClaim {
   owed_claims() |> filter(raised_at_a_call) |> map(claim_place) |> map(unnoted)
 } else if is_root_shape(shape) {
@@ -1738,8 +1733,9 @@ fn census_note(memo, shape, h) = match shape {
   | CsFailureMask | CsPrintInReport | CsWildcardFabricates | CsWildcardOverSum | CsUnderscoreRetain
   | CsFlagAsInt | CsParallelArrays | CsVtableRecord | CsEnvFrame | CsDefaultParam | CsDeclaredRowHof
   | CsAuthoredPositiveRow | CsRecordPattern | CsMatch | CsMatchDestructure | CsMatchOption
-  | CsArenaRooted | CsArenaState | CsReadOpWrites | CsWildcardRoster | CsSilentTrap | CsCallClaim
-  | CsRootOpen | CsRootInstance | CsRootParam | CsRootResult | CsText(_) | CsFieldRead(_) => None,
+  | CsArenaRooted | CsArenaState | CsReadOpWrites | CsLongFile | CsWildcardRoster | CsSilentTrap
+  | CsCallClaim | CsRootOpen | CsRootInstance | CsRootParam | CsRootResult | CsText(_)
+  | CsFieldRead(_) => None,
 }
 
 // The node that stopped the verifier's walk, in a sentence whose first words
@@ -2016,9 +2012,9 @@ fn census_site_at(shape, h) with !Mutate = match shape {
   | CsFailureMask | CsPrintInReport | CsWildcardFabricates | CsWildcardOverSum | CsUnderscoreRetain
   | CsFlagAsInt | CsParallelArrays | CsVtableRecord | CsEnvFrame | CsDefaultParam | CsDeclaredRowHof
   | CsAuthoredPositiveRow | CsRecordPattern | CsMatch | CsMatchDestructure | CsMatchOption
-  | CsArenaUnknown | CsArenaRooted | CsArenaState | CsUnplaced | CsReadOpWrites | CsWildcardRoster
-  | CsSilentTrap | CsCallClaim | CsRootOpen | CsRootInstance | CsRootParam | CsRootResult | CsText(_)
-  | CsFieldRead(_) => span_of_node_raw(h),
+  | CsArenaUnknown | CsArenaRooted | CsArenaState | CsUnplaced | CsReadOpWrites | CsLongFile
+  | CsWildcardRoster | CsSilentTrap | CsCallClaim | CsRootOpen | CsRootInstance | CsRootParam
+  | CsRootResult | CsText(_) | CsFieldRead(_) => span_of_node_raw(h),
 }
 
 // The line the note shows, located: a comment's lines are its source lines
@@ -2161,6 +2157,8 @@ fn census_matches(memo, shape: CensusShape, h, body: NodeBody) = match shape {
   // convicted here either.
   CsSilentTrap => false,
   CsCallClaim => false,
+  // A file's length is read off the program's files (`long_files`).
+  CsLongFile => false,
   // A root's marks are read off main's published scheme (`root_sites`), so
   // no node is convicted here either.
   CsRootOpen => false,

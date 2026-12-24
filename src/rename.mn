@@ -5,12 +5,11 @@
 // comment that mentions it, along its mention edge, and nothing else. The
 // program is then judged again under the new name, its rewritten files read
 // from memory (`files_kept`), and its edges are compared with the edges it
-// drew before: a rename that moves any edge — a use another declaration of
-// the new name captures, a use of the new name the renamed declaration
-// captures, a mention that resolves elsewhere — or that leaves an error,
-// refuses, whatever the scope rules are, because the edges are compared and
-// the rules are never re-derived. Only then are the files written, each its
-// module's canonical render.
+// drew before (src/rewrite.mn): a rename that moves any edge — a use another
+// declaration of the new name captures, a use of the new name the renamed
+// declaration captures, a mention that resolves elsewhere — or that leaves an
+// error, refuses. Only then are the files written, each its module's canonical
+// render.
 import driver
 
 import format
@@ -27,6 +26,8 @@ import lexer
 
 import pipeline
 
+import rewrite
+
 import space
 
 import strings
@@ -40,7 +41,7 @@ type RenameVerdict = Renamed(Int, [(String, String, String)]) | RenameRefused(St
 // The rename at an address, over the program that holds the module named there:
 // the declaration the address names, what a rename owes before it writes, the
 // write, the renders, and the judgment of what it would write.
-fn rename_at(named: String, line, col, new: String) = match driver_link_at(named) {
+fn rename_at(named: String, line, col, new: String) = match driver_link_edited(named) {
   None => RenameRefused("{named} did not load"),
   Some(mh) => match address_node(Some(mh), named, line, col) {
     None => RenameRefused("no node stands at {named}:{int_to_str(line)}:{int_to_str(col)}"),
@@ -49,13 +50,6 @@ fn rename_at(named: String, line, col, new: String) = match driver_link_at(named
       Some(d) => rename_owed(program_named(named), n, d, new),
     },
   },
-}
-
-// The name of the program held, which the renamed program is judged by: that of
-// its entry, and not of the module the address names in it.
-fn program_named(named: String) = match link_entry() {
-  Some(mh) => module_of(mh).path,
-  None => named,
 }
 
 // What a rename at a node renames: the declaration the node is — a binder, a
@@ -160,12 +154,12 @@ fn rename_written(entry: String, d, old: String, new: String) = {
   let layer = module_layer_of_handle(graph_module_of(d))
   let mods = filter(in_layer(layer, ??), link_modules())
   let before = map(module_render, mods)
-  let print = edge_print()
+  let edges = edges_over(stmts_by_file(link_modules()))
   write_name(d, new)
   each(reword_mention(old, new, ??), graph_comment_refs_of(d))
   match fold(Renamed(0, []), module_written(old, new, ??, ??), zip(mods, before)) {
     Renamed(0, _) => RenameRefused("no page writes `{old}`"),
-    Renamed(n, files) => match judged_again(entry, files, print) {
+    Renamed(n, files) => match judged_again(entry, map(written_text, files), edges, "renamed") {
       Some(why) => RenameRefused(why),
       None => Renamed(n, files),
     },
@@ -280,111 +274,6 @@ fn renamed_pair(old: String, new: String, acc, pair) = match acc {
   },
 }
 
-// THE PROGRAM'S EDGES BY PLACE: each reference and each mention as the place
-// it stands and the place its declaration stands. A place is a module's
-// index in the link and a node's index in its module's walk — the module's
-// declarations in order, each node before its children — so two judgments of
-// one tree under two spellings compare edge for edge, whatever handles each
-// minted. A declaration no walk meets, a cell the judgment minted for a
-// primitive, stands at place -1, and a mention's comment at the negated place
-// past it.
-fn edge_print() = {
-  let mods = enumerate(link_modules())
-  let at = fold(wmap_new(4096), placed_module, mods)
-  mods |> flat_map(module_edges(at, ??))
-}
-
-fn placed_module(at, im) = match im {
-  (i, mh) => match fold((at, 0), placed_node(i, ??, ??), decls_of(module_of(mh))) {
-    (at2, _) => at2,
-  },
-}
-
-fn placed_node(i, acc, h) = match acc {
-  (at, j) => fold((wmap_add(at, h, i * 2097152 + j), j + 1), placed_node(i, ??, ??), node_children(h)),
-}
-
-fn module_edges(at, im) = match im {
-  (_, mh) => decls_of(module_of(mh)) |> flat_map(subtree_edges(at, ??)),
-}
-
-fn subtree_edges(at, h) = node_edges(at, h) ++ flat_map(subtree_edges(at, ??), node_children(h))
-
-fn node_edges(at, h) = {
-  let k = place_of(at, h)
-  let uses = match graph_ref_decl(h) {
-    Some(d) => [(k, place_of(at, d))],
-    None => [],
-  }
-  uses ++ map(mention_edge(at, k, ??), graph_comment_refs_of(h))
-}
-
-fn mention_edge(at, k, owner) = (-1 - place_of(at, owner), k)
-
-fn place_of(at, h) = match wmap_get(at, h) {
-  Some(k) => k,
-  None => -1,
-}
-
-// The renamed program, judged in a bracket of its own as the verb would write
-// it: each renamed file written to memory (`files_kept`), never to the host,
-// and its edges compared with the program's. None where they agree and it
-// judges clean; else why.
-fn judged_again(entry: String, files, print) = {
-  each(renamed_file_kept, files)
-  renamed_verdict(entry, print)
-} ~> files_kept ~> memory_files ~> infer_context
-
-fn renamed_verdict(entry: String, print) = match driver_link_scoped(entry, Unheard) {
-  None => Some("the renamed program does not load"),
-  Some(_) => {
-    let errors = diag_errors()
-    if errors > 0 {
-      Some("the renamed program would report {int_to_str(errors)} error(s):\n{str_concat_all(standing_errors())}")
-    } else {
-      first_moved(print, edge_print())
-    }
-  },
-}
-
-fn renamed_file_kept(f) = match f {
-  (path, _, text) => fs_write_file(path, text),
-}
-
-// The first edge the renamed program draws that the program did not, said at
-// its place in the renamed text; None where the two agree. One tree walked
-// in one order lists its edges in one order, so the lists align edge by edge.
-fn first_moved(before, after) = match find(pair_differs, zip(before, after)) {
-  Some((_, (k, d))) => Some(moved_edge(k, d)),
-  None => if len(before) == len(after) {
-    None
-  } else {
-    Some("the renamed program draws {int_to_str(len(after))} edge(s) where the program drew {int_to_str(len(before))}")
-  },
-}
-
-fn pair_differs(p) = match p {
-  (e, f) => e != f,
-}
-
-fn moved_edge(k, d) = if k < 0 {
-  "the mention in the comment on {place_text(-1 - k)} would read {decl_text(d)}, in the renamed text"
-} else {
-  "the name at {place_text(k)} would read {decl_text(d)}, in the renamed text"
-}
-
-fn decl_text(d) =
-  if d < 0 { "nothing the program declares" } else { "the declaration at {place_text(d)}" }
-
-fn place_text(k) = match node_at_place(k) {
-  Some(h) => site_address(h),
-  None => "place {int_to_str(k)}",
-}
-
-fn node_at_place(k) = match drop(k / 2097152, link_modules()) {
-  [mh, ..._] => match drop(k % 2097152, decls_of(module_of(mh)) |> flat_map(nodes_under)) {
-    [h, ..._] => Some(h),
-    [] => None,
-  },
-  [] => None,
+fn written_text(f) = match f {
+  (path, _, text) => (path, text),
 }

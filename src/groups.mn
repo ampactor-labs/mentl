@@ -1,0 +1,331 @@
+// groups.mn — which declarations of a file belong together
+//
+// A declaration needs each one it refers to. Declarations that need each other,
+// directly or through others, are one group, and a group stands in one file. The
+// groups of a file have an order in which each comes after every group it needs.
+// A file cut along that order comes apart into parts that need only the parts
+// before them, so no part needs the file it was cut from. `mentl query FILE
+// groups` lists those parts for every file that is too long, and `mentl query
+// FILE cycles` lists the files that import each other.
+import graph
+
+import arena
+
+import imap
+
+import order
+
+import parser
+
+import types
+
+// The most lines a file may hold: about what can still be read in one go.
+let file_lines_most = 1500
+
+fn longer_than(most: Int, mh) = count_lines(module_of(mh).text) > most
+
+// The files of the program's own layer: a person's files, and not the library's
+// beneath them.
+fn own_files() = match link_entry() {
+  Some(entry) => link_modules() |> filter({ mh => module_of(mh).layer == module_of(entry).layer }),
+  None => [],
+}
+
+// A piece of a file's text that moves whole, and the pieces of the same file that
+// it needs, each by its place among them: those that declare what it refers to.
+type Piece = {leads: [Int], passage: Passage}
+
+// The pieces of a module's text, its import lines aside.
+fn pieces_of(mh) = {
+  let passages = module_of(mh).passages |> filter({ p => !all(is_import, passage_stmts(p)) })
+  let places = enumerate(passages) |> fold(handle_set(len(passages)), stmts_placed)
+  enumerate(passages) |> map(piece_read(places, ??))
+}
+
+fn is_import(s) = len(import_name(s)) > 0
+
+// The name an import line writes, and nothing for any other statement.
+fn import_name(s) = match graph_node_body(s) {
+  NStmt(ImportStmt(name)) => [name],
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => [],
+}
+
+fn stmts_placed(places, placed) = match placed {
+  (i, p) => fold(places, placed_at(i, ??, ??), passage_stmts(p)),
+}
+
+fn placed_at(i, places, h) = wmap_add(places, h, i)
+
+fn place_among(places, h) = option_list(wmap_get(places, h))
+
+fn all_among(places, h) = wmap_get_all(places, h)
+
+fn piece_read(places, placed) = match placed {
+  (i, passage) => Piece{
+    leads: passage_stmts(passage) |> flat_map(led_to) |> flat_map(place_among(places, ??)) |> filter({ q => q != i }) |> distinct_handles,
+    passage,
+  },
+}
+
+// The top-level statements that one refers to, each once. A file asks this of
+// thousands, so what one of them read is given back before the next is asked.
+fn led_to(s) =
+  nodes_under(s) |> flat_map({ n => option_list(graph_ref_decl(n)) }) |> flat_map({ d => option_list(enclosing_decl(d)) }) |> distinct_handles ~> arena
+
+// What a statement declares that a reference can link to, each name with the
+// handle its references link to: a function or a handler its own node, a
+// type its own node (the names annotations write) and its constructors their
+// variants, an alias, a refinement or a named row its own node, an effect its
+// own node (the names rows write) and its ops theirs, and a module value's
+// let the binders it writes, each at its own node.
+fn decl_links_of(d) = match graph_node_body(d) {
+  NStmt(s) => match s {
+    FnStmt(n, _, _, _, _) => [(n, d)],
+    TypeDefStmt(n, ctors) => [(n, d)] ++ map({ (cn, _, vn) => (cn, vn) }, ctors),
+    AliasStmt(n, _) => [(n, d)],
+    RefineStmt(n, _, _) => [(n, d)],
+    RowAliasStmt(n, _) => [(n, d)],
+    EffectDeclStmt(n, _, ops) => [(n, d)] ++ map({ (on, _, _, onode) => (on, onode) }, ops),
+    HandlerDeclStmt(n, _, _, _, _, _) => [(n, d)],
+    LetStmt(pat, _, _) => pat_binders(pat),
+    HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_) => [],
+  },
+  NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
+}
+
+// The nodes that refer to what a statement declares, and those whose comment
+// mentions it.
+fn users_of(stmt) = decl_links_of(stmt) |> flat_map(link_users)
+
+fn link_users(link) = match link {
+  (_, d) => graph_refs_of(d) ++ graph_comment_refs_of(d),
+}
+
+// A module's statements in the order of its text, its import lines aside.
+fn module_stmts(mh) = decls_of(module_of(mh)) |> filter({ s => !is_import(s) })
+
+fn piece_leads(p: Piece) = p.leads
+
+fn piece_lines(p: Piece) = p.passage.last - p.passage.first + 1
+
+fn piece_at(pieces: [Piece], i) = match drop(i, pieces) {
+  [p, ..._] => [p],
+  [] => [],
+}
+
+// A group of pieces that need each other: the lines they hold, their places
+// among the pieces, and the places among the groups of those it needs. Each of
+// those comes before it.
+type Group = {lines: Int, members: [Int], needs: [Int]}
+
+fn groups_of(pieces: [Piece]) = {
+  let found = scc_groups(map(piece_leads, pieces), [])
+  let homes = enumerate(found) |> fold(handle_set(len(pieces)), members_placed)
+  enumerate(found) |> map(group_read(pieces, homes, ??))
+}
+
+fn members_placed(homes, placed) = match placed {
+  (g, members) => fold(homes, placed_at(g, ??, ??), members),
+}
+
+fn group_read(pieces: [Piece], homes, placed) = match placed {
+  (g, members) => {
+    let held = members |> flat_map(piece_at(pieces, ??))
+    Group{
+      lines: held |> map(piece_lines) |> sum,
+      members,
+      needs: held |> flat_map(piece_leads) |> flat_map(place_among(homes, ??)) |> filter({ h => h != g }) |> distinct_handles,
+    }
+  },
+}
+
+// The best way found to cut the groups before a place: how many needs cross the
+// cuts, and where the last part of them starts.
+type Cut = {crossing: Int, start: Int}
+
+// A group that a part ending further on can still start at: its place among the
+// groups, the needs that cross the cheapest cuts of the groups before it, and
+// the group.
+type Start = {at: Int, before: Int, group: Group}
+
+// What the search holds after some groups: the needs that cross the cheapest cuts
+// of them, the cheapest cut that ends behind each, the newest last, and the groups
+// a part ending behind the next one can start at, the newest first.
+type Cuts = {crossing: Int, found: [Cut], starts: [Start]}
+
+type Weighed = {best: Cut, crossing: Int}
+
+// The parts of at most `most` lines that the fewest needs cross, each as the
+// place it starts at among the groups and the one behind its end. A group longer
+// than that is a part alone. A need crosses once for each part that has it.
+fn parts_of(groups: [Group], most: Int) = {
+  let cuts =
+    enumerate(groups) |> fold(Cuts{crossing: 0, found: [], starts: []}, cut_behind(most, ??, ??))
+  parts_back(list_to_flat(cuts.found), len(groups), [])
+}
+
+fn cut_behind(most, cuts: Cuts, placed) = match placed {
+  (at, group) => {
+    let starts = starts_held(most, [Start{at, before: cuts.crossing, group}] ++ cuts.starts)
+    let cut = cut_weighed(starts)
+    Cuts{crossing: cut.crossing, found: cuts.found ++ [cut], starts}
+  },
+}
+
+// The starts that one part can hold together, the newest first. The newest is
+// always one of them.
+fn starts_held(most, starts: [Start]) = match fold((0, 0), start_held(most, ??, ??), starts) {
+  (kept, _) => take(kept, starts) |> list_to_flat,
+}
+
+fn start_held(most, acc, s: Start) = match acc {
+  (kept, lines) => {
+    let held = lines + s.group.lines
+    (if kept == 0 || held <= most { kept + 1 } else { kept }, held)
+  },
+}
+
+// The cheapest cut that ends behind the newest of `starts`, over the parts that
+// start at each of them. A part grows towards the front one group at a time: a
+// group it needed and now holds stops crossing, and each need of the new group
+// that the part did not have yet starts to.
+fn cut_weighed(starts: [Start]) = {
+  let counted = handle_set(64)
+  let none = Weighed{best: Cut{crossing: -1, start: 0}, crossing: 0}
+  fold(none, part_weighed(counted, ??, ??), starts).best
+} ~> arena
+
+fn part_weighed(counted, w: Weighed, s: Start) = {
+  let met = if unmarked(counted, s.at) { 0 } else { 1 }
+  let more = s.group.needs |> count(first_met(counted, ??))
+  let crossing = w.crossing - met + more
+  // Of two cuts that as many needs cross, the one with fewer parts is kept.
+  let whole = s.before + crossing * 4096 + 1
+  Weighed{
+    best: if w.best.crossing < 0 || whole < w.best.crossing {
+      Cut{crossing: whole, start: s.at}
+    } else {
+      w.best
+    },
+    crossing,
+  }
+}
+
+// The parts, read back from the last.
+fn parts_back(cuts: [Cut], end, later) = if end <= 0 {
+  later
+} else {
+  match drop(end - 1, cuts) {
+    [cut, ..._] => parts_back(cuts, cut.start, [(cut.start, end)] ++ later),
+    [] => later,
+  }
+}
+
+// How one file comes apart: a line for the file, and one for each part.
+fn file_parts_said(most: Int, mh) = {
+  let m = module_of(mh)
+  let pieces = pieces_of(mh)
+  let groups = groups_of(pieces)
+  let parts = parts_of(groups, most)
+  let owner = enumerate(parts) |> fold(handle_set(len(pieces)), part_owned(groups, ??, ??))
+  let used = enumerate(pieces) |> fold(handle_set(len(pieces)), uses_noted(owner, ??, ??))
+  [file_said(m.path, count_lines(m.text), pieces, groups)] ++ map(part_said(pieces, groups, owner, used, ??), enumerate(parts))
+}
+
+fn file_said(path: String, lines: Int, pieces: [Piece], groups: [Group]) = {
+  let longest = groups |> fold(Group{lines: 0, members: [], needs: []}, longer_group)
+  "{path}: {lines} lines, {len(pieces)} declaration(s) in {len(groups)} group(s); the longest group holds {len(longest.members)} declaration(s) in {longest.lines} lines: {names_said(pieces, take(4, longest.members))}"
+}
+
+fn longer_group(a: Group, b: Group) = if b.lines > a.lines { b } else { a }
+
+fn part_pieces(groups: [Group], part) = match part {
+  (from, to) => groups |> drop(from) |> take(to - from) |> flat_map({ g => g.members }),
+}
+
+fn part_owned(groups: [Group], owner, placed) = match placed {
+  (k, part) => fold(owner, placed_at(k, ??, ??), part_pieces(groups, part)),
+}
+
+// Each piece that a piece of another part needs, noted once for each such need.
+fn uses_noted(owner, used, placed) = match placed {
+  (i, p) => fold(used, use_noted(owner, wmap_get(owner, i), ??, ??), piece_leads(p)),
+}
+
+fn use_noted(owner, home, used, q) =
+  if wmap_get(owner, q) == home { used } else { wmap_add(used, q, 1) }
+
+fn part_said(pieces: [Piece], groups: [Group], owner, used, placed) = match placed {
+  (k, part) => {
+    let places = part_pieces(groups, part)
+    let held = places |> flat_map(piece_at(pieces, ??))
+    let needs =
+      held |> flat_map(piece_leads) |> filter({ q => wmap_get(owner, q) != Some(k) }) |> distinct_handles
+    let offered =
+      places |> filter({ q => len(wmap_get_all(used, q)) > 0 }) |> sort_by({ q => 0 - len(wmap_get_all(used, q)) })
+    let first = held |> map({ p => p.passage.first }) |> fold(0, lesser_line)
+    let last = held |> map({ p => p.passage.last }) |> fold(0, max)
+    "  part {k + 1}: {held |> map(piece_lines) |> sum} lines between {first} and {last}, {len(places)} declaration(s); it needs {len(needs)} of the parts before it{behind_said(pieces, offered)}"
+  },
+}
+
+fn behind_said(pieces: [Piece], offered) = if len(offered) == 0 {
+  ""
+} else {
+  ", and {len(offered)} of its own are needed behind it: {names_said(pieces, take(6, offered))}"
+}
+
+fn lesser_line(a, b) = if a == 0 || b < a { b } else { a }
+
+fn names_said(pieces: [Piece], places) =
+  places |> flat_map(piece_at(pieces, ??)) |> flat_map(piece_name) |> join(", ")
+
+fn piece_name(p: Piece) = match p.passage.stmts |> flat_map(stmt_names) {
+  [name, ..._] => ["`{name}`"],
+  [] => [],
+}
+
+// The import lines between files of the program that import each other, each at
+// its place.
+fn module_cycles() = {
+  let mods = link_modules()
+  let at = enumerate(mods) |> fold(handle_set(len(mods)), module_placed)
+  scc_groups(map(module_leads(at, ??), mods), []) |> filter({ ring => len(ring) > 1 }) |> flat_map(ring_lines(mods, ??))
+}
+
+fn ring_lines(mods, ring) = {
+  let files = ring |> sort |> flat_map(ring_file(mods, ??))
+  files |> flat_map(lines_within(files, ??))
+}
+
+fn lines_within(files, f) = decls_of(module_of(f)) |> flat_map(line_within(files, f, ??))
+
+fn line_within(files, f, s) = import_name(s) |> flat_map(name_within(files, f, s, ??))
+
+fn name_within(files, f, s, name: String) = if any(import_reaches(f, name, ??), files) {
+  [(module_of(f).path, graph_span_of(s), Some("`{name}` leads back to this file"))]
+} else {
+  []
+}
+
+// Whether the import line of a file that writes `name` reaches the file `b`.
+fn import_reaches(f, name: String, b) =
+  any({ (written, reached) => written == name && reached == Some(b) }, module_of(f).imports)
+
+// The files longer than `most` lines, each at its extent.
+fn long_files(most: Int) = link_modules() |> filter(longer_than(most, ??)) |> map(file_site)
+
+fn file_site(mh) =
+  (module_of(mh).path, graph_span_of(mh), Some("{count_lines(module_of(mh).text)} lines"))
+
+fn module_placed(at, placed) = match placed {
+  (i, mh) => wmap_add(at, mh, i),
+}
+
+fn module_leads(at, mh) = imports_reached(mh) |> flat_map(place_among(at, ??))
+
+fn ring_file(mods, i) = match drop(i, mods) {
+  [mh, ..._] => [mh],
+  [] => [],
+}

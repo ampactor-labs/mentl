@@ -49,6 +49,10 @@ type EntryVerb
   // declaration at the address, or the one the reference there reaches,
   // renamed by one write at it
   | VRename(String, Int, Int, String)
+  // the move form — `mentl move <path>:<line>[-<line>][,…] <module>`: the
+  // declarations on those lines of the file, each range its first and last
+  // line, and the module they go to as the file would import it
+  | VMove(String, [(Int, Int)], String)
   | VTest(TestMode, Option(String))
   | VAudit(String)
   // the program, then the question
@@ -87,7 +91,7 @@ fn command_about(parsed) = match parsed {
 fn verb_about(verb) = match verb {
   VDoc(target) | VTighten(target) | VCompile(target) | VCheck(target) | VAudit(target)
   | VQuery(target, _) | VTeach(target) | VVerify(target) | VWith(_, target) => AboutProgram(target),
-  VAnswers(target, _, _, _) | VAt(target, _, _) | VRename(target, _, _, _)
+  VAnswers(target, _, _, _) | VAt(target, _, _) | VRename(target, _, _, _) | VMove(target, _, _)
   | VSpace(Some(SpaceAt(target, _, _, _))) => AboutPlace(target),
   VEdit(target) | VAccept(target, _, _, _) => AboutEdit(target),
   VResume(_) => AboutImage,
@@ -208,6 +212,32 @@ fn rename_verb_args(words) = match words {
   short => ParseError("rename needs an address and a name: mentl rename <path>:<line>:<col> <name>"),
 }
 
+// The move verb's subject is a file with the lines to take, then the module
+// they go to.
+fn move_verb_args(words) = match words {
+  [at, module, ..._] => match split(":", at) {
+    [target, picked] => match fold(Some([]), range_read, split(",", picked)) {
+      Some(ranges) => Invocation(VMove(path_to_module(target), ranges, path_to_module(module))),
+      None => ParseError(move_usage()),
+    },
+    _ => ParseError(move_usage()),
+  },
+  short => ParseError(move_usage()),
+}
+
+fn move_usage() =
+  "move needs the lines to take and where they go: mentl move <path>:<line>[-<line>][,…] <module>"
+
+// One line, or a first and a last line with `-` between them.
+fn range_read(acc, word) = match acc {
+  None => None,
+  Some(ranges) => match map(addr_int, split("-", word)) {
+    [Some(line)] => Some(ranges ++ [(line, line)]),
+    [Some(first), Some(last)] => Some(ranges ++ [(first, last)]),
+    _ => None,
+  },
+}
+
 // Where a View is asked for: the module, the line and column, and the needle
 // a find typed — the name whose references the View carries, beside the
 // string literals holding it — when one was.
@@ -279,6 +309,12 @@ fn verb_specs() = [
     "<path>:<line>:<col> <name>",
     rename_verb_args,
     "rename the declaration at the address — one write at the declaration, every reference and mention following its edge; a rename that would move any edge refuses"
+  ),
+  VerbSpec(
+    "move",
+    "<path>:<line>[-<line>][,…] <module>",
+    move_verb_args,
+    "move the declarations on those lines to another file, with what only they need; the import lines follow, and a move that would make two files import each other refuses"
   ),
   VerbSpec(
     "audit",

@@ -1,0 +1,3 @@
+import a
+
+fn odd(n) = if n == 0 { false } else { even(n - 1) }

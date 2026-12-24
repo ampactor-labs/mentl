@@ -2,7 +2,7 @@
 
 Mentl closes the gap between what a person means and what they are forced to write. You usually know what a piece of code must never do: the frame that renders each block of audio must never allocate memory, and the decision a grid controller makes must never wait on the network. Most languages give you no way to write that down, and make you write everything else instead: types, borrows, lifetimes and error plumbing that a compiler could work out for itself. In Mentl you write three things: the shape of each flow, with five operators named for what they do (pipe, share, split, install and feedback); the rules each part keeps, such as `with !Alloc` or the range a number stays in; and the handlers that say what each effect does. The compiler works out the rest, every type, effect, ownership and width. It checks each rule through every function the code calls, on every build, and a version that breaks a rule does not build. So nobody reviews the code for that rule again, whoever or whatever edits it next.
 
-The programs in this repository show it working today: a course of twelve audio lessons that build one signal chain, two complete pieces rendered from code, a controller for a model flywheel and battery on the power grid, and the compiler itself, which is written in Mentl and compiles itself to the same bytes. Every output on this page is what the pinned compiler, `boot/mentl.wasm` (pin 705 · `0c0f5da3cf93`, recorded in `boot/PROVENANCE.md`), printed when each command was run again on 2026-12-24.
+The programs in this repository show it working today: a course of twelve audio lessons that build one signal chain, two complete pieces rendered from code, a controller for a model flywheel and battery on the power grid, and the compiler itself, which is written in Mentl and compiles itself to the same bytes. Every output on this page is what the pinned compiler, `boot/mentl.wasm` (pin 706 · `c411a46fab2f`, recorded in `boot/PROVENANCE.md`), printed when each command was run again on 2026-12-24.
 
 ## Start with nothing
 
@@ -260,6 +260,7 @@ The commands, in brief (`mentl help` lists them all):
 - `mentl run FILE:LINE:COL` runs a program that holds `??` there once with each answer that fits, and `mentl run FILE:LINE:COL ANSWER` with the one you give.
 - `mentl accept FILE:LINE:COL` writes the one answer that fits a hole. Where several fit it lists them, and `mentl accept FILE:LINE:COL ANSWER` writes the one you name.
 - `mentl rename FILE:LINE:COL NAME` renames a declaration and every use.
+- `mentl move FILE:LINE MODULE` moves a declaration to another file with what only it needs, and writes the import lines of every file that used it.
 - `mentl query FILE QUESTION` answers the rest, such as `traps`, `"refs of NAME"` or `"census unplaced"`.
 - `mentl mcp` serves the same reads and the proof gate to an editor or another program over the Model Context Protocol.
 

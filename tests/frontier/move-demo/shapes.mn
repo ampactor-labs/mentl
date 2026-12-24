@@ -1,0 +1,20 @@
+// Shapes and what is measured of them.
+type Shape = Square(Int) | Rect(Int, Int)
+
+// The area of a shape.
+fn area(s) = match s {
+  Square(n) => times(n, n),
+  Rect(w, h) => times(w, h),
+}
+
+fn times(a, b) = a * b
+
+// The rim of a shape.
+fn rim(s) = match s {
+  Square(n) => times(4, n),
+  Rect(w, h) => 2 * (w + h),
+}
+
+fn double(n) = n + n
+
+fn twice_area(s) = double(area(s))

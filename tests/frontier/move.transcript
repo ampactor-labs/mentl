@@ -1,0 +1,62 @@
+$ mentl session tests/frontier/move-demo/main.mn
+! mentl session: one command on each line, a tab between its words; an empty line ends it
+< query	tests/frontier/move-demo/main.mn	groups 12
+  → shapes: 20 lines, 6 declaration(s) in 6 group(s); the longest group holds 1 declaration(s) in 6 lines: `area`
+      part 1: 10 lines between 1 and 10, 3 declaration(s); it needs 0 of the parts before it, and 3 of its own are needed behind it: `Shape`, `times`, `area`
+      part 2: 10 lines between 11 and 20, 3 declaration(s); it needs 3 of the parts before it
+! session: exit 0, 3496 bytes kept
+< move	tests/frontier/move-demo/shapes.mn:5	measure
+  move: nothing written — tests/frontier/move-demo/measure.mn would need `Shape`, `times` of tests/frontier/move-demo/shapes.mn, and tests/frontier/move-demo/shapes.mn needs what moves. Name them too, or move them first
+! session: exit 1, 2800 bytes kept
+< move	tests/frontier/move-demo/shapes.mn:20	extra
+  move: wrote tests/frontier/move-demo/shapes.mn
+  move: wrote tests/frontier/move-demo/main.mn
+  move: wrote tests/frontier/move-demo/extra.mn
+  move: 2 declaration(s) in 4 line(s) moved, 3 file(s) written; the program draws every edge it drew
+! session: exit 0, 3568 bytes kept
+< check	tests/frontier/move-demo/main.mn
+! session: exit 0, 19880 bytes kept, 6 declaration(s) in 2 module(s) judged again
+< query	tests/frontier/move-demo/main.mn	cycles
+  → 0 import line(s) between files that import each other
+! session: exit 0, 2360 bytes kept
+< move	tests/frontier/move-demo/shapes.mn:99	extra
+  move: nothing written — no declaration of tests/frontier/move-demo/shapes.mn stands on the lines named
+! session: exit 1, 2488 bytes kept
+< move	tests/frontier/move-demo/shapes.mn:10	main
+  move: nothing written — these files would come to import each other: tests/frontier/move-demo/shapes.mn, tests/frontier/move-demo/extra.mn, tests/frontier/move-demo/main.mn
+! session: exit 1, 2528 bytes kept
+[wrote tests/frontier/move-demo/shapes.mn]
+> // Shapes and what is measured of them.
+> type Shape = Square(Int) | Rect(Int, Int)
+>
+> // The area of a shape.
+> fn area(s) = match s {
+>   Square(n) => times(n, n),
+>   Rect(w, h) => times(w, h),
+> }
+>
+> fn times(a, b) = a * b
+>
+> // The rim of a shape.
+> fn rim(s) = match s {
+>   Square(n) => times(4, n),
+>   Rect(w, h) => 2 * (w + h),
+> }
+[wrote tests/frontier/move-demo/main.mn]
+> import shapes
+>
+> import extra
+>
+> fn main() = area(Square(3)) + rim(Rect(1, 2)) + twice_area(Square(1))
+[wrote tests/frontier/move-demo/extra.mn]
+> import shapes
+>
+> fn double(n) = n + n
+>
+> fn twice_area(s) = double(area(s))
+$ mentl query tests/frontier/ring-demo/a.mn cycles
+  → 2 import line(s) between files that import each other
+    at b:1:1-1:9  `a` leads back to this file
+    at tests/frontier/ring-demo/a:1:1-1:9  `b` leads back to this file
+$ mentl query tests/frontier/ring-demo/a.mn census long-file
+  → 0 file(s) longer than 1500 lines

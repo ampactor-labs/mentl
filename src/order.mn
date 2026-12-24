@@ -1,0 +1,86 @@
+// order.mn — things in the order of what they need
+//
+// Some things lead to others: a statement to the declarations it uses, a file to
+// the files it imports. Those that lead to each other form a group, and the
+// groups have an order in which each comes after every group it leads to. The
+// judgment reads that order to judge a declaration after what it uses. The two
+// questions about how a file comes apart and which files import each other read
+// it too (src/groups.mn).
+//
+// The groups of some things that lead to each other, each after every group it
+// leads to. `leads_all` holds, for each thing, the places among them of those it
+// leads to. This is Tarjan's algorithm, which visits the things at the places
+// `first` before the rest. The walk's state is (ctr, groups, idx, low, onstk, sp,
+// stk): the next visit number, the groups found, each thing's visit number (0
+// before its visit), the lowest number it reaches, whether it is on the stack,
+// and the stack's height and buffer.
+fn scc_groups(leads_all, first) = {
+  let n = len(leads_all)
+  let unvisited = (1, [], make_list(n), make_list(n), make_list(n), 0, make_list(n))
+  match first ++ range(0, n) |> fold(unvisited, scc_from(leads_all, ??, ??)) {
+    (_, groups, _, _, _, _, _) => groups,
+  }
+}
+
+fn scc_from(leads_all, st, v) = match st {
+  (_, _, idx, _, _, _, _) => if idx[v] == 0 { scc_visit(leads_all, st, v) } else { st },
+}
+
+fn scc_visit(leads_all, st, v) = match st {
+  (ctr, groups, idx, low, onstk, sp, stk) => {
+    let st1 = (
+      ctr + 1,
+      groups,
+      list_set(idx, v, ctr),
+      list_set(low, v, ctr),
+      list_set(onstk, v, 1),
+      sp + 1,
+      list_set(stk, sp, v)
+    )
+    match scc_edges(leads_all, st1, v, leads_all[v], 0) {
+      (c2, g2, i2, l2, o2, s2, k2) => if l2[v] == i2[v] {
+        scc_pop((c2, g2, i2, l2, o2, s2, k2), v, [])
+      } else {
+        (c2, g2, i2, l2, o2, s2, k2)
+      },
+    }
+  },
+}
+
+fn scc_edges(leads_all, st, v, leads, j) = if j >= len(leads) {
+  st
+} else {
+  let st2 = scc_edge_one(leads_all, st, v, leads[j])
+  scc_edges(leads_all, st2, v, leads, j + 1)
+}
+
+fn scc_edge_one(leads_all, st, v, k) = match st {
+  (ctr, groups, idx, low, onstk, sp, stk) => if idx[k] == 0 {
+    match scc_visit(leads_all, (ctr, groups, idx, low, onstk, sp, stk), k) {
+      (c2, g2, i2, l2, o2, s2, k2) => {
+        let lv = imin(l2[v], l2[k])
+        (c2, g2, i2, list_set(l2, v, lv), o2, s2, k2)
+      },
+    }
+  } else if onstk[k] == 1 {
+    let lv = imin(low[v], idx[k])
+    (ctr, groups, idx, list_set(low, v, lv), onstk, sp, stk)
+  } else {
+    (ctr, groups, idx, low, onstk, sp, stk)
+  },
+}
+
+fn scc_pop(st, v, members) = match st {
+  (ctr, groups, idx, low, onstk, sp, stk) => {
+    let w = stk[sp - 1]
+    let members2 = push(members, w)
+    let onstk2 = list_set(onstk, w, 0)
+    if w == v {
+      (ctr, push(groups, members2), idx, low, onstk2, sp - 1, stk)
+    } else {
+      scc_pop((ctr, groups, idx, low, onstk2, sp - 1, stk), v, members2)
+    }
+  },
+}
+
+fn imin(a, b) = if a < b { a } else { b }

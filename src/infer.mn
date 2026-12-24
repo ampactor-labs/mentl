@@ -43,6 +43,8 @@ import io
 
 import lexer
 
+import order
+
 import own
 
 import parser
@@ -2212,12 +2214,19 @@ fn served_by(e, handlers) =
 // What says that one statement uses another is the names it holds and does not
 // declare, read off the parse tree.
 fn stmt_groups(stmts) = {
-  let uses = stmts |> map(collect_free_vars(??, [])) ~> arena
-  scc_groups(
-    uses,
-    layer_name_index(map(stmt_decl_name, stmts), 0, smap_new()),
-    called_by_forms(stmts)
-  )
+  let index = layer_name_index(map(stmt_decl_name, stmts), 0, smap_new())
+  let uses = stmts |> map(stmt_uses(index, ??)) ~> arena
+  scc_groups(uses, called_by_forms(stmts))
+}
+
+// The places, among the statements that `index` holds by name, of those a
+// statement uses.
+fn stmt_uses(index, stmt) =
+  collect_free_vars(stmt, []) |> fold([], place_added(index, ??, ??)) |> list_to_flat
+
+fn place_added(index, places, name: String) = match smap_get(index, name) {
+  Some(k) => places ++ [k],
+  None => places,
 }
 
 // The places, among some statements, of the library's functions that the
@@ -2227,85 +2236,6 @@ fn called_by_forms(stmts) = {
   let callees = form_callees() |> flat_map({ name => option_list(vocabulary_decl(name)) })
   enumerate(stmts) |> filter({ (_, h) => any({ d => d == h }, callees) }) |> map({ (v, _) => v })
 }
-
-// Tarjan's algorithm over the names each statement uses, which visits the
-// statements at the places `first` before the rest. The walk's state is (ctr,
-// groups, idx, low, onstk, sp, stk): the next visit number, the groups found, each
-// statement's visit number (0 before its visit), the lowest number it reaches,
-// whether it is on the stack, and the stack's height and buffer.
-fn scc_groups(ref frees_all, ref name_idx, first) = {
-  let n = len(frees_all)
-  let unvisited = (1, [], make_list(n), make_list(n), make_list(n), 0, make_list(n))
-  match first ++ range(0, n) |> fold(unvisited, scc_from(frees_all, name_idx, ??, ??)) {
-    (_, groups, _, _, _, _, _) => groups,
-  }
-}
-
-fn scc_from(ref frees_all, ref name_idx, st, v) = match st {
-  (_, _, idx, _, _, _, _) => if idx[v] == 0 { scc_visit(frees_all, name_idx, st, v) } else { st },
-}
-
-fn scc_visit(ref frees_all, ref name_idx, st, v) = match st {
-  (ctr, groups, idx, low, onstk, sp, stk) => {
-    let st1 = (
-      ctr + 1,
-      groups,
-      list_set(idx, v, ctr),
-      list_set(low, v, ctr),
-      list_set(onstk, v, 1),
-      sp + 1,
-      list_set(stk, sp, v)
-    )
-    match scc_edges(frees_all, name_idx, st1, v, frees_all[v], 0) {
-      (c2, g2, i2, l2, o2, s2, k2) => if l2[v] == i2[v] {
-        scc_pop((c2, g2, i2, l2, o2, s2, k2), v, [])
-      } else {
-        (c2, g2, i2, l2, o2, s2, k2)
-      },
-    }
-  },
-}
-
-fn scc_edges(ref frees_all, ref name_idx, st, v, ref frees, j) = if j >= len(frees) {
-  st
-} else {
-  let st2 = scc_edge_one(frees_all, name_idx, st, v, frees[j])
-  scc_edges(frees_all, name_idx, st2, v, frees, j + 1)
-}
-
-fn scc_edge_one(ref frees_all, ref name_idx, st, v, free) = match smap_get(name_idx, free) {
-  None => st,
-  Some(k) => match st {
-    (ctr, groups, idx, low, onstk, sp, stk) => if idx[k] == 0 {
-      match scc_visit(frees_all, name_idx, (ctr, groups, idx, low, onstk, sp, stk), k) {
-        (c2, g2, i2, l2, o2, s2, k2) => {
-          let lv = imin(l2[v], l2[k])
-          (c2, g2, i2, list_set(l2, v, lv), o2, s2, k2)
-        },
-      }
-    } else if onstk[k] == 1 {
-      let lv = imin(low[v], idx[k])
-      (ctr, groups, idx, list_set(low, v, lv), onstk, sp, stk)
-    } else {
-      (ctr, groups, idx, low, onstk, sp, stk)
-    },
-  },
-}
-
-fn scc_pop(st, v, members) = match st {
-  (ctr, groups, idx, low, onstk, sp, stk) => {
-    let w = stk[sp - 1]
-    let members2 = push(members, w)
-    let onstk2 = list_set(onstk, w, 0)
-    if w == v {
-      (ctr, push(groups, members2), idx, low, onstk2, sp - 1, stk)
-    } else {
-      scc_pop((ctr, groups, idx, low, onstk2, sp - 1, stk), v, members2)
-    }
-  },
-}
-
-fn imin(a, b) = if a < b { a } else { b }
 
 // Judges some statements. Those that use each other are judged as one group, after
 // every group they use. Each group is judged in an arena, so what its judgment

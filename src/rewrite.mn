@@ -1,0 +1,124 @@
+// rewrite.mn — a change to a program's files that keeps what every name means
+//
+// A rename and a move change where text stands and never what it says. Each
+// lists the program's edges before it writes: every reference, and every mention
+// in a comment, with the declaration it reaches. It then judges the program as
+// its files would stand, read from memory (`files_kept`), and lists the edges
+// again. It writes only where the program reports no error and the two lists
+// are equal, so the rules of scope are never worked out a second time here.
+import driver
+
+import fs
+
+import graph
+
+import groups
+
+import pipeline
+
+import types
+
+// The name of the program held, which the program judged again is read by: that
+// of its entry, and not of the module an address names in it.
+fn program_named(named: String) = match link_entry() {
+  Some(mh) => module_of(mh).path,
+  None => named,
+}
+
+// A program's statements in an order that its import lines do not decide: its
+// files by their paths, and each file's statements in the order of its text.
+fn stmts_by_file(mods) = mods |> sort_by(module_file) |> flat_map(module_stmts)
+
+fn module_file(mh) = module_of(mh).file
+
+// THE PROGRAM'S EDGES BY PLACE over some statements: each reference and each
+// mention as the place it stands and the place its declaration stands. A place
+// is a node's index in the walk of the statements in order, each node before
+// its children. So two judgments of the same statements in the same order
+// compare edge for edge, whatever handles each minted. A declaration no walk
+// meets, a cell the judgment minted for a primitive, stands at place -1, and a
+// mention's comment at the negated place past it.
+fn edges_over(stmts) = match fold((handle_set(graph_next()), 0), placed_node, stmts) {
+  (at, _) => stmts |> flat_map(subtree_edges(at, ??)),
+}
+
+fn placed_node(acc, h) = match acc {
+  (at, j) => fold((placed_at(j, at, h), j + 1), placed_node, node_children(h)),
+}
+
+fn subtree_edges(at, h) = node_edges(at, h) ++ flat_map(subtree_edges(at, ??), node_children(h))
+
+fn node_edges(at, h) = {
+  let k = place_of(at, h)
+  let uses = match graph_ref_decl(h) {
+    Some(d) => [(k, place_of(at, d))],
+    None => [],
+  }
+  uses ++ map(mention_edge(at, k, ??), graph_comment_refs_of(h))
+}
+
+fn mention_edge(at, k, owner) = (-1 - place_of(at, owner), k)
+
+fn place_of(at, h) = match place_among(at, h) {
+  [k, ..._] => k,
+  [] => -1,
+}
+
+// The program as it would stand with some files written, judged in a context of
+// its own: each file is written to memory (`files_kept`), never to the host.
+// `before` is the edges the program draws now, over its statements in the order
+// the judged program has them by file. `how` is the word for what was done, as
+// the answer says it. Answers None where the program reports no error and draws
+// every edge it drew, and otherwise why nothing may be written.
+fn judged_again(entry: String, files, before, how: String) = {
+  each(write_kept, files)
+  rewritten_verdict(entry, before, how)
+} ~> files_kept ~> memory_files ~> infer_context
+
+fn write_kept(f) = match f {
+  (path, text) => fs_write_file(path, text),
+}
+
+fn rewritten_verdict(entry: String, before, how: String) = match driver_link_scoped(entry, Unheard) {
+  None => Some("the {how} program does not load"),
+  Some(_) => {
+    let errors = diag_errors()
+    if errors > 0 {
+      Some("the {how} program would report {int_to_str(errors)} error(s):\n{str_concat_all(standing_errors())}")
+    } else {
+      let stmts = stmts_by_file(link_modules())
+      first_moved(before, edges_over(stmts), stmts, how)
+    }
+  },
+}
+
+// The first edge the program judged again draws that the program did not, said
+// at its place in the new text, or None where the two agree. The same statements
+// walked in the same order list their edges in the same order, so the lists
+// align edge by edge.
+fn first_moved(before, after, stmts, how: String) = match find(pair_differs, zip(before, after)) {
+  Some((_, (k, d))) => Some(moved_edge(stmts, k, d, how)),
+  None => if len(before) == len(after) {
+    None
+  } else {
+    Some("the {how} program draws {int_to_str(len(after))} edge(s) where the program drew {int_to_str(len(before))}")
+  },
+}
+
+fn pair_differs(p) = match p {
+  (e, f) => e != f,
+}
+
+fn moved_edge(stmts, k, d, how: String) = if k < 0 {
+  "the mention in the comment on {place_text(stmts, -1 - k)} would read {decl_text(stmts, d)}, in the {how} text"
+} else {
+  "the name at {place_text(stmts, k)} would read {decl_text(stmts, d)}, in the {how} text"
+}
+
+fn decl_text(stmts, d) =
+  if d < 0 { "nothing the program declares" } else { "the declaration at {place_text(stmts, d)}" }
+
+fn place_text(stmts, k) = match drop(k, stmts |> flat_map(nodes_under)) {
+  [h, ..._] => site_address(h),
+  [] => "place {int_to_str(k)}",
+}
