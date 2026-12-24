@@ -1,0 +1,844 @@
+// register.mn — declared types, constructors, effects and operations enter the scope
+//
+// Before any body is judged, each declaration's written types are read: a
+// type's constructors with their fields, an effect's operations with their
+// rows, and the primitives the compiler itself declares.
+import effects
+
+import graph
+
+import infer/chase
+
+import infer/claims
+
+import infer/demands
+
+import infer/rows
+
+import infer/schemes
+
+import infer/unify
+
+import types
+
+import verify
+
+// The word primitives (types.mn's `Primitive`) are declared by the judgment
+// itself, since no body in source can be one instruction: each declaration is
+// a cell minted in the prelude's module, which every module reaches, its face
+// published there like any declaration's and its kind the instruction a
+// reference's edge reaches. The face is a signature as a person would write
+// it, resolved by the resolver an authored signature goes through — so
+// float_to_int's `x: Truncatable` names the prelude's alias, and the trap the
+// instruction makes on a value outside it is what that precondition guards:
+// a call whose claim is open pays `Trap`, a constant or a parameter that
+// states it pays nothing. They register after the aliases their faces name,
+// and once for a program: a judgment of what an edit changed finds them in the
+// scope, under any declaration of the program's own that took one's name.
+//
+// `tangent_of(v, w)` is the tangent of v in the shape of the seed w — what
+// `d(v)` means under `~> grad(w)` (lib/ml/grad.mn). Its meaning exists
+// only inside the derivative reading, so it has a type and no forward
+// lowering: the one arm that writes it is read as a rewrite and never
+// lowered, and a call anywhere else refuses at lower.
+fn register_primitives() = if len(env_declarations("tangent_of")) == 0 {
+  let here = graph_module_current()
+  match link_prelude() {
+    Some(p) => graph_module_enter(p),
+    None => (),
+  }
+  let cells = primitives() |> map(primitive_cell)
+  let tan = mint(Declared("tangent_of"))
+  graph_module_enter(here)
+  cells |> each(register_primitive)
+  let seed_shape = mint(Inferred("the seed's shape"))
+  env_extend(
+    "tangent_of",
+    Frozen(
+      [seed_shape],
+      TFun(
+        [mk_param("_", TFloat), mk_param("_", TVar(seed_shape))],
+        TVar(seed_shape),
+        mk_ef_pure(),
+        place_none
+      )
+    ),
+    Declared("tangent_of"),
+    FnScheme,
+    tan
+  )
+}
+
+fn primitive_cell(p) = (p, mint(Declared(primitive_name(p))))
+
+fn register_primitive(pc) = match pc {
+  (p, cell) => env_extend(
+    primitive_name(p),
+    Frozen([], primitive_face(p)),
+    Declared(primitive_name(p)),
+    PrimitiveKind(p),
+    cell
+  ),
+}
+
+// What a primitive takes and answers, written as its signature would be.
+fn primitive_face(p) = match p {
+  FloatOfInt => TFun([mk_param("n", TInt)], TFloat, mk_ef_pure(), place_none),
+  FloatToInt => TFun([refined_param("x", "Truncatable", trap_row())], TInt, mk_ef_pure(), place_none),
+  FloatFloor => TFun([mk_param("x", TFloat)], TFloat, mk_ef_pure(), place_none),
+  FloatSqrt => TFun([mk_param("x", TFloat)], TFloat, mk_ef_pure(), place_none),
+  I32Xor | I32Or | I32And => TFun([mk_param("a", TInt), mk_param("b", TInt)], TInt, mk_ef_pure(), place_none),
+  I32Shl | I32ShrU | I32ShrS => TFun([mk_param("a", TInt), mk_param("n", TInt)], TInt, mk_ef_pure(), place_none),
+  I32Clz => TFun([mk_param("a", TInt)], TInt, mk_ef_pure(), place_none),
+}
+
+// A parameter whose type is a declared refinement, resolved where an
+// authored annotation is, guarding what its precondition protects.
+fn refined_param(name, refinement, guards) = match quantify_ctor_ty(TName(refinement, [], place_none), [], Declared(name)) {
+  (ty, _) => TParam(name, ty, Unmarked, Unmarked, None, guards),
+}
+
+// A declared param row is a CAP exactly when its tail is concrete —
+// EtClosed (`with Tick`) or EtAll (`with !WASI`); an open tail is the
+// polymorphic flow channel. Bound edges resolve through the chase.
+fn row_cap_form(row) = match chase_row_deep(row, 0) {
+  EfRow(_, _, EtClosed) => true,
+  EfRow(_, _, EtAll) => true,
+  EfRow(_, _, _) => false,
+}
+
+// Value-proof R2 at the return: an authored `->` is claimed of the judged
+// body node, the let annotation's twin — `fn choose() -> Positive = 1`
+// proves 0 < 1 on the literal, a non-constant body stays honest V_Pending,
+// and a function crossing into a stated function type pays what it demands
+// beyond what the type provides. Read after the body, so the decide reads
+// judged cells, with the IH already visible through the slot pinned before
+// the body (the old post-body rebind landed after this decide and the decl's
+// own obligation read the join's bare base; probe-measured 2026-08-12).
+fn claim_authored_return(ret_ann, body_node, name: String, span: ValidSpan) = match graph_node_body(ret_ann) {
+  NTypeAnn(ann_ty) => match quantify_ctor_ty(ann_ty, [], Located(span, Declared(name))) {
+    (resolved_ann, _) => {
+      // A label the return states is the declaration's statement — a source,
+      // or an endorsement where it is negated — and never a claim of the body.
+      claim_refinement(ty_without_labels(resolved_ann), body_node, ret_ann)
+      ()
+    },
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => (),
+}
+
+fn build_inferred_params(handles) = map((h) => mk_param("_", TVar(h)), handles)
+
+fn register_type_constructors(type_name, variants, decl) = {
+  let total = len(variants)
+  // ONE quantification map per DECL (HM: every ctor of a type
+  // quantifies the type's full parameter set — None : Option(a)
+  // too). Lowercase TName leaves ARE the parameters: the case rule
+  // IS the declaration; no angle-bracket list exists to keep in sync.
+  match quantify_variants(variants, make_list(total), 0, total, [], Declared(type_name)) {
+    (converted, qmap) => {
+      // result_ty's argument list is the TYPE parameters only (the type is applied
+      // as `TName(type_name, [params])`). A function field's ROW the author did
+      // not write is no parameter of the type, so it is one cell of the
+      // declaration, quantified by no scheme: every construction adds the row
+      // of the function it stores to that cell, the
+      // cell is bound to their union once the program is judged,
+      // and every match reads the cell back, so a
+      // function taken out of the field performs what any function put in it
+      // performs. A row freshened at each use let `fn bad() with !E = match
+      // make() { Holds(f) => f(), … }` over `Holds(() -> Int)` check clean and
+      // perform E (tests/crown/leak-field-row-unwritten.mn).
+      let all_handles = map({ (_, h) => h }, qmap)
+      let param_handles = filter((h) => !is_row_handle(h), all_handles)
+      let result_ty = TName(type_name, map(TVar, param_handles), place_none)
+      let qhandles = param_handles
+      // THE GROUPING IS CARRIED, NEVER RE-DERIVED: the type's own env entry
+      // holds its variant specs — minted here where the list is already in
+      // hand. Every reader (the eq/show sum leaves, the worthiness witness's
+      // structure test) was re-deriving this grouping by scanning the WHOLE
+      // env snapshot backward per read — 46% of the two-pass self-compile
+      // once the env doubled. The nominal-record shape registers none
+      // (RecordSchemeKind is its channel), mirroring exactly the set the
+      // deleted scans produced.
+      let single_record = if total == 1 {
+        match list_index(variants, 0) {
+          (cn0, _, _) => {
+            let f0 = list_index(converted, 0)
+            if len(f0) == 1 && cn0 == type_name { is_record_ty(list_index(f0, 0)) } else { false }
+          },
+        }
+      } else {
+        false
+      }
+      if single_record {
+        ()
+      } else {
+        // The type is declared before its constructors, so where a
+        // constructor has the type's name, as in `type Instant =
+        // Instant(Int)`, the name in an expression is the constructor. A
+        // reader that means the type asks `env_lookup_declared`.
+        env_extend(
+          type_name,
+          Frozen(qhandles, result_ty),
+          Declared(type_name),
+          TypeVariants(map(
+            {
+              (tag_id, v) => match v {
+                (cn, _, _) => (tag_id, cn, list_index(converted, tag_id)),
+              },
+            },
+            enumerate(variants)
+          )),
+          decl
+        )
+      }
+      each(
+        {
+          (tag_id, variant) => register_one_variant(
+            type_name,
+            result_ty,
+            qhandles,
+            list_index(converted, tag_id),
+            variant,
+            tag_id,
+            total
+          ),
+        },
+        enumerate(variants)
+      )
+    },
+  }
+}
+
+// Pass 1 — convert + quantify each variant's field types, threading
+// the decl-wide (name, handle) parameter map.
+fn quantify_variants(variants, buf, i, n, qmap, owner) = if i >= n {
+  (slice(buf, 0, n), qmap)
+} else {
+  match list_index(variants, i) {
+    (_, field_types, _) => match quantify_ty_list(field_types, qmap, owner) {
+      (fields2, q2) => quantify_variants(variants, list_set(buf, i, fields2), i + 1, n, q2, owner),
+    },
+  }
+}
+
+fn quantify_ty_list(tys, qmap, owner) = if len(tys) == 0 {
+  ([], qmap)
+} else {
+  match quantify_ctor_ty(list_index(tys, 0), qmap, owner) {
+    (head2, q1) => match quantify_ty_list(slice(tys, 1, len(tys)), q1, owner) {
+      (rest2, q2) => ([head2] ++ rest2, q2),
+    },
+  }
+}
+
+// quantify_ctor_row — re-mint a function field's OPEN row edges as row
+// variables, each pushed onto qmap, whose row handles result_ty filters out.
+// A CLOSED row (`-> B with IO`) passes through unchanged; each open edge (the
+// default `-> B`'s, or one an author named, `with e`) becomes a row variable
+// of its own (`quantify_row_edge`). AN AUTHORED NEGATION on a function type
+// (`f: () -> Int with !E`) is a GATED row variable, never a universe VALUE:
+// it used to pass through as `([], [E], EtAll)`, which every fold beside it
+// read as "anything" — `fn both(f: () -> Int with !E, g) with !F = f() +
+// g()` refused `!F + Any vs Any` with g performing nothing forbidden, and
+// the sibling terminal was dropped from the published row (measured
+// 2026-09-27). The cell is one for the program, so every function stored in
+// the field is judged against the gate where it is stored
+// (where a construction stores into it). `owner` names the declaration the annotation
+// belongs to, so the refusal at a call site can say so.
+fn quantify_ctor_row(row, qmap, owner) = match row {
+  EfRow(names, ab, t) => match t {
+    EtOpen(edges) => match fold(([], qmap), quantify_row_edge, edges) {
+      (edges2, q2) => (ef_make(names, ab, EtOpen(edges2)), q2),
+    },
+    EtAll => if len(names) == 0 {
+      let rv = graph_fresh_row(Inferred("negation-gated effect row of a stored function"))
+      gate_install(rv, mk_gate(mk_ef_neg(ab), owner), span_zero())
+      (ef_make([], [], EtOpen([bare_edge(rv)])), push(qmap, ("", rv)))
+    } else {
+      (row, qmap)
+    },
+    EtClosed => (row, qmap),
+  },
+}
+
+// A function type's row as its author wrote it — the cell whose node holds
+// the terms — read for what the terms mean. A row the type was given any
+// other way is what it says.
+fn written_fn_row(row, owner) = match row {
+  EfRow(_, _, EtOpen([e])) => match graph_node_body(edge_cell(e)) {
+    NRow(terms) => written_row_meaning(edge_cell(e), terms, owner),
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NParam(_) => row,
+  },
+  EfRow(_, _, EtOpen(_)) | EfRow(_, _, EtClosed) | EfRow(_, _, EtAll) => row,
+}
+
+// What a written row means: its terms folded where the type is first read,
+// after every named row is registered, and its cell bound to the fold, so
+// every later read reads the same row.
+fn written_row_meaning(c, terms, owner) = match graph_chase(c) {
+  GNode(NRowBound(bound), _) => bound,
+  GNode(NBound(_), _) | GNode(NFree(_), _) | GNode(NRowFree(_), _) | GNode(NRecordRowBound(_, _), _)
+  | GNode(NErrorHole(_), _) => {
+    let folded = build_type_row(terms)
+    graph_bind_row(c, folded, owner)
+    folded
+  },
+}
+
+// Each open edge becomes a quantified row variable, its mask kept: one the
+// author named (`with e`) is the signature's one cell for that name, the
+// parse's anonymous tail a cell of its own.
+fn quantify_row_edge(acc, e) = match acc {
+  (es, q) => match declared_var_name(edge_cell(e)) {
+    Some(n) => match qmap_find(q, row_var_key(n)) {
+      Some(rv) => (push(es, row_edge(rv, edge_mask(e))), q),
+      None => {
+        let rv = graph_fresh_row(Declared(n))
+        (push(es, row_edge(rv, edge_mask(e))), push(q, (row_var_key(n), rv)))
+      },
+    },
+    None => {
+      let rv = graph_fresh_row(Inferred("polymorphic effect row of a stored function"))
+      (push(es, row_edge(rv, edge_mask(e))), push(q, ("", rv)))
+    },
+  },
+}
+
+// Lowercase TName leaves become quantified TVars; capitalized names
+// keep nominal identity (args recurse); compound forms recurse. `owner`
+// is the Reason of the declaration whose annotation is being read — the
+// gate a `with !E` on a stored function type installs carries it.
+fn quantify_ctor_ty(ty, qmap, owner) = match ty {
+  // `!` — the never-returns bottom (parse_type_atom's TBang). Each
+  // occurrence mints its OWN fresh var, never a shared qmap entry: bottom
+  // is per-site, so `abort() -> !` instantiates to a type every consumer
+  // unifies with, at every call independently.
+  TName(name, args, pl) => if len(args) == 0 && type_name_eq(name, "!") {
+    (TVar(graph_fresh_ty(Inferred("bottom: never returns"))), qmap)
+  } else if len(args) == 0 && is_var_spelling(name) {
+    match qmap_find(qmap, name) {
+      Some(h) => (TVar(h), qmap),
+      None => {
+        let h = graph_fresh_ty(Declared(name))
+        (TVar(h), push(qmap, (name, h)))
+      },
+    }
+  } else if len(args) == 0 {
+    // A capitalized name with no arguments is read through the edge its
+    // declaration drew. An alias is bound as the alias, so whoever reads the
+    // type sees the one it stands for. A record's name, a sum's and one that
+    // nothing has declared yet each stay a name. The lookup asks for a type,
+    // since an effect may share the name (`effect Sample` beside
+    // `type Sample`).
+    (named_type(name, env_resolve_type(name)), qmap)
+  } else {
+    match quantify_ty_list(args, qmap, owner) {
+      (args2, q2) => (TName(name, args2, pl), q2),
+    }
+  },
+  TList(elem, pl) => match quantify_ctor_ty(elem, qmap, owner) {
+    (e2, q2) => (TList(e2, pl), q2),
+  },
+  TTuple(elems, pl) => match quantify_ty_list(elems, qmap, owner) {
+    (es2, q2) => (TTuple(es2, pl), q2),
+  },
+  TFun(params, ret, row, pl) => match quantify_tparam_list(params, qmap, owner) {
+    (ps2, q1) => match quantify_ctor_ty(ret, q1, owner) {
+      // A function-typed FIELD's open row tail must be a ROW variable: the row
+      // of everything stored in the field. parse_type_ty
+      // mints the tail as a TYPE handle (fresh_handle → graph_fresh_ty), which
+      // free_in_row never collects, so the tail stayed a free var that finalize
+      // closed to Pure, and every effectful stored closure then "violated Pure"
+      // (the CLI verb table). The tail is minted again here as a row variable;
+      // result_ty filters row handles out by node-kind, so the type stays
+      // non-parametric.
+      (r2, q2) => match quantify_ctor_row(written_fn_row(row, owner), q2, owner) {
+        (row2, q3) => (TFun(ps2, r2, row2, pl), q3),
+      },
+    },
+  },
+  TRecord(fields, pl) => match quantify_field_list(fields, qmap, owner) {
+    (fs2, q2) => (TRecord(fs2, pl), q2),
+  },
+  TVar(h) => resolve_written(h, ty, qmap, owner),
+  // An open record's fields quantify as a closed one's; a rest its author
+  // named (`...r`) is the signature's one row variable for that name, so
+  // `{name: String, ...r} -> {name: String, age: Int, ...r}` carries the
+  // same remainder through, lacking every field written in front of it.
+  TRecordOpen(fields, v, pl) => match quantify_field_list(fields, qmap, owner) {
+    (fs2, q2) => match declared_var_name(v) {
+      Some(r) => match qmap_find(q2, "...{r}") {
+        Some(h) => {
+          row_lacks_install(h, map(field_name, fs2))
+          (TRecordOpen(fs2, h, pl), q2)
+        },
+        None => {
+          let h = graph_fresh_row(Declared(r))
+          row_lacks_install(h, map(field_name, fs2))
+          (TRecordOpen(fs2, h, pl), push(q2, ("...{r}", h)))
+        },
+      },
+      None => (TRecordOpen(fs2, v, pl), q2),
+    },
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => (ty, qmap),
+}
+
+// A name an author wrote in a type (parser.mn's written_type_name): resolved
+// here, where the annotation is read and its scope is in force — its node
+// linked to the declaration the name denotes, so `refs of` the type answers
+// the annotation, and bound to the type the name resolves to. Any other
+// variable is the judgment's own and passes through.
+fn resolve_written(h, ty, qmap, owner) = match graph_node_body(h) {
+  NTypeAnn(TName(name, args, pl)) => {
+    let decl = type_decl_named(name)
+    match decl {
+      Some(d) => graph_ref_link(h, d),
+      None => (),
+    }
+    match if len(args) == 0 {
+      (named_type(name, decl), qmap)
+    } else {
+      match quantify_ty_list(args, qmap, owner) {
+        (args2, q2) => (TName(name, args2, pl), q2),
+      }
+    } {
+      (resolved, q) => {
+        graph_bind(h, resolved, Located(graph_span_of(h), owner))
+        (resolved, q)
+      },
+    }
+  },
+  NTypeAnn(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_)
+  | NRow(_) | NParam(_) => (ty, qmap),
+}
+
+// Whether a name in a type is a type's. A lowercase name is a type parameter,
+// by SYNTAX's case rule, and `!` says that an operation never returns.
+fn is_type_name(name) = name != "!" && !is_var_spelling(name)
+
+// The declaration a type's name means: an alias or a record, and otherwise a
+// sum. An effect or a constructor of the name is never what is meant.
+fn type_decl_named(name: String) = match env_resolve_type(name) {
+  Some(d) => Some(d),
+  None => env_resolve_declared(name),
+}
+
+// A capitalized name standing alone: an alias binds as its TAlias, so
+// unification sees through it to its base; any other declaration keeps its
+// nominal identity. An alias is registered with every name its type writes
+// already read as what the name denotes, so the type
+// handed out is that registration, a value with no written name in it.
+fn named_type(name: String, decl) = match decl {
+  Some(d) => match graph_published(d) {
+    Some((scheme, _, _)) => match judgment_ty(scheme) {
+      alias @ TAlias(_, _) => alias,
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TValue(_) => TName(name, [], place_none),
+    },
+    None => TName(name, [], place_none),
+  },
+  None => TName(name, [], place_none),
+}
+
+fn quantify_tparam_list(params, qmap, owner) = if len(params) == 0 {
+  ([], qmap)
+} else {
+  let p0 = list_index(params, 0)
+  match quantify_ctor_ty(param_ty(p0), qmap, owner) {
+    (pty2, q1) => match quantify_tparam_list(slice(params, 1, len(params)), q1, owner) {
+      // default→None is a DELIBERATE quantification reset (NOT a Carried-Truth
+      // drop): a generalized ctor scheme carries no call-site default. The other
+      // four aspects are projected live; only the default slot is cleared.
+      (rest2, q2) => (
+        [TParam(param_name(p0), pty2, param_authored(p0), param_resolved(p0), None, param_row(p0))] ++ rest2,
+        q2
+      ),
+    },
+  }
+}
+
+fn quantify_field_list(fields, qmap, owner) = if len(fields) == 0 {
+  ([], qmap)
+} else {
+  match list_index(fields, 0) {
+    (fname, fty) => match quantify_ctor_ty(fty, qmap, owner) {
+      (fty2, q1) => match quantify_field_list(slice(fields, 1, len(fields)), q1, owner) {
+        (rest2, q2) => ([(fname, fty2)] ++ rest2, q2),
+      },
+    },
+  }
+}
+
+fn qmap_find(qmap, name: String) = if len(qmap) == 0 {
+  None
+} else {
+  match list_index(qmap, 0) {
+    (n, h) => if n == name { Some(h) } else { qmap_find(slice(qmap, 1, len(qmap)), name) },
+  }
+}
+
+// A PRODUCT'S CHARGE: the record it builds, where it builds one. A tuple
+// literal and a fanout each answer a product, and a consumer that takes the
+// product apart where it stands — a one-arm positional destructure, the
+// N-ary stage a `|>` fills — reads its parts out of registers, so nothing is
+// built and nothing is charged. The lowering reads the SAME facts
+// (`destructure_subs`, the pipe's product through `pipe_merges`) to bind
+// those registers, which is what keeps the row and the emit from disagreeing
+// about the cost.
+fn charge_product(handle) = match product_fate(handle) {
+  PfConsumed => (),
+  PfByPipe => (),
+  PfEscapes => inf_add_row_at(handle, construction_row()),
+}
+
+fn register_one_variant(type_name: String, result_ty, qhandles, field_types, variant, tag_id, total) = match variant {
+  (ctor_name, _, vnode) => {
+    // H2.3 nominal record: a single-variant type whose body is a
+    // TRecord registers as RecordSchemeKind, not ConstructorScheme.
+    // The env entry binds the type's name to TName directly (no
+    // function arrow); NamedRecordExpr inference reads the
+    // RecordSchemeKind to validate and lower constructions.
+    // The record-payload probe under an explicit guard: list_index(_, 0) on a
+    // ZERO-field variant is out of bounds, and the eager `&&` ran it for every
+    // nullary ctor (None, Leaf, EtClosed…) — silent garbage into is_record_ty,
+    // surfaced by the bounds trap. The control-flow guard is valid under BOTH
+    // lowerings, which the bootstrap requires: an m2 body compiled by the
+    // still-eager boot carries the checked list_index in the same binary.
+    let single_record_payload = if total == 1 && len(field_types) == 1 && ctor_name == type_name {
+      is_record_ty(list_index(field_types, 0))
+    } else {
+      false
+    }
+    // The variant's own node carries what the name declares, so the caret at
+    // a constructor reads its type (it read `Circle : a`, a cell the parser
+    // minted and nothing judged).
+    let declared = if single_record_payload { result_ty } else { ctor_type(result_ty, field_types) }
+    bind_declared(vnode, declared, ctor_name)
+    if single_record_payload {
+      match list_index(field_types, 0) {
+        TRecord(declared_fields, _) => env_extend(
+          ctor_name,
+          Frozen(qhandles, declared),
+          Declared(ctor_name),
+          RecordSchemeKind(declared_fields),
+          vnode
+        ),
+        // is_record_ty above proves TRecord — the impossible branch (SYNTAX
+        // §exhaustiveness); the refutable let-destructure that stood here was
+        // the census's own "misses 13 of 14" finding, true by the law.
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+        | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => (),
+      }
+    } else {
+      env_extend(
+        ctor_name,
+        Frozen(qhandles, declared),
+        Declared(ctor_name),
+        ConstructorScheme(tag_id, total),
+        vnode
+      )
+    }
+  },
+}
+
+// A constructor's type: its result alone when it has no field, else the
+// arrow from its fields — which carries the construction row, since the
+// variant record allocates and the call path charges it through the one-way
+// crow read like any callee (the ctor-probe face: payload_ctor published
+// Pure under the mk_ef_pure arrow).
+fn ctor_type(result_ty, field_types) = if len(field_types) == 0 {
+  result_ty
+} else {
+  TFun(build_ctor_params(field_types, 0), result_ty, construction_row(), place_none)
+}
+
+// A declaration's node carries what it declares, bound where the judgment
+// registers it: a variant its constructor, an op its operation, a statement
+// the unit it evaluates to. A declaration position nothing binds is a cell
+// the parser minted and nothing judged.
+fn bind_declared(node, ty, name: String) =
+  graph_bind(node, ty, Located(graph_span_of(node), Declared(name)))
+
+fn is_record_ty(ty) with Pure = match ty {
+  TRecord(_, _) => true,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => false,
+}
+
+fn build_ctor_params(field_types, base_idx) =
+  map({ (i, ty) => mk_param("_{int_to_str(base_idx + i)}", ty) }, enumerate(field_types))
+
+fn register_effect_ops(effect_name, params, ops, decl) = {
+  // Register the effect name itself with its op names.
+  // EffectDeclKind is the graph's vocabulary for "this is an effect
+  // declaration carrying these ops." The world-chain dispatch reads it;
+  // the Cursor can project it at any position mentioning the effect.
+  // The SCHEME is the effect's INSTANCE SIGNATURE — the declared
+  // params' types as a tuple (`effect Sample(rate: Int)` publishes
+  // TTuple([Int])), the one home every authored `Sample(44100)`
+  // instance judges its args against; a bare effect publishes the
+  // empty tuple. The formerly-empty tuple here was a placeholder.
+  let op_names = map({ (n, _, _, _) => n }, ops)
+  env_extend(
+    effect_name,
+    Frozen([], TTuple(instance_param_types(params), place_none)),
+    Declared(effect_name),
+    EffectDeclKind(op_names, map(param_name, params)),
+    decl
+  )
+  // THE EFFECT'S COMPLETE TYPE-VAR STRUCTURE: the free type vars across ALL
+  // its ops' signatures (params + returns), deduped — the effect's type
+  // params. An effect whose ops are all CONCRETE has zero vars → bare
+  // ENamed (no payload, no spurious unification). Every op shares ONE row —
+  // EParameterized(E, the vars) — so yield(a)/result() both carry Iterate(a)
+  // (the SAME a); the install unifies the whole instance per-position. This
+  // is per-EFFECT-instance carrying ALL its vars — NOT one-payload-per-effect.
+  // Quantify the ops' lowercase type-var leaves (the case rule) BEFORE reading
+  // their free vars. Raw, `yield(element)`'s `element` is a TName leaf;
+  // effect_type_vars finds no var; Iterate stays a bare ENamed; the payload
+  // type never flows performer→handler, so every collector handler (map/fold/
+  // iterate's buffer) goes `[free]` and the iteration machinery ERASES the
+  // element — the §4① value-ontology violation at the effect boundary, and the
+  // root of both the list-as-Int erasure and the emitter's heap-dump.
+  // A `-> !` result is quantified per PERFORM, never at the effect: the
+  // effect's parameters are the variables its ops NAME (the qmap), and the
+  // never type names none — it mints a fresh variable per occurrence. Only
+  // the op's own scheme quantifies it, so each perform instantiates its own,
+  // which is sound exactly because a `-> !` op never resumes
+  // (`EResumeOfNever`). Made the effect's parameter, it rode every row in
+  // the program as `WASI(a)` and joined two performs at two result types.
+  let quantified = quantify_effect_ops(ops)
+  let qops = quantified.ops
+  let eff_vars = qops |> effect_type_vars |> unique |> filter(var_is_named(quantified.named, ??))
+  let enh = intern_str(effect_name)
+  // The instance's VALUE dimensions — one instance variable per declared
+  // effect param (`effect Sample(rate: Int)` carries one), FIRST so an
+  // authored instance's args (`Sample(48000)` — declared-param positions)
+  // align position-wise with the charge's. Each op's scheme quantifies it
+  // (free_in_eff_arg), so every perform and every call instantiates it
+  // fresh, and a literal at the perform, a declaration's row or the install
+  // that answers it binds it. eparam_arg_tys skips it, so the type-space
+  // install flow (handler payload arity, unify_op_payload,
+  // instances_in_row) never meets a value dimension.
+  let value_dims = map((_) => EAVar(mint(Inferred("effect '{effect_name}' instance"))), params)
+  let eff_name = if len(params) == 0 && len(eff_vars) == 0 {
+    ENamed(enh)
+  } else {
+    EParameterized(enh, value_dims ++ map((v) => EAType(TVar(v)), eff_vars))
+  }
+  each((op) => register_one_op(effect_name, eff_name, op), qops)
+}
+
+// An effect's instance parameters' types, each written type read as a
+// function parameter's is (`quantify_ctor_ty`), in one scope for all of
+// them, so a lowercase name is one variable across the parameters.
+fn instance_param_types(params) = match fold(([], []), instance_param_type, params) {
+  (tys, _) => tys,
+}
+
+fn instance_param_type(acc, p) = match acc {
+  (tys, qmap) => match quantify_ctor_ty(param_ty(p), qmap, Declared(param_name(p))) {
+    (ty, q) => (push(tys, ty), q),
+  },
+}
+
+// The free type vars across all an effect's ops' signatures — the effect's
+// type-parameter set (the instance's polymorphic dimensions).
+//
+// quantify_effect_ops — convert each op's lowercase TName leaves to quantified
+// TVars, sharing by NAME across the effect's ops (so `get() -> s` and
+// `set(v: s)` share the one `s`) via a threaded qmap. The SAME quantify_ctor_ty
+// the type-constructor path uses — one case-rule primitive for ctors AND effect
+// ops (Mentl solves Mentl). Uppercase leaves (`Int`) stay nominal, so Memory's
+// `load_i32(Int)` correctly does NOT parameterize.
+fn quantify_effect_ops(ops) = match quantify_effect_ops_loop(ops, [], 0) {
+  (qops, qmap) => {named: map(qmap_handle, qmap), ops: qops},
+}
+
+fn qmap_handle(entry) = match entry {
+  (_, h) => h,
+}
+
+// A variable the effect's ops named (or a stored function's row tail they
+// wrote): every one but the never type's.
+fn var_is_named(named, v) = any({ n => n == v }, named)
+
+fn quantify_effect_ops_loop(ops, qmap, i) = if i >= len(ops) {
+  ([], qmap)
+} else {
+  match list_index(ops, i) {
+    (name, params, rty, cn) => match quantify_ty_list(map(param_ty, params), qmap, Declared(name)) {
+      (qptys, q1) => match quantify_ctor_ty(rty, q1, Declared(name)) {
+        (qrty, q2) => match quantify_effect_ops_loop(ops, q2, i + 1) {
+          (rest, q3) => ([(name, map(requantified_param, zip(params, qptys)), qrty, cn)] ++ rest, q3),
+        },
+      },
+    },
+  }
+}
+
+// The param keeps its authored name; only its type is re-minted.
+fn requantified_param(pq) = match pq {
+  (p, qty) => mk_param(param_name(p), qty),
+}
+
+fn effect_type_vars(ops) =
+  ops |> map({ (_, params, rty, _) => free_in_params(params) ++ free_in_ty(rty) }) |> flatten
+
+// VARIANCE at the op's result. A parameter's unannotated fn-type row is a
+// VAR on purpose — the effect-polymorphic flow channel `map`'s function
+// parameter needs, and masking it convicted 297 wheel sites in one march.
+// A RESULT is the
+// other direction: nothing flows in, so a var there is not a channel but an
+// unstated promise, and the arm that produces the value teaches the
+// declaration its row instead of meeting it. Measured 2026-08-18: a closure
+// performing E, resumed out and called under `with !E`, checked clean and
+// ran; writing `with Pure` on the same return made it refuse. Capping the
+// result's own row closes that by construction. No op in src or lib returns
+// a fn type, so the crucible pair is this rule's only oracle.
+// STRUCTURAL, because the whole result is covariant and a closure hides in
+// any of its containers: `give() -> [() -> Int]` and `give() -> (Int, () ->
+// Int)` both leaked while the bare `give() -> (() -> Int)` refused
+// (measured 2026-08-18 — the first cut matched only a top-level TFun).
+// A returned fn's own RESULT is covariant too and recurses; its PARAMS are
+// contravariant — a demand on whoever calls it — and keep their vars.
+// TOTAL over Ty, with no catch-all, and that totality is the fix rather
+// than a style. Three cuts of this walk each shipped a hole a probe then
+// found: first only a top-level TFun (a list and a tuple leaked), then the
+// three containers (an alias and a variant payload leaked). A `_ => t` arm
+// over a load-bearing ADT is exactly the residue the audit names, and here
+// it silently answered "nothing to cap" for every shape nobody had thought
+// of yet. Enumerated, a new Ty constructor cannot compile until someone
+// decides what it means for a result.
+//
+// TName is a NOMINAL type and its payloads live on the constructors'
+// schemes, registered elsewhere — capping its args would cap type
+// ARGUMENTS, which is the wrong altitude. The variant-payload leak is real
+// and belongs at the type declaration: `Hβ.effects.variant-payload-fn-row`.
+fn cap_result_fn_row(t) = match t {
+  TFun(ps, r, row, pl) => {
+    let capped = if row_cap_form(row) { row } else { mk_ef_pure() }
+    TFun(ps, cap_result_fn_row(r), capped, pl)
+  },
+  TList(e, pl) => TList(cap_result_fn_row(e), pl),
+  TTuple(es, pl) => TTuple(map(cap_result_fn_row, es), pl),
+  TRecord(fs, pl) => TRecord(map(cap_result_field, fs), pl),
+  TRecordOpen(fs, v, pl) => TRecordOpen(map(cap_result_field, fs), v, pl),
+  TAlias(n, inner) => TAlias(n, cap_result_fn_row(inner)),
+  TRefined(inner, p) => TRefined(cap_result_fn_row(inner), p),
+  TReprPin(r, inner) => TReprPin(r, cap_result_fn_row(inner)),
+  // A continuation's own R and S are the resume boundary, typed by the
+  // typed-resume law at the arm; the result cap has no business rewriting
+  // them.
+  TCont(a, b, d, w, pl) => TCont(a, b, d, w, pl),
+  TName(n, args, pl) => TName(n, args, pl),
+  TVar(h) => TVar(h),
+  TInt => TInt,
+  TFloat => TFloat,
+  TUnit => TUnit,
+  TByte => TByte,
+  TAddr(pl) => TAddr(pl),
+  TValue(a) => TValue(a),
+}
+
+fn cap_result_field(f) = match f {
+  (n, ft) => (n, cap_result_fn_row(ft)),
+}
+
+// An op's scheme names each parameter: the author's name where one was
+// written, the positional `_0`, `_1` a constructor's fields take where the
+// op wrote a bare type.
+fn op_scheme_param(ip) = match ip {
+  (i, p) => if param_name(p) == "_" { mk_param("_{int_to_str(i)}", param_ty(p)) } else { p },
+}
+
+fn register_one_op(effect_name, eff_name, op) = match op {
+  // The fourth field is the op's own NTypeAnn node, minted at its span by
+  // parse_effect_ops — so the site that must be renamed has a real span here
+  // and a diagnostic never has to reach for span_zero.
+  (op_name, op_params, raw_ret_type, op_node) => {
+    let ret_type = cap_result_fn_row(raw_ret_type)
+    let params = map(op_scheme_param, enumerate(op_params))
+    // Every op of the effect carries the SAME instance row (eff_name), so the
+    // payload flows performer→handler at the install. Generalize over the
+    // op's free vars INCLUDING the instance's (free_in_row) ⇒ each op USE is a
+    // fresh effect instance the handle reconciles to the handler's.
+    let row = mk_ef_closed([eff_name])
+    let qvars = unique(free_in_params(params) ++ free_in_ty(ret_type) ++ free_in_row(row))
+    // ONE NAME, TWO KINDS. The env is append-only and read last-write-wins,
+    // and the op re-registers after the entry module's own declarations, so
+    // a user fn of the same name loses silently. This write is the one place
+    // both claims are present; no reading site can see it, because by the
+    // time a reader looks one kind has already won.
+    // The span is the LOSING declaration's own, read from the Reason the
+    // env stored when it was registered — the fn is the thing to rename.
+    // EXHAUSTIVE over SchemeKind, because `_ => ()` here is the silent skip
+    // that let the op-vs-op collision through: this arm read the FnScheme pair
+    // and dropped the other eight, at the one site whose own comment says both
+    // claims are present. Every kind is decided below, and the ones that
+    // report nothing say why rather than falling into a wildcard.
+    match env_lookup(op_name) {
+      Some(prior) => match prior {
+        (_, prior_reason, prior_kind) => match prior_kind {
+          FnScheme | ValueScheme => match prior_reason {
+            Located(fn_span, _) => report(EFnShadowsOp(op_name, effect_name, fn_span)),
+            Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+            | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+            | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+            | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+            | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => (),
+          },
+          // A DIFFERENT effect already claims this name. The env holds one
+          // entry per name, so this write replaces rather than joins, and
+          // every prior call retypes. Same effect re-registering (the final
+          // pass walks the decls again) is the same op and says nothing.
+          EffectOpScheme(prior_effect, _, _) => if prior_effect == effect_name {
+            ()
+          } else {
+            report(EOpShadowsOp(op_name, prior_effect, effect_name, graph_span_of(op_node)))
+          },
+          // A handler NAME beside an op name is measured harmless: they
+          // resolve in disjoint positions (`~> h` installs, `h()` performs),
+          // so both entries are reachable and neither shadows the other.
+          HandlerKind(_, _, _, _, _) => (),
+          // A chain's name stands where a handler's does, at `~>`, and
+          // nowhere an op's does.
+          HandlerChainKind(_) => (),
+          // Uppercase by the case rule (SYNTAX §«Generic type parameters» —
+          // nominal types and constructors are capitalized, ops are not), so
+          // an op name can never collide with one of these.
+          ConstructorScheme(_, _) => (),
+          RecordSchemeKind(_) => (),
+          EffectDeclKind(_, _) => (),
+          TypeVariants(_) => (),
+          RowAliasKind(_) => (),
+          // A parameter binding is scoped to its own fn and cannot stand as
+          // the prior claim on a top-level op registration.
+          ParamScheme(_) => (),
+          // A primitive is the judgment's own declaration, with no line of
+          // its own to name, so the refusal stands at the op.
+          PrimitiveKind(_) => report(EOpShadowsPrimitive(op_name, effect_name, graph_span_of(op_node))),
+        },
+      },
+      None => (),
+    }
+    // The op's own node carries the operation it declares (bind_declared).
+    bind_declared(op_node, TFun(params, ret_type, row, place_none), op_name)
+    env_extend(
+      op_name,
+      Frozen(qvars, TFun(params, ret_type, row, place_none)),
+      Declared(op_name),
+      // An op with no handler is OneShot, the direct return; the first arm
+      // drawn onto it gives it that arm's discipline.
+      EffectOpScheme(effect_name, [], OneShot),
+      op_node
+    )
+  },
+}

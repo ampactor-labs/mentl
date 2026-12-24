@@ -1,0 +1,310 @@
+// mentions.mn — the names a comment cites
+//
+// A name between backticks in a comment is an edge to what it names, resolved
+// in the reach of the comment's own file.
+import arena
+
+import graph
+
+import imap
+
+import infer/ctx
+
+import lexer
+
+import parser
+
+import types
+
+// A name in backticks in a comment is a reference. It is looked up here, once
+// every declaration is judged, in this order: a binder of the node the comment
+// stands at or of the declaration around it (`cited_binder`), or a field of a
+// type that declaration declares (`cites_field`); a word of the language; a
+// declaration the comment's module reaches; and a word that one of the program's
+// texts writes, as the emitter's comments name what its texts emit. Where a node
+// answers the name, the comment gains an edge to it, so a rename rewrites the
+// mention, and an edit that takes the node away asks the comment again. A name
+// that nothing answers is reported at the comment. Backticks around anything
+// other than a name quote code, which is not looked up.
+//
+// Only the nodes just read are asked. The comments of a statement that stays
+// keep the edges and the reports they have.
+fn comment_refs_check(parse_start, parse_end) = {
+  let words = crc_walk(parse_start, parse_end, [])
+  if len(words) > 0 {
+    let written = written_words()
+    words |> each(word_judged(written, ??))
+  }
+} ~> arena
+
+fn crc_walk(h, n, words) = if h >= n {
+  words
+} else {
+  // A comment's lines concatenate into one text, so the text is a concat
+  // chain and a byte read walks its depth; read flat once for the scan.
+  let t = list_to_flat(graph_comment_at(h))
+  let words2 = if byte_len(t) > 0 { crc_scan(t, 0, byte_len(t), h, words) } else { words }
+  crc_walk(h + 1, n, words2)
+}
+
+fn crc_scan(t, i, n, h, words) = if i >= n {
+  words
+} else {
+  if byte_at(t, i) == 96 {
+    let j = ctick_close(t, i + 1, n)
+    if j < n { crc_scan(t, j + 1, n, h, crc_judge(t, i + 1, j, h, words)) } else { words }
+  } else {
+    crc_scan(t, i + 1, n, h, words)
+  }
+}
+
+fn ctick_close(t, i, n) = if i < n && byte_at(t, i) != 96 { ctick_close(t, i + 1, n) } else { i }
+
+// What stands between two backticks. A name the comment's scope does not answer
+// joins the words to look up in the program's texts, and so does every name
+// written with a `$` before it, which is how those texts write one.
+fn crc_judge(t, a, b, h, words) = {
+  let start = if a < b && byte_at(t, a) == 36 { a + 1 } else { a }
+  if span_is_ident(t, start, b) {
+    let name = str_slice(t, start, b)
+    if start == a && crc_resolve(name, h) { words } else { push(words, (h, name)) }
+  } else {
+    words
+  }
+}
+
+// A reference starts [A-Za-z_]; a digit-start span (`0x`, `125`) is a
+// quoted LEXEME, not a name.
+fn span_is_ident(t, a, b) = if a >= b {
+  false
+} else {
+  let c0 = byte_at(t, a)
+  if c0 >= 97 && c0 <= 122 || c0 >= 65 && c0 <= 90 || c0 == 95 {
+    span_ident_walk(t, a + 1, b)
+  } else {
+    false
+  }
+}
+
+fn span_ident_walk(t, a, b) = if a >= b {
+  true
+} else {
+  let c = byte_at(t, a)
+  if c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95 {
+    span_ident_walk(t, a + 1, b)
+  } else {
+    false
+  }
+}
+
+// Whether the scope a comment stands in answers a name. A declaration that the
+// program holds and the comment's module never imports is outside that scope. The
+// search for a binder is an extent that answers the binder it finds, so the
+// child lists it walks die there.
+fn crc_resolve(name, h) = match cited_binder(h, name) ~> arena {
+  Some(b) => {
+    graph_attach_comment_ref(h, b)
+    true
+  },
+  None => if cites_field(h, name) {
+    true
+  } else {
+    match keyword_kind(name) {
+      Some(_) => true,
+      None => if is_surface_word(name) {
+        true
+      } else {
+        match env_resolve(name) {
+          Some(referent) => if inf_module_reaches(graph_module_of(h), graph_module_of(referent)) {
+            graph_attach_comment_ref(h, referent)
+            true
+          } else {
+            false
+          },
+          None => false,
+        }
+      },
+    }
+  },
+}
+
+// A word looked up among those the program's texts write, with its leading
+// underscores shed as theirs are, and then among the program's declarations. The
+// comment's module must reach the text or the declaration that answers it.
+fn word_judged(written, word) = match word {
+  (h, raw) => {
+    let name = shed_underscores(raw, 0)
+    let sources = match smap_get(written, name) {
+      Some(texts) => texts,
+      None => option_list(env_resolve(name)),
+    }
+    match find(in_reach_of(h, ??), sources) {
+      Some(source) => graph_attach_comment_ref(h, source),
+      None => if name != "" {
+        report_at(h, WCommentRefUnresolved(comment_owner(h), raw, graph_comment_span_at(h)))
+      },
+    }
+  },
+}
+
+fn in_reach_of(h, source) = inf_module_reaches(graph_module_of(h), graph_module_of(source))
+
+fn shed_underscores(s, i) = if i < byte_len(s) && byte_at(s, i) == 95 {
+  shed_underscores(s, i + 1)
+} else {
+  str_slice(s, i, byte_len(s))
+}
+
+// The words the program's texts write, each with the first text of each module
+// that writes it, in the order of the program.
+fn written_words() = link_program() |> fold(smap_new(), words_under)
+
+fn words_under(words, h) = node_children(h) |> fold(words_at(words, h), words_under)
+
+fn words_at(words, h) = match lit_text(h) {
+  Some(s) => lit_runs_add(s, 0, byte_len(s), words, h),
+  None => words,
+}
+
+fn lit_runs_add(s, i, n, words, text) = if i >= n {
+  words
+} else {
+  if is_alnum(byte_at(s, i)) {
+    let j = lit_run_end(s, i + 1, n)
+    let word = shed_underscores(str_slice(s, i, j), 0)
+    lit_runs_add(
+      s,
+      j,
+      n,
+      if byte_len(word) > 0 { smap_add(words, word, texts_writing(words, word, text)) } else { words },
+      text
+    )
+  } else {
+    lit_runs_add(s, i + 1, n, words, text)
+  }
+}
+
+fn texts_writing(words, word, text) = match smap_get(words, word) {
+  Some(texts) => if any(of_one_module(text, ??), texts) { texts } else { push(texts, text) },
+  None => [text],
+}
+
+fn of_one_module(a, b) = graph_module_of(a) == graph_module_of(b)
+
+fn lit_run_end(s, i, n) =
+  if i < n && is_alnum(byte_at(s, i)) { lit_run_end(s, i + 1, n) } else { i }
+
+// SURFACE vocabulary that is not an env name: the repr words (SYNTAX
+// §repr pins) and `self`, the refinement's own binder (SYNTAX §Refinement).
+fn is_surface_word(name) =
+  name == "self" || name == "_" || name == "i32" || name == "i64" || name == "f32" || name == "f64" || name == "v128"
+
+// The name a comment's node is known by: the declaration it is, or the
+// top-level declaration that holds it, as for a comment inside a function's
+// body. A comment on a statement outside every declaration, such as a
+// module's header comment before its first import, is named by its line.
+fn comment_owner(h) = match decl_spelling(h) {
+  Some(name) => name,
+  None => match enclosing_decl(h) {
+    Some(top) => match decl_spelling(top) {
+      Some(name) => name,
+      None => comment_line(h),
+    },
+    None => comment_line(h),
+  },
+}
+
+fn comment_line(h) = match graph_comment_span_at(h) {
+  Span(line, _, _, _) => "the comment at line {int_to_str(line)}",
+}
+
+// A name a comment cites resolves to a binder of the node the comment is
+// attached to, or of the top-level declaration around it: a fn's
+// parameters, a handler's config, state, the ops its arms serve and their
+// arguments, an effect's ops, a type's constructors, and every binder
+// written inside them. It is asked one name at a time and answered by the
+// first binder found — its node, so the citation draws an edge as a
+// declaration's does.
+fn cited_binder(h, name: String) = match owner_binder(h, name) {
+  Some(b) => Some(b),
+  None => match enclosing_decl(h) {
+    Some(top) => if top != h { owner_binder(top, name) } else { None },
+    None => None,
+  },
+}
+
+// A handler's arms name the ops they serve, an effect its ops and a type its
+// constructors, each in an entry of the declaration; every other binder is
+// written inside the node.
+fn owner_binder(h, name: String) = match graph_node_body(h) {
+  NStmt(HandlerDeclStmt(_, _, _, _, arms, _)) => match find(serves_op(name, ??), arms) {
+    Some(arm) => handler_arm_op_decl(arm),
+    None => binder_within(h, name),
+  },
+  NStmt(EffectDeclStmt(_, _, ops)) => match find(op_named(name, ??), ops) {
+    Some(op) => Some(op_entry_node(op)),
+    None => binder_within(h, name),
+  },
+  NStmt(TypeDefStmt(_, ctors)) => map_option(ctor_entry_node, find(ctor_named(name, ??), ctors)),
+  NStmt(_) | NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => binder_within(h, name),
+}
+
+fn serves_op(name: String, arm) = handler_arm_op_name(arm) == name
+
+fn op_named(name: String, op) = part_op_name(op) == name
+
+fn op_entry_node(op) = match op {
+  (_, _, _, n) => n,
+}
+
+fn ctor_named(name: String, ctor) = part_variant_name(ctor) == name
+
+fn ctor_entry_node(ctor) = match ctor {
+  (_, _, n) => n,
+}
+
+// The first binder named `name` written inside a node, in the order the one
+// child projection meets them: a pattern's binder, or a nested fn's own name.
+fn binder_within(h, name: String) =
+  fold(None, binder_step(name, ??, ??), body_child_handles(graph_node_body(h)))
+
+fn binder_step(name: String, found, c) = match found {
+  Some(_) => found,
+  None => if binds_name(c, name) { Some(c) } else { binder_within(c, name) },
+}
+
+fn binds_name(c, name: String) = match graph_node_body(c) {
+  NPat(p) => binder_spelling(p) == Some(name),
+  NStmt(FnStmt(n, _, _, _, _)) => n == name,
+  NStmt(_) | NExpr(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_)
+  | NParam(_) => false,
+}
+
+// A field of a constructor's record payload: a name a comment may cite that
+// no node declares.
+fn cites_field(h, name: String) = owner_fields(h, name) || match enclosing_decl(h) {
+  Some(top) => top != h && owner_fields(top, name),
+  None => false,
+}
+
+fn owner_fields(h, name: String) = match graph_node_body(h) {
+  NStmt(TypeDefStmt(_, ctors)) => any(ctor_has_field(name, ??), ctors),
+  NStmt(_) | NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => false,
+}
+
+fn ctor_has_field(name: String, ctor) = match ctor {
+  (_, tys, _) => any(record_has_field(name, ??), tys),
+}
+
+fn record_has_field(name: String, ty) = match ty {
+  TRecord(fs, _) => any(record_field_named(name, ??), fs),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => false,
+}
+
+fn record_field_named(name: String, field) = match field {
+  (fname, _) => fname == name,
+}

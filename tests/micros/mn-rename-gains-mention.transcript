@@ -1,0 +1,4 @@
+$ mentl rename tests/micros/mn-rename-gains-mention.mn:7:4 bump
+! infer: W_CommentRefUnresolved Warning: comment on `inc` references `bump`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/micros/mn-rename-gains-mention:1:1-1:14
+  rename: nothing written — the comment on tests/micros/mn-rename-gains-mention:5:1 would cite the declaration at tests/micros/mn-rename-gains-mention:7:1 in the renamed text, and cites nothing the program declares now
+[exit 1]

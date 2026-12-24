@@ -1620,7 +1620,7 @@ fn parse_handler_decl(ref tokens, pos) = {
   // `handler NAME = h1 ~> h2(cfg)` — a handler CHAIN (SYNTAX §«Handler
   // declarations»): the `=` opens an expression, the `~>` tree of the
   // members, and the statement carries it whole; its members are judged and
-  // instantiated where the chain is installed (infer.mn).
+  // instantiated where the chain is installed, by the judgment.
   if at(tokens, p_after_name, TEq) {
     match parse_expr(tokens, skip_ws(tokens, p_after_name + 1)) {
       (chain, p_end) => (HandlerChainStmt(name, chain), p_end),
@@ -3762,7 +3762,7 @@ fn primitive_type(v: String) = if str_eq(v, "Int") {
 
 // A name an author wrote in a type is a position: a node holding what was
 // written there, whose cell carries the written type until the judgment
-// resolves the name (infer.mn's resolve_written), links the node to the
+// resolves the name (the judgment's resolve_written), links the node to the
 // declaration it names and binds the type the name denotes.
 fn written_type_name(written, span: ValidSpan) = {
   let n = mint_node(NTypeAnn(written), span)
@@ -3860,7 +3860,7 @@ fn parse_type_args_loop(ref tokens, pos, own buf, count) = {
 // for an open record (accepts any record with AT LEAST these fields),
 // None for a closed one. `...` mints a fresh anonymous row var; `...R`
 // mints one named R, and the signature's quantification
-// (infer.mn's quantify_ctor_ty) gives every R in one signature one cell.
+// (the judgment's quantify_ctor_ty) gives every R in one signature one cell.
 fn parse_record_type_fields(ref tokens, pos) = {
   let p = skip_ws(tokens, pos)
   if at(tokens, p, TRBrace) {

@@ -1,0 +1,523 @@
+// store_ages.mn — the store-age walk: its handler and a function's claim
+//
+// The walk decides, for every store, whether its target is memory older than
+// the frame that makes it. This file holds the handler that keeps each open
+// scope, and the close of a function, a lambda and a handler's arms, where the
+// scope's claim is published.
+import effects
+
+import graph
+
+import infer/channel
+
+import infer/ctx
+
+import infer/guards
+
+import infer/rows
+
+import infer/store_calls
+
+import infer/store_claims
+
+import infer/store_notes
+
+import infer/store_settle
+
+import infer/store_targets
+
+import types
+
+import verify
+
+// The root's seed: no scope open, no group open.
+fn ages_root() = AgesSeed{groups: [], scopes: []}
+
+// Groups nest, as a block's run of fns is judged inside a member of the
+// group around it.
+handler store_ages(seed: AgesSeed) with scopes = seed.scopes, groups = seed.groups {
+  ages_seed() => resume(AgesSeed{groups, scopes}),
+  ages_adopt(s) => resume() with scopes = s.scopes, groups = s.groups,
+  ages_open(kind) => // The stack is a chain of snoc nodes: a push is one node over the stack
+  // below, a pop is that node's left link, and a put is one node over the
+  // stack below the top, so the top it replaces is referenced by nothing.
+  // Written as a concat, every put sliced the chain and kept each top it
+  // had replaced alive until the declaration closed (2026-10-21).
+  resume() with scopes = push(scopes, scope_of_kind(kind)),
+  ages_pop() => resume() with scopes = drop_last(scopes),
+  ages_top() => resume(if len(scopes) == 0 { None } else { Some(last(scopes)) }),
+  ages_put(s) => resume() with scopes = push(drop_last(scopes), s),
+  ages_group_open(members) => resume() with groups = push(groups, (members, [])),
+  ages_in_group(decl) => resume(if len(groups) == 0 {
+    false
+  } else {
+    match last(groups) {
+      (members, _) => any(handle_is(decl, ??), members),
+    }
+  }),
+  ages_defer(m) => if len(groups) == 0 {
+    resume()
+  } else {
+    match last(groups) {
+      (members, pending) => resume() with groups = push(drop_last(groups), (members, push(pending, m))),
+    }
+  },
+  ages_in_cycle(decl) => resume(if len(groups) == 0 {
+    false
+  } else {
+    match last(groups) {
+      (members, _) => len(members) > 1 && any(handle_is(decl, ??), members),
+    }
+  }),
+  ages_in_open_group(decl) => resume(any(group_has_member(decl, ??), groups)),
+  ages_defer_up(calls) => if len(scopes) < 2 {
+    resume()
+  } else {
+    match list_index(scopes, len(scopes) - 2) {
+      AgeScope(below) => resume() with scopes = push(
+        push(drop_last(drop_last(scopes)), AgeScope({...below, deferred: below.deferred ++ calls})),
+        last(scopes)
+      ),
+    }
+  },
+  ages_group_close() => if len(groups) == 0 {
+    resume(([], []))
+  } else {
+    resume(last(groups)) with groups = drop_last(groups)
+  },
+}
+
+// A declared function's scope at its top level, a closure's anywhere else: a
+// function judged inside another is a value its body can carry anywhere.
+fn ages_open_fn(param_handles) = match ages_top() {
+  None => ages_open(AgeFn(param_handles)),
+  Some(_) => ages_open(AgeClosure(param_handles)),
+}
+
+// A nested fn is minted where it is declared — its record is the declaring
+// frame's memory, as a let's value is — so the scope around it holds it as a
+// let, and a reference to it is read at the let's age.
+fn ages_declared(decl) = match ages_top() {
+  Some(_) => ages_let(decl),
+  None => (),
+}
+
+// The claim a function publishes as its judgment ends — a declaration's, a
+// nested fn's, a lambda's, each at its own node, where a call reads it off
+// the edge that reaches the function. A member of a group publishes its
+// answer when the group ends, as the least fixpoint across the members
+// (the group's settle). A function outside a group reads its own
+// recursive call through the claim being formed, so the claim is its
+// LEAST FIXPOINT: it starts at no memory at all, no parameter and never
+// fresh, and is read again through what the last round found until a round
+// adds nothing —
+// `list_copy_into` returns its dst parameter or itself, so it returns dst,
+// where reading the unpublished call as older made every buffer it grows
+// older too (the measured first form: `map` still twinned 119 times). A
+// round can only add a parameter or fall to older, so the rounds are bounded
+// by the parameters.
+//
+// A write into a parameter's memory performs Mutate in the function that
+// makes it, since `!Mutate` claims its parameters are read only; a caller pays
+// it only where the argument it hands is older than its own frame
+// (`mutation_masked`). So it joins the row here, after the body's own Mutate
+// has said whether the function writes anything beyond them. The claim's
+// beyond is what the scope noted older: a store into memory nothing in the
+// claim names. A callee's row kept with Mutate in it is the other channel,
+// opacity (`mutation_masked`): the row stands, and so does the row of every
+// caller, without charging a write nothing can place.
+fn ages_close_fn(decl, param_handles, body_h) = match ages_top() {
+  Some(scope) => match scope {
+    AgeScope(r) => match r.kind {
+      AgeFn(_) | AgeClosure(_) => ages_close_scope(decl, scope, body_h, param_handles, r.older),
+      AgeArm(_, _, _) => ages_pop(),
+    },
+  },
+  None => (),
+}
+
+fn ages_close_scope(decl, scope, body_h, param_handles, beyond) = match scope {
+  AgeScope(r) => {
+    let stores = map(store_at_index(param_handles, ??), r.stores)
+    let mutated = r.mutated |> map(handle_position(param_handles, ??)) |> filter(is_position)
+    if len(mutated) > 0 { inf_add_row(mutate_row()) } else { () }
+    let puts = seq_face_puts(decl, mutated, puts_of(r.puts, param_handles))
+    let summary = {
+      applies: r.applies,
+      beyond,
+      captures: r.captures,
+      holds: no_memory,
+      mutated,
+      opaque: r.opaque,
+      parts: r.parts,
+      puts,
+      record: r.record,
+      returned: returned_fns(body_h),
+      returns: no_memory,
+      stores,
+    }
+    match r.kind {
+      // A member of the group being judged says it answers older memory,
+      // and that its answer's parts hold older memory, while the group is
+      // open: inside the group only the verifier and the arms read that
+      // answer, and older is their safe reading. What its body answers and
+      // holds, what it stores into its parameters, the calls it made into the
+      // group and the answers it stored into go to the group's close.
+      AgeFn(_) => if ages_in_group(decl) {
+        graph_store_claim_note(decl, StoreClaim({...summary, holds: ReturnsOlder, returns: ReturnsOlder}))
+        let (holds, deep_holds) = answer_holds_pair(body_h, scope, ToArena)
+        ages_defer(MemberPending{
+          answer: targets_of(body_h, scope, ToArena),
+          calls: r.deferred,
+          decl,
+          deep_holds,
+          holds,
+          params: param_handles,
+          puts: r.puts,
+          written: r.answer_writes,
+        })
+      } else {
+        ages_claim_fixpoint(decl, scope, body_h, param_handles, summary)
+      },
+      AgeClosure(_) => {
+        ages_defer_up(r.deferred)
+        ages_claim_fixpoint(decl, scope, body_h, param_handles, summary)
+      },
+      AgeArm(_, _, _) => ages_claim_fixpoint(decl, scope, body_h, param_handles, summary),
+    }
+    ages_pop()
+  },
+}
+
+// The functions a body's value can be, where the body answers a function: a
+// nested fn it returns, a lambda, a call of a maker — read at the close, once,
+// so a call of the function reads what it is handed back off the claim.
+fn returned_fns(body_h) = match chase_ty(TVar(body_h)) {
+  TFun(_, _, _, _) => fn_leaves(body_h),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => no_positions,
+}
+
+// The arms' claim, published where they end, read by each install as a call
+// reads its callee's: the config parameters they write, by position, the
+// configs they apply with what they hand them, and whether they write memory
+// older than the install beyond them. A line they tick is the install's own
+// record, which no install pays for.
+fn ages_close_arms(decl, config_cells) = match ages_top() {
+  Some(scope) => match scope {
+    AgeScope(r) => {
+      let mutated = r.mutated |> map(handle_position(config_cells, ??)) |> filter(is_position)
+      let beyond = beyond_join(
+        r.older,
+        if row_names_mutate(inf_current_row()) { WritesOlder } else { WritesNothingOlder }
+      )
+      if len(r.mutated) > 0 { inf_add_row(mutate_row()) } else { () }
+      graph_store_claim_note(
+        decl,
+        StoreClaim({
+          applies: r.applies,
+          beyond,
+          captures: no_positions,
+          holds: ReturnsOlder,
+          mutated,
+          opaque: r.opaque,
+          parts: r.parts,
+          puts: no_puts,
+          record: false,
+          returned: no_positions,
+          returns: ReturnsOlder,
+          stores: [],
+        })
+      )
+      ages_pop()
+    },
+  },
+  None => (),
+}
+
+fn is_position(i) = i >= 0
+
+// A function outside a group reads its own recursive call through the claim
+// being formed, so each round publishes the claim and reads the body again,
+// both what it answers and what its answer's parts hold, until neither
+// changes.
+fn ages_claim_fixpoint(decl, scope, body_h, params, summary) = {
+  graph_store_claim_note(decl, StoreClaim(summary))
+  let next = join_puts_into_returns(
+    seq_face_returns(decl, returns_of(targets_of(body_h, scope, ToArena), params)),
+    summary.puts
+  )
+  let (shallow_ts, deep_ts) = answer_holds_pair(body_h, scope, ToArena)
+  let shallow_h = returns_of(shallow_ts, params)
+  let raw_holds = match shallow_h {
+    ReturnsFresh | ReturnsDeepFresh => combine_holds(shallow_h, returns_of(deep_ts, params)),
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => shallow_h,
+    ReturnsMix(_, _, _) | ReturnsStatic(_) => shallow_h,
+    ReturnsOlder => shallow_h,
+  }
+  let next_holds = join_puts_into_returns(seq_face_holds(decl, raw_holds), summary.puts)
+  if same_claim(next, summary.returns) && same_claim(next_holds, summary.holds) {
+    ()
+  } else {
+    ages_claim_fixpoint(decl, scope, body_h, params, {...summary, holds: next_holds, returns: next})
+  }
+}
+
+// A let's value, bound at the depth of the arenas the scope has opened around
+// it.
+fn ages_let(h) = match ages_top() {
+  Some(scope) => match scope {
+    AgeScope(r) => ages_put(AgeScope({...r, lets: push(r.lets, (h, len(r.arenas)))})),
+  },
+  None => (),
+}
+
+// An arena the scope opens around what follows, and closes: what the scope
+// held before it is older than every store inside it. The arena opens free
+// of roots, the stores inside write what may root it from outside
+// (`ArenaRoots`), and the close answers the roots as the install's, which
+// the install notes once its body is judged.
+fn ages_arena_open() = match ages_top() {
+  Some(AgeScope(r)) => ages_put(AgeScope({...r, arenas: push(r.arenas, RootsFree)})),
+  None => (),
+}
+
+fn ages_arena_close() = match ages_top() {
+  Some(AgeScope(r)) => {
+    let roots = last(r.arenas)
+    ages_put(AgeScope({...r, arenas: drop_last(r.arenas)}))
+    Some(roots)
+  },
+  None => None,
+}
+
+// A store of values of the cells' types into the value at `target_h`, made
+// at `site`: a target older than an arena open here roots that arena, and
+// each cell is read as a move where the target may be older.
+fn ages_store(site, target_h, reach, cells) = match ages_top() {
+  Some(scope) => ages_settle_list(site, scope, cells, reach_targets(target_h, reach, scope, ToArena)),
+  None => demand_moves(cells),
+}
+
+// A list slot's store (`list_set`), the one store the emitter can write with
+// no barrier: where no target is older than the extent the store stands in
+// (memory its own frame allocated since the innermost arena it holds open,
+// or since the frame began where it holds none), the slot is younger than
+// every arena open at the store. The answer rides the call's own shape
+// (`CallAppliedFresh`), so no cell is written for it. A transport (a
+// callee's store into its parameter, asked at the call) and a commit keep
+// their barrier whatever the walk finds.
+fn ages_list_store(site, target_h, cells) = match ages_top() {
+  Some(scope) => {
+    let targets = targets_of(target_h, scope, ToArena)
+    ages_settle_list(site, scope, cells, targets)
+    !predates_any(targets)
+  },
+  None => {
+    demand_moves(cells)
+    false
+  },
+}
+
+// A store into a binder itself — a state commit's, at the value's node. A
+// commit into the arm's own state is already the field's write
+// (`StateFact.writes`, noted before any arm was judged), so it notes nothing
+// more: the install reads it there.
+fn ages_store_binder(site, b, cells) = match ages_top() {
+  Some(scope) => commit_settle_list(site, scope, cells, targets_of_binder(b, scope, ToArena)),
+  None => demand_moves(cells),
+}
+
+// An install the scope's body enters, with the depth of the arenas the scope
+// holds open around it.
+fn ages_note_install(handle) = match ages_top() {
+  Some(AgeScope(r)) => ages_put(AgeScope({...r, installs: push(r.installs, (handle, len(r.arenas)))})),
+  None => (),
+}
+
+// A call at `site` whose callee's writes nothing names: the scope is opaque,
+// and every arena it holds open may be rooted by what the call wrote.
+fn ages_note_opaque(site) = {
+  ages_arenas_unknown(WritesUnnamed(site))
+  match ages_top() {
+    Some(AgeScope(r)) => if r.opaque { () } else { ages_put(AgeScope({...r, opaque: true})) },
+    None => (),
+  }
+}
+
+fn ages_note_record() = match ages_top() {
+  Some(AgeScope(r)) => if r.record { () } else { ages_put(AgeScope({...r, record: true})) },
+  None => (),
+}
+
+// A fanout branch is an extent: what the scope held before it is older than
+// every store inside it. The sites it closes with ride its boundary.
+fn ages_branch_open(br) = match ages_top() {
+  Some(scope) => match scope {
+    AgeScope(r) => ages_put(AgeScope({...r, branches: push(r.branches, (br, []))})),
+  },
+  None => (),
+}
+
+fn ages_branch_close() = match ages_top() {
+  Some(scope) => match scope {
+    AgeScope(r) => if len(r.branches) == 0 {
+      []
+    } else {
+      match last(r.branches) {
+        (_, sites) => {
+          ages_put(AgeScope({...r, branches: drop_last(r.branches)}))
+          sites
+        },
+      }
+    },
+  },
+  None => [],
+}
+
+// The callee's row as a call charges it: Mutate leaves the row where every
+// write the callee makes has been asked at this site by the age of what it
+// reaches (`charge_leaf`) — its parameters' writes of the arguments, its
+// captures' of their binders, its record's of the value, and the writes of
+// every function it applies, of what the call hands them. Mutate stays where
+// a write stays unaccounted: a leaf writing beyond what its claim names, an
+// opaque leaf, a function applied whose claim nothing here reads. A function
+// of this scope's own, handed to a callee that applies it, keeps the row —
+// the scope's callers read its writes through the claim's applies, and the
+// tail the row carries reaches them unmasked. A group member's leaves too: what it
+// writes beyond its parameters reaches the caller when the group ends.
+fn mutation_masked(site, callee_h, row, args) = if row_may_carry_mutate(row) {
+  match callee_claim(callee_h) {
+    ClaimFinal(leaves) => match fold(FateWhole, charged_fate(site, ArgList(args), ??, ??), leaves) {
+      FateWhole => row_without_mutate(row),
+      FateCarried => row_names_without_mutate(row),
+      FateStanding => row,
+      FateKept => {
+        mark_args_opaque(args)
+        ages_note_opaque(site)
+        row
+      },
+    },
+    ClaimDeferred(_) => row_names_without_mutate(row),
+    ClaimParam(_) | ClaimPart(_, _) => {
+      mark_args_opaque(args)
+      row
+    },
+    ClaimAbsent => row,
+    ClaimNone => {
+      mark_args_opaque(args)
+      ages_note_opaque(site)
+      row
+    },
+  }
+} else {
+  row
+}
+
+// Record what a raw `MemoryWrite` op stores into its target address before
+// judging mutation age.
+fn ages_put_raw(callee_h, target_idx: Int, args: [Int]) = if target_idx < 0 || target_idx >= len(args) {
+  ()
+} else {
+  match ages_top() {
+    Some(scope) => {
+      let target_h = list_index(args, target_idx)
+      let dests = targets_of(target_h, scope, ToFrame)
+      match raw_store_value(callee_h) {
+        RsvNone => (),
+        RsvValue(vi) => if 0 <= vi && vi < len(args) {
+          let vh = list_index(args, vi)
+          let vts = value_and_holds_deep(vh, scope, ToArena)
+          let vals = if len(vts) == 0 { [] } else { [vh] }
+          apply_put_to_dests(dests, vals, [], NoFresh, false, vts)
+        } else {
+          apply_put_to_dests(dests, [], [], NoFresh, true, [TgOlder(0)])
+        },
+        RsvAddr(vi) => if 0 <= vi && vi < len(args) {
+          let vh = list_index(args, vi)
+          let (vts, pts) = value_and_parts_deep(vh, scope, ToArena)
+          let vals = if len(vts) == 0 { [] } else { [vh] }
+          let parts = if len(pts) == 0 { [] } else { [vh] }
+          apply_put_to_dests(dests, vals, parts, NoFresh, false, union_targets(vts, pts))
+        } else {
+          apply_put_to_dests(dests, [], [], NoFresh, true, [TgOlder(0)])
+        },
+        RsvCopyFrom(si) => if 0 <= si && si < len(args) {
+          let sh = list_index(args, si)
+          let pts = answer_holds_deep(sh, scope, ToArena)
+          let parts = if len(pts) == 0 { [] } else { [sh] }
+          apply_put_to_dests(dests, [], parts, NoFresh, false, pts)
+        } else {
+          apply_put_to_dests(dests, [], [], NoFresh, true, [TgOlder(0)])
+        },
+        RsvOpaque => apply_put_to_dests(dests, [], [], NoFresh, true, [TgOlder(0)]),
+      }
+    },
+    None => (),
+  }
+}
+
+// A tick stores the output into the line its record owns, older than every
+// call of its owner, which performs Mutate for it. A declared function's
+// line is an instance global, older than every frame; a closure's lives in
+// its record, as old as the value, so its claim says it writes its record and
+// the frame holding the closure ages it. An arm's record is its install's:
+// the arms write it as they write a config they were handed — the site noted
+// and the arms' row charged where they end (`ages_close_arms`), each install
+// answering it — so the race rule reads it off their row.
+fn tick_mutation(handle) = match ages_top() {
+  Some(scope) => match scope {
+    AgeScope(r) => {
+      match r.kind {
+        AgeArm(_, _, _) => {
+          graph_row_note(handle, mutate_row())
+          ages_note_mutated(handle)
+        },
+        AgeFn(_) => {
+          inf_add_row_owner_at(handle, mutate_row())
+          ages_note_older()
+        },
+        AgeClosure(_) => {
+          inf_add_row_owner_at(handle, mutate_row())
+          ages_note_record()
+        },
+      }
+      // The line predates every arena the scope holds open, so the tick
+      // roots each of them with what its barrier journals.
+      ages_roots_note(handle, [0], 0)
+    },
+  },
+  None => (),
+}
+
+// A call into a declared function asks every parameter the function stores
+// into of the argument that fills it: for an arena, the parameters it stores
+// cells into; for the write, the parameters it writes. A raw store records
+// what it puts into the address first, then asks of the address it writes.
+fn ages_call(site, callee_h, arg_handles) = match raw_store_target(callee_h) {
+  RsAt(i) => {
+    ages_put_raw(callee_h, i, arg_handles)
+    mutation_transport(site, arg_handles, i)
+  },
+  RsAll => {
+    mark_args_opaque(arg_handles)
+    ages_mutate_older(site)
+  },
+  RsNone => {
+    if callee_is_op(callee_h) && op_may_write(callee_h) { mark_args_opaque(arg_handles) } else { () }
+    match callee_summary(callee_h) {
+      Some(StoreClaim(s)) => each(ages_transport(site, arg_handles, s.parts, ??), s.stores),
+      None => (),
+    }
+    ages_mutation_call(site, callee_h, arg_handles)
+  },
+}
+
+fn ages_transport(site, args, parts, entry) = match entry {
+  (i, cells) => if i >= 0 && i < len(args) {
+    ages_store(site, list_index(args, i), reach_at(parts, i), cells ++ [list_index(args, i)])
+  } else {
+    each(demand_move, cells)
+  },
+}

@@ -1,0 +1,185 @@
+// binding.mn — the order statements are judged in
+//
+// Statements that use each other form a group, and a group is judged after
+// every group it uses.
+import arena
+
+import effects
+
+import graph
+
+import imap
+
+import infer/ctx
+
+import infer/schemes
+
+import order
+
+import parser
+
+import types
+
+// The groups of statements that use each other, each after every group it uses.
+// What says that one statement uses another is the names it holds and does not
+// declare, read off the parse tree.
+fn stmt_groups(stmts) = {
+  let index = layer_name_index(map(stmt_decl_name, stmts), 0, smap_new())
+  let uses = stmts |> map(stmt_uses(index, ??)) ~> arena
+  scc_groups(uses, called_by_forms(stmts))
+}
+
+// The places, among the statements that `index` holds by name, of those a
+// statement uses.
+fn stmt_uses(index, stmt) =
+  collect_free_vars(stmt, []) |> fold([], place_added(index, ??, ??)) |> list_to_flat
+
+fn place_added(index, places, name: String) = match smap_get(index, name) {
+  Some(k) => places ++ [k],
+  None => places,
+}
+
+// The places, among some statements, of the library's functions that the
+// language's own forms call. A `++` or an `xs[i]` names none of them, so they are
+// judged before every statement that may hold such a form.
+fn called_by_forms(stmts) = {
+  let callees = form_callees() |> flat_map({ name => option_list(vocabulary_decl(name)) })
+  enumerate(stmts) |> filter({ (_, h) => any({ d => d == h }, callees) }) |> map({ (v, _) => v })
+}
+
+fn member_decl(stmts, j) = stmts[j]
+
+fn is_chain(node) = match stmt_at(node) {
+  Some(HandlerChainStmt(_, _)) => true,
+  Some(_) | None => false,
+}
+
+fn group_mono_views(stmts, members, j) = if j >= len(members) {
+  ()
+} else {
+  let h = stmts[members[j]]
+  match graph_node_body(h) {
+    NStmt(FnStmt(_, params, ret_ann, _, _)) => if fn_fully_sigd(params, ret_ann) {
+      ()
+    } else {
+      match graph_published(h) {
+        Some((sch, reason, FnScheme)) => match judgment_pair(sch) {
+          // TYPE cells share (mono — the intra-cycle demand teaches the
+          // callee's actual param/ret cells); ROW handles stay QUANTIFIED,
+          // freshening per use — a shared row cell would let every
+          // application site's symmetric row unify contaminate the callee's
+          // own row (measured: five declared-row mismatches the moment the
+          // full-mono view landed — the directional-edge law's class, the
+          // row channel is a FLOW, never a shared cap).
+          (q, fn_ty) => graph_publish(h, Frozen(row_handles_only(q, 0), fn_ty), reason, FnScheme),
+        },
+        None | Some(_) => (),
+      }
+    },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => (),
+  }
+  group_mono_views(stmts, members, j + 1)
+}
+
+// A member is SIG'D when every param carries an authored type and the return
+// is authored. Lowercase type params in the annotations are the DECLARED
+// polymorphism (the case rule), quantified by the pre-registration — exactly
+// the generality the sig prices.
+fn fn_fully_sigd(ref params, ret_ann) = match graph_node_body(ret_ann) {
+  NTypeAnn(_) => all(param_annotated, params),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => false,
+}
+
+fn row_handles_only(q, i) = if i >= len(q) {
+  []
+} else if is_row_handle(graph_chase_handle(q[i])) {
+  [q[i]] ++ row_handles_only(q, i + 1)
+} else {
+  row_handles_only(q, i + 1)
+}
+
+// THE COMPLETION FOLD (D4's essential half, trial side): with every
+// member judged, each member's row cell re-finalizes to its RESOLVED
+// row — co-member content folds through the live edges the charges
+// drew, so a cycle's whole truth lands in every member's published row
+// instead of each decl-exit snapshot missing its later co-members (the
+// movers' mutual-recursion families). The read is the decl exits' own
+// resolve-on-stored shape — no new read form; termination at cycles is
+// artifact-proven (both cycle fixtures + the march run these reads
+// green). Identity-until-progress makes the no-op case free; the
+// finalize is the exit's own REPLACE op, second use at the sweep.
+fn group_completion_fold(stmts, members, j) = if j >= len(members) {
+  ()
+} else {
+  let handle = stmts[members[j]]
+  match graph_node_body(handle) {
+    NStmt(FnStmt(_, _, _, _, _)) => match graph_chase(handle) {
+      GNode(NBound(TFun(_, _, frow, _)), _) => match frow {
+        EfRow(_, _, EtOpen(vs)) => fold_member_cells(vs, graph_span_of(handle)),
+        EfRow(_, _, _) => (),
+      },
+      GNode(_, _) => (),
+    },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => (),
+  }
+  group_completion_fold(stmts, members, j + 1)
+}
+
+// The fold reads each member's row with the compressing resolve. A cycle's
+// rows reach each other along every call between its members, so a resolve
+// that does not write back what it read visits a member once for every path
+// to it, which grows exponentially with the cycle. The fold runs after every
+// late write of the group, so no cell it compresses grows again.
+fn fold_member_cells(vs: [RowEdge], span) = match vs {
+  [] => (),
+  [e, ...rest] => {
+    let v = edge_cell(e)
+    match graph_chase(v) {
+      GNode(NRowBound(stored), _) => {
+        // A residual edge chasing back to v contributes nothing
+        // (R ∪ R = R) and, stored, would be a self-loop the unguarded
+        // resolve recursion could ride — cut it before the store.
+        let folded = match resolve_row_compress(stored) {
+          EfRow(fp, fa, EtOpen(ws)) => {
+            let others = edges_without_self(ws, graph_chase_handle(v))
+            if len(others) == 0 { ef_make(fp, fa, EtClosed) } else { ef_make(fp, fa, EtOpen(others)) }
+          },
+          r @ EfRow(_, _, _) => r,
+        }
+        graph_finalize_row(v, folded, Located(span, Inferred("group completion fold")))
+      },
+      GNode(_, _) => (),
+    }
+    fold_member_cells(rest, span)
+  },
+}
+
+fn group_final_publish(stmts, members, j) = if j >= len(members) {
+  ()
+} else {
+  let handle = stmts[members[j]]
+  match graph_node_body(handle) {
+    NStmt(FnStmt(name, _, _, _, _)) => graph_publish(handle, Live(handle), Located(graph_span_of(handle), Declared(name)), FnScheme),
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => (),
+  }
+  group_final_publish(stmts, members, j + 1)
+}
+
+// The layer descent's edge resolver (stmt_layers_ast): a free name that
+// names a top-level decl is a call-DAG edge; anything else (a local, a
+// prelude primitive with no stmt) resolves to no edge. A stmt with no
+// key (destructured let, expression stmt) contributes no entry; missing
+// edges leave equal depths, and within-layer source order preserves the
+// dependency-safe walk.
+fn layer_name_index(names, i, idx) = if i >= len(names) {
+  idx
+} else {
+  layer_name_index(
+    names,
+    i + 1,
+    if byte_len(names[i]) > 0 { smap_add(idx, names[i], i) } else { idx }
+  )
+}

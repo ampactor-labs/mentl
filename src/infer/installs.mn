@@ -1,0 +1,986 @@
+// installs.mn — an install: what it absorbs, serves and answers
+//
+// `body ~> h` takes the effects the handler's arms answer out of the body's
+// row, adds what the arms perform, and answers with the body's value or an
+// arm's. This file holds what an install checks: the negations of the
+// declarations below it, the instance it serves, and what it costs.
+import effects
+
+import graph
+
+import imap
+
+import infer/ctx
+
+import infer/demands
+
+import infer/grades
+
+import infer/guards
+
+import infer/handlers
+
+import infer/instances
+
+import infer/rows
+
+import infer/store_ages
+
+import infer/store_calls
+
+import infer/store_targets
+
+import infer/unify
+
+import types
+
+import verify
+
+fn inf_add_row_unified_at(h, row) = {
+  graph_row_note(h, row)
+  inf_add_row_unified(row)
+}
+
+fn inf_add_row_unified(row) = {
+  let absorbed = inf_install_absorbs()
+  if len(absorbed) > 0 {
+    match row {
+      EfRow(np, _, _) => match inf_current_row() {
+        EfRow(cp, _, _) => each(
+          {
+            EParameterized(n, args_b) => if name_set_contains(absorbed, ENamed(n)) {
+              match find({ EParameterized(cn, _) => cn == n, ENamed(_) | EPure => false }, cp) {
+                // Row-side args are EffArg (EAType-wrapped) — unwrap to the Ty
+                // lists join_siblings joins; feeding the wrappers minted
+                // garbage nodes and joined those instead of the elements.
+                Some(EParameterized(_, args_a)) => join_siblings(eparam_arg_tys(args_a), eparam_arg_tys(args_b)),
+                None | Some(_) => (),
+              }
+            } else {
+              ()
+            },
+            ENamed(_) | EPure => (),
+          },
+          np
+        ),
+      },
+    }
+  } else {
+    ()
+  }
+  inf_add_row(row)
+}
+
+// Whether the install at a tee absorbs the effect: its handler's arms name
+// it and its class takes what the arms answer out of the body's row
+// (`absorbs_arms`), the same reads the tee's row takes.
+// What the body charges of an absorbed effect never reaches the
+// declaration's row, so the walk that descended into the body there named a
+// site the row did not carry: a root leak made by a handler's own arm was
+// answered with another handler's arm under the same chain (measured
+// 2026-10-13). An arena absorbs nothing, so the walk enters its body and
+// names the allocation there.
+fn tee_absorbs_here(hnd, eff) = match tee_arms(hnd) {
+  Some(arms) => arms_absorb(derive_handler_enames(arms, 0, []), eff) && !tee_serves_another(hnd, eff),
+  None => false,
+}
+
+fn arms_absorb(names, eff) =
+  absorbs_arms(projection_of_effects(map(eff_name_str, names))) && any({ n => eff_name_str(n) == eff_name_str(eff) }, names)
+
+// Whether the install serves an instance the effect provably is not, so what
+// the body performs of it passes the install and the walk enters the body.
+fn tee_serves_another(hnd, eff) = match handler_e_r(tee_handler_decl(hnd), hnd) {
+  Some(er) => match served_instance(er, hnd) {
+    Some(s) => route_distinct(s, eff),
+    None => false,
+  },
+  None => false,
+}
+
+// The name a call gives its callee in its reasons and its messages: a
+// reference's name, a field's, and `??` for a hole, which is how the source
+// spells it. Any other expression has no name and is said as `<expr>`.
+fn callee_name(func_node) = match graph_node_body(func_node) {
+  NExpr(VarRef(name)) => name,
+  NExpr(FieldExpr(_, field)) => field,
+  // A configured handler, `~> h(args)`, is a call whose callee is the
+  // handler's name. Following the callee lets the judgment find the handler
+  // and the effects its arms perform; before it did, every configured
+  // handler, such as map_collector(f), lost its arms' effects.
+  NExpr(CallExpr(callee, _)) => callee_name(callee),
+  NHole(_) => "??",
+  NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => "<expr>",
+}
+
+// A callee's declared parameters, read off the callee NODE's own type — the
+// product a call resolves its labels and defaults against. Whatever the
+// callee expression is (a name, a field, a call's result), the judgment
+// bound its node before the arguments are read, and that binding is the one
+// home: a parameter or a field callee carries ITS type, never a module
+// function's that shares the name (`fn run(f) = f(7)` beside a two-parameter
+// top-level f with a default spliced that default into the callback's
+// call, measured 2026-09-30 on boot 523f1732). [] when the node is not a
+// function type: no labels to resolve, the arguments pass through
+// positionally.
+fn callee_params_at(fh) = match lookup_ty(fh) {
+  TFun(params, _, _, _) => params,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => [],
+}
+
+// Where a call stands. A call applied where it stands is handed nothing
+// beyond its arguments, so an authored `??` among them is a value hole the
+// proposer fills under the slot's contract, never the field a partial
+// suspends at.
+// Two calls stand so: a call at an operand of `+`, `==` or a unary `-`, so
+// `choose(??) + 1` is the applied call while `f(choose(??))` and `let c =
+// choose(??)` keep the suspension; and the call a pipe's stage or a share's
+// branch completes, whose open slots the values it was handed have filled,
+// so where a pipe's left is a `??`, that hole is the value the pipe hands its
+// stage.
+type CallSite = AtCall | AtApplied
+
+fn site_applies(site) = match site {
+  AtApplied => true,
+  AtCall => false,
+}
+
+// Whether a call leaves a slot open: a slot nothing fills, or an authored
+// `??` where the call can still be handed a value for it. A call applied
+// where it stands is handed nothing more, so there the `??` is the value the
+// proposer fills (`CallSite`).
+fn slots_open(slots, site) = any(slot_open_at(site, ??), slots)
+
+fn slot_open_at(site, s) = match s {
+  SlotOpen => true,
+  SlotFilled(n) => is_authored_hole(n) && !site_applies(site),
+}
+
+// What a declaration was published as — an install's handler, a call's
+// callee — None where no declaration stands.
+fn published_kind(hd) = match hd {
+  Some(d) => match graph_published(d) {
+    Some((_, _, kind)) => Some(kind),
+    None => None,
+  },
+  None => None,
+}
+
+fn residual_uses(residual) = match resolve_row(residual) {
+  EfRow(present, _, _) => filter(not_mutate, present),
+}
+
+fn answers_effect(e, arm) = name_set_contains(arm_op_effect(arm), e)
+
+fn effect_refs(f) = match env_resolve(eff_name_str(f)) {
+  Some(ed) => row_refs(ed, []),
+  None => [],
+}
+
+// The references that stand for a declaration in a clause: its own, and,
+// where one stands in a named row (`type Outside = Net + Disk`), the named
+// row's, since a clause that names the row names its members.
+fn row_refs(d, seen) = graph_refs_of(d) |> flat_map(ref_through_rows(seen, ??))
+
+fn ref_through_rows(seen, r) = match graph_parent_of(r) {
+  Some(p) => match graph_node_body(p) {
+    NStmt(RowAliasStmt(_, _)) => if any(same_node(p, ??), seen) { [] } else { row_refs(p, push(seen, p)) },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => [r],
+  },
+  None => [r],
+}
+
+fn same_node(a, b) = a == b
+
+// The declaration a reference stands in, where its clause negates one of the
+// effects.
+fn negating_owner(used, r) = match nearest_fn(r) {
+  Some(g) => match graph_node_body(g) {
+    NStmt(FnStmt(_, _, _, clause, _)) => if any(clause_negates(clause, ??), used) { [g] } else { [] },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => [],
+  },
+  None => [],
+}
+
+// The nearest declaration of a function that holds a node.
+fn nearest_fn(h) = match graph_parent_of(h) {
+  Some(p) => match graph_node_body(p) {
+    NStmt(FnStmt(_, _, _, _, _)) => Some(p),
+    NModule(_) => None,
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => nearest_fn(p),
+  },
+  None => None,
+}
+
+// Where a reference stands, climbing toward the install's body: inside it;
+// behind an install below that answers the effect, so the perform is
+// answered there; or in a declaration, whose own references decide.
+type Climb = ClimbIn | ClimbBlocked | ClimbOut(Int)
+
+fn climb_from(h, left, eff) = if h == left {
+  ClimbIn
+} else {
+  match graph_parent_of(h) {
+    Some(p) => match graph_node_body(p) {
+      NExpr(PipeExpr(PTee, l, hnd)) => if l == h && tee_absorbs_here(hnd, eff) { ClimbBlocked } else { climb_from(p, left, eff) },
+      NStmt(FnStmt(_, _, _, _, _)) => ClimbOut(p),
+      NModule(_) => ClimbBlocked,
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => climb_from(p, left, eff),
+    },
+    None => ClimbBlocked,
+  }
+}
+
+// Whether a call from the install's body reaches a declaration: one of its
+// references stands in the body, or in a declaration that is reached. Each
+// question walks the declarations above it once (`visited`, its own); a
+// declaration found reached is kept for every later question
+// (`kept_reached`), since that answer cannot change.
+fn ref_reached(left, reach, visited, r) = match climb_from(r, left, reach.eff) {
+  ClimbIn => true,
+  ClimbBlocked => false,
+  ClimbOut(e) => decl_reached(e, left, reach, visited),
+}
+
+fn decl_reached(e, left, reach, visited) = match wmap_get(reach.reached, e) {
+  Some(_) => true,
+  None => match wmap_get(visited, e) {
+    Some(_) => false,
+    None => {
+      wmap_add(visited, e, 1)
+      any(ref_reached(left, reach, visited, ??), graph_refs_of(e)) && kept_reached(reach.reached, e)
+    },
+  },
+}
+
+fn kept_reached(table, e) = {
+  wmap_add(table, e, 1)
+  true
+}
+
+// Whether a declaration's row names the effect or is still open, so it may
+// perform one of the effect's ops while it runs.
+fn decl_may_perform(g, e) = match chase_ty(TVar(g)) {
+  TFun(_, _, row, _) => note_carries([e], row),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => true,
+}
+
+// The functions handed to a declaration at a call of it, walked for the
+// performs they make while it runs.
+fn site_handed_performs(walk, r) = match graph_parent_of(r) {
+  Some(p) => match graph_node_body(p) {
+    NExpr(CallExpr(f, args)) => if f == r { flat_map(handed_performs(??, walk), args) } else { [] },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => [],
+  },
+  None => [],
+}
+
+// What an arm performs of its own: its body's row, without the remainder
+// its resume runs. `Mutate` stays out: it is a store into memory older
+// than the frame that makes the store, so an arm's store is the arm's own
+// and the install answers for it by the age of what it reaches
+// (`install_mutation`); a declaration's `!Mutate` speaks of its own frame.
+// An arm that abandons the body ends the extents below it at the perform,
+// so it runs after them and is bound by none of their negations
+// (`arm_disc_of`: an arm that never resumes and either ends or leaves
+// through another op). An arm that stops runs at the perform, under them.
+fn arm_uses(arm) =
+  if arm_disc_of(arm_grade(arm)) == Abandon { [] } else { arm_row_uses(arm) |> filter(not_mutate) }
+
+fn arm_row_uses(arm) = match row_of_subtree(arm.body) {
+  Some(EfRow(present, _, _)) => present,
+  None => [],
+}
+
+fn not_mutate(e) = !names_mutate(e)
+
+// The effect whose op an arm answers.
+fn arm_op_effect(arm) = match graph_ref_decl(arm.op) {
+  Some(op) => match graph_published(op) {
+    Some((_, _, EffectOpScheme(en, _, _))) => [ENamed(intern_str(en))],
+    None | Some(_) => [],
+  },
+  None => [],
+}
+
+// The body of an install below, walked for the effects it does not absorb:
+// the same walk where it absorbs none of them, a walk of its own over the
+// rest where it absorbs some, and nothing where it absorbs them all.
+fn past_install(l, hnd, walk, step) = match filter(passes_install(hnd, ??), walk.effs) {
+  [] => [],
+  effs => if len(effs) == len(walk.effs) {
+    step(l, walk)
+  } else {
+    step(l, {...walk, effs, seen: wmap_new(64)})
+  },
+}
+
+fn passes_install(hnd, e) = !tee_absorbs_here(hnd, e)
+
+fn clause_negates(clause, e) = declares_absent(clause, eff_name_str(e))
+
+// A declaration's body, walked once per walk: a second call of it adds
+// nothing the first did not find.
+fn entered_once(d, body, walk, step) = match wmap_get(walk.seen, d) {
+  Some(_) => [],
+  None => {
+    wmap_add(walk.seen, d, 1)
+    step(body, walk)
+  },
+}
+
+// Whether a call's charge carries one of the effects, or may, where the
+// call charged nothing a reader can see or its row is still open.
+fn site_carries(site, effs) = match graph_rows_at(site) {
+  None => true,
+  Some(note) => note_carries(effs, note),
+}
+
+fn note_carries(effs, note) = match resolve_row(note) {
+  EfRow(present, _, tail) => any(name_set_contains(effs, ??), present) || match tail {
+    EtClosed => false,
+    EtOpen(_) => true,
+    EtAll => true,
+  },
+}
+
+// The performs below a node of ops of the walk's effects, each with the call
+// that makes it; an install below answers what it absorbs.
+fn op_performs(h, walk) = match graph_node_body(h) {
+  NExpr(CallExpr(f, args)) => callee_performs(h, f, walk) ++ flat_map(op_performs(??, walk), args),
+  NExpr(PipeExpr(PForward, l, stage)) => op_performs(l, walk) ++ callee_performs(h, stage, walk),
+  NExpr(PipeExpr(PTee, l, hnd)) => op_performs(hnd, walk) ++ past_install(l, hnd, walk, op_performs),
+  NStmt(FnStmt(_, _, _, _, _)) => [],
+  NStmt(HandlerDeclStmt(_, _, _, _, _, _)) => [],
+  body @ (
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_)
+  ) => flat_map(op_performs(??, walk), body_child_handles(body)),
+}
+
+fn callee_performs(site, f, walk) = match graph_node_body(f) {
+  NExpr(VarRef(_)) => match graph_ref_decl(f) {
+    Some(d) => match graph_published(d) {
+      Some((_, _, EffectOpScheme(en, _, _))) => if name_set_contains(walk.effs, ENamed(intern_str(en))) { [{op: d, site}] } else { [] },
+      None | Some(_) => match graph_node_body(d) {
+        NStmt(FnStmt(_, _, _, _, body)) => if site_carries(site, walk.effs) { entered_once(d, body, walk, op_performs) } else { [] },
+        NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+        | NRow(_) | NParam(_) => [],
+      },
+    },
+    None => [],
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => op_performs(f, walk),
+}
+
+// A function handed to a negating declaration runs while it does: a
+// literal's body, a named function's, or a partial application's callee's.
+fn handed_performs(arg, walk) = match graph_node_body(arg) {
+  NExpr(VarRef(_)) => callee_performs(arg, arg, walk),
+  NExpr(CallExpr(f, _)) => callee_performs(arg, f, walk),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => op_performs(arg, walk),
+}
+
+// An arm that answers one of the performs, with each effect it uses that the
+// clause negates: one breach per such effect, each the perform, the arm with
+// what it uses, and the effect. The arm's row is read here, once an arm is
+// known to answer a perform of the declaration.
+fn arm_breaches(clause, performs, arm) = match graph_ref_decl(arm.op) {
+  Some(op) => match find(performs_op(op, ??), performs) {
+    Some(p) => arm_uses(arm) |> breaches_of(clause, arm, p.site, ??),
+    None => [],
+  },
+  None => [],
+}
+
+fn breaches_of(clause, arm, site, uses) =
+  uses |> filter(clause_negates(clause, ??)) |> map({ eff => {arm, eff, site, uses} })
+
+// The first breach of each negated effect: a refusal names every promise
+// the declaration breaks, each once, through the first arm that breaks it.
+fn breach_once(kept, b) =
+  if name_set_contains(map(breach_effect, kept), b.eff) { kept } else { push(kept, b) }
+
+fn breach_effect(b) = b.eff
+
+fn performs_op(op, p) = p.op == op
+
+// The name a clause term negates, as its author wrote it.
+fn negation_written(term) = match term {
+  (t, negated, _) => if negated {
+    match t {
+      RtEff(name, _) => [name],
+      RtGroup(_) => [],
+    }
+  } else {
+    []
+  },
+}
+
+// An install answers for what its arms write of the config it hands them, as
+// a call answers for what its callee writes of its arguments
+// (`ages_close_arms`): the config is the install's product, written at the
+// handler's call or, for a bare reference, at the reference
+// (`note_bare_handler_product`), and the claim is the declaration's the
+// handler side's edge reaches.
+fn install_mutation(site, right, residual) = match tee_handler_decl(right) {
+  Some(dh) => match graph_store_claim_of(dh) {
+    Some(claim) => {
+      let leaf = {claim, slots: SlotsInOrder, value: right}
+      match charge_leaf(site, leaf, ArgList(install_config(right)), 0) {
+        FateWhole => row_without_mutate(residual),
+        FateCarried => row_names_without_mutate(residual),
+        FateStanding => residual,
+        FateKept => {
+          ages_note_opaque(site)
+          residual
+        },
+      }
+    },
+    None => residual,
+  },
+  None => residual,
+}
+
+// The config an install hands its handler, written first into the install
+// record before the state's inits: the product the judgment wrote at the
+// handler expression. A `~> handler(args)` install carries it at the call
+// node; a bare `~> handler` of a configured handler carries the zero-argument
+// product at the reference, every field filled from its declared default
+// (`note_bare_handler_product`); a handler without config, or a tee over a
+// plain function value, has none.
+fn install_config(right) = match graph_product_at(right) {
+  ProductOf(nodes, _, _) => nodes,
+  NoProduct => [],
+}
+
+// The instance an install serves: a config parameter of the handler that
+// shares its name with one of its effect's parameters is that parameter at
+// the install, as an op's parameter is at a perform, so `~> sample_at(48000)`
+// serves `Sample(48000)` and a stage written for 44.1 kHz refuses there. A
+// handler whose config names none of its effect's parameters serves every
+// instance, the family bridge, and pins nothing.
+fn served_instance(er, right) = {
+  let dims = effect_dim_names(er.ename)
+  if len(dims) == 0 {
+    None
+  } else {
+    match fold(Some([]), served_dim(er.config, install_config(right), ??, ??), dims) {
+      Some(args) => Some(EParameterized(intern_str(er.ename), args)),
+      None => None,
+    }
+  }
+}
+
+// The name an install subtracts for an effect: the instance it serves, else
+// the effect's bare name, every instance.
+fn serve_name(served, n) = match served {
+  Some(s) => if eff_name_handle(s) == eff_name_handle(n) { s } else { n },
+  None => n,
+}
+
+// The effect a handler pins to the instance its config names: the one among
+// those its arms answer whose parameters its config parameters all name.
+fn handler_pinned_effect(hd) = match published_kind(Some(hd)) {
+  Some(HandlerKind(_, _, config, _, arms)) => match find(config_pins(config, ??), derive_handler_enames(arms, 0, [])) {
+    Some(n) => Some(eff_name_str(n)),
+    None => None,
+  },
+  None | Some(_) => None,
+}
+
+fn config_pins(config, n) = config_pins_dims(config, effect_dim_names(eff_name_str(n)))
+
+// Each entry of the body the install may serve takes the instance at its
+// variables: a stage written for no rate runs at the rate of the clock that
+// answers it, and is specialized to it.
+fn route_install(served, v, span) = match served {
+  Some(s) => match v {
+    EfRow(present, _, _) => each(route_entry(s, span, ??), present),
+  },
+  None => (),
+}
+
+fn route_entry(s, span, e) = if eff_name_handle(e) == eff_name_handle(s) && !route_distinct(s, e) {
+  match s {
+    EParameterized(_, sargs) => match e {
+      EParameterized(_, eargs) => each(bind_served_at(sargs, span, ??), enumerate(eargs)),
+      ENamed(_) | EPure => (),
+    },
+    ENamed(_) | EPure => (),
+  }
+} else {
+  ()
+}
+
+fn bind_served_at(sargs, span, ie) = match ie {
+  (i, earg) => if i < len(sargs) {
+    bind_instance_arg(earg, list_index(sargs, i), span, Inferred("the instance the install serves"))
+  } else {
+    ()
+  },
+}
+
+fn served_dim(config, cfg, acc, d) = match acc {
+  Some(args) => match find(config_named(d, ??), enumerate(config)) {
+    Some((ci, _)) => if ci < len(cfg) { Some(push(args, eff_arg_of_node(list_index(cfg, ci)))) } else { None },
+    None => None,
+  },
+  None => None,
+}
+
+fn config_named(d, ip) = match ip {
+  (_, p) => param_name(p) == d,
+}
+
+// What an install costs the frame it stands in, by its class (the roster in
+// src/effects.mn): a dispatched install — a schedule's included — builds the
+// record its arms run against and pushes its world; a derivative reading
+// replaces the install with the extent's derivative program and builds
+// nothing; an arena builds no record either, and its exit asks every
+// handler around it to name the slots it wrote in place. The exit's move
+// allocates only to carry out what the body allocated, so an arena
+// allocates exactly when its body does, and the body's own row says so
+// (`absorbs_arms`). An install whose handler does not resolve is
+// dispatched.
+fn install_cost(projection) = match projection {
+  PDerivative => mk_ef_pure(),
+  PSchedule(_) => construction_row(),
+  PDispatch => construction_row(),
+  PArena => mk_ef_closed([ENamed(intern_str("Memory")), ENamed(intern_str("Arena"))]),
+}
+
+// Whether an install takes what its arms answer out of its body's row and
+// adds what the arms perform. An arena does neither: the lowering puts the
+// arena itself where the install stands, so its arms never run and the
+// body's allocations still happen, in the arena's region (lib/arena.mn).
+// Its row is its body's, and a body that allocates nothing leaves no
+// `Alloc` on the install. The tee's row and the Why walk read this one
+// answer.
+fn absorbs_arms(projection) = match projection {
+  PArena => false,
+  PDerivative => true,
+  PSchedule(_) => true,
+  PDispatch => true,
+}
+
+fn install_opens_arena(projection) = match projection {
+  PArena => true,
+  PDerivative => false,
+  PSchedule(_) => false,
+  PDispatch => false,
+}
+
+// What an install's own exit reads of its value: an arena carries the value
+// out of the region it reclaims, so the value's type is read as a move and
+// every instantiation keys its own twin by the class that move needs. The
+// other classes read nothing of it.
+fn install_reads(projection, left) = match projection {
+  PArena => shape_demand(left, MovedShape),
+  PDerivative => (),
+  PSchedule(_) => (),
+  PDispatch => (),
+}
+
+// The stack depth an install mark was pushed at; the tee body frame is the
+// one below it.
+fn mark_depth(mark: InstallMark) = mark.depth
+
+// The effect names an install mark's arms answer.
+fn mark_handled(mark: InstallMark) = mark.handled
+
+// The install a mark names when its arms answer the effect of interned name
+// `name`, else the answer of the marks before it. Folded from the outermost
+// mark, so the innermost mark that answers wins.
+fn mark_answering(name: Int, found: Option(Int), mark: InstallMark) =
+  if name_set_contains(mark_handled(mark), ENamed(name)) { Some(mark.install) } else { found }
+
+// Whether the frame owns a record, read through the frame record's declared
+// shape — the Intent Boundary an INTERIOR field read needs: an element of the
+// frame stack arrives at emit with its row unresolved, and an unprovable
+// offset is a refusal (E_FieldOffsetUnprovable), never a read.
+fn frame_owns(frame: {accumulated_row: EffRow, declared: [(RowTerm, Bool, EConn)], fn_span: Span, owner: Bool, params: [Int], reentries: [Reentry], row_handle: Int, spills: [(Int, Int)]}) =
+  frame.owner
+
+// One install's remainder, held as an instance of its handler's world cell:
+// a row cell bound to what the body performs past the effects the install
+// handles. `gate_install` reaches every instance of a cell it gates, so a
+// negation that lands on the world after the install judges this remainder
+// where it stands.
+fn note_world_remainder(world_h, body_row, handled_names, span: ValidSpan) = {
+  let why = Located(span, Inferred("the remainder an install hands its continuations"))
+  let cell = graph_fresh_row(why)
+  graph_bind_row(cell, diff_row(resolve_row(body_row), mk_ef_closed(handled_names)), why)
+  graph_instance_note(graph_chase_handle(world_h), cell)
+}
+
+// A5: the remainder's requirement at one install of h, judged against h's
+// own negation seen through h's absorption — the gate its registration
+// stored on the residual cell, minus the effects this install handles —
+// and pushed onto the body row's free terminals, so a callback a later
+// caller resolves is judged the same way. The gates read are the cell's
+// own. A residual whose one open edge is the row of a function an
+// operation hands the arms chases to that row (PLAN §4㉜), and that row's
+// gates bound the function, not the remainder: the library's
+// persist_branch takes a thunk `with !WASI + !Filesystem`, and that
+// negation was held against every install's body, so a program that
+// printed under persist_to_disk was refused
+// (examples/pulse/course/12-resume.mn, measured 2026-12-12).
+fn remainder_gates_check(resid_h, body_row, handled_names, span: ValidSpan) = match graph_gates_of(resid_h) {
+  [] => (),
+  gs => {
+    let v = resolve_row(body_row)
+    each(
+      {
+        g => match gate_through_mask(g, handled_names) {
+          Some(g2) => gate_judge_push(g2, v, span),
+          None => (),
+        },
+      },
+      gs
+    )
+  },
+}
+
+fn handler_e_r(hd, right) = match published_kind(hd) {
+  // The handled effect is a live projection of the arms (§2 follow-the-
+  // edge), never a stored field — arms→op→EffectOpScheme carries it.
+  // The config TParams ride along for the residual's install read, and
+  // the remainder world for the install's judgment of its gates.
+  Some(HandlerKind(r, w, config, _, arms)) => Some({config, ename: derive_handler_ename(arms, callee_name(right)), residual: r, world: w}),
+  None | Some(_) => None,
+}
+
+// A bare `~> h` of a handler with config is the zero-argument product:
+// every field fills from its declaration default, and that product is
+// written at the reference node, where the lowering reads an install's
+// config arguments (lower.mn's extract_handler_config_args) — a `~> h(args)`
+// install is a call and writes its product at the call node. A handler
+// without config writes none.
+fn note_bare_handler_product(right) = match graph_node_body(right) {
+  NExpr(VarRef(name)) => {
+    let params = callee_params_at(right)
+    if len(params) == 0 {
+      ()
+    } else {
+      let slots = resolve_call_args(params, [], name)
+      // A configuration parameter with no default leaves its slot open, and a
+      // bare install has nothing to fill it with, so the install is refused
+      // where it stands. It compiled before, and its handler ran with no value
+      // in that slot: the run stopped at "a perform found no handler".
+      if slots_open(slots, AtCall) {
+        report(EFnArityMismatch(len(params), len(slot_fillers(slots)), graph_span_of(right)))
+      } else {
+        ()
+      }
+      graph_product_note(right, slot_fillers(slots), [], CallApplied)
+    }
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => (),
+}
+
+// Flow the effect INSTANCE performer→handler at the install: the body performs
+// `E(a1..an)` (in its row), the handler value is `Handler(E(P1..Pn))`; unify the
+// WHOLE instance POSITION-WISE (a1=P1 .. an=Pn) by carrying it as the nominal
+// type `TName(E, [a..])` and letting unify_types walk the args. The old flow
+// unified EVERY payload to ONE var (unify_payload_in_names) — fine when an effect
+// had a single payload, but result()->r gives Iterate two (element, r), and
+// collapsing them cross-wires the element to the result var: `a ~ r ~ [b] ~
+// [f(a)] ~ …`, the infinite type the occurs-check then rejects. One instance,
+// one unify; the positions never cross (register_effect_ops names this: "the
+// install unifies the whole instance per-position").
+fn unify_install_payload(body_row, handled, right, span: ValidSpan) = match handler_payload_ty(lookup_ty(right)) {
+  None => (),
+  // Unify the handler's ONE instance with EVERY same-named instance the body
+  // performed — not just the last. A multi-payload effect fragments across its
+  // perform sites (yield's Iterate(el,r), result's Iterate(el',r')); the
+  // handler is where the single instance is established (§4③), so every
+  // fragment collapses to it HERE. Reading `last(insts)` left the others
+  // floating — result()->r's accumulator never threaded, so the `++` operand
+  // floored to emit_concat_unresolved (the m3 concat census). This is the
+  // Carried-Truth read at the install: the row already knows Iterate's
+  // instances; the install unifies them all to the handler, never a side-car
+  // reconcile pass re-deriving the fact after the fact.
+  Some(pty) => join_positions(span, tname_args(pty), fragment_args(instances_in_row(body_row, handled))),
+}
+
+// Each fragment's arguments, in the order its instance writes them.
+fn fragment_args(insts) = match insts {
+  [] => [],
+  [inst, ...rest] => [tname_args(inst)] ++ fragment_args(rest),
+}
+
+// The handler's instance meets the fragments one position at a time: the
+// first argument of every fragment, then the rest of each.
+fn join_positions(span: ValidSpan, hargs, frags) = match hargs {
+  [] => (),
+  [arg, ...rest] => {
+    join_instance_position(span, arg, firsts(frags))
+    join_positions(span, rest, rests(frags))
+  },
+}
+
+fn firsts(frags) = match frags {
+  [] => [],
+  [f, ...more] => match f {
+    [] => firsts(more),
+    [x, ..._] => [x] ++ firsts(more),
+  },
+}
+
+fn rests(frags) = match frags {
+  [] => [],
+  [f, ...more] => match f {
+    [] => rests(more),
+    [_, ...xs] => [xs] ++ rests(more),
+  },
+}
+
+// One position of the handler's instance meets that position of every
+// fragment. A type position is one type, so each fragment unifies with it
+// and the fragments collapse to the handler's one instance. A row position
+// is the row of a function an operation hands the arms, and the fragments
+// hand different functions, so the handler's row there is their union: the
+// arms run each of them, and the residual each install carries is what any
+// of them performs (PLAN §4㉜). Unified one by one, two functions with
+// different rows refused a sound program: `persist_branch(() => len(buf))`
+// and `persist_branch(() => 21 + 18)` under one install
+// (tests/frontier/mn-own-across-replay.mn, measured 2026-12-12). The join
+// is by handles (ty_arg_handle): a `TVar`'s handle is its graph node, so
+// the common case allocates nothing.
+fn join_instance_position(span: ValidSpan, arg, parts) = if is_row_arg(arg) {
+  match parts {
+    [] => (),
+    [_, ..._] => unify_row(
+      mk_ef_open([], ty_arg_handle(arg)),
+      rows_of_args(parts),
+      row_kept_by_exit,
+      row_replaced_by_exit,
+      span,
+      Inferred("effect instance position")
+    ),
+  }
+} else {
+  unify_each_position(span, arg, parts)
+}
+
+// The union of the rows the arguments hold.
+fn rows_of_args(parts) = match parts {
+  [] => mk_ef_closed([]),
+  [part, ...rest] => union_row(mk_ef_open([], ty_arg_handle(part)), rows_of_args(rest)),
+}
+
+fn unify_each_position(span: ValidSpan, arg, parts) = match parts {
+  [] => (),
+  [part, ...rest] => {
+    unify_position(span, arg, part)
+    unify_each_position(span, arg, rest)
+  },
+}
+
+fn unify_position(span: ValidSpan, a, b) =
+  unify(ty_arg_handle(a), ty_arg_handle(b), span, Inferred("effect instance position"))
+
+// Two fragments of one instance in one install's scope, position by
+// position. A type position is one type, so the two unify. A row position is
+// the row of the function each perform hands its operation, and two performs
+// hand two functions, so their rows stay apart until the install joins both
+// into the handler's (`join_instance_position`).
+fn join_siblings(xs, ys) = match xs {
+  [] => (),
+  [x, ...xr] => match ys {
+    [] => (),
+    [y, ...yr] => {
+      if is_row_arg(x) || is_row_arg(y) { () } else { unify_position(span_zero(), x, y) }
+      join_siblings(xr, yr)
+    },
+  },
+}
+
+fn tname_args(ty) = match ty {
+  TName(_, args, _) => args,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => [],
+}
+
+// A handler's type's arguments, `Handler(P, A, R)`: the effect instance it
+// handles, what it answers and the row its arms perform, or none for a type
+// of another kind.
+fn handler_args(ty) = match ty {
+  TName(n, args, _) => if n == "Handler" { args } else { [] },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => [],
+}
+
+// The handler's instance type. P is the WHOLE effect instance (bound by
+// unify_op_payload to `TName(E, [args])`), so unify_types walks it
+// per-position against the body's performed instance.
+fn handler_payload_ty(ty) = match handler_args(ty) {
+  [inner, ..._] => Some(inner),
+  [] => None,
+}
+
+// What a handler answers — read through the result of a configured handler's
+// scheme, which a bare reference to it instantiates whole.
+fn handler_answer_ty(ty) = match handler_args(installed_handler_ty(ty)) {
+  [_, answer, ..._] => Some(answer),
+  _ => None,
+}
+
+// The handler's residual row as its type carries it: the row of a function
+// type, the form generalization quantifies and instantiation copies, so the
+// reference at each install holds a copy of its own (PLAN §4㉜).
+fn residual_carried(r) = TFun([], TUnit, mk_ef_open([], r), place_none)
+
+// A handler's scheme: `Handler(P, A, R)`, the instance it serves, what it
+// answers and the row its arms perform, or a function of its configuration
+// returning it.
+fn handler_scheme(inst_ty, answer_h, carried, config_tparams) = {
+  let handler_ty = TName("Handler", [inst_ty, TVar(answer_h), carried], place_none)
+  if len(config_tparams) == 0 {
+    handler_ty
+  } else {
+    TFun(config_tparams, handler_ty, mk_ef_closed([]), place_none)
+  }
+}
+
+// What an install's handler performs, read off the copy of its type the
+// reference at this install made: a variable its arms perform through an
+// operation's function parameter is there the instance argument the body's
+// performs handed it (`unify_install_payload`), and a configuration
+// function's row is the argument's the install passed. A handler held by a
+// value names no declaration's residual in its type, and the declaration's
+// row is read.
+fn installed_residual(right, resid_h) = match handler_args(installed_handler_ty(lookup_ty(right))) {
+  [_, _, TFun(_, _, row, _), ..._] => resolve_row(row),
+  _ => resolve_row(mk_ef_open([], resid_h)),
+}
+
+// AN ARM'S VALUE IS THE INSTALL'S VALUE. An arm that does not resume answers
+// the install, and one that resumes answers it with what the remainder
+// answered, so every arm is judged into the handler's answer, and each
+// install meets that answer with its own body's. Until 2026-10-03 the
+// handler's type carried its effect's instance and not its answer, and no
+// install ever met it: an arm answering a String under an Int body compiled
+// clean and ran (`tests/micros/mn-arm-answer-is-the-install.mn`), and an arm
+// that observed its answer was emitted at the floor, its answer a variable
+// no install bound (`tests/micros/mn-arm-answer-observed.mn`).
+// The right side IS a handler: whatever it is — a declaration, a value, a
+// parameter — its type meets `Handler(P, A)` at the install, so a field
+// holding an Int or a function is refused where it stands, and an install of
+// it was silent until 2026-10-15 (`tests/micros/mn-install-of-a-non-handler.mn`).
+fn install_answer(right, body_answer_h, span: ValidSpan, reason) = unify_types(
+  installed_handler_ty(lookup_ty(right)),
+  TName(
+    "Handler",
+    [
+      TVar(mint(Inferred("the instance an install handles"))),
+      TVar(body_answer_h),
+      TVar(mint(Inferred("the row an install's handler performs")))
+    ],
+    place_none
+  ),
+  span,
+  reason
+)
+
+// A configured handler named bare is the zero-argument product
+// (`note_bare_handler_product`): what it installs is its scheme's result.
+fn installed_handler_ty(ty) = match ty {
+  TFun(_, res, _, _) => res,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => ty,
+}
+
+// What an install's value stands on — the one reason the tee node is bound
+// with and the install's unify is asked with: through `~>`, the first arm
+// whose value is its own, located where it was written (a `resume` tail
+// hands the remainder's answer through, which is the body's), or the
+// attachment itself when every arm resumes. So a mismatch at the install
+// reads `Int vs List(Byte) — ~> pipe → at 13:3-13:27: inferred from the arm
+// bail of handler h`, and the caret's Why at the tee reaches the arm.
+fn install_reason(hd, right, span: ValidSpan) =
+  Located(span, InferredPipeResult("~>", answer_reason(hd, right)))
+
+fn answer_reason(hd, right) = match published_kind(hd) {
+  Some(HandlerKind(_, _, _, _, arms)) => match find(arm_own_value, arms) {
+    Some(arm) => Located(
+      graph_span_of(arm.body),
+      Inferred("the arm {handler_arm_op_name(arm)} of handler {callee_name(right)}")
+    ),
+    None => Inferred("handler attachment"),
+  },
+  None | Some(_) => Inferred("handler attachment"),
+}
+
+// An arm whose value is the install's: a tail of its own past every
+// `resume` (`arm_tails`, the value walk's reader of the same fact) that is
+// not the arm's own op performed again. Such a tail forwards the op to the
+// handler around the install, so what it answers, if anything, is that
+// handler's and never this arm's own; an op that never returns, which the
+// arena forwards, answers nothing at all.
+fn arm_own_value(arm) = arm_tails(arm.body) |> any(tail_is_own(arm, ??))
+
+fn tail_is_own(arm: {args: [Node], body: Node, op: Node}, t) = match performed_op(t) {
+  Some(op) => Some(op) != graph_ref_decl(arm.op),
+  None => true,
+}
+
+// EVERY performed instance of effect `ename` in a row, each as the nominal type
+// `TName(E, [a1..an])` (so unify walks it position-wise). A multi-payload effect
+// yields one entry per perform site; the install (unify_instances_to) collapses
+// them to the handler's one instance. list_to_flat so the caller's list_index is
+// O(1). Bare ENamed / EPure carry no instance and contribute nothing.
+fn instances_in_row(row, ename) = match row {
+  EfRow(names, _, _) => instances_in_names(names, ename),
+  _ => [],
+}
+
+fn instances_in_names(names, ename: String) = {
+  let enh = intern_str(ename)
+  list_to_flat(flatten(map(
+    {
+      EParameterized(nm, args) => if nm == enh { [TName(ename, eparam_arg_tys(args), place_none)] } else { [] },
+      ENamed(_) => [],
+      // EffName is ENamed | EParameterized | EPure — TOTAL. EPure carries no
+      // instance (nothing-drops law, peer subst_eff_names).
+      EPure => [],
+    },
+    names
+  )))
+}
+
+// What a handler answers, read off the scheme it published: the second
+// argument of its `Handler` type, under the config arrow when the handler
+// takes config — ground once an arm's own value bound it, a variable while
+// every arm resumes and the answer is each install's body's. `mentl where`
+// renders it beside what the arms absorb.
+fn handler_answer_of(decl) = match graph_published(decl) {
+  Some((Frozen(_, body), _, HandlerKind(_, _, _, _, _))) => handler_answer_ty(body),
+  Some(_) | None => None,
+}
+
+// The three cells a handler's registration minted:
+// the one its arms' values are judged into, the row its arms perform, and the
+// world a resume of it runs in. An install judged before the declaration read
+// the same three, so its arms are judged into them.
+fn handler_cells(hname: String, span: ValidSpan, decl) = match (handler_answer_of(decl), graph_published(decl)) {
+  (Some(TVar(answer)), Some((_, _, HandlerKind(residual, world, _, _, _)))) => (answer, residual, world),
+  (_, _) => {
+    report(EInternalInvariant("`{hname}` is judged before it is registered", span))
+    (mint(Declared(hname)), graph_fresh_row(Declared(hname)), graph_fresh_row(Declared(hname)))
+  },
+}

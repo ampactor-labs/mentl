@@ -1,0 +1,556 @@
+// store_notes.mn — what a scope is told as the walk passes
+//
+// A let, an arena, a store and a branch each tell the open scope what they
+// bound or wrote, and the scope answers whether a target is older than it.
+import graph
+
+import infer/channel
+
+import infer/rows
+
+import infer/store_claims
+
+import infer/store_targets
+
+import types
+
+// Whether a target is memory that existed before the view's extent, and
+// whether any of a value's targets is.
+fn target_predates(t) = match t {
+  TgFresh(_) => false,
+  TgParam(_, _) | TgState(_) => true,
+  TgCapture(_) | TgOlder(_) => true,
+  TgChain(_) | TgAnswer(_) => true,
+  TgAnswerPart(_) | TgStatic(_) => true,
+}
+
+fn predates_any(targets) = any(target_predates, targets)
+
+// The fresh target a claim's answer adds where it says the answer may be
+// memory fresh at the call.
+fn fresh_targets(fresh: Freshness) = if fresh_is_any(fresh) { [TgFresh(0)] } else { [] }
+
+// Whether a target is a parameter's memory: the parameter or a part of it.
+fn target_is_param(t) = match t {
+  TgParam(_, _) => true,
+  TgState(_) | TgCapture(_) => false,
+  TgOlder(_) | TgChain(_) => false,
+  TgAnswer(_) | TgAnswerPart(_) => false,
+  TgStatic(_) | TgFresh(_) => false,
+}
+
+fn store_at_index(params, entry) = match entry {
+  (b, cells) => (handle_position(params, b), cells),
+}
+
+fn group_has_member(decl, group) = match group {
+  (members, _) => any(handle_is(decl, ??), members),
+}
+
+// Every arena the scope holds open is declared unknown by the write `w` the
+// scope cannot place: a call whose callee's writes nothing names, a call
+// applying the scope's own parameter, a call into a member of its own group
+// before the group's claims are said, or a store beyond every claim. An
+// arena keeps the first such write, the one the caret names. Guarded, since
+// an application nothing names is common in a judgment and a walk over an
+// empty list still allocates its iterator.
+fn ages_arenas_unknown(w) = match ages_top() {
+  Some(AgeScope(r)) => if len(r.arenas) > 0 {
+    ages_put(AgeScope({...r, arenas: map(open_unknown(w, ??), r.arenas)}))
+  } else {
+    ()
+  },
+  None => (),
+}
+
+fn open_unknown(w, roots) = match roots {
+  RootsUnknown(_) => roots,
+  RootsFree | RootsInState | RootedAt(_) | OpensNoArena => RootsUnknown(w),
+}
+
+// One store that may root every arena opened since depth `d`: the site, and
+// each cell its leaf is read from, or 0 for a store the exit cannot read as
+// a value (a raw store, a line's tick), which roots whatever it writes. A
+// scope with no arena open past `d` notes nothing and allocates nothing.
+fn ages_roots_note(site, cells, d) = match ages_top() {
+  Some(AgeScope(r)) => if len(r.arenas) > d {
+    ages_put(AgeScope({...r, arenas: map(root_into(site, cells, d, ??), enumerate(r.arenas))}))
+  } else {
+    ()
+  },
+  None => (),
+}
+
+// The store joins the roots of an arena opened since depth `d`; an arena
+// already unknown stays so, since its exit keeps what it cannot read. An
+// arena rooted only by stores into handler state is rooted by this store
+// too, which the exit must read as a value.
+fn root_into(site, cells, d, pair) = match pair {
+  (i, roots) => if i >= d {
+    match roots {
+      RootsFree | RootsInState => RootedAt(map(root_pair(site, ??), cells)),
+      RootedAt(rs) => RootedAt(rs ++ map(root_pair(site, ??), cells)),
+      RootsUnknown(_) | OpensNoArena => roots,
+    }
+  } else {
+    roots
+  },
+}
+
+fn root_pair(site, cell) = (site, cell)
+
+// Whether the scope holds an arena open: the roots are asked only then.
+fn scope_holds_arenas(scope) = match scope {
+  AgeScope(r) => len(r.arenas) > 0,
+}
+
+fn ages_settle_list(site, scope, cells, ts: [StoreTarget]) = match ts {
+  [] => (),
+  [t, ...more] => {
+    ages_settle(site, scope, cells, t)
+    ages_settle_list(site, scope, cells, more)
+  },
+}
+
+fn commit_settle_list(site, scope, cells, ts: [StoreTarget]) = match ts {
+  [] => (),
+  [t, ...more] => {
+    commit_settle(site, scope, cells, t)
+    commit_settle_list(site, scope, cells, more)
+  },
+}
+
+fn demand_moves(cells: [Int]) = match cells {
+  [] => (),
+  [c, ...more] => {
+    demand_move(c)
+    demand_moves(more)
+  },
+}
+
+// What a store or a write reaching that far into the value at `h` may land
+// in: the value itself, or every part reachable through it at any depth.
+fn reach_targets(h, reach, scope, view) = match reach {
+  ReachValue => targets_of(h, scope, view),
+  ReachParts => with_reachable_in(scope, view, answer_holds_in(h, scope, view)) ~> visit_memo,
+}
+
+// Memory reached through parts at any depth: each target itself, and
+// recursively the contents of every fresh allocation it names (each visited
+// at most once via `visit_memo`), plus a part of any non-fresh target.
+fn with_reachable_in(scope, view, ts) = reachable_walk(scope, view, dedup_targets(ts), [])
+
+fn reachable_walk(scope, view, work: [StoreTarget], acc: [StoreTarget]) = match work {
+  [] => acc,
+  [t, ...more] => {
+    let acc1 = add_target(acc, t)
+    match t {
+      TgFresh(alloc_h) => if alloc_h == 0 {
+        reachable_walk(scope, view, more, add_target(acc1, TgOlder(0)))
+      } else {
+        match visit_enter(alloc_h * 4 + 3) {
+          VsActive | VsCached(_) => reachable_walk(scope, view, more, acc1),
+          VsFresh => {
+            let next = alloc_holds(alloc_h, scope, view)
+            visit_leave(alloc_h * 4 + 3, next)
+            reachable_walk(scope, view, union_targets(next, more), acc1)
+          },
+        }
+      },
+      TgStatic(_) | TgParam(_, _) => reachable_walk(scope, view, more, union_targets(acc1, part_of_target_in(scope, view, t))),
+      TgState(_) | TgCapture(_) => reachable_walk(scope, view, more, union_targets(acc1, part_of_target_in(scope, view, t))),
+      TgOlder(_) | TgChain(_) => reachable_walk(scope, view, more, union_targets(acc1, part_of_target_in(scope, view, t))),
+      TgAnswer(_) | TgAnswerPart(_) => reachable_walk(scope, view, more, union_targets(acc1, part_of_target_in(scope, view, t))),
+    }
+  },
+}
+
+fn target_may_be_fresh(t) = match t {
+  TgFresh(_) | TgAnswer(_) | TgAnswerPart(_) => true,
+  TgParam(_, _) | TgState(_) => false,
+  TgCapture(_) | TgOlder(_) => false,
+  TgChain(_) | TgStatic(_) => false,
+}
+
+fn answer_holds_pair(h, scope, view) = answer_holds_pair_in(h, scope, view) ~> visit_memo
+
+fn answer_holds_pair_in(h, scope, view) = {
+  let shallow = answer_holds_in(h, scope, view)
+  let deep = if len(shallow) > 0 && all(target_may_be_fresh, shallow) {
+    holds_expand_in(scope, view, shallow)
+  } else {
+    shallow
+  }
+  (shallow, deep)
+}
+
+fn answer_holds_deep(h, scope, view) =
+  holds_expand_in(scope, view, answer_holds_in(h, scope, view)) ~> visit_memo
+
+fn value_and_holds_deep(h, scope, view) =
+  holds_expand_in(scope, view, targets_of_in(h, scope, view)) ~> visit_memo
+
+fn value_and_parts_deep(h, scope, view) = value_and_parts_deep_in(h, scope, view) ~> visit_memo
+
+fn value_and_parts_deep_in(h, scope, view) = (
+  holds_expand_in(scope, view, targets_of_in(h, scope, view)),
+  holds_expand_in(scope, view, answer_holds_in(h, scope, view))
+)
+
+fn commit_settle(site, scope, cells, t) = match t {
+  TgState(_) => (),
+  TgParam(_, _) | TgCapture(_) => ages_settle(site, scope, cells, t),
+  TgOlder(_) | TgChain(_) => ages_settle(site, scope, cells, t),
+  TgAnswer(_) | TgAnswerPart(_) => ages_settle(site, scope, cells, t),
+  TgStatic(_) | TgFresh(_) => ages_settle(site, scope, cells, t),
+}
+
+fn ages_settle(site, scope, cells, t) = match t {
+  TgOlder(d) | TgChain(d) => {
+    demand_moves(cells)
+    ages_roots_note(site, cells, d)
+  },
+  // The answer of a call into the group may be older memory, so the store
+  // reads as one into memory older than every arena the scope holds open, as
+  // does a store into a literal in the static data.
+  TgCapture(_) | TgAnswer(_) | TgAnswerPart(_) | TgStatic(_) => {
+    demand_moves(cells)
+    ages_roots_note(site, cells, 0)
+  },
+  // A store into a parameter's memory is the caller's question about its
+  // argument, or about its argument's parts, which the claim's parts say.
+  TgParam(b, reach) => {
+    ages_note_store(b, cells)
+    ages_note_reach(b, reach)
+  },
+  TgState(b) => match scope {
+    AgeScope(r) => match r.kind {
+      AgeArm(_, _, _) => state_store_note(b, cells),
+      AgeFn(_) | AgeClosure(_) => {
+        demand_moves(cells)
+        ages_roots_note(site, cells, 0)
+      },
+    },
+  },
+  // Memory the extent allocated roots nothing and moves nothing.
+  TgFresh(_) => (),
+}
+
+fn ages_note_store(b, cells) = match ages_top() {
+  Some(AgeScope(r)) => ages_put(AgeScope({...r, stores: r.stores ++ [(b, cells)]})),
+  None => demand_moves(cells),
+}
+
+// A parameter of the scope's own that a store or a write reaches through its
+// parts, noted by its position.
+fn ages_note_reach(b, reach) = match reach {
+  ReachValue => (),
+  ReachParts => match ages_top() {
+    Some(AgeScope(r)) => match own_param_position(b) {
+      Some(p) => if index_in(r.parts, p) { () } else { ages_put(AgeScope({...r, parts: r.parts ++ [p]})) },
+      None => (),
+    },
+    None => (),
+  },
+}
+
+// THE WRITE'S AGE. The same targets, read for what a store CHANGES. A store into memory the
+// frame allocated builds a value and changes nothing that existed before the
+// frame ran. A store into older memory changes it, and two extents ask: the
+// FRAME, whose row then carries `Mutate` (lib/memory.mn), and each fanout
+// BRANCH open around the store, whose boundary records the site, since two
+// spawned instances of the branch would both write it (`BoundaryEdge`). The
+// site is the node that makes the store — the call, the stage, the install —
+// so the Why walk that reaches it enters the callee whose store it is.
+fn ages_mutation(site, target_h, reach) = match ages_top() {
+  Some(scope) => {
+    frame_settle(site, scope, reach_targets(target_h, reach, scope, ToFrame))
+    branch_mutation(site, target_h, reach)
+    if scope_holds_arenas(scope) {
+      root_arenas(site, reach_targets(target_h, reach, scope, ToArena))
+    } else {
+      ()
+    }
+  },
+  None => (),
+}
+
+// A write the exit cannot read as a value — a raw store, a callee's write
+// into a parameter — roots every arena its target predates, whatever it
+// writes (cell 0). A parameter of the scope's own at depth zero predates no
+// arena, and deeper it reads as older.
+fn raw_root(site, t) = match t {
+  TgOlder(d) | TgChain(d) => ages_roots_note(site, [0], d),
+  TgCapture(_) | TgState(_) => ages_roots_note(site, [0], 0),
+  TgAnswer(_) | TgAnswerPart(_) => ages_roots_note(site, [0], 0),
+  TgStatic(_) => ages_roots_note(site, [0], 0),
+  TgParam(_, _) | TgFresh(_) => (),
+}
+
+// Each target roots every arena open here that it predates.
+fn root_arenas(site, targets) = each(raw_root(site, ??), targets)
+
+// A target older than the frame performs Mutate where the store stands. A
+// declared function's parameter is its callers' memory, and a handler's
+// config its install's: the site is noted and the parameter published as
+// written, where the function or the handler's arms close. A closure's capture is the
+// memory of the frame that holds the closure: the site performs Mutate, and
+// the claim names the capture for that frame to age. An arm's own state is
+// the install's record, which the installing frame allocated, unless the
+// state was handed in. What is older and named by nothing — a module value,
+// a part of another value, a state handed in — the scope notes as older,
+// which is the claim's beyond.
+fn frame_settle(site, scope, targets) = {
+  let params = filter(target_is_param, targets)
+  each(param_written, params)
+  let older = filter(older_than_frame(scope, ??), targets)
+  if len(older) > 0 {
+    inf_add_row_at(site, mutate_row())
+    each(older_noted, older)
+  } else if len(params) > 0 {
+    graph_row_note(site, mutate_row())
+  } else {
+    ()
+  }
+}
+
+fn param_written(t) = match t {
+  TgParam(b, reach) => {
+    ages_note_mutated(b)
+    ages_note_reach(b, reach)
+  },
+  TgState(_) | TgCapture(_) => (),
+  TgOlder(_) | TgChain(_) => (),
+  TgAnswer(_) | TgAnswerPart(_) => (),
+  TgStatic(_) | TgFresh(_) => (),
+}
+
+// A write older than the frame that the claim names by none of its
+// parameters: a capture is named for the frame that holds the closure; a
+// store into a handler's state, or into memory the state reaches, writes
+// state; a store into the answer of a call into the group is read when the
+// group ends; anything else writes memory nothing names.
+fn older_noted(t) = match t {
+  TgCapture(b) => ages_note_capture(b),
+  TgChain(_) | TgState(_) => ages_note_state_write(),
+  TgOlder(_) | TgStatic(_) => ages_note_older(),
+  TgAnswer(s) | TgAnswerPart(s) => ages_note_answer_write(s),
+  TgParam(_, _) | TgFresh(_) => (),
+}
+
+// The answer of a call into the group may be older than the frame while the
+// group is open, so the row's Mutate, the barrier and the arena roots
+// decided at the store stay as they are for older memory.
+fn older_than_frame(scope, t) = match t {
+  TgOlder(_) | TgCapture(_) => true,
+  TgChain(_) | TgAnswer(_) => true,
+  TgAnswerPart(_) | TgStatic(_) => true,
+  TgParam(_, _) | TgFresh(_) => false,
+  TgState(b) => predates_any(targets_of(b, scope, ToFrame)),
+}
+
+// A store the frame makes into memory older than itself that nothing in the
+// claim names: Mutate where it stands, and the scope's beyond.
+fn ages_mutate_older(site) = {
+  inf_add_row_at(site, mutate_row())
+  ages_note_older()
+  ages_arenas_unknown(StoresBeyond(site))
+}
+
+fn ages_note_older() = match ages_top() {
+  Some(AgeScope(r)) => match r.older {
+    WritesOlder => (),
+    WritesState | WritesNothingOlder => ages_put(AgeScope({...r, older: WritesOlder})),
+  },
+  None => (),
+}
+
+// A store the frame makes into the answer of the call `s` into the group
+// being judged: the scope keeps the call, and the group's close reads what
+// the answer is.
+fn ages_note_answer_write(s) = match ages_top() {
+  Some(AgeScope(r)) => ages_put(AgeScope({...r, answer_writes: push(r.answer_writes, s)})),
+  None => (),
+}
+
+// A store the frame makes into a handler's state, or into memory the state
+// reaches: the scope writes state, unless it already writes memory nothing
+// names.
+fn ages_note_state_write() = match ages_top() {
+  Some(AgeScope(r)) => match r.older {
+    WritesNothingOlder => ages_put(AgeScope({...r, older: beyond_join(r.older, WritesState)})),
+    WritesState | WritesOlder => (),
+  },
+  None => (),
+}
+
+// A call whose callee writes only into memory a handler's state reaches:
+// every arena open here that nothing has rooted yet is rooted by those
+// stores, through the chain and the journal, and the scope writes state.
+fn ages_rooted_in_state(site) = {
+  ages_note_state_write()
+  match ages_top() {
+    Some(AgeScope(r)) => if len(r.arenas) > 0 { ages_put(AgeScope({...r, arenas: map(state_rooted, r.arenas)})) } else { () },
+    None => (),
+  }
+}
+
+fn state_rooted(roots) = match roots {
+  RootsFree => RootsInState,
+  RootsInState | RootedAt(_) | RootsUnknown(_) | OpensNoArena => roots,
+}
+
+fn ages_note_capture(b) = match ages_top() {
+  Some(AgeScope(r)) => if handles_contain(r.captures, b) {
+    ()
+  } else {
+    ages_put(AgeScope({...r, captures: push(r.captures, b)}))
+  },
+  None => (),
+}
+
+// The scope applies its own parameter, or a part of it, at `site`, handing
+// each slot a parameter of its own or nothing it can name; a caller reads
+// what the function it hands at that path writes, by the age of what reaches
+// it.
+fn ages_note_applies(site, path, handed) = {
+  ages_arenas_unknown(AppliesParameter(site, path_position(path)))
+  match ages_top() {
+    Some(AgeScope(r)) => ages_put(AgeScope({...r, applies: push(r.applies, (path, handed))})),
+    None => (),
+  }
+}
+
+// The position of the parameter a path applies, whole or in part.
+fn path_position(path) = match path {
+  AppliedParam(p) | AppliedPart(p, _) => p,
+}
+
+// The position of a binder among the scope's own parameters — a declared
+// function's, a closure's, an arm's configs — where a call of it is the
+// scope applying its parameter.
+fn own_param_position(b) = match ages_top() {
+  Some(AgeScope(r)) => {
+    let i = match r.kind {
+      AgeFn(ps) | AgeClosure(ps) => handle_position(ps, b),
+      AgeArm(_, _, configs) => handle_position(configs, b),
+    }
+    if i >= 0 { Some(i) } else { None }
+  },
+  None => None,
+}
+
+// What a call hands a slot, as the claim names it: a parameter of the scope's
+// own by position, or nothing it can name.
+fn handed_of_args(site, args) = map({ (k, a) => handed_of_arg(site, k, a) }, enumerate(args))
+
+fn handed_of_arg(site, k, arg) = match graph_node_body(arg) {
+  NExpr(VarRef(_)) => match binder_read_by(arg) {
+    Some(b) => match own_param_position(b) {
+      Some(p) => HandedParam(p),
+      None => state_handed(site, k, b),
+    },
+    None => HandedNone,
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => HandedNone,
+}
+
+// A handler's state handed to the function an arm applies, where the state is
+// the loop's accumulator: its init names a config, nothing stores into it in
+// place, and its only other writer is this application itself — `with acc =
+// f(acc, elem)` — so the state is the config, or what the function answered
+// the time before, which a caller resolves from the function's own claim of
+// what it returns.
+fn state_handed(site, k, b) = match graph_binder_of(b) {
+  Some(StateFact(f)) => if len(f.stores) == 0 && all(handle_is(site, ??), drop(1, f.writes)) {
+    match f.writes {
+      [init, ..._] => match own_param_of_node(Some(init)) {
+        Some(j) => HandedLoop(j, k),
+        None => HandedNone,
+      },
+      [] => HandedNone,
+    }
+  } else {
+    HandedNone
+  },
+  Some(ParamFact(_)) | Some(PartFact(_)) | None => HandedNone,
+}
+
+// The scope's own parameter a node names, by position.
+fn own_param_of_node(node) = match node {
+  Some(n) => match graph_node_body(n) {
+    NExpr(VarRef(_)) => match binder_read_by(n) {
+      Some(b) => own_param_position(b),
+      None => None,
+    },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => None,
+  },
+  None => None,
+}
+
+// Every fanout branch open in the scope whose start the binder's memory
+// predates records the site.
+fn branch_binder_mutation(site, b) = match ages_top() {
+  Some(scope) => match scope {
+    AgeScope(r) => if len(r.branches) == 0 {
+      ()
+    } else {
+      ages_put(AgeScope({...r, branches: map(branch_binder_settle(site, b, scope, ??), r.branches)}))
+    },
+  },
+  None => (),
+}
+
+fn branch_binder_settle(site, b, scope, entry) = match entry {
+  (br, sites) => if predates_any(targets_of_binder(b, scope, ToBranch(br))) && !index_in(sites, site) {
+    (br, push(sites, site))
+  } else {
+    entry
+  },
+}
+
+fn ages_note_mutated(b) = match ages_top() {
+  Some(scope) => match scope {
+    AgeScope(r) => if handles_contain(r.mutated, b) {
+      ()
+    } else {
+      ages_put(AgeScope({...r, mutated: push(r.mutated, b)}))
+    },
+  },
+  None => (),
+}
+
+// Every fanout branch open in the scope whose start the target predates
+// records the site.
+fn branch_mutation(site, target_h, reach) = match ages_top() {
+  Some(scope) => match scope {
+    AgeScope(r) => if len(r.branches) == 0 {
+      ()
+    } else {
+      ages_put(AgeScope({...r, branches: map(branch_settle(site, target_h, reach, scope, ??), r.branches)}))
+    },
+  },
+  None => (),
+}
+
+fn branch_settle(site, target_h, reach, scope, entry) = match entry {
+  (br, sites) => if predates_any(reach_targets(target_h, reach, scope, ToBranch(br))) && !index_in(sites, site) {
+    (br, push(sites, site))
+  } else {
+    entry
+  },
+}
+
+// An arm's in-place store into a state field is the field's second writer:
+// the cells join the field's own fact, where the install's arena demand and
+// the race rule read it (types.mn `StateFact`).
+fn state_store_note(b, cells) = match graph_binder_of(b) {
+  Some(fact) => match fact {
+    StateFact(f) => graph_binder_note(b, StateFact({...f, stores: f.stores ++ cells})),
+    ParamFact(_) => each(demand_move, cells),
+    PartFact(_) => each(demand_move, cells),
+  },
+  None => each(demand_move, cells),
+}

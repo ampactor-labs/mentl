@@ -1,0 +1,235 @@
+// root.mn — what reaches the program's root
+//
+// An effect that reaches the root of an executable with no handler is refused.
+// The refusal names where the effect enters and the handlers that could answer
+// it.
+import effects
+
+import graph
+
+import infer/ctx
+
+import infer/enters
+
+import infer/guards
+
+import infer/handlers
+
+import infer/installs
+
+import infer/instances
+
+import types
+
+fn root_settle(stmts) = {
+  match env_resolve("main") {
+    Some(dh) => match graph_node_body(dh) {
+      NStmt(FnStmt(_, _, _, effs, body)) => {
+        match fun_parts(chase_ty(TVar(dh))) {
+          Some((_, _, row)) => root_row_check(row, dh, body, graph_span_of(dh)),
+          None => (),
+        }
+        root_inits_judged(effs, stmts)
+      },
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+      | NRow(_) | NParam(_) => (),
+    },
+    None => (),
+  }
+  each(root_init_check, stmts)
+}
+
+// A module value runs before main, inside the program main's clause speaks
+// for, so an initializer is held to the clause as main's body is: `fn main()
+// with !Alloc = len(table)` over `let table = make_list(4)` checked and ran,
+// its initializer allocating before main began. The clause is read as
+// `declared_holds` reads a declaration's, from what its author wrote.
+fn root_inits_judged(effs, stmts) = if len(effs) == 0 {
+  ()
+} else {
+  let declared = build_declared_row(resolve_declared_instances(effs))
+  stmts |> each(root_init_judged(declared, has_pure_declared(effs), ??))
+}
+
+fn root_init_judged(declared, has_pure, h) = match graph_node_body(h) {
+  NStmt(LetStmt(_, value, _)) => match row_of_subtree(h) {
+    Some(row) => {
+      let init_row = resolve_row(row)
+      if row_subsumes(init_row, declared) {
+        ()
+      } else if has_pure {
+        report_at(h, EPurityViolated(init_row, graph_span_of(h)))
+      } else {
+        report_at(
+          h,
+          EEffectMismatch(declared, init_row, init_breach(declared, init_row, h, value), graph_span_of(h))
+        )
+      }
+    },
+    None => (),
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => (),
+}
+
+// The path to the first effect of an initializer's row that main's clause
+// does not allow, from the initializer to where the effect is performed.
+fn init_breach(declared, init_row, h, value) = match init_row {
+  EfRow(present, _, _) => match find(clause_refuses(declared, ??), present) {
+    Some(eff) => EffectEnters(eff_name_str(eff), h, body_entry(eff, value, [h])),
+    None => Inferred("a module value, computed before main runs"),
+  },
+}
+
+fn clause_refuses(declared, eff) = !row_subsumes(mk_ef_closed([eff]), declared)
+
+fn root_row_check(row, dh, body, span) = match row_through_instances(row) {
+  EfRow(present, _, _) => each(root_refuse(dh, body, span, ??), filter(root_unanswered, present)),
+}
+
+fn root_unanswered(eff) = !effect_ops_substrate_grounded(eff_name_str(eff))
+
+fn root_refuse(dh, body, span, eff) = report_at(
+  dh,
+  EEffectUnhandled(
+    show_eff_name(eff),
+    absorbing_proposal(eff),
+    decl_effect_entry(dh, body, eff),
+    span
+  )
+)
+
+// A module value let is judged in no declaration's frame, so its row is the
+// charges its subtree's nodes carry, and its chain starts at the init.
+fn root_init_check(h) = match graph_node_body(h) {
+  NStmt(LetStmt(_, value, _)) => match row_of_subtree(h) {
+    Some(EfRow(present, _, _)) => each(root_init_refuse(h, value, ??), filter(root_unanswered, present)),
+    None => (),
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => (),
+}
+
+fn root_init_refuse(h, value, eff) = {
+  let enters = EffectEnters(eff_name_str(eff), h, body_entry(eff, value, [h]))
+  report_at(
+    h,
+    EEffectUnhandled(show_eff_name(eff), absorbing_proposal(eff), enters, graph_span_of(h))
+  )
+}
+
+// The root's row read through every free cell's instances: a handler's world
+// is a cell no install binds, and each install holds what it hands its
+// continuations as an instance of it (`note_world_remainder`), so a
+// continuation the arms handed out and the root resumed with nothing around
+// it brings those remainders to the root.
+fn row_through_instances(row) = match resolve_row(row) {
+  EfRow(p, a, t) => match t {
+    EtOpen(edges) => edges |> fold(EfRow(p, a, t), instance_rows),
+    EtClosed | EtAll => EfRow(p, a, t),
+  },
+}
+
+// Each instance of an edge's cell, read through the edge's own mask.
+fn instance_rows(acc, edge) = match edge {
+  RowEdge(e) => graph_instances_of(e.cell) |> fold(acc, masked_instance(e.mask, ??, ??)),
+}
+
+fn masked_instance(mask, acc, i) =
+  union_row(acc, resolve_row(EfRow([], [], EtOpen([RowEdge({cell: i, mask})]))))
+
+// The handlers whose arms answer an effect, in the order of the program's text.
+// A handler answers every operation of an effect or none
+// (`handler_exhaustive_check`), so the first operation's are the effect's.
+fn handlers_answering(ename: String) = match effect_op_names(ename) {
+  [] => [],
+  [op, ..._] => match env_lookup(op) {
+    Some((_, _, EffectOpScheme(_, providers, _))) => providers |> in_text_order(node_site),
+    None | Some(_) => [],
+  },
+}
+
+fn absorbing_proposal(eff) = {
+  let ename = eff_name_str(eff)
+  match handlers_answering(ename) {
+    [] => "Declare a handler for {ename} and install it with `~>` around the code that uses it.",
+    hs => "Install one around the code that uses it: {show_list(hs, render_install(eff, ??), " or ")}.",
+  }
+}
+
+// An install of the handler: with the instance at its config where the
+// handler pins it and the refused instance is known, so the proposal is the
+// clock at the rate the stage was written for.
+fn render_install(eff, hd) = match pinned_config_args(eff, hd) {
+  Some(args) => "~> {stmt_decl_name(hd)}({args})",
+  None => "~> {stmt_decl_name(hd)}",
+}
+
+fn pinned_config_args(eff, hd) = match eff {
+  EParameterized(_, args) => match published_kind(Some(hd)) {
+    Some(HandlerKind(_, _, config, _, _)) => {
+      let dims = effect_dim_names(eff_name_str(eff))
+      if len(config) > 0 && all(config_is_dim(dims, ??), config) && all(route_known, args) {
+        Some(show_list(config, config_value(dims, args, ??), ", "))
+      } else {
+        None
+      }
+    },
+    None | Some(_) => None,
+  },
+  ENamed(_) | EPure => None,
+}
+
+fn config_is_dim(dims, p) = any({ d => d == param_name(p) }, dims)
+
+fn config_value(dims, args, p) = match find(dim_named(param_name(p), ??), enumerate(dims)) {
+  Some((i, _)) => if i < len(args) { render_eff_arg(list_index(args, i)) ~> var_names } else { param_name(p) },
+  None => param_name(p),
+}
+
+fn dim_named(name: String, id) = match id {
+  (_, d) => d == name,
+}
+
+// A perform of an effect this handler alone answers, made while the handler
+// is still being built: a state init and a config default run at the install,
+// before the install exists, and an install's own arguments run before it
+// too, so nothing can answer it — refused where it stands, the chain naming
+// the perform. An effect another handler also answers is the row's: it
+// carries the perform to whatever install stands around, or to the root.
+fn own_op_check(hd, enames, node) = match row_of_subtree(node) {
+  Some(EfRow(present, _, _)) => each(own_op_refuse(hd, node, ??), filter(sole_answer_is(hd, enames, ??), present)),
+  None => (),
+}
+
+fn sole_answer_is(hd, enames, eff) =
+  any(same_effect(eff, ??), enames) && handlers_answering(eff_name_str(eff)) == [hd]
+
+fn same_effect(a, b) = eff_name_str(a) == eff_name_str(b)
+
+fn own_op_refuse(hd, node, eff) = {
+  let ename = eff_name_str(eff)
+  report(EInitPerformsOwnOp(
+    stmt_decl_name(hd),
+    ename,
+    EffectEnters(ename, node, body_entry(eff, node, [])),
+    graph_span_of(node)
+  ))
+}
+
+// An install's arguments, read as the declaration's inits are, where the
+// install's edge reaches a handler declaration.
+fn install_own_op_check(hd, enames, right) = match hd {
+  Some(d) => match graph_node_body(right) {
+    NExpr(CallExpr(_, args)) => each(own_op_check(d, enames, ??), args),
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => (),
+  },
+  None => (),
+}
+
+// A config parameter's default, where it has one.
+fn default_node(p) = match param_default(p) {
+  Some(d) => [d],
+  None => [],
+}

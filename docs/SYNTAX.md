@@ -2571,7 +2571,8 @@ mechanisms support it:
 
 - **`T_RowInventory`** reports a clause whose bare positive names are all
   proven by the body's row, where that row is ground: a cell nothing charged,
-  or a resolved row with no free terminal (`enforce_row_gate`, src/infer.mn).
+  or a resolved row with no free terminal (`enforce_row_gate`,
+  src/infer/enters.mn).
   Over an open body row (a callback's row is carried in its tail) nothing is
   known to report. `T_OverDeclared` covers the ground case where a bare name
   is beyond the proven row, and reads only the positive half: a signature

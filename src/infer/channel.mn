@@ -1,0 +1,675 @@
+// channel.mn — the functions a value can be, and what crosses a generic call
+//
+// A function value is judged as every function it can be: its leaves. A generic
+// callee hands a function on by its signature alone, so what the caller put in
+// is what comes out. This file holds the leaves of a value, the sources of a
+// position, and what a parameter learns where it is applied.
+import graph
+
+import infer/chase
+
+import infer/guards
+
+import infer/rows
+
+import infer/schemes
+
+import types
+
+import verify
+
+// The application edge, drawn where the application is judged: a reference
+// to a declaration among the functions the callee can be — the callee
+// itself, a pipe's stage, the value a local holds — enters the application
+// among the in-edges of the declaration it links to (D4: the gradient's
+// precondition bracket read the calls of a declaration by scanning the whole
+// graph for call nodes, and a pipe stage was never one). A value binder the
+// reference reads is the local, not a declaration it applies.
+fn note_application(call_h, leaf) = match graph_node_body(leaf) {
+  NExpr(VarRef(_)) => match binder_read_by(leaf) {
+    None => match graph_ref_decl(leaf) {
+      Some(decl) => graph_apply_note(decl, call_h),
+      None => (),
+    },
+    Some(_) => (),
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => (),
+}
+
+// A callee whose use of what it is handed this body can read: a
+// declaration of the program, a lambda in sight, a parameter whose type was
+// written, and what a call of one returns — a partial completing it, or the
+// function its declared return states. A learning parameter is its
+// caller's choice and is read apart (`applied_by_choice`); a call of one
+// returns its caller's choice too.
+fn callee_in_sight(leaf) = match graph_node_body(leaf) {
+  NExpr(LambdaExpr(_, _)) => true,
+  NExpr(VarRef(_)) => if reaches_module_decl(leaf) { true } else { stated_parameter(leaf) },
+  NExpr(CallExpr(callee, _)) => callee_in_sight(callee),
+  NExpr(PipeExpr(PForward, _, stage)) => callee_in_sight(stage),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => false,
+}
+
+fn callee_seen(leaf) = learning_param(leaf) || callee_in_sight(leaf)
+
+// Whether a reference's edge reaches a declaration of the program's own
+// scope — a module-level declaration, or a constructor or an op declared
+// inside one — never a local that shares its spelling.
+fn reaches_module_decl(r) = match graph_ref_decl(r) {
+  Some(d) => at_module_level(d) || match graph_parent_of(d) {
+    Some(p) => at_module_level(p),
+    None => false,
+  },
+  None => false,
+}
+
+fn stated_parameter(leaf) = match binder_read_by(leaf) {
+  Some(b) => match graph_binder_of(b) {
+    Some(fact) => match fact {
+      ParamFact(_) => !learning_binder(b),
+      PartFact(_) => false,
+      StateFact(_) => false,
+    },
+    None => false,
+  },
+  None => false,
+}
+
+// An argument handed where nothing states its use: every function it holds
+// meets that use as `source_unknowingly` reads it — a learning parameter's
+// learns it, a function in sight owes its demands as debt.
+fn handed_unknowingly(call_h, span: ValidSpan, ah) =
+  value_fn_positions(ah) |> each(unknowingly_at(call_h, span, ah, ??))
+
+fn unknowingly_at(call_h, span: ValidSpan, ah, pos) = match pos {
+  (_, path, _) => sources_at(ah, path) |> each(source_unknowingly(call_h, span, ??)),
+}
+
+// A parameter handed back to its own position — a recursive call passing it
+// through — hands exactly what it is, so nothing is claimed and nothing
+// taught. Read as a receiver, its own unlearned class taught it values
+// nothing here could name, and a render loop handing its rig to itself left
+// every filter's cutoff bound open (2026-10-21).
+fn handed_to_itself(p, ah) = match flow_param(ah) {
+  Some(b) => param_ty(p) == TVar(b),
+  None => false,
+}
+
+// A parameter's position, binder and learned precondition, where it learned one.
+fn learned_at(pair) = match pair {
+  (i, b) => match graph_binder_of(b) {
+    Some(ParamFact(f)) => match f.pre {
+      Learned(c) => [(i, b, c)],
+      Stated(_) | Unstated | Unrefined => [],
+    },
+    Some(PartFact(_)) | Some(StateFact(_)) | None => [],
+  },
+}
+
+// Whether a node stands inside one of the group's members.
+fn inside_members(hs, h) = match graph_parent_of(h) {
+  Some(p) => any(handle_is(p, ??), hs) || inside_members(hs, p),
+  None => false,
+}
+
+fn handle_is(a, b) = a == b
+
+// The return the exit publishes: an authored `->` stands as written; with
+// none, the contract the body proves of every tail (verify.mn
+// `proven_return`), or the return cell itself when it proves none.
+fn published_ret(pinned_ret, decl, body_h, ret_h) = match pinned_ret {
+  TVar(_) => match proven_return(decl, body_h, ret_h) {
+    Some(c) => c,
+    None => published_fn_ret(pinned_ret, body_h),
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => pinned_ret,
+}
+
+// A declaration or a lambda returning functions publishes, at every position
+// of its return that holds one, the meet of every function the position can
+// hold: its callers apply whichever arrives, so they owe every precondition
+// and are promised only what every one guarantees. The class kept the first
+// branch's contract — `pick(false)(0)` over `if c { inv2 } else { inv }`
+// divided by zero under `!Trap` (higher-order face 4), and until S6 so did a
+// function inside the structure a call returns: `pick(false).f(0)` over `if c
+// { {f: succ} } else { {f: inv} }`, a tuple's, an `Option`'s and a list's,
+// through a relay, a parameter, a module let and a lambda (pin
+// 852184886f52a848). Every other part of the return stays as the class states
+// it.
+fn published_fn_ret(pinned_ret, body_h) =
+  value_fn_positions(body_h) |> fold(pinned_ret, publish_position(body_h, ??, ??))
+
+fn publish_position(body_h, ret, pos) = match pos {
+  (_, path, _) => {
+    let sources = sources_at(body_h, path)
+    if len(sources) < 2 {
+      ret
+    } else {
+      match sources |> fold(None, meet_source) {
+        Some(t) => fn_at_path(ret, path, t, id),
+        None => ret,
+      }
+    }
+  },
+}
+
+// What one application hands each position: an EDGE to the node it hands —
+// the value itself, read live wherever a function crosses into this
+// contract — joined with what earlier applications handed it. It was a
+// contract copied off the node's leaves, which a constant never has, so
+// `fn apply5(f) = f(5)` published its function applied at nothing known,
+// and `apply5(inv)` under `!Trap` paid the guard on the precondition of the
+// function it handed in, for a division by 5.
+fn learn_provision(callee_h, arg_handles) = match learning_path(callee_h) {
+  Some(at) => applied_by_choice(at, arg_handles),
+  None => (),
+}
+
+// A learning parameter applied: it learns what each position is handed,
+// and what it is handed goes where this body cannot see — its caller chose
+// the function — so a learning function among the arguments is handed on
+// (`hand_on_value`).
+fn applied_by_choice(at, arg_handles) = {
+  learn_at(at, arg_handles)
+  arg_handles |> each(hand_on_value)
+}
+
+// The contract a node stands under, noted where its later readers look: a
+// refinement only, never a provision. A hole is told a function's contract
+// too: no function stands there yet for the contract to be claimed of, and
+// each answer meets it where it stands.
+fn note_contract(ty, h) = if !is_provision(ty) && (ty_carries_refinement(ty) || contract_holds_fn(ty)) {
+  note_claim(ty, h)
+} else {
+  ()
+}
+
+// Noted at the node and at every value its branches can give, a function's
+// contract at the holes among them alone.
+fn note_claim(ty, h) = {
+  if ty_carries_refinement(ty) || is_a_hole(h) { graph_claim_note(h, ty) } else { () }
+  match join_tails(h) {
+    Some(tails) => tails |> each(note_claim(ty, ??)),
+    None => (),
+  }
+}
+
+fn contract_holds_fn(t) = match t {
+  TFun(_, _, _, _) => true,
+  TList(e, _) => contract_holds_fn(e),
+  TTuple(es, _) => any(contract_holds_fn, es),
+  TRecord(fs, _) => any(field_holds_fn, fs),
+  TRecordOpen(fs, _, _) => any(field_holds_fn, fs),
+  TName(_, args, _) => len(args) > 0 && any(contract_holds_fn, args),
+  TAlias(_, inner) => contract_holds_fn(inner),
+  TRefined(base, _) => contract_holds_fn(base),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TValue(_) => false,
+}
+
+fn field_holds_fn(f) = match f {
+  (_, t) => contract_holds_fn(t),
+}
+
+fn lambda_body(leaf) = match graph_node_body(leaf) {
+  NExpr(LambdaExpr(_, body)) => Some(body),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => None,
+}
+
+fn fn_position(t) = match t {
+  TFun(_, _, _, _) => true,
+  TRefined(base, _) => fn_position(base),
+  TAlias(_, inner) => fn_position(inner),
+  TVar(_) => match chase_ty(t) {
+    TFun(_, _, _, _) => true,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => false,
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TValue(_) => false,
+}
+
+// How a function uses the function it is handed at a position: what it
+// hands each of that function's positions, and what it demands of its
+// result. None where nothing is known of the use.
+fn fn_usage(t) = match t {
+  TFun(ps, ret, _, _) => Some((ps, ret)),
+  TAlias(_, inner) => fn_usage(inner),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TValue(_) => None,
+}
+
+// What a position's values are judged by. A demand decided against values
+// handed is STRICT when every one folds to a constant that proves it — the
+// guard is not owed — and HELD when it stands on a precondition or a
+// postcondition, whose guard is paid where the function crosses; OPEN is
+// debt, raised here.
+type ProvidedVerdict = PvStrict | PvHeld | PvOpen
+
+// A demand nothing here can prove, owed as debt at the node it stands at: the
+// function value crossing, or the call that hands a source nothing names.
+fn open_demand(pred, at, said_at) = {
+  verify_claim(at, said_at, pred, Refinement(pred, PTrue))
+  PvOpen
+}
+
+// A function applied with values nothing here can name: each demand is
+// debt, and its guard is paid where the function crosses.
+fn applied_unknowingly(aps, value_handle, said_at) = aps |> each({
+  ap => if fn_position(param_ty(ap)) {
+    ()
+  } else {
+    match demand_refinement(param_ty(ap)) {
+      Some(found) => match found {
+        (_, pred) => {
+          open_demand(pred, value_handle, said_at)
+          pay_crossing(param_row(ap), value_handle)
+        },
+      },
+      None => pay_crossing(param_row(ap), value_handle),
+    }
+  },
+})
+
+// A function nothing here can name, handed where a usage demands of its
+// result: the demand is debt, owed at the node that hands it.
+fn usage_of_unknown(usage, at, said_at) = match usage {
+  Some(found) => match found {
+    (_, kret) => match demand_refinement(kret) {
+      Some(d) => match d {
+        (_, pred) => {
+          open_demand(pred, at, said_at)
+          ()
+        },
+      },
+      None => (),
+    },
+  },
+  None => (),
+}
+
+// A function crossing an argument edge goes where its callers' values are
+// made beyond this edge, so nothing here proves its preconditions: the
+// row each one guards is paid where the function crosses.
+fn pay_crossing(row, value_handle) =
+  if guard_owes_nothing(row) { () } else { pay_row(row, value_handle) }
+
+// The functions a value can be, read off the one walk: a join's or an
+// install's tails each read for itself, and every other node read off its
+// stop as the function it names. A declaration held as a value is the
+// reference that holds it, which leaf_claim resolves through its binder or
+// its declaration; a lambda or a nested function is itself; a call, a stage
+// and an op's answer are what the generic result rule answers; a parameter,
+// a configuration, a product, a literal, a word and a node the walk cannot
+// follow are the asked node itself, which is never a join: its own type is
+// its contract, and the readers find a parameter's contract through it as a
+// reference, which a binder node is not; a part of a value is the part the
+// value's construction holds (the part reader); a state field is every
+// function written into it.
+fn fn_leaves(h) = match value_tails(h) {
+  Some(tails) => tails |> flat_map(fn_leaves),
+  None => stops_of(h) |> flat_map(leaf_of_stop(h, ??)),
+}
+
+fn leaf_of_stop(h, stop) = match stop {
+  StopLet(b) => match graph_node_body(b) {
+    NExpr(_) => fn_leaves(b),
+    NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [h],
+  },
+  StopDecl(r, _) => [r],
+  StopAlloc(n) => [n],
+  StopCall(call, _, _) => result_leaves(call),
+  StopPart(b, whole) => match part_step_of(b) {
+    Some(step) => fn_leaves_of_part(whole, step, h),
+    None => [h],
+  },
+  StopPartOf(n, recv) => match graph_node_body(n) {
+    NExpr(FieldExpr(_, fname)) => fn_leaves_of_part(recv, PartField(fname), h),
+    NExpr(IndexExpr(_, idx)) => fn_leaves_of_part(recv, index_step(recv, idx), h),
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => [h],
+  },
+  StopState(b) => match graph_binder_of(b) {
+    Some(StateFact(f)) => state_fn_leaves(b, f.writes, h),
+    Some(ParamFact(_)) | Some(PartFact(_)) | None => [h],
+  },
+  StopParam(_) | StopConfig(_) | StopProduct(_, _) | StopStatic(_) | StopWord(_) | StopBeyond(_) => [h],
+  StopPerform(_, _) => result_leaves(h),
+}
+
+// A part binder's step, off its fact.
+fn part_step_of(b) = match graph_binder_of(b) {
+  Some(PartFact(f)) => Some(f.step),
+  Some(ParamFact(_)) | Some(StateFact(_)) | None => None,
+}
+
+// A function held in a handler's state is every function written into it,
+// each writer read as the expression it is. Inside its own writers it is the
+// reference itself, read off its class like any value nothing here names.
+fn state_fn_leaves(b, writes, use_h) =
+  if walking_state(b) { [use_h] } else { writes |> flat_map(fn_leaves) ~> walking_state_of(b) }
+
+fn fn_leaves_of_part(whole, step, h) = match part_read(whole, step, fn_leaves_read) {
+  Some(leaves) => leaves,
+  None => [h],
+}
+
+fn fn_leaves_read(n) = Some(fn_leaves(n))
+
+// A generic call's result is what its declared signature returns of its
+// arguments: a result typed by a quantified variable its row carries no
+// value of is one of the values the arguments hand in at that variable —
+// parametricity: the callee cannot make one of its own — so `id(if c {
+// inv2 } else { inv })` is whichever branch's function the join took. Any
+// other result is the call itself, read off its class.
+fn result_leaves(h) = match chase_ty(TVar(h)) {
+  TFun(_, _, _, _) => match application_of(h) {
+    Some(app) => match app {
+      (callee_h, args) => match declared_scheme(callee_h) {
+        Some(sch) => match sch {
+          (qs, dps, dret, drow) => match result_var(qs, dret, drow) {
+            Some(q) => match var_leaves(qs, dps, args, q) {
+              Some(leaves) => leaves,
+              None => [h],
+            },
+            None => [h],
+          },
+        },
+        None => [h],
+      },
+    },
+    None => [h],
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => [h],
+}
+
+fn result_var(qs, dret, drow) = match bare_var(qs, dret) {
+  Some(q) => if any({ v => v == q }, free_in_row(drow)) { None } else { Some(q) },
+  None => None,
+}
+
+// The leaves of every source of a variable, when each source is a node in
+// sight.
+fn var_leaves(qs, dps, args, q) = {
+  let sources =
+    scheme_occurrences(qs, dps) |> filter(occ_source_of(q, ??)) |> flat_map(occurrence_sources(args, ??))
+  if len(sources) > 0 && all(source_in_sight, sources) {
+    Some(sources |> flat_map(source_leaf))
+  } else {
+    None
+  }
+}
+
+fn source_in_sight(src) = match src {
+  SrcLeaf(_) => true,
+  SrcPart(_, _) => false,
+  SrcContract(_, _) => false,
+  SrcUnknown => false,
+}
+
+fn source_leaf(src) = match src {
+  SrcLeaf(leaf) => [leaf],
+  SrcPart(_, _) => [],
+  SrcContract(_, _) => [],
+  SrcUnknown => [],
+}
+
+// The callee and the arguments a node applies: an applied call's product
+// (the shape the judgment decided, read off the product), or the call a pipe
+// completed, read off the pipe's (`pipe_application`).
+fn application_of(h) = match graph_node_body(h) {
+  NExpr(CallExpr(callee, _)) => match graph_product_at(h) {
+    ProductOf(nodes, _, CallApplied) | ProductOf(nodes, _, CallAppliedFresh) => match fn_leaves(callee) {
+      [one] => Some((one, nodes)),
+      _ => None,
+    },
+    ProductOf(_, _, CallSuspended) => None,
+    NoProduct => None,
+  },
+  NExpr(PipeExpr(PForward, _, _)) => match pipe_application(h) {
+    Some((callee, slots)) => match fn_leaves(callee) {
+      [one] => Some((one, slots)),
+      _ => None,
+    },
+    None => None,
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => None,
+}
+
+// A declared function's signature with its quantified variables, read off
+// the module-level declaration the reference's edge reaches — the reference
+// holds an instance, never the scheme.
+fn declared_scheme(callee_h) = match graph_ref_decl(callee_h) {
+  Some(d) => if at_module_level(d) {
+    match graph_published(d) {
+      Some((binding, _, FnScheme)) => match judgment_pair(binding) {
+        (qs, ty) => match ty {
+          TFun(dps, dret, drow, _) => Some((qs, dps, dret, drow)),
+          TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+          | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+          | TAlias(_, _) | TValue(_) => None,
+        },
+      },
+      None | Some(_) => None,
+    }
+  } else {
+    None
+  },
+  None => None,
+}
+
+// A channel can carry a function only where an argument is a function
+// that is handed one, and another argument holds a function too — so
+// never through an application of one argument, a pipe stage among them.
+fn channel_candidate(args) =
+  len(args) >= 2 && any(receives_a_function, args) && count(holds_a_function, args) >= 2
+
+fn receives_a_function(h) = match graph_chase(h) {
+  GNode(NBound(TFun(ps, _, _, _)), _) => any({ p => ty_has_fn(param_ty(p)) }, ps),
+  GNode(_, _) => false,
+}
+
+fn holds_a_function(h) = match graph_chase(h) {
+  GNode(NBound(t), _) => ty_has_fn(t),
+  GNode(_, _) => false,
+}
+
+fn occurrence_sources(args, occ) = match occ {
+  Occ(_, i, path, end, sub) => match take(1, drop(i, args)) {
+    [a] => arg_sources(path, end, sub, a),
+    _ => [SrcUnknown],
+  },
+}
+
+fn arg_sources(path, end, sub, a) = match end {
+  AtValue => sources_at(a, path),
+  AtResult => sources_at(a, path) |> flat_map(result_sources(sub, ??)),
+  AtParam(_) => [],
+}
+
+// The values at a path of an argument, along its edges: each part the value
+// was built with in sight or a writer in sight stored there, and its
+// function leaves; a part out of sight is the whole with the rest of the
+// path.
+fn sources_at(h, path) = match path {
+  [] => fn_leaves(h) |> map(SrcLeaf),
+  [step, ...rest] => part_sources(h, step, rest, path),
+}
+
+// The sources at a part are read as what the part MAY be (`part_may_read`).
+// A function that may be there is owed its precondition where a callback
+// applies it, so a list handed to a call that could write it still hands
+// the callback the functions it was built with. Read as what the part IS,
+// such a list was out of sight, and a function with a precondition inside
+// it was charged nowhere when the callback was the caller's own parameter.
+// A writer out of sight adds a source nothing here names.
+fn part_sources(h, step, rest, path) = may_sources(h, step, rest, path) ~> writers_seen
+
+fn may_sources(h, step, rest, path) = match part_may_read(h, step, sources_read(rest, ??)) {
+  Some(sources) => if writers_unseen() { sources ++ [SrcUnknown] } else { sources },
+  None => [SrcPart(h, path)],
+}
+
+fn sources_read(rest, n) = Some(sources_at(n, rest))
+
+// What a callback hands back, at a path in its result: a lambda's body, a
+// declared function's return contract. A callback that is a learning
+// parameter — its own caller's choice — hands back nothing nameable
+// (Hβ.verify.channel-through-callback-results).
+fn result_sources(sub, src) = match src {
+  SrcLeaf(leaf) => if learning_param(leaf) {
+    [SrcUnknown]
+  } else {
+    match lambda_body(leaf) {
+      Some(body) => sources_at(body, sub),
+      None => match graph_chase(leaf) {
+        GNode(NBound(TFun(_, ret, _, _)), _) => [contract_source(ret, sub, leaf)],
+        GNode(_, _) => [SrcUnknown],
+      },
+    }
+  },
+  SrcPart(_, _) => [SrcUnknown],
+  SrcContract(c, at) => match fn_usage(c) {
+    Some(stated) => match stated {
+      (_, sret) => [contract_source(sret, sub, at)],
+    },
+    None => [SrcUnknown],
+  },
+  SrcUnknown => [SrcUnknown],
+}
+
+fn contract_source(t, sub, at) = match contract_at(t, sub) {
+  Some(c) => if ty_carries_contract(c) { SrcContract(c, at) } else { SrcUnknown },
+  None => SrcUnknown,
+}
+
+// Every function a declared parameter holds, at its path in the argument.
+fn callback_positions(dps) =
+  dps |> enumerate |> flat_map({ (i, dp) => fn_positions(i, param_ty(dp), []) })
+
+fn position_holds_var(qs, cp) = len(end_occurrences(qs, 0, [], AtValue, param_ty(cp), [])) > 0
+
+// What a learning callback is handed goes where this body cannot see: each
+// learning function among the sources reaching its positions is handed on.
+fn hand_on_position(qs, sources, cp) =
+  end_occurrences(qs, 0, [], AtValue, param_ty(cp), []) |> each(hand_on_occurrence(sources, ??))
+
+fn hand_on_occurrence(sources, occ) = match occ {
+  Occ(q, _, _, _, _) => var_sources(sources, q) |> each(hand_on),
+}
+
+// The positions a function in sight states of itself.
+fn source_positions(src) = match src {
+  SrcLeaf(leaf) => match graph_chase(leaf) {
+    GNode(NBound(TFun(aps, _, _, _)), _) => Some(aps),
+    GNode(_, _) => None,
+  },
+  SrcPart(_, _) => None,
+  SrcContract(_, _) => None,
+  SrcUnknown => None,
+}
+
+// What a callback position is handed: the sources of its variable, joined
+// — a contract where the one source is a contract — and values nothing here
+// can name where no variable stands bare.
+fn channel_provision(qs, sources, cp) = match bare_var(qs, param_ty(cp)) {
+  Some(q) => sources_provision(var_sources(sources, q)),
+  None => handed_unknown(),
+}
+
+fn sources_provision(srcs) = match srcs {
+  [SrcContract(c, _)] => ByContract(c),
+  _ => Handed(srcs |> fold(ProvidedNone, source_provided)),
+}
+
+fn source_provided(acc, src) = provided_union(acc, provided_of_source(src))
+
+fn provided_of_source(src) = match src {
+  SrcLeaf(leaf) => if learning_param(leaf) { ProvidedBeyond([]) } else { ProvidedAt([leaf]) },
+  SrcPart(_, _) => ProvidedBeyond([]),
+  SrcContract(_, _) => ProvidedBeyond([]),
+  SrcUnknown => ProvidedBeyond([]),
+}
+
+fn var_sources(sources, q) = match find({ (v, _) => v == q }, sources) {
+  Some(found) => match found {
+    (_, srcs) => srcs,
+  },
+  None => [],
+}
+
+fn usage_at(aps, j, sub) = match aps {
+  Some(ps) => if j < len(ps) {
+    match contract_at(param_ty(ps[j]), sub) {
+      Some(t) => fn_usage(t),
+      None => None,
+    }
+  } else {
+    None
+  },
+  None => None,
+}
+
+// A source handed where nothing is known of its use: a function in sight
+// owes each demand as debt, and a learning parameter's function learns
+// that each position is handed values nothing here can name.
+fn source_unknowingly(call_h, span: ValidSpan, src) = match source_learning(src) {
+  Some(at) => learn_unknown_use(at),
+  None => match src {
+    SrcLeaf(leaf) => match graph_chase(leaf) {
+      GNode(NBound(TFun(aps, _, _, _)), _) => applied_unknowingly(aps, leaf, call_h),
+      GNode(_, _) => (),
+    },
+    SrcPart(_, _) => (),
+    SrcContract(c, at) => match fn_usage(c) {
+      Some(stated) => match stated {
+        (sps, _) => applied_unknowingly(sps, at, call_h),
+      },
+      None => (),
+    },
+    SrcUnknown => (),
+  },
+}
+
+fn learn_unknown_use(at) = match at {
+  (b, lp) => learn_fn_at(b, lp, unknown_with),
+}
+
+// A learning parameter's usage is what its uses in sight teach it — the
+// applications of it and the contracts it crosses into. Everywhere else its
+// function goes is a use nothing here states: the caller's own function,
+// when it is handed to another learning parameter (`applied_by_choice`) or
+// to a generic callee's callback that is one (`hand_on_position`), and the
+// caller itself, when the body returns it. There it learns that each
+// position is handed values nothing here can name, since the provisions it
+// learned in sight are only what THIS body hands it. On the H4 tree before
+// this rule, `wrap(inv)(0)` over `wrap(g) = { let _ = g(5); g }` and
+// `run({ k => k(0) }, inv)` over `run(g, h) = { let _ = h(5); g(h) }` —
+// and five shapes like them — checked clean under `!Trap` and divided by
+// zero: the provision 5 was read precisely, and the use that applied the
+// function at 0 was out of sight. Boot e23392f6 refused each only because a
+// constant argument provided nothing there.
+fn hand_on_value(h) = value_fn_positions(h) |> each(hand_on_at(h, ??))
+
+fn hand_on_at(h, pos) = match pos {
+  (_, path, _) => sources_at(h, path) |> each(hand_on),
+}
+
+fn hand_on(src) = match source_learning(src) {
+  Some(at) => learn_unknown_use(at),
+  None => (),
+}
+
+fn unknown_with(found) = match found {
+  (ps, ret, row) => Some(TFun(ps |> map({ p => provided_with((p, handed_unknown())) }), ret, row, place_none)),
+}

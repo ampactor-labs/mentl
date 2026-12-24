@@ -23,9 +23,33 @@ import groups
 
 import imap
 
-import infer
+import infer/channel
+
+import infer/chase
+
+import infer/ctx
+
+import infer/enters
+
+import infer/grades
+
+import infer/installs
+
+import infer/instances
+
+import infer/modules
+
+import infer/register
+
+import infer/schemes
+
+import intern
+
+import lexer
 
 import parser
+
+import verify
 
 // The structural census (Hβ.query.structural-census — PLAN §11 Phase 0.3):
 // ONE projection taking a structural shape, answering count + located
@@ -340,6 +364,9 @@ type Question
   | QGroups(Int)
   // "cycles" — the files that import each other (`module_cycles`)
   | QCycles
+  // "needs in MODULE" — what each declaration of one file needs of that file
+  // (`file_needs_said`)
+  | QNeeds
   // "QUESTION in MODULE" — a site facet's answer kept to one module's sites:
   // the link answers every module it judged, and a developer asking about the
   // module they are writing reads that module's sites alone
@@ -620,6 +647,11 @@ fn query_answer(q) = match q {
     None => QRError("no module `{m}` in the link"),
   },
   QCycles => QRCensus("import line(s) between files that import each other", module_cycles()),
+  QNeeds => QRError("ask it of one file: `needs in MODULE`"),
+  QIn(QNeeds, m) => match find({ mh => module_of(mh).path == m }, link_modules()) {
+    Some(mh) => QRWhere(file_needs_said(mh), []),
+    None => QRError("no module `{m}` in the link"),
+  },
   QIn(inner, m) => query_answer(inner) |> sites_in(m),
   QUnknown(raw) => QRError("unknown query: {raw}"),
 }

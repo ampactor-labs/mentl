@@ -8,6 +8,8 @@ import pipeline
 
 import answers
 
+import arena
+
 import asm
 
 import backends/wasm
@@ -20,23 +22,49 @@ import cursor
 
 import cursor_transport
 
+import derive
+
 import driver
+
+import effects
+
+import env
 
 import format
 
 import fs
 
-import infer
+import graph
+
+import imap
+
+import infer/chase
+
+import infer/ctx
+
+import infer/modules
+
+import infer/schemes
+
+import intern
 
 import io
+
+import lexer
+
+import lower
 
 import lsp
 
 import mcp
 
+import mentl
+
 import move
 
 import own
+
+import parser
 
 import query
 
@@ -49,6 +77,10 @@ import session
 import space
 
 import synth_proposer
+
+import types
+
+import verify
 
 // ─── Entry — the process's host for one command ───────────────────
 //

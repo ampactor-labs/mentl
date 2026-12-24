@@ -1,0 +1,434 @@
+// prereg.mn — every declaration registered before any body is judged
+//
+// A program's declarations enter the scope first, in an order that lets one
+// type name another: aliases, types, effects, handlers, and the signatures of
+// functions.
+import effects
+
+import graph
+
+import imap
+
+import infer/ctx
+
+import infer/demands
+
+import infer/grades
+
+import infer/guards
+
+import infer/handlers
+
+import infer/installs
+
+import infer/patterns
+
+import infer/register
+
+import infer/store_claims
+
+import parser
+
+import types
+
+import verify
+
+// Two phases, and the order matters. Aliases register first, before any
+// function signature reads a type, a primitive's face among them
+// (`register_primitives`), so a function written before the alias it names
+// (`fn f(span: ValidSpan)` in parser.mn, above `type ValidSpan` in
+// types.mn) reads the alias and not a bare nominal name the judgment could
+// never refine. Among themselves, aliases register in the order their names
+// depend on (`alias_registered`), whatever order they are declared in.
+//
+// The statements are a whole program's, so each is registered inside its own
+// module (`in_its_module`), which is where what it reports stands.
+fn pre_register_decls(stmts) = {
+  type_decls_registered(stmts) ~> type_decls_standing
+  register_primitives()
+  stmts |> each(in_its_module(pre_register_effect, ??))
+  // The duplicate-fn refusal is keyed by THIS WALK's own seen-set, never
+  // by the env: an existing FnScheme entry may be a PRIOR JUDGMENT of the
+  // same tree (the incremental cursor re-registers a changed module into
+  // the restored world; re-registration shadows, which IS the re-judgment
+  // semantics) — only a second decl within one statement list is the
+  // violation.
+  fold(smap_new(), pre_register_stmt, stmts)
+  // Every handler's op edges are drawn last, once each function of these
+  // statements stands in the scope, because an arm's grade reads the
+  // functions it calls there (`callee_tails`). They are still drawn before
+  // any body is judged, so a perform judged ahead of its handler in source
+  // order reads the same op as one judged after it.
+  stmts |> each(in_its_module(handler_edges_drawn, ??))
+}
+
+fn in_its_module(register, node) = {
+  enter_module_of(node)
+  register(node)
+}
+
+// A handler draws its arms onto their ops: each arm's discipline joined
+// onto its op's scheme, and the MultiShot cost onto the op's row.
+// The handler's own judgment draws them again once the arms are judged, and the
+// join gives the same op.
+fn handler_edges_drawn(node) = match stmt_at(node) {
+  Some(HandlerDeclStmt(_, _, _, _, arms, _)) => draw_op_edges(arms, node),
+  Some(_) | None => (),
+}
+
+// One `type` namespace: every type head (a transparent alias, a refinement,
+// a nominal record or sum, a named row) claims its name once per
+// registration, and a second claim is refused with EDuplicateTypeName at
+// its own declaration. Without the refusal two declarations of one name
+// merge silently: each one's constructors are tagged from 0, so a match
+// across them takes the wrong arm with no error (measured: exit 13 where 99
+// was meant). The claims are this registration's own, never the env's: a
+// sum registers only its constructors' names, so the env holds nothing
+// under the type's name, and one name is registered again by each later
+// judgment of the same tree. Registration goes on past the refusal, and the
+// error refuses the executable at the gate.
+//
+// The claims come first, so that every alias these statements declare is
+// known before any alias is registered (`alias_registered`).
+fn type_decls_registered(stmts) = {
+  stmts |> each(in_its_module(type_decl_claimed, ??))
+  stmts |> each(alias_registered)
+}
+
+fn type_decl_claimed(h) = match graph_node_body(h) {
+  NStmt(AliasStmt(name, ty)) => type_decl_claim(name, AliasWaiting(h, ty), h),
+  NStmt(RefineStmt(name, base_ty, pred)) => type_decl_claim(name, RefineWaiting(h, base_ty, pred), h),
+  NStmt(TypeDefStmt(name, _)) => type_decl_claim(name, TypeSettled, h),
+  // A named effect row is an ENV fact: the triples stored verbatim,
+  // expansion at build_declared_row (Hβ.types.named-effect-rows).
+  // The scheme's Ty is nominal only so the entry has a shape; the
+  // row alias never participates in type unification.
+  NStmt(RowAliasStmt(name, effs)) => {
+    env_extend(name, Frozen([], TName(name, [], place_none)), Declared(name), RowAliasKind(effs), h)
+    type_decl_claim(name, TypeSettled, h)
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => (),
+}
+
+fn type_decl_claim(name: String, at, h) = match type_decl_at(name) {
+  Some(_) => report(EDuplicateTypeName(name, graph_span_of(h))),
+  None => type_decl_now(name, at),
+}
+
+// Where each type declaration of the statements being registered stands,
+// for the extent of their registration (`type_decls_standing`).
+effect TypeDeclStanding {
+  type_decl_at(name: String) -> Option(TypeDeclAt)
+  type_decl_now(name: String, at: TypeDeclAt)
+}
+
+handler type_decls_standing with standing = smap_new() {
+  type_decl_at(name) => resume(smap_get(standing, name)),
+  type_decl_now(name, at) => resume() with standing = smap_add(standing, name, at),
+}
+
+// Where a type declaration of the statements being registered stands.
+type TypeDeclAt
+  // an alias not yet registered: its statement and the type it declares
+  = AliasWaiting(Int, Ty)
+  // a refinement not yet registered: its statement, its base and its
+  // predicate
+  | RefineWaiting(Int, Ty, Int)
+  // an alias whose own names are being resolved: a name that reaches it
+  // from there closes a circle
+  | AliasResolving
+  // registered, or a declaration that is no alias
+  | TypeSettled
+
+// The alias edges, registration's one home. An alias is registered as the
+// type it declares with every name that type writes already read as what
+// the name denotes, so that a refinement inside it stays where a signature
+// reads it. It is therefore registered after the aliases its names denote,
+// whatever order they are declared in. The main walk keeps a refinement's
+// predicate, and the link from each written name to its declaration.
+fn alias_registered(ref node) = alias_named_registered(stmt_decl_name(node), node)
+
+// The alias a name declares among these statements, registered where it is
+// still waiting. A name that denotes an alias whose own names are being
+// resolved has reached itself: an alias and the type it names are
+// interchangeable, so that alias would be an infinite type, and it is
+// refused at the given node, where the name is written.
+fn alias_named_registered(name: String, at) = match type_decl_at(name) {
+  Some(AliasWaiting(node, ty)) => alias_at_registered(name, node, ty, TAlias(name, ??)),
+  Some(RefineWaiting(node, base_ty, pred)) => alias_at_registered(name, node, base_ty, refined_alias(name, node_to_predicate(pred), ??)),
+  Some(AliasResolving) => report_at(at, EOccursCheck(at, TName(name, [], place_none), graph_span_of(at))),
+  Some(TypeSettled) | None => (),
+}
+
+fn refined_alias(name: String, pred, base) = TAlias(name, TRefined(base, pred))
+
+// One alias registered: the aliases its type names first, each inside its own
+// module, then itself, as the given maker builds it from its type with every
+// name read as what the name denotes.
+fn alias_at_registered(name: String, node, ty, alias_of) = {
+  type_decl_now(name, AliasResolving)
+  written_cells(ty) |> each(named_first)
+  enter_module_of(node)
+  match quantify_ctor_ty(ty, [], Declared(name)) {
+    (resolved, _) => env_extend(name, Frozen([], alias_of(resolved)), Declared(name), FnScheme, node),
+  }
+  type_decl_now(name, TypeSettled)
+}
+
+// One written name, and the names its own arguments write in turn.
+fn named_first(c) = match graph_node_body(c) {
+  NTypeAnn(TName(name, args, _)) => {
+    alias_named_registered(name, c)
+    args |> flat_map(written_cells) |> each(named_first)
+  },
+  NTypeAnn(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_)
+  | NRow(_) | NParam(_) => (),
+}
+
+// The effect decls — registration's OWN phase, before any handler sig
+// (the alias registration's precedent one namespace over): a handler's
+// identity derives its effect from the arms' op names THROUGH the effect
+// env, so a HandlerDeclStmt that precedes its EffectDeclStmt in source
+// order read an incomplete env and registered with a broken effect
+// binding — the install then absorbed NOTHING and the executable gate
+// refused a fully-handled program (measured 2026-07-29: intern_table
+// moved to lexer.mn, which sorts before types.mn's `effect Intern`, and
+// the whole wheel refused with "no install anywhere").
+fn pre_register_effect(node) = match graph_node_body(node) {
+  NStmt(EffectDeclStmt(name, params, ops)) => register_effect_ops(name, params, ops, node),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => (),
+}
+
+fn pre_register_stmt(seen, ref node) = {
+  enter_module_of(node)
+  pre_register_declared(seen, node)
+}
+
+fn pre_register_declared(seen, node) = match graph_node_body(node) {
+  NStmt(FnStmt(name, _, _, _, _)) => {
+    // ONE NAME, TWO KINDS, judged at the fn's own write: effects register
+    // before this fold, so an op of the same name is already in the env
+    // and this declaration would silently WIN (every call then reaches
+    // the fn, the linked module's own calls of its op mistyped — measured
+    // 2026-09-17 as E_TypeMismatch noise inside threading.mn, exit 0,
+    // WAT emitted). register_one_op's arm covers the other order. A
+    // primitive registers before this fold too, and a module fn of its name
+    // would replace it for every module, the library's calls among them. A
+    // block's fn shadows either lexically, as any local binding does, and
+    // is not asked.
+    match env_lookup(name) {
+      Some((_, _, EffectOpScheme(prior_effect, _, _))) => report(EFnShadowsOp(name, prior_effect, graph_span_of(node))),
+      Some((_, _, PrimitiveKind(_))) => report(EDuplicateFnName(name, graph_span_of(node))),
+      None | Some(_) => (),
+    }
+    pre_register_fn_once(seen, node)
+  },
+  NStmt(TypeDefStmt(name, variants)) => {
+    register_type_constructors(name, variants, node)
+    seen
+  },
+  NStmt(HandlerDeclStmt(hname, _ename, config, state, arms, _effs)) => {
+    pre_register_handler_sig(hname, config, state, arms, node)
+    seen
+  },
+  NStmt(HandlerChainStmt(name, chain)) => {
+    // A chain's name registers beside the handlers' so an install anywhere
+    // in the link resolves it (chain_of). Its type is unit: the name is
+    // never a value — every install of it becomes its members' installs.
+    env_extend(name, Frozen([], TUnit), Declared(name), HandlerChainKind(chain), node)
+    seen
+  },
+  NStmt(LetStmt(pat, _, _)) => {
+    // A module value's binder registers before the binding groups walk so
+    // initializers that reach each other resolve their references and the
+    // end-of-judgment order check reports E_ModuleValueCycle with the path.
+    // Its type is the module's, one for every reader, from before any reader
+    // is judged (`DemandHeld`).
+    match pat_of(pat) {
+      PVar(name) => {
+        held_mark(graph_module_of(pat), pat)
+        env_extend(
+          name,
+          Frozen(no_positions, TVar(pat)),
+          Located(graph_span_of(pat), Declared(name)),
+          ValueScheme,
+          pat
+        )
+      },
+      PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) | PAs(_, _) => (),
+    }
+    seen
+  },
+  // EffectDeclStmt registered in the pre_register_effect phase above —
+  // every handler sig in THIS fold reads a complete effect env.
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => seen,
+}
+
+// One fn declaration's pre-registration, refusing a second of its name in
+// one namespace — the module's, or a block's run of fns. The
+// second is registered all the same: its name then means the last declaration
+// of it, as any name does, so a person's own calls are judged against their
+// own function and the refusal stands alone.
+fn pre_register_fn_once(seen, node) = match graph_node_body(node) {
+  NStmt(FnStmt(name, params, ret_ann, _, _)) => {
+    pre_register_fn_sig(name, params, ret_ann, node, graph_span_of(node))
+    match smap_get(seen, name) {
+      Some(_) => {
+        report(EDuplicateFnName(name, graph_span_of(node)))
+        seen
+      },
+      None => smap_add(seen, name, 1),
+    }
+  },
+  // only a fn declaration pre-registers here
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => seen,
+}
+
+// The handler's identity IS a parsed fact: its effect (derivable from the
+// arms' op names + the effect env entry), its instance type, its config shape,
+// its residual row handle, and its HandlerKind. All of these read only parsed
+// structure and the effect env (already registered by EffectDeclStmt above).
+// Registering the identity here makes handler names resolve at forward-reference
+// sites (`~> handler_name` before the handler's declaration in source order),
+// and lets handler_e_r extract the HandlerKind for the ~> row algebra.
+// The main walk's register_handler overwrites with the fully-inferred scheme
+// after arm-body inference, reading the pre-registered r_handle so forward
+// references share the same residual row handle.
+fn pre_register_handler_sig(hname, config, state, arms, decl) = {
+  let ename = derive_handler_ename(arms, hname)
+  // A state field naming an op of the HANDLED effect is refused at the decl:
+  // inside the arm bodies a bare `name` then means both the state read and
+  // the op call — measured, the collision compiles clean and returns the
+  // WRONG value (scratchpad collide: 5 where 42 was meant), and in a second
+  // shape silently unbinds the arm's own parameter. The effect env is already
+  // populated (EffectDeclStmt pre-registers above), so the op-ness read is
+  // live; an effect declared after its handler in source order under-detects,
+  // never falsely fires.
+  each(
+    (sf) => {
+      let fname = state_field_name(sf)
+      match env_lookup(fname) {
+        Some(entry) => match entry {
+          (_, _, kind) => match kind {
+            EffectOpScheme(op_effect, _, _) => if op_effect == ename {
+              report(EHandlerStateShadowsOp(hname, fname, graph_span_of(state_field_init(sf))))
+            } else {
+              ()
+            },
+            FnScheme | ConstructorScheme(_, _) | RecordSchemeKind(_) | EffectDeclKind(_, _)
+            | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
+            | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => (),
+          },
+        },
+        None => (),
+      }
+    },
+    state
+  )
+  let inst_vars = mint_instance_vars(ename, effect_instance_args(ename))
+  let inst_ty = TName(ename, map(TVar, inst_vars), place_none)
+  let inst_h = mint(Inferred("effect '{ename}' instance"))
+  graph_bind(inst_h, inst_ty, Inferred("effect '{ename}' instance"))
+  // A handler is typed by what it answers as well as by what it handles: an
+  // arm's value is its install's value, so the answer is the second argument
+  // of the handler's type, quantified like the instance, and every install
+  // meets it with its own body's answer (`install_answer`).
+  let answer_h = mint(Inferred("the answer of '{hname}'"))
+  let r_handle = graph_fresh_row(Inferred("residual of handler '{hname}'"))
+  let config_tparams = build_param_types(config)
+  let scheme_body = handler_scheme(inst_ty, answer_h, residual_carried(r_handle), config_tparams)
+  // The remainder world is minted HERE, below the pass's mint ceiling, so
+  // the completion prune keeps it as a live link at every nested exit: a
+  // lambda in an arm that resumes carries it in its row to whatever callee
+  // it reaches.
+  let w_handle = graph_fresh_row(Inferred("the remainder a resume of '{hname}' runs"))
+  // The KIND carries the MINTED tparams, never the parse placeholders:
+  // the residual's install read (residual_with_config_args) chases these
+  // cells to the config fns' row roots, and a placeholder chases nowhere.
+  env_extend(
+    hname,
+    Frozen(inst_vars ++ [answer_h], scheme_body),
+    Declared(hname),
+    HandlerKind(r_handle, w_handle, config_tparams, state, arms),
+    decl
+  )
+}
+
+// The duplicate-fn refusal lives in pre_register_stmt's walk-local
+// seen-set (an env-based check misread a prior judgment's entry as a
+// duplicate the moment the incremental cursor re-registered a module
+// into the restored world).
+fn pre_register_fn_sig(name, params, ret_ann, handle, span: ValidSpan) = {
+  let (param_tys, sig_scope) = build_param_scope(params)
+  // An authored `-> RetTy` is a CONSTRAINT the pre-scheme must CARRY, not
+  // discard (the parse_let-annotation twin at the return position). Binding
+  // it here grounds every FORWARD callsite: an unannotated forward ref
+  // instantiates a quantified fresh return that its later real inference
+  // never reaches, so a use with no local grounding floors to word width —
+  // caret_proximity_weight's f64 result met an i32 definition, the indirect
+  // call type mismatch the felt loop was the first to execute. Absent
+  // annotation ⇒ the fresh var, inferred as before.
+  let ret_handle = mint(FnReturn(name, Inferred("return of '{name}'")))
+  // An AUTHORED return rides the TFun as the resolved Ty VALUE — the
+  // declaration's postcondition, a contract — so the value walk's call
+  // leaf (verify.mn `post_leaves`) reads it verbatim at every call: the
+  // assume-the-signature induction a claim may stand on. The cell binds
+  // the shape (forward-ref grounding + quantification); a cell never
+  // holds a refinement (types.mn `shape_of`).
+  let ret_component = match graph_node_body(ret_ann) {
+    // Resolve through the alias edge FIRST (quantify_ctor_ty — the same
+    // resolution build_param_types and apply_let_annotation use): binding
+    // the raw syntactic TName made a refined alias look NOMINAL, so the
+    // proposer enumerated constructors of Positive (zero) instead of
+    // integer seeds under its refinement.
+    NTypeAnn(ann_ty) => match quantify_ctor_ty(ann_ty, sig_scope, Located(span, Declared(name))) {
+      (resolved_ret, _q) => {
+        graph_bind(ret_handle, resolved_ret, Located(span, Declared(name)))
+        resolved_ret
+      },
+    },
+    // The absent-annotation marker (the parser mints LitUnit when no
+    // `->` is authored): the return stays the fn's own minted cell —
+    // the inferred form.
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => TVar(ret_handle),
+  }
+  let row_handle = graph_fresh_row(Inferred("effects of '{name}'"))
+  // THE PREREG ROW IS BARE (the movers' root, deleted 2026-08-07): it
+  // carried the declared names as presents ("the inline-known half of
+  // a forward-ref's row"), which was a DECLARATION entering the supply
+  // side — the trial's self and intra-group charges folded the
+  // declared flavor into published rows while the final (which skips
+  // fn prereg) published the proof, and every over-declared fn became
+  // a mover (fill_row's Memory+Alloc vs Memory, cornered by body
+  // ablation). The forward-ref channel the carry served is the LIVE
+  // EDGE now: a charge chains this prereg cell, the completion prune
+  // keeps prereg cells as the cycle channel, and the callee's own
+  // judgment fills it with PROVEN content the caller reads live. The
+  // declaration lives in the GATE alone (ruling (1)).
+  let fn_ty = TFun(
+    with_guards(param_tys, guard_cells(params, name)),
+    ret_component,
+    mk_ef_open([], row_handle),
+    place_none
+  )
+  graph_bind(handle, fn_ty, Located(span, Declared(name)))
+  // What is published is the declaration's cell, and each reader quantifies it as
+  // it stands at that moment. So a use judged before this body takes parameter
+  // and answer types of its own. The cell of the row is shared by every reader,
+  // so a caller judged first still takes the effects the body turns out to
+  // perform. The reason holds this declaration's place, which `mentl why` and a
+  // refusal at the root print.
+  env_extend(name, Live(handle), Located(span, Declared(name)), FnScheme, handle)
+}
+
+// EVERY JUDGMENT RUNS INSIDE A MODULE. The stmt was attributed at its own
+// parse, so the fact is already on its handle — read it, never thread it.
+// Entering here means the type cells this judgment mints belong to the file
+// that caused them, and the diagnostics register can stamp a report with the
+// module it is about, which is what scopes narration now that spans are local
+// and a line range no longer distinguishes one file from another.
+fn enter_module_of(ref node) = node |> graph_module_of |> graph_module_enter

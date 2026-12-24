@@ -15,6 +15,10 @@ import driver
 
 import egraph
 
+import graph
+
+import infer/chase
+
 import io
 
 import json
@@ -28,6 +32,8 @@ import query
 import space
 
 import strings
+
+import verify
 
 // A message of the protocol. A request carries an id, a number or a text, and
 // its answer repeats the id as it came. A notification has none and is never

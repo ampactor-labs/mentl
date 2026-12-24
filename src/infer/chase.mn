@@ -1,0 +1,557 @@
+// chase.mn — a type read through its bindings
+//
+// A cell of the graph can be bound to a type that names other cells. The deep
+// chase follows every binding and answers a type with nothing left to follow.
+// Beside it stand the cells a type still leaves free, and the claim that a
+// partial operation raises.
+import effects
+
+import imap
+
+import infer/rows
+
+import types
+
+import verify
+
+// PARTIALITY IS A ROW FACT (C5). Integer `/` and `%` trap on a zero
+// divisor, and `/` on INT_MIN / -1; the site raises the precondition as the
+// claim it is (PTotalDiv, decided by Verify's fragment from the operands'
+// constants and from what their refined types exclude — a Positive refinement proves
+// both faces, a NonZero refinement the zero face, a constant either), and
+// reads the claim's verdict: proven charges nothing, a refutation is
+// reported there (`1 / 0` refuses at the site), and a claim left OPEN
+// charges `Trap` into the frame's row and onto the node, so `!Trap` proves
+// its absence transitively and the e-graph never drops an operand that
+// could trap. A Float division is total in the substrate (IEEE answers inf
+// and NaN) and raises no claim; an operand whose type is still a variable
+// is judged as an integer, since it may be instantiated at one.
+fn partiality_gate(handle, op, lh, rh, span: ValidSpan) = match op {
+  BDiv => partiality_claim(handle, op, lh, rh, span),
+  BMod => partiality_claim(handle, op, lh, rh, span),
+  BAdd | BSub | BMul | BEq | BNe | BLt | BGt | BLe | BGe | BAnd | BOr | BConcat => (),
+}
+
+fn partiality_claim(handle, op, lh, rh, span: ValidSpan) = if ty_is_float(chase_deep(TVar(lh))) {
+  ()
+} else {
+  verify_claim(
+    handle,
+    handle,
+    PTotalDiv(op, lh, rh),
+    Located(span, Inferred("integer division is partial"))
+  ) |> trap_where_stood(handle) ~> noting_stood
+  ()
+}
+
+// H6: exhaustive Ty enumeration. Scalars terminate; aggregates
+// recurse. Identity for unresolved TVars (when graph_chase lands
+// on a non-NBound kind). A new Ty with embedded sub-types that
+// could contain TVars would need its own recursive arm — fails
+// to compile here until the decision is made.
+// PRODUCTIVE-UNDER-ERROR at the read (the HANG law, CLAUDE.md ⟲): a graph
+// CYCLE — however it got past the write guards — must project as a
+// diagnostic, never a stack exhaustion. The depth bound is structural
+// paranoia, not a semantics: no real resolved type nests 200 deep, so
+// crossing it IS the cycle, reported once with the shape in hand.
+fn chase_deep(ty) = chase_deep_at(ty, 0)
+
+fn chase_probe_tag(ty) = match ty {
+  TVar(h) => "TVar({int_to_str(h)})",
+  TFun(ps, _, _, _) => "TFun/{int_to_str(len(ps))}",
+  TList(_, _) => "TList",
+  TTuple(_, _) => "TTuple",
+  TName(n, _, _) => "TName({n})",
+  TRecord(_, _) => "TRecord",
+  TRecordOpen(_, _, _) => "TRecordOpen",
+  TRefined(_, _) => "TRefined",
+  TCont(_, _, _, _, _) => "TCont",
+  TAlias(n, _) => "TAlias({n})",
+  TInt => "TInt",
+  TFloat => "TFloat",
+  TUnit => "TUnit",
+  TByte => "TByte",
+  TAddr(_) => "TAddr",
+  TReprPin(_, _) => "TReprPin",
+  TValue(_) => "TValue",
+}
+
+// The canonical snapshot SHARES every unchanged subtree (A.3 — the second
+// unconditional reconstructor beside subst_ty, per the adversarial panel).
+// CHECK-THEN-BUILD: a Bool change-walk (word returns — zero allocation)
+// gates the eager build, and the build recurses through the sharing face,
+// so every unchanged sub-subtree inside a changed parent re-shares. The
+// first sharing form flag-threaded a tuple per arm return, and the
+// artifact refuted it: tuples are heap records here, so the scalar arms
+// minted garbage that canceled the sharing — a measured +6% on the
+// self-compile. Unchanged subtrees now pay ONE pure walk and zero
+// records; only the changed spine walks twice. Output SHAPE is exactly
+// the eager walk's; sharing changes where records come from, never what
+// they hold (Ty records are immutable values — the graph is the mutable
+// layer).
+fn chase_deep_at(ty, d) = if chase_changes(ty, d) { chase_deep_build(ty, d) } else { ty }
+
+// Would the canonical snapshot differ from this record? An NBound var
+// inlines its binding (always differs); a free var differs only when it
+// canonicalizes off-root; aggregates OR their children (short-circuit —
+// the first change decides). The depth tripwire answers TRUE so the build
+// path runs and reports the cycle.
+fn chase_changes(ty, d) = if d > 200 {
+  true
+} else {
+  match ty {
+    TInt => false,
+    TFloat => false,
+    TUnit => false,
+    TByte => false,
+    TAddr(_) => false,
+    TValue(_) => false,
+    TVar(h) => match graph_chase(h) {
+      GNode(kind, _) => match kind {
+        NBound(_) => true,
+        NFree(_) => graph_chase_handle(h) != h,
+        NRowBound(_) => false,
+        NRecordRowBound(_, _) => false,
+        NRowFree(_) => false,
+        NErrorHole(_) => false,
+      },
+    },
+    TList(elem, _) => chase_changes(elem, d + 1),
+    TTuple(elems, _) => chase_list_changes(elems, d + 1, 0, len(elems)),
+    TFun(params, ret, eff, _) => chase_params_changes(params, d + 1, 0, len(params)) || chase_changes(ret, d + 1) || chase_row_changes(eff, d + 1),
+    TName(_, args, _) => chase_list_changes(args, d + 1, 0, len(args)),
+    TRecord(fields, _) => chase_fields_changes(fields, d + 1, 0, len(fields)),
+    TRecordOpen(fields, v, _) => chase_fields_changes(fields, d + 1, 0, len(fields)) || record_rest_moves(v),
+    TRefined(base, _) => chase_changes(base, d + 1),
+    TCont(input, answer, _, world, _) => chase_changes(input, d + 1) || chase_changes(answer, d + 1) || chase_row_changes(world, d + 1),
+    TAlias(_, inner) => chase_changes(inner, d + 1),
+    TReprPin(_, base) => chase_changes(base, d + 1),
+  }
+}
+
+fn chase_list_changes(tys, d, i, n) = if i >= n {
+  false
+} else if chase_changes(list_index(tys, i), d) {
+  true
+} else {
+  chase_list_changes(tys, d, i + 1, n)
+}
+
+fn chase_params_changes(params, d, i, n) = if i >= n {
+  false
+} else if chase_changes(param_ty(list_index(params, i)), d) {
+  true
+} else {
+  chase_params_changes(params, d, i + 1, n)
+}
+
+fn chase_fields_changes(fields, d, i, n) = if i >= n {
+  false
+} else {
+  match list_index(fields, i) {
+    (_, ty) => if chase_changes(ty, d) { true } else { chase_fields_changes(fields, d, i + 1, n) },
+  }
+}
+
+// Whether the snapshot reads a record row's rest as anything but the rest
+// written: a link past it, or the free rest under another name — the cases
+// record_row_full walks.
+fn record_rest_moves(v) = match graph_chase(v) {
+  GNode(NRecordRowBound(_, _), _) => true,
+  GNode(NBound(TRecordOpen(_, _, _)), _) => true,
+  GNode(NBound(TRecord(_, _)), _) => true,
+  GNode(_, _) => graph_chase_handle(v) != v,
+}
+
+fn chase_row_changes(eff, d) = match eff {
+  EfRow(p, a, t) => {
+    // A BOUND edge is ALWAYS a change: the build folds the binding to its
+    // VALUE (subst_row_changes' law at the chase face). Free edges stay —
+    // generalize's NRowFree arm quantifies them.
+    let tail_hit = match t {
+      EtOpen(vs) => edges_any_bound(vs) || edges_masks_change(vs, d),
+      EtClosed | EtAll => false,
+    }
+    tail_hit || chase_names_changes(p, d, 0, len(p)) || chase_names_changes(a, d, 0, len(a))
+  },
+}
+
+// A BOUND edge is ALWAYS a change (folding IS the change — the build
+// arm folds bindings by recursion, freshening nested frees at any
+// depth; answering false shared whole chains, the window-8 race).
+// Structural walk, the row walks' discipline.
+fn edges_any_bound(vs: [RowEdge]) = match vs {
+  [] => false,
+  [e, ...rest] => match graph_chase(edge_cell(e)) {
+    GNode(NRowBound(_), _) => true,
+    GNode(_, _) => edges_any_bound(rest),
+  },
+}
+
+// A mask's parameterized names carry payload types exactly as the present
+// set's do, so the canonical form reaches them too (the trio law).
+fn edges_masks_change(vs: [RowEdge], d) = match vs {
+  [] => false,
+  [e, ...rest] => chase_names_changes(edge_mask(e), d, 0, len(edge_mask(e))) || edges_masks_change(rest, d),
+}
+
+fn chase_names_changes(names, d, i, n) = if i >= n {
+  false
+} else {
+  let hit = match list_index(names, i) {
+    EParameterized(_, args) => chase_args_changes(args, d, 0, len(args)),
+    ENamed(_) => false,
+    EPure => false,
+  }
+  if hit { true } else { chase_names_changes(names, d, i + 1, n) }
+}
+
+fn chase_args_changes(args, d, i, n) = if i >= n {
+  false
+} else {
+  let hit = match list_index(args, i) {
+    EAType(t2) => chase_changes(t2, d),
+    EAVar(v) => chase_changes(TVar(v), d),
+    EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) => false,
+  }
+  if hit { true } else { chase_args_changes(args, d, i + 1, n) }
+}
+
+// The eager build — runs only under a proven change; children recurse
+// through chase_deep_at, so unchanged subtrees re-share at every level.
+fn chase_deep_build(ty, d) = if d > 200 {
+  // Unreachable once the occurs guard recurses bindings (no cycle can enter
+  // the graph); a firing here means a write path slipped the guard — the
+  // tripwire names the shape without recursing it (show_type would spin),
+  // as the internal-invariant refusal it is. Through boot 6e35c6db it was a
+  // raw write to stderr, and the first chain `mentl why src/main.mn
+  // infer_var_ref WASI` printed (2026-10-13) ended here: the compiler's
+  // judgment of every variable reference performed the host for a sentence
+  // meant never to print.
+  report(EInternalInvariant(
+    "chase_deep depth tripwire — cyclic graph at {chase_probe_tag(ty)}",
+    span_zero()
+  ))
+  ty
+} else {
+  match ty {
+    TInt => ty,
+    TFloat => ty,
+    TUnit => ty,
+    TByte => ty,
+    TAddr(_) => ty,
+    TValue(_) => ty,
+    TVar(h) => match graph_chase(h) {
+      GNode(kind, _) => match kind {
+        NBound(inner) => chase_deep_at(inner, d + 1),
+        // A free var canonicalizes to its union-find ROOT, never the surface
+        // alias: a scheme snapshot holding two aliases of ONE class quantifies
+        // both, and instantiate then freshens them separately — the class
+        // SPLITS at every use (fold_handler's acc/init/instance-r measured as
+        // one live root 12914 yet stored as t12917 vs t12914 vs t12913, so
+        // every fold/map/filter caller rode an element-orphaned scheme — the
+        // subscript-fracture law at the generalize/instantiate layer).
+        NFree(_) => TVar(graph_chase_handle(h)),
+        // row handle used as Ty — stays
+        NRowBound(_) => ty,
+        // record-row residual — row sort; stays
+        NRecordRowBound(_, _) => ty,
+        // unresolved row handle — stays
+        NRowFree(_) => ty,
+        // error node — preserve TVar for diagnostics
+        NErrorHole(_) => ty,
+      },
+    },
+    TList(elem, pl) => TList(chase_deep_at(elem, d + 1), pl),
+    TTuple(elems, pl) => TTuple(map_chase_ty(elems, d + 1), pl),
+    // The ROW canonicalizes with the type: an EParameterized instance's
+    // EAType vars are the row's substitutable payload (free_in_row and
+    // subst_row both descend them), so a snapshot that skipped the row kept
+    // SURFACE aliases there while the type side stored roots — the same
+    // class-split at the row layer (fold's xs-element never reached f's elem
+    // through iterate's published instance). The three vars-of-a-type walks
+    // must agree over rows (the occurs-law trio); the snapshot now feeds all
+    // three the same canonical form.
+    TFun(params, ret, eff, pl) => TFun(chase_params(params, d + 1), chase_deep_at(ret, d + 1), chase_row_deep(eff, d + 1), pl),
+    TName(name, args, pl) => TName(name, map_chase_ty(args, d + 1), pl),
+    TRecord(fields, pl) => TRecord(chase_fields(fields, d + 1), pl),
+    // The row is read to its END, as `free_in_record_row` and the
+    // substitution read it: every link's fields chased, the rest the free
+    // root or the proven close. A snapshot that kept the head's fields over an
+    // unread rest carried each later link's field types raw, so the quantifier
+    // took their BOUND variables as free and every instance freshened them
+    // without their binding: a record parameter crossing a call kept the first
+    // field it read and lost the rest, and a field of the wrong arity was
+    // never refused (tests/micros/mn-record-chain-crosses-call.mn).
+    TRecordOpen(fields, v, pl) => match record_row_full(fields, v) {
+      (all, end) => record_ty(chase_fields(all, d + 1), end, pl),
+    },
+    TRefined(base, pred) => TRefined(chase_deep_at(base, d + 1), pred),
+    TCont(input, answer, disc, world, pl) => TCont(
+      chase_deep_at(input, d + 1),
+      chase_deep_at(answer, d + 1),
+      disc,
+      chase_row_deep(world, d + 1),
+      pl
+    ),
+    TAlias(name, inner) => TAlias(name, chase_deep_at(inner, d + 1)),
+    TReprPin(r, base) => TReprPin(r, chase_deep_at(base, d + 1)),
+  }
+}
+
+// An unchanged row IS its own canonical form (rows are canonical at
+// birth), so the sharing face returns it whole.
+fn chase_row_deep(eff, d) = if chase_row_changes(eff, d) {
+  match eff {
+    EfRow(p, a, t) => {
+      let p2 = chase_eff_names(p, d)
+      let a2 = chase_eff_names(a, d)
+      // THE VALUE BOUNDARY AT THE CHASE FACE (the bind census's verdict:
+      // a declared fn's BOUND row cell rode EtVar through generalize's
+      // chase into its published scheme — a live pointer into the decl's
+      // band that concurrent callers folded mid-flight, the six-battery's
+      // 5-1 split on driver_extract_imports' cell). A bound tail folds to
+      // its VALUE by recursion, exactly as subst_row_build's arm, under
+      // resolve_row's read law: the inner present joins MINUS this
+      // face's absent — the pending `~>` subtraction filters what the
+      // tail delivers (an unfiltered union hands ef_make a present∩absent
+      // collision and canonicalization deletes the ABSENT: the mask
+      // INVERTS — measured as GraphRead/Intern surviving infer_context's
+      // bracket into every verb run's published row). A published scheme
+      // is then a value or a quantified var, never a live pointer.
+      match t {
+        EtOpen(vs) => match chase_edges_deep(edges_masked(vs, a2), (p2, [], [], false), d) {
+          (rp, am, res, saw_all) => row_of_fold(rp, am, res, saw_all),
+        },
+        // The chased names can collide, so they are deduped before the row is built.
+        EtClosed | EtAll => ef_make(name_set_canonicalize(p2), name_set_canonicalize(a2), t),
+      }
+    },
+  }
+} else {
+  eff
+}
+
+// The chase-face edge walk, structural (the row walks stay off the
+// Iterate vocabulary): a bound edge folds its DEEP value through the
+// shared assembly (edge_content_into — the same reading-law joins
+// resolve rides); a free edge survives into the residual set.
+fn chase_edges_deep(vs: [RowEdge], acc, d) = match vs {
+  [] => acc,
+  [e, ...rest] => match acc {
+    (p, am, res, saw_all) => {
+      // An unmasked edge is its own canonical form — no copy (the chase
+      // face's sharing law: an unchanged value is returned whole).
+      let e2 =
+        if len(edge_mask(e)) == 0 { e } else { row_edge(edge_cell(e), chase_eff_names(edge_mask(e), d)) }
+      let next = match graph_chase(edge_cell(e)) {
+        GNode(kind, _) => match edge_row_of(kind) {
+          Some(inner) => match edge_content_into(p, am, res, saw_all, edge_mask(e2), chase_row_deep(inner, d + 1)) {
+            (p2, am2, r2, s2, _) => (p2, am2, r2, s2),
+          },
+          None => (p, am, tail_set_insert(res, e2), saw_all),
+        },
+      }
+      chase_edges_deep(rest, next, d)
+    },
+  },
+}
+
+fn chase_eff_names(names, d) = map(
+  {
+    EParameterized(n, args) => EParameterized(n, map(chase_eff_arg(??, d), args)),
+    other @ (ENamed(_) | EPure) => other,
+  },
+  names
+)
+
+// An instance argument read through its cell: a type through its variables,
+// an instance variable as the value bound to it, or its root while free.
+fn chase_eff_arg(a, d) = match a {
+  EAType(t2) => EAType(chase_deep_at(t2, d)),
+  EAVar(v) => value_of_instance(chase_deep_at(TVar(v), d), a),
+  EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) => a,
+}
+
+fn value_of_instance(t, a) = match t {
+  TValue(x) => x,
+  TVar(h) => EAVar(h),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) => a,
+}
+
+fn map_chase_ty(tys, d) = map((t) => chase_deep_at(t, d), tys)
+
+fn chase_params(params, d) = map((p) => param_with_ty(p, chase_deep_at(param_ty(p), d)), params)
+
+fn chase_fields(fields, d) = map({ (name, ty) => (name, chase_deep_at(ty, d)) }, fields)
+
+// H6: exhaustive Ty enumeration. Scalars have no free handles;
+// aggregates recurse; TVar IS a free handle; TRecordOpen's row
+// var is free. A new Ty containing TVars would need its own arm —
+// `_ => []` would silently miss them.
+fn free_in_ty(ty) = match ty {
+  TInt => [],
+  TFloat => [],
+  TUnit => [],
+  TByte => [],
+  TAddr(_) => [],
+  TValue(_) => [],
+  TVar(id) => [id],
+  TList(elem, _) => free_in_ty(elem),
+  TTuple(elems, _) => free_in_list(elems),
+  TFun(params, ret, eff, _) => free_in_params(params) ++ free_in_ty(ret) ++ free_in_row(eff),
+  TName(_, args, _) => free_in_list(args),
+  TRecord(fields, _) => free_in_fields(fields),
+  TRecordOpen(fields, v, _) => free_in_record_row(v) ++ free_in_fields(fields),
+  TRefined(base, _) => free_in_ty(base),
+  TCont(input, answer, _, world, _) => free_in_ty(input) ++ free_in_ty(answer) ++ free_in_row(world),
+  TAlias(_, inner) => free_in_ty(inner),
+  TReprPin(_, base) => free_in_ty(base),
+}
+
+// A record row's free variable is what its residual still leaves unknown —
+// the identical rule free_in_row states for an effect row six lines below,
+// which this sort never applied. Collecting the cell unconditionally called
+// a BOUND row free, so generalize quantified a proven residual and
+// instantiate minted a fresh empty one in its place: measured on
+// mn-findtag, the annotation closed row 24730 and the field access read
+// 24736, six cells later, with the offset unprovable in between. The proof
+// was severed by the collector, not lost by the unifier.
+//
+// The row is read to its END, the same walk every reader takes: its fields'
+// frees, and the free rest past them when there is one. A rest reached
+// through an error cell is not a variable, so it contributes nothing — a
+// true reading, not a floor.
+fn free_in_record_row(v) = match record_row_full([], v) {
+  (fields, end) => free_in_fields(fields) ++ free_record_rest(end),
+}
+
+fn free_record_rest(end) = match end {
+  RowContinues(t) => if row_var_is_free(t) { [t] } else { [] },
+  RowPlain | RowDeclared(_) => [],
+}
+
+fn free_in_list(tys) = tys |> map(free_in_ty) |> flatten
+
+fn free_in_params(params) = params |> map((p) => free_in_ty(param_ty(p))) |> flatten
+
+fn free_in_fields(fields) = fields |> map({ (_, ty) => free_in_ty(ty) }) |> flatten
+
+// A row's free variable is its open tail — the same first-class graph
+// node a type variable is. Effect-polymorphism IS value-polymorphism over
+// the row domain; the row var is quantified exactly like a TVar. Collect
+// the tail ONLY when it is genuinely free (NRowFree): a tail already bound
+// to a concrete row is not a free var, and quantifying it would re-freshen
+// a monomorphic fn's row at every call site. chase_deep leaves the row
+// verbatim, so the freeness check happens here (the row mirror of how
+// chase_deep resolves bound TVars before free_in_ty collects the free ones).
+// ONE triple walk: a parameterized effect carries its op-payload TYPE
+// (Iterate(a)) on either field; the payload's free vars are the row's
+// free vars, and a free TAIL root joins them — generalize quantifies,
+// instantiate freshens (effect-polymorphism as HM over the row sort). A
+// bound cell the chains reach is read once per walk: the chains of a
+// recursive group are a web whose cells many paths reach, and a walk that
+// descended at every path grew with the paths — an eighty-member group's
+// reference reached its co-members' cells along more paths than the image
+// could hold the leaves of.
+fn free_in_row(eff) = free_in_row_seen(eff, wmap_new(16))
+
+fn free_in_row_seen(eff, seen) = match eff {
+  EfRow(p, a, t) => {
+    let tail = match t {
+      EtOpen(vs) => free_in_edges(vs, seen),
+      EtClosed | EtAll => [],
+    }
+    free_in_eff_names(p) ++ free_in_eff_names(a) ++ tail
+  },
+}
+
+// The edge collection, structural: a free edge contributes its chased
+// root; a BOUND edge is not itself a var — but subst_row's merge arm
+// traverses INTO its binding (the closed-tail instance merge), so
+// collection must reach the same leaves: the inner row's payload vars
+// are this row's free vars (the trio law — free/occurs/subst agree
+// over rows, here through every edge's binding).
+fn free_in_edges(vs: [RowEdge], seen) = match vs {
+  [] => [],
+  [e, ...rest] => {
+    let r = graph_chase_handle(edge_cell(e))
+    let here = if row_var_is_free(r) {
+      [r]
+    } else if cell_seen(seen, r) {
+      []
+    } else {
+      match graph_chase(r) {
+        GNode(kind, _) => match edge_row_of(kind) {
+          Some(inner) => free_in_row_seen(inner, seen),
+          None => [],
+        },
+      }
+    }
+    // The mask's payload vars are the row's too — subst freshens them.
+    free_in_eff_names(edge_mask(e)) ++ here ++ free_in_edges(rest, seen)
+  },
+}
+
+// Whether a cell was reached before on this walk, claiming it when not.
+fn cell_seen(seen, r) = match wmap_get(seen, r) {
+  Some(_) => true,
+  None => {
+    wmap_add(seen, r, 1)
+    false
+  },
+}
+
+// The free type vars inside an effect-row's parameterized payloads
+// (Iterate(a) ⇒ a's free vars). Bare ENamed effects carry none.
+fn free_in_eff_names(names) = names |> map({
+  ENamed(_) => [],
+  // the identity carries no free vars
+  EPure => [],
+  EParameterized(_, args) => args |> map(free_in_eff_arg) |> flatten,
+}) |> flatten
+
+fn free_in_eff_arg(arg) = match arg {
+  EAInt(_) => [],
+  EAFloat(_) => [],
+  EAString(_) => [],
+  EAType(ty) => free_in_ty(ty),
+  // an opaque operand-node handle, not an
+  // embedded Ty — carries no free type vars
+  EANode(_) => [],
+  // interned identities — no embedded Ty, no free vars
+  EAEffect(_) => [],
+  EACon(_) => [],
+  // an instance variable is a type cell: free until a value binds it
+  EAVar(v) => free_in_ty(TVar(v)),
+}
+
+// The decl's signature frees, read at exit time THROUGH the live cells —
+// params + return deep-chased, so a HOF parameter's row var (minted by the
+// body's own call site, above the prereg ceiling) is collected from the
+// cell the body actually bound, never from a declared-slot snapshot. The
+// completion prune keeps these roots: a free edge the signature reaches
+// escapes through instantiate at every call site (generalize's signature
+// collection quantifies exactly these), so the prune's "no constraint can
+// arrive" reading is false for them.
+fn signature_free_roots(cells) = cells |> flat_map(cells_open) |> unique
+
+// The cells the type at a cell leaves open now.
+fn cells_open(c) = free_in_ty(chase_deep(TVar(c)))
+
+fn row_var_is_free(v) = match graph_chase(v) {
+  GNode(NRowFree(_), _) => true,
+  // A free node in ROW POSITION is a free row var regardless of its
+  // mint sort: the loose pre-registration and parse_type_ty mint
+  // function-type row vars as TYPE handles (NFree, reason e0 — the
+  // named parser residue), and a sort-blind freeness check made those
+  // tails INVISIBLE to collection while subst_row's catch-all SHARED
+  // them — every caller of an effect-polymorphic scheme then chained
+  // one live row (measured: infer_context's stored scheme mutating
+  // between its callers' reads; the E_EffectMismatch quartet). The
+  // three walks agree by tolerating the sort at the same leaf.
+  GNode(NFree(_), _) => true,
+  GNode(_, _) => false,
+}

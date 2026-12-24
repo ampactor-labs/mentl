@@ -6,8 +6,9 @@
 // program refers to goes with them. The text moves as it stands. Each file's
 // import lines then follow what the file needs, which the references and the
 // mentions in comments say. Nothing is written where two files would come to
-// import each other, where the program would report an error, or where a name
-// would reach another declaration (src/rewrite.mn).
+// import each other, where no file would import the one that is made, where
+// the program would report an error, or where a name would reach another
+// declaration (src/rewrite.mn).
 import driver
 
 import fs
@@ -294,14 +295,35 @@ fn file_named(mv: Moving, f) = match mv.made {
   None => module_of(f).file,
 }
 
+// Why a move that would make a ring is refused. What the text that moves calls
+// in the file it leaves can move too. What only a comment of it cites cannot be
+// cited from below, so the comment is to say it in words.
 fn ring_refusal(mv: Moving, uses, ring) = {
-  let back =
-    uses |> filter({ (u, t) => home_after(mv, u) == mv.to && home_after(mv, t) == mv.from }) |> flat_map({ (_, t) => stmt_names(t) |> take(1) }) |> unique
-  if len(ring) == 2 && len(back) > 0 {
-    "{file_named(mv, mv.to)} would need {back |> take(8) |> map({ name => "`{name}`" }) |> join(", ")}{more_said(len(back) - 8)} of {file_named(mv, mv.from)}, and {file_named(mv, mv.from)} needs what moves. Name them too, or move them first"
-  } else {
+  let back = names_kept(mv, uses)
+  let called = names_kept(mv, mv.leaves |> flat_map(stmt_uses_within))
+  let cited = back |> filter({ name => !string_in_list(called, name) })
+  let from = file_named(mv, mv.from)
+  if len(ring) != 2 || len(back) == 0 {
     "these files would come to import each other: {ring |> map(file_named(mv, ??)) |> join(", ")}"
+  } else if len(called) == 0 {
+    "a comment that moves cites {names_ticked(cited)}, which {from} would keep, and {from} needs what moves. Say it in plain words: no file can cite a declaration of a file that imports it"
+  } else {
+    "{file_named(mv, mv.to)} would need {names_ticked(called)} of {from}, and {from} needs what moves. Name them too, or move them first{cited_too(cited)}"
   }
+}
+
+// The names of what the file left behind would keep and the text that moves
+// uses, among some uses.
+fn names_kept(mv: Moving, uses) =
+  uses |> filter({ (u, t) => home_after(mv, u) == mv.to && home_after(mv, t) == mv.from }) |> flat_map({ (_, t) => stmt_names(t) |> take(1) }) |> unique
+
+fn names_ticked(names) =
+  "{names |> take(40) |> map({ name => "`{name}`" }) |> join(", ")}{more_said(len(names) - 40)}"
+
+fn cited_too(cited) = if len(cited) == 0 {
+  ""
+} else {
+  ". A comment that moves also cites {names_ticked(cited)}: say those in plain words"
 }
 
 fn more_said(n) = if n > 0 { " and {int_to_str(n)} more" } else { "" }
@@ -312,12 +334,22 @@ fn move_planned(named: String, mv: Moving) = {
   let needs = needs_read(mv, uses)
   match rings_made(mv, needs, touched) {
     [ring, ..._] => MoveRefused(ring_refusal(mv, uses, ring)),
-    [] => match find(file_changed_since, touched) {
-      Some(f) => MoveRefused("{module_of(f).file} changed since it was judged"),
-      None => move_written(named, mv, needs, touched |> flat_map(file_after(mv, needs, ??))),
+    [] => if left_out(mv, needs, touched) {
+      MoveRefused("nothing the program holds uses what moves, so no file would import {file_named(mv, mv.to)} and the program would lose it. Move it with a declaration that uses it, or to a file the program holds")
+    } else {
+      match find(file_changed_since, touched) {
+        Some(f) => MoveRefused("{module_of(f).file} changed since it was judged"),
+        None => move_written(named, mv, needs, touched |> flat_map(file_after(mv, needs, ??))),
+      }
     },
   }
 }
+
+// Whether the file a move makes would stand outside the program: no file the
+// program holds would need it, so none would import it, and what moved could
+// not be judged again.
+fn left_out(mv: Moving, needs: Needs, touched) =
+  is_some(mv.made) && !any({ f => handles_contain(needed(needs.after, f), mv.to) }, touched)
 
 fn file_changed_since(f) = fs_read_file(module_of(f).file) != module_of(f).text
 

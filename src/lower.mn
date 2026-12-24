@@ -26,6 +26,8 @@
 //   left <~ spec    →  LFeedback(h, depth, home, left, spec) — depth from the spec, home from the frame
 import graph
 
+import arena
+
 import effects
 
 import egraph
@@ -34,13 +36,51 @@ import env
 
 import imap
 
-import infer
+import infer/calls
+
+import infer/chains
+
+import infer/chase
+
+import infer/ctx
+
+import infer/demands
+
+import infer/grades
+
+import infer/guards
+
+import infer/handlers
+
+import infer/installs
+
+import infer/instances
+
+import infer/register
+
+import infer/root
+
+import infer/schemes
+
+import infer/stages
+
+import infer/store_ages
+
+import infer/unify
+
+import infer/values
+
+import infer/walk
+
+import io
 
 import parser
 
 import persist
 
 import types
+
+import verify
 
 // The handler-arm context. `lower_one_arm_decl` installs `arm_state_ctx`
 // around each arm body's lowering, and a lambda or a nested fn minted in the
@@ -79,7 +119,7 @@ handler arm_state_ctx(fields, disc, hd) {
 // that one handle; the handler's name is spelled only where a symbol is.
 //
 // The handler declaration an install's reference reaches, read along the
-// edge the judgment drew when it resolved the install (infer.mn's
+// edge the judgment drew when it resolved the install (the judgment's
 // `install_decl`). None for a handler held by a value — a let, a parameter
 // — which the judgment reads as absorbing nothing, so its install lowers to
 // its body (a value carrying its handler's record is PLAN §11, the keystone).
@@ -1016,7 +1056,7 @@ fn partial_unfilled(fh, shape) = match shape {
 // slot nothing fills, wherever it stands) becomes a param of the synthesized
 // fn (LLocal), typed by its own cell — the hole node's handle for an
 // authored `??`, and otherwise the cell the judgment put in the product
-// (infer.mn's open_slot_cell) — so each open slot reads at its own width.
+// (the judgment's open_slot_cell) — so each open slot reads at its own width.
 // Which slots are open is the product's own list, so `minus(b = 3)` leaves
 // `a` open and keeps 3 as `b`. The descent's fourth projection is that cell
 // per open slot, in order: the synthesized fn's signature. An open slot used
@@ -1432,7 +1472,7 @@ fn edges_may_yield_by(ref vs: [RowEdge], effect_pred) = match vs {
 // A free row holds only what its gates admit, so a closed cap among them
 // bounds every row it can come to hold: one naming no effect the predicate
 // holds of keeps the row out of it, as a fold's pending work is capped at
-// `Alloc` (infer.mn's `spill_row`).
+// `Alloc` (the judgment's `spill_row`).
 fn capped_without(cell, effect_pred) = gates_at(cell) |> any({
   g => match gate_row(g) {
     EfRow(names, _, t) => match t {
@@ -2351,7 +2391,7 @@ fn lower_resolved_ref(handle, name: String, res, local_h) = match res {
   // no supplied args and no new mechanism. The callee shape is read live from the
   // node's own program cell, never rebuilt from the matched Expr, and
   // the product — no arguments, a cell per slot — is the judgment's own,
-  // written at the reference (`bare_reference_product`, infer.mn): the
+  // written at the reference (`bare_reference_product`): the
   // judgment knows whether the reference is an arrow, so the use site
   // no longer asks the env scheme by name for an arity it could not
   // tell from an unresolved type. What the reference denotes is the
@@ -2638,7 +2678,7 @@ fn lower_expr_body(e, handle, span) = match e {
 // with a hole»), never a positional rewrite: the judgment completed the
 // stage's call and wrote its product at the application's site — the pipe,
 // or a share's branch — the piped value in the slot it fills, labels and
-// defaults in theirs (infer.mn's infer_stage_applied). The lowering lowers
+// defaults in theirs (the judgment's infer_stage_applied). The lowering lowers
 // that product as the call it is, in slot order, and the value it answers
 // carries `answer`'s handle. `given` holds the slots whose values are lowered
 // already: a share's borrowed input in its local or its capture, the merge's
@@ -3239,7 +3279,7 @@ fn handler_arm_effects(hd) = match handler_shape_at(hd) {
 //
 // The answer says how, for the refusal: the first written field, by the
 // writer that writes it. A feedback line an arm ticks lives in the install
-// record past the arms, and the arms' row says they write it (infer.mn's
+// record past the arms, and the arms' row says they write it (the judgment's
 // `tick_mutation`), which the walk down each handler's residual row reads.
 fn handler_state_writer(hd) = match handler_shape_at(hd) {
   Some((_, _, state, _)) => fold(None, state_writer_or, state),
@@ -3267,7 +3307,7 @@ fn state_field_writer(sf) = match graph_binder_of(state_field_init(sf)) {
 }
 
 // Where the store stands in the arm: the last cell is the stored value, or
-// the state argument a storing callee was handed (infer.mn `ages_transport`).
+// the state argument a storing callee was handed (`ages_transport`).
 fn store_site(c) = " at {show_span(graph_span_of(c))}"
 
 // The schedules whose branches must cross a boundary, and whose
@@ -6884,7 +6924,7 @@ fn shown_by(shape) = match shape {
 // ($min$sp2 = min with its one var at f64).
 // spec_pairs_find lives in graph.mn with its consumers (spec_pair_or_var /
 // spec_subst_pairs / lookup_ty_graph) — the specialization projection reads
-// the graph, and both this module and the bracket (infer.mn) reach it there.
+// the graph, and both this module and the judgment's bracket reach it there.
 fn spec_pairs_add(pairs, root, t) = match spec_pairs_find(pairs, root) {
   // first binding wins; the unifier proved consistency
   Some(_) => pairs,
@@ -7278,8 +7318,8 @@ fn spec_site_pairs(h, c) = spec_site_pairs_resolved(c, spec_resolve(lookup_ty(h)
 // uses need two copies only where the function's body reads what a type is made of:
 // where it compares, orders, hashes or prints a value of the type, joins two of
 // them, reads a field or takes one apart, or calls a function that does. The
-// judgment notes each such read on the type variable's cell (`shape_demand`,
-// infer.mn), and a caller learns what the functions it calls read (`var_read`).
+// judgment notes each such read on the type variable's cell (`shape_demand`),
+// and a caller learns what the functions it calls read (`var_read`).
 //
 // So a variable whose parts are read is named by its type (`observed_code`), and any
 // other by how wide it is. The copy is written under the same facts: a variable
@@ -7505,7 +7545,7 @@ fn twin_site_key(h, c) = twin_key(spec_site_pairs(h, c))
 // unifies every perform with the handler's — so the two faces agree
 // (call_site_vector, wasm.mn). The handler's ANSWER is keyed the same way:
 // it is the second argument of the handler's type, met at the install by the
-// body's answer (`install_answer`, infer.mn), so an arm that observes its
+// body's answer (`install_answer`), so an arm that observes its
 // answer runs at the answer its install gives it, and a wide answer crosses
 // the driver and every continuation at its own width (the continuation
 // face, wasm.mn).

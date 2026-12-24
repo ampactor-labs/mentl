@@ -22,9 +22,33 @@ import format
 
 import graph
 
-import infer
+import imap
+
+import infer/chase
+
+import infer/claims
+
+import infer/enters
+
+import infer/fork
+
+import infer/guards
+
+import infer/modules
+
+import infer/register
+
+import infer/rounds
+
+import infer/schemes
+
+import infer/store_ages
+
+import lexer
 
 import query
+
+import verify
 
 // Mentl-owned ADTs (the Annotation a suggestion carries lives in types.mn,
 // beside the suggestion that carries it)
@@ -1451,32 +1475,3 @@ fn tie_leverage(ss) = match ss {
     AnnotationSuggestion(_, lev, _) => show_leverage(lev),
   },
 }
-
-// THE SECOND WHY RENDERER AND THE SECOND POSITION FANOUT ARE DELETED HERE,
-// and what they were is worth one paragraph because a projection with two
-// homes is the Carried-Truth Law at the surface the medium exists to serve.
-//
-// Four decls named render_why, render_why_at, render_leaf and indent_for
-// walked a Reason DAG into an indented structural dump — no backticks on
-// those, because they no longer resolve and a reference that points nowhere
-// is the thing the comment-ref gate exists to refuse. `mentl why` never
-// called them: the live renderer is why_lines (src/space.mn, the Why
-// facet's hops under the View), which walks the same chain and renders
-// file:line through the range map, each hop's
-// phrase, the binding's literal value read live from `node_const`, and the
-// author's attached `//` lede from `graph_comment_at`. One was a tree of
-// constructor names; the other speaks the developer's file back to them.
-// Two homes, and the dead one was the worse form — which is how a duplicate
-// always ends, because only one of them is being improved.
-//
-// A decl named teach_session fanned a position across five Teach ops into a
-// 5-tuple "IDE panel", and its own comment said it was the "same `<|` shape
-// as cursor.mn's eight-aspect fanout". That fanout is the SHIPPED address
-// surface (`mentl <file:line>`), so this was a narrower copy of it with
-// three of the eight arms missing, reachable from nothing. Its private
-// vocabulary — teach_ic_loop, the TeachSession type, caret_span_from_handle,
-// annotation_inferred_for — went with it, likewise unbackticked.
-//
-// Measured by the medium on itself: `mentl query src/main.mn unreachable`
-// named all eleven, in one read, at the moment the facet was asked.
-

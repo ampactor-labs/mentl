@@ -1,0 +1,225 @@
+// values.mn — the order module values start in
+//
+// A module value is initialized before the program's entry runs, after every
+// value its initializer reads. A cycle among them is refused, naming its path.
+import arena
+
+import graph
+
+import imap
+
+import infer/ctx
+
+import parser
+
+import types
+
+// THE EXECUTABLE ROOT, judged where the program is judged. `main`'s row is
+// every effect no install absorbed, read through the instances of its free
+// cells (a continuation the arms handed out and the root resumed with
+// nothing around it brings its remainder here), and a module value let's
+// init runs before `main` in the same world, so each is the executable's.
+// An effect among them whose ops the substrate does not project to
+// instructions reaches nothing at run time — some perform of it would read
+// evidence no install threaded — and the judgment refuses it here, naming
+// where it enters, so `mentl check` refuses what `mentl compile` refuses. A
+// row fact with no ops (Mutate, Consume, Arena) and an effect whose every
+// op is an instruction (Memory, WASI, Cast) ground vacuously. The row is the
+// whole authority: a declared positive the body never performs is not
+// published, so no census of the emitted performs stands beside this read.
+// How a module let's initializer runs before main: a lambda constructs a
+// closure at lowering and never runs in __init_lets; a bare reference to a
+// function or handler reads a static value without calling it; anything else
+// evaluates before main and must follow every module value it reaches.
+type InitKind = InitLambda | InitFnRef | InitEval
+
+fn init_kind(val) = match expr_at(val) {
+  Some(LambdaExpr(_, _)) => InitLambda,
+  Some(VarRef(_)) => match graph_ref_decl(val) {
+    Some(t) => match enclosing_decl(t) {
+      Some(d) => match let_stmt_parts(d) {
+        Some(_) => InitEval,
+        None => InitFnRef,
+      },
+      None => InitFnRef,
+    },
+    None => InitEval,
+  },
+  Some(LitInt(_) | LitFloat(_) | LitString(_) | LitBool(_) | LitUnit | BinOpExpr(_, _, _)
+  | UnaryOpExpr(_, _) | CallExpr(_, _) | LabeledArg(_, _) | IfExpr(_, _, _) | BlockExpr(_, _)
+  | MatchExpr(_, _) | ResumeExpr(_, _) | MakeListExpr(_) | MakeTupleExpr(_) | MakeRecordExpr(_)
+  | RecordUpdateExpr(_, _) | NamedRecordExpr(_, _) | IndexExpr(_, _) | MakeStringExpr(_) | ShowExpr(_)
+  | FieldExpr(_, _) | PipeExpr(_, _, _) | FanoutExpr(_) | RestExpr(_) | ExprPlaceholder) => InitEval,
+  None => InitEval,
+}
+
+fn is_value_let(h) = match let_stmt_parts(h) {
+  Some((_, val)) => match init_kind(val) {
+    InitLambda => false,
+    InitFnRef | InitEval => true,
+  },
+  None => false,
+}
+
+fn handle_in(xs: [Int], target: Int) = match xs {
+  [] => false,
+  [x, ...more] => x == target || handle_in(more, target),
+}
+
+fn all_handles_in(xs: [Int], seen: [Int]) = match xs {
+  [] => true,
+  [x, ...more] => handle_in(seen, x) && all_handles_in(more, seen),
+}
+
+fn value_let_direct(d) = match let_stmt_parts(d) {
+  Some((_, val)) => match init_kind(val) {
+    InitLambda | InitFnRef => [],
+    InitEval => ur_targets(d, val),
+  },
+  None => [],
+}
+
+// A module value beside those of the program's that its initializer reads,
+// itself or through what it calls.
+fn value_let_reads(lets, d) = match value_let_direct(d) {
+  [] => (d, []),
+  direct => {
+    let reached = ur_walk(direct, wmap_new(64), wmap_new(16))
+    (d, lets |> filter({ v => is_some(wmap_get(reached, v)) }))
+  },
+}
+
+fn entries_already_ordered(entries, seen) = match entries {
+  [] => true,
+  [(d, deps), ...more] => if all_handles_in(deps, seen) { entries_already_ordered(more, [d] ++ seen) } else { false },
+}
+
+fn kahn_value_lets(remaining, done, ordered) = match pick_ready_let(remaining, done, []) {
+  None => (ordered, remaining),
+  Some((d, rest)) => kahn_value_lets(rest, [d] ++ done, ordered ++ [d]),
+}
+
+fn pick_ready_let(remaining, done, skipped) = match remaining {
+  [] => None,
+  [entry, ...more] => match entry {
+    (d, deps) => if all_handles_in(deps, done) {
+      Some((d, skipped ++ more))
+    } else {
+      pick_ready_let(more, done, skipped ++ [entry])
+    },
+  },
+}
+
+fn cycle_step_edges(d) = match ur_decl_edges(d, None) {
+  (now, _) => now,
+}
+
+fn prepend_step(nexts: [Int], rev_path: [Int], acc) = match nexts {
+  [] => acc,
+  [n, ...more] => prepend_step(more, rev_path, acc ++ [(n, [n] ++ rev_path)]),
+}
+
+fn reverse_handles(xs: [Int], acc: [Int]) = match xs {
+  [] => acc,
+  [x, ...more] => reverse_handles(more, [x] ++ acc),
+}
+
+fn cycle_path_of(start: Int) = match cycle_bfs(start, cycle_step_edges, prepend_step(value_let_direct(start), [start], []), []) {
+  [] => [start, start],
+  path => reverse_handles(path, []),
+}
+
+// The path from `target` back to where the search began, following `step`
+// from each declaration it meets; none where `target` is never met.
+fn cycle_bfs(target: Int, step, queue, visited: [Int]) = match queue {
+  [] => [],
+  [(cur, path), ...more] => if cur == target {
+    path
+  } else if handle_in(visited, cur) {
+    cycle_bfs(target, step, more, visited)
+  } else {
+    cycle_bfs(target, step, more ++ prepend_step(step(cur), path, []), [cur] ++ visited)
+  },
+}
+
+fn decl_names_of(hs, acc) = match hs {
+  [] => acc,
+  [h, ...more] => decl_names_of(more, acc ++ [stmt_decl_name(h)]),
+}
+
+// The module values a reference would close a cycle through, from the one
+// whose initializer it stands in back to itself; none where it closes no
+// cycle. A module value is computed once, before main runs, so its
+// initializer reads no value that reads it back. The cycle's other
+// references are linked by then, so it is followed back along the in-edges
+// of each value's binders, and a value nothing reads yet, which is every
+// value of a program with no cycle, answers at once. A cycle through a
+// function is found when the judgment ends (`module_value_order_settle`).
+fn value_cycle(r, decl) = match module_let_of(decl) {
+  Some(read) => match value_around(r) {
+    Some(reader) => match cycle_bfs(read, value_readers, [(reader, [reader])], []) {
+      [] => [],
+      path => [reader] ++ path,
+    },
+    None => [],
+  },
+  None => [],
+}
+
+// The module value whose initializer a node stands in, or None.
+fn value_around(n) = match enclosing_decl(n) {
+  Some(d) => if is_value_let(d) { Some(d) } else { None },
+  None => None,
+}
+
+// The module values whose initializers read the module value `d`.
+fn value_readers(d) = refs_to(d) |> flat_map({ r => option_list(value_around(r)) })
+
+// The references that read a declaration: a let's are those of the names its
+// pattern binds, and any other declaration's are its own.
+fn refs_to(d) = match let_stmt_parts(d) {
+  Some((pat, _)) => pat_binders(pat) |> flat_map({ (_, b) => graph_refs_of(b) }),
+  None => graph_refs_of(d),
+}
+
+fn collect_value_let_cycles(stuck, reported, acc) = match stuck {
+  [] => acc,
+  [(d, deps), ...more] => if handle_in(reported, d) || !handle_in(deps, d) {
+    collect_value_let_cycles(more, reported, acc)
+  } else {
+    let path = cycle_path_of(d)
+    collect_value_let_cycles(more, path ++ reported, acc ++ [(d, decl_names_of(path, []))])
+  },
+}
+
+fn compute_value_let_order(stmts) = {
+  let lets = stmts |> filter(is_value_let)
+  let entries = lets |> map(value_let_reads(lets, ??))
+  if entries_already_ordered(entries, []) {
+    ([], [])
+  } else {
+    match kahn_value_lets(entries, [], []) {
+      (ordered, stuck) => (ordered, collect_value_let_cycles(stuck, [], [])),
+    }
+  }
+}
+
+fn report_value_let_cycles(cycles) = match cycles {
+  [] => (),
+  [(d, names), ...more] => {
+    report_at(d, EModuleValueCycle(names, graph_span_of(d)))
+    report_value_let_cycles(more)
+  },
+}
+
+// The order the program's module values are computed in: each after every one
+// its initializer reads, and otherwise as they are written. A cycle is refused,
+// naming every step of its path. Values that are written in that order already
+// are noted as none, so an edit that puts them in order leaves no order of
+// before it behind.
+fn module_value_order_settle(stmts) = match compute_value_let_order(stmts) ~> arena {
+  (ordered, cycles) => {
+    report_value_let_cycles(cycles)
+    graph_let_order_note(ordered)
+  },
+}

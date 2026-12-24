@@ -233,6 +233,24 @@ fn file_parts_said(most: Int, mh) = {
   [file_said(m.path, count_lines(m.text), pieces, groups)] ++ map(part_said(pieces, groups, owner, used, ??), enumerate(parts))
 }
 
+// What each declaration of a file needs of the same file: a line for the file,
+// and one for each declaration with its lines and the names of those it refers
+// to. It is the list a person plans a cut by.
+fn file_needs_said(mh) = {
+  let pieces = pieces_of(mh)
+  [
+    "{module_of(mh).path}: {len(pieces)} declaration(s), each with its lines and what it needs of this file"
+  ] ++ map(piece_needs_said(pieces, ??), pieces)
+}
+
+fn piece_needs_said(pieces: [Piece], p: Piece) =
+  "  {piece_plain(p)} {p.passage.first}-{p.passage.last}: {p.leads |> flat_map(piece_at(pieces, ??)) |> map(piece_plain) |> join(" ")}"
+
+fn piece_plain(p: Piece) = match p.passage.stmts |> flat_map(stmt_names) {
+  [name, ..._] => name,
+  [] => "_",
+}
+
 fn file_said(path: String, lines: Int, pieces: [Piece], groups: [Group]) = {
   let longest = groups |> fold(Group{lines: 0, members: [], needs: []}, longer_group)
   "{path}: {lines} lines, {len(pieces)} declaration(s) in {len(groups)} group(s); the longest group holds {len(longest.members)} declaration(s) in {longest.lines} lines: {names_said(pieces, take(4, longest.members))}"

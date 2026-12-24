@@ -15,19 +15,49 @@
 // or heap continuation structs by lower.mn.
 import types
 
+import arena
+
 import backends/folds
 
 import derive
 
 import effects
 
+import fs
+
 import graph
 
+import imap
+
+import infer/chase
+
+import infer/ctx
+
+import infer/demands
+
+import infer/handlers
+
+import infer/installs
+
+import infer/instances
+
+import infer/schemes
+
+import infer/store_targets
+
+import infer/walk
+
+import io
+
 import lower
+
+import parser
 
 import query
 
 import strings
+
+import verify
 
 // WasmOut effect — the output sink. Every character of emitted WAT goes
 // through perform wat_emit(s). Default handler writes to stdout; test

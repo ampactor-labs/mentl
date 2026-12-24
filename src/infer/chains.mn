@@ -1,0 +1,307 @@
+// chains.mn — a handler chain installs its members
+//
+// `handler both = a ~> b` names a composition of handlers. Installing the name
+// installs a copy of each member, innermost first.
+import graph
+
+import infer/ctx
+
+import infer/installs
+
+import infer/store_settle
+
+import infer/store_targets
+
+import infer/values
+
+import parser
+
+import types
+
+// THE REFERENCE LINK (M1): the one place a name resolves, so the one place a
+// reference is joined to what declares it. A reference already linked
+// answers its link — an install's handler side is resolved before the body
+// it governs is judged (`install_decl`) — and every reader after this follows
+// the link and never resolves the name again. A reference that would close a
+// cycle of module values is refused and never linked, so no reading of a
+// value along its links goes round (`value_cycle`).
+fn ref_resolve(name: String, handle) = match graph_ref_decl(handle) {
+  Some(decl) => Some(decl),
+  None => match env_resolve(name) {
+    Some(decl) => if len(value_cycle(handle, decl)) == 0 {
+      graph_ref_link(handle, decl)
+      Some(decl)
+    } else {
+      None
+    },
+    None => None,
+  },
+}
+
+// The declaration a handler reference names — an install's right side or a
+// chain's member, bare or applied to its config — resolved where it is
+// judged and linked there, so the reference's own judgment answers the link.
+// A member a chain instantiates at an install is a fresh node, resolved here.
+fn install_decl(right) = {
+  let r = tee_ref(right)
+  match graph_node_body(r) {
+    NExpr(VarRef(name)) => ref_resolve(name, r),
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => None,
+  }
+}
+
+// The installs of every member but the outermost, innermost first: each is a
+// fresh install node over the body so far, its member instantiated at the
+// reference's span.
+fn member_installs(name: String, body, members, rspan: ValidSpan, span: ValidSpan) = match members {
+  [] => body,
+  [m, ...rest] => member_installs(name, member_install(body, chain_instance(name, m, rspan), span), rest, rspan, span),
+}
+
+fn member_install(body, member, span: ValidSpan) = {
+  let h = fresh_handle_as(span, Located(span, Inferred("an install of a chain's member")))
+  graph_register_node(h, NExpr(PipeExpr(PTee, body, member)))
+  h
+}
+
+// The chain a handler reference names, by its declaration and its body.
+fn chain_named(h) = {
+  let hd = install_decl(h)
+  match (hd, published_kind(hd)) {
+    (Some(d), Some(HandlerChainKind(chain))) => Some((d, chain)),
+    _ => None,
+  }
+}
+
+// The handlers a reference stands for, innermost first: itself, or those of the
+// chain it names. `entered` holds the chains the walk is inside. A chain that
+// leads back to itself adds nothing the second time, and is refused where it is
+// declared.
+fn handlers_named(entered, h) = match chain_named(h) {
+  None => [h],
+  Some((d, chain)) => if any({ c => c == d }, entered) {
+    []
+  } else {
+    chain_members(chain) |> flat_map(handlers_named(push(entered, d), ??))
+  },
+}
+
+// The members a chain is written with.
+fn chain_members(h) = match graph_node_body(h) {
+  NExpr(PipeExpr(PTee, l, r)) => push(chain_members(l), r),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => [h],
+}
+
+// The chains a reference leads to: the one it names and those its members lead
+// to, each once.
+fn chains_from(seen, h) = match chain_named(h) {
+  None => seen,
+  Some((d, chain)) => if any({ c => c == d }, seen) {
+    seen
+  } else {
+    chain_members(chain) |> fold(push(seen, d), chains_from)
+  },
+}
+
+fn chain_joints(name: String, h) = match graph_node_body(h) {
+  NExpr(PipeExpr(PTee, l, _)) => {
+    chain_joints(name, l)
+    graph_bind(h, TUnit, Located(graph_span_of(h), Inferred("a joint of the handler chain {name}")))
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => (),
+}
+
+// A member's arguments are VALUES. A declaration anywhere inside one — a
+// function, a handler, a type, an import — is refused here, at the chain's
+// declaration, where the member is judged once; every install then
+// instantiates values alone. A let or an expression statement inside an
+// argument's block is a value's own scaffolding and is walked through.
+fn member_declarations(h) = match graph_node_body(h) {
+  NStmt(LetStmt(_, _, _)) => flat_map(member_declarations, body_child_handles(graph_node_body(h))),
+  NStmt(ExprStmt(_)) => flat_map(member_declarations, body_child_handles(graph_node_body(h))),
+  NStmt(FnStmt(_, _, _, _, _)) => [h],
+  NStmt(HandlerDeclStmt(_, _, _, _, _, _)) => [h],
+  NStmt(HandlerChainStmt(_, _)) => [h],
+  NStmt(TypeDefStmt(_, _)) => [h],
+  NStmt(EffectDeclStmt(_, _, _)) => [h],
+  NStmt(ImportStmt(_)) => [h],
+  NStmt(RefineStmt(_, _, _)) => [h],
+  NStmt(AliasStmt(_, _)) => [h],
+  NStmt(RowAliasStmt(_, _)) => [h],
+  body @ (
+    NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_)
+    | NParam(_)
+  ) => flat_map(member_declarations, body_child_handles(body)),
+}
+
+fn member_declared(chain: String, d) = report(EHandlerChainShape(
+  "a member of the chain {chain} declares `{body_decl_name(graph_node_body(d))}` — a chain is handlers applied to values; declare it beside the chain",
+  graph_span_of(d)
+))
+
+// One node of a chain's member, copied for an install of the chain. An install has
+// an instance, an answer and arguments of its own, so two installs judged through
+// one node would join them. The copy stands at the place that names the chain, and
+// it is what the install judges and the lowering reads. A `??` in a member is a
+// hole of the copy's own, since a hole's id is its cell. A declaration inside a
+// member's argument is refused where the chain is declared
+// (`member_declarations`), so the copy leaves it as it stands.
+//
+// A name means in the copy what it means where the chain is declared, whatever the
+// function around the install calls its own (`named_outside`).
+fn chain_instance(chain: String, h, span: ValidSpan) = {
+  let copy = fresh_handle_as(
+    span,
+    Located(span, Inferred("a member of the handler chain {chain}, instantiated at this install"))
+  )
+  graph_register_node(copy, instance_body(chain, graph_node_body(h), copy, span))
+  named_outside(h) |> each(graph_ref_link(copy, ??))
+  // A destructuring `let` stays one in the copy: its birth is a fact of the
+  // node, read by the judgment (a shape claim, not a dispatch) and the render.
+  if graph_let_born(h) { graph_let_born_note(copy) } else { () }
+  copy
+}
+
+// The declaration a name in a chain's member reaches, where the chain itself does
+// not hold it. What an argument binds for itself is bound again in each copy.
+fn named_outside(h) = match graph_node_body(h) {
+  NExpr(VarRef(_)) => match graph_ref_decl(h) {
+    Some(d) => if enclosing_decl(d) == enclosing_decl(h) { [] } else { [d] },
+    None => [],
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => [],
+}
+
+fn instance_body(chain: String, body, copy, span: ValidSpan) = match body {
+  NExpr(e) => NExpr(instance_expr(chain, e, span)),
+  NStmt(s) => NStmt(instance_stmt(chain, s, span)),
+  NHole(_) => NHole(copy),
+  NPat(p) => NPat(instance_pat(chain, p, span)),
+  // A parameter is copied with its pattern, its annotation and its default:
+  // the copy is the cell of the copy's argument.
+  NParam(p) => NParam({
+    ann: map_option(instance_of(chain, span, ??), p.ann),
+    dflt: map_option(instance_of(chain, span, ??), p.dflt),
+    marker: p.marker,
+    pat: chain_instance(chain, p.pat, span),
+  }),
+  NTypeAnn(t) => NTypeAnn(t),
+  NModule(m) => NModule(m),
+  NLink(l) => NLink(l),
+  NRow(t) => NRow(t),
+  NName(written) => NName(written),
+}
+
+fn instance_of(chain: String, span: ValidSpan, h) = chain_instance(chain, h, span)
+
+fn instance_pair(chain: String, span: ValidSpan, field) = match field {
+  (n, v) => (n, chain_instance(chain, v, span)),
+}
+
+fn instance_arm(chain: String, span: ValidSpan, arm) = match arm {
+  (p, b) => (chain_instance(chain, p, span), chain_instance(chain, b, span)),
+}
+
+// A pattern is copied whole: each of its nodes is the cell of what it takes
+// apart and declares the binder it writes, so two installs judge two
+// patterns.
+fn instance_pat(chain: String, p, span: ValidSpan) = {
+  let go = instance_of(chain, span, ??)
+  match p {
+    PVar(name) => PVar(name),
+    PWild => PWild,
+    PLit(v) => PLit(v),
+    PCon(name, subs) => PCon(name, map(go, subs)),
+    PTuple(subs) => PTuple(map(go, subs)),
+    PList(subs, rest) => PList(map(go, subs), map_option(go, rest)),
+    PRecord(fields, rest) => PRecord(map(instance_pair(chain, span, ??), fields), map_option(go, rest)),
+    PAlt(branches) => PAlt(map(go, branches)),
+    PAs(name, inner) => PAs(name, go(inner)),
+  }
+}
+
+fn instance_update(chain: String, span: ValidSpan, u) = {
+  init: chain_instance(chain, state_field_init(u), span),
+  name: chain_instance(chain, state_field_node(u), span),
+}
+
+fn instance_expr(chain: String, e, span: ValidSpan) = {
+  let go = instance_of(chain, span, ??)
+  match e {
+    LitInt(n) => LitInt(n),
+    LitFloat(f) => LitFloat(f),
+    LitString(s) => LitString(s),
+    LitBool(b) => LitBool(b),
+    LitUnit => LitUnit,
+    VarRef(name) => VarRef(name),
+    BinOpExpr(op, l, r) => BinOpExpr(op, go(l), go(r)),
+    UnaryOpExpr(op, n) => UnaryOpExpr(op, go(n)),
+    CallExpr(f, args) => CallExpr(go(f), map(go, args)),
+    LabeledArg(name, v) => LabeledArg(name, go(v)),
+    LambdaExpr(params, body) => LambdaExpr(map(go, params), go(body)),
+    IfExpr(c, t, f) => IfExpr(go(c), go(t), go(f)),
+    BlockExpr(stmts, fin) => BlockExpr(map(go, stmts), go(fin)),
+    MatchExpr(scrut, arms) => MatchExpr(go(scrut), map(instance_arm(chain, span, ??), arms)),
+    ResumeExpr(v, updates) => ResumeExpr(go(v), map(instance_update(chain, span, ??), updates)),
+    MakeListExpr(elems) => MakeListExpr(map(go, elems)),
+    MakeTupleExpr(elems) => MakeTupleExpr(map(go, elems)),
+    MakeRecordExpr(fields) => MakeRecordExpr(map(instance_pair(chain, span, ??), fields)),
+    RecordUpdateExpr(base, fields) => RecordUpdateExpr(go(base), map(instance_pair(chain, span, ??), fields)),
+    NamedRecordExpr(head, fields) => NamedRecordExpr(go(head), map(instance_pair(chain, span, ??), fields)),
+    IndexExpr(recv, idx) => IndexExpr(go(recv), go(idx)),
+    MakeStringExpr(frags) => MakeStringExpr(map(go, frags)),
+    ShowExpr(inner) => ShowExpr(go(inner)),
+    FieldExpr(recv, name) => FieldExpr(go(recv), name),
+    PipeExpr(k, l, r) => PipeExpr(k, go(l), go(r)),
+    FanoutExpr(branches) => FanoutExpr(map(go, branches)),
+    RestExpr(name) => RestExpr(name),
+    ExprPlaceholder => ExprPlaceholder,
+  }
+}
+
+// A block inside a member's argument: its lets and expression statements are
+// copied; a declaration there was refused at the chain's declaration
+// (`member_declarations`) and is left as it stands.
+fn instance_stmt(chain: String, s, span: ValidSpan) = match s {
+  LetStmt(pat, value, ann) => {
+    let v = chain_instance(chain, value, span)
+    // an absent annotation IS the value node (the parser's sentinel), so the
+    // copy keeps the alias
+    LetStmt(
+      chain_instance(chain, pat, span),
+      v,
+      if ann == value { v } else { chain_instance(chain, ann, span) }
+    )
+  },
+  ExprStmt(e) => ExprStmt(chain_instance(chain, e, span)),
+  FnStmt(_, _, _, _, _) => s,
+  HandlerDeclStmt(_, _, _, _, _, _) => s,
+  HandlerChainStmt(_, _) => s,
+  TypeDefStmt(_, _) => s,
+  EffectDeclStmt(_, _, _) => s,
+  ImportStmt(_) => s,
+  RefineStmt(_, _, _) => s,
+  AliasStmt(_, _) => s,
+  RowAliasStmt(_, _) => s,
+}
+
+// Every cell an arm of the installed handler writes into its state, by
+// either writer — the values its commits write past the init, and what it
+// stores in place — read off the state fields' facts: what an install's
+// arena must move.
+fn handler_state_writes(hd) = match published_kind(hd) {
+  Some(HandlerKind(_, _, _, state, _)) => flat_map(state_field_written_cells, state),
+  None | Some(_) => [],
+}
+
+// An install answers for its handler's state: one whose body can open an
+// arena runs the arms inside an arena the state predates, so every cell the
+// arms store into the state is a move.
+fn ages_install(hd, body_row) = match handler_state_writes(hd) {
+  [] => (),
+  cells => if row_may_open_arena(body_row) { each(demand_move, cells) } else { () },
+}

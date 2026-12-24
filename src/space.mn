@@ -32,6 +32,14 @@ import graph
 
 import infer
 
+import infer/chase
+
+import infer/ctx
+
+import infer/enters
+
+import infer/schemes
+
 import io
 
 import json

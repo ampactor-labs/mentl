@@ -30,8 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `c411a46fab2f` (pin 706, F17's first landing: a declaration moves
-  to another file with what only it needs), on wasmtime 36.0.17.
+- The pin is `1b8a407ad2ff` (pin 707, F17b: the judgment is 36 files, each one
+  subject, where it was one file of 21,556 lines), on wasmtime 36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -53,10 +53,10 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: the compiler's 16 longest files are cut up by
-  subject with `mentl move`, which anyone can use on their own program (F17's
-  second landing). Then what a declared type states of a field is a fact of
-  every value of the type (T5b).
+- What is being built now: the compiler's long files are cut up by subject
+  with `mentl move`, which anyone can use on their own program. The judgment
+  is done, and 15 files are left (F17c to F17e). Then what a declared type
+  states of a field is a fact of every value of the type (T5b).
   Three changes to how Mentl is written follow. `match` leaves (R9), the five
   operators share one level (R10), and one default arm replaces the long lists
   of names (R11). Then come the memory landings K7b and K7c, and numbers that
@@ -1277,9 +1277,10 @@ bootstrapping from scratch is kept at tag `first-light`.
 **The wheel's modules** (`src/`): `graph` (the graph: the versioned columns,
 union-find, the forking handlers) · `types` (the metaschema: `Ty`, `Reason`,
 `NodeBody`, `DiagKind`, the compiler's effects) · `effects` (the row algebra)
-· `lexer`, `parser` (the text boundary) · `infer` (the judgment, the one
-writer) · `env` (the scope) · `intern` · `own` (ownership grades) · `verify`
-(refinements, the value walk, obligations) · `egraph` · `derive` (derivative
+· `lexer`, `parser` (the text boundary) · `infer` and the 35 files under
+`infer/` (the judgment, the one writer) · `env` (the scope) · `intern` · `own`
+(ownership grades) · `verify` (refinements, the value walk, obligations) ·
+`egraph` · `derive` (derivative
 readings) · `lower`, `backends/wasm` (the projection to WAT) · `backends/folds` (the
 functions that compare, order, hash, print and move a value) · `asm` (WAT to
 bytes) · `driver` (the module DAG and layers) · `pipeline` (handler stacks,
@@ -1330,7 +1331,7 @@ the landing that closes it.
   It checks clean, and `mentl run` stops with "integer divide by zero" (exit
   134). `den_inv({den: 0})` is refused. What `map` hands its stage is compared
   with what the stage's parameter states of the whole value and of no part of
-  it (`provision_verdict`, src/infer.mn; §11.3,
+  it (`provision_verdict`, src/infer/claims.mn; §11.3,
   `Hβ.verify.higher-order-refinement`).
 - A function that another function stores is not always asked what it demands.
   The whole program, on pins 704 and 705 (2026-12-24):
@@ -1400,7 +1401,7 @@ the landing that closes it.
   Mutate` follows `free_in_ty` to the store `cell_seen` makes, while
   `mentl why src/main.mn free_in_params Mutate` answers that it never uses
   Mutate, though `free_in_params` calls `free_in_ty`. `row_kept_by_exit`
-  (src/infer.mn), the test that keeps a use from binding a member's row,
+  (src/infer/unify.mn), the test that keeps a use from binding a member's row,
   covers two open rows and not a member's row meeting a closed one (§11.B,
   T2).
 - A refinement claim left pending is assumed by its callee and checked
@@ -1445,7 +1446,7 @@ the landing that closes it.
   that returns each element. For the first, the two pins' modules differ
   in one call: the store is journaled on pin 678 and plain on pin
   `40d32798f19e`, so the arena frees a list the older one still points to.
-  The cause is `apply_put_to_dests` (src/infer.mn). It records a store
+  The cause is `apply_put_to_dests` (src/infer/store_calls.mn). It records a store
   whose target is a named fresh list or a parameter, and for the six other
   kinds of target it records nothing and marks no list as changed. The
   compiler's own module is the same under both pins, so the compiler is
@@ -1462,7 +1463,8 @@ the landing that closes it.
   or a `map` stage is refused. The verifier reads an operation's answer as
   "memory the install holds" (`root_of_stop`, src/verify.mn) and a state
   field as its own memory, and the judgment reads the same perform by
-  what the answering arm resumes with (`answered_targets`, src/infer.mn).
+  what the answering arm resumes with (`answered_targets`,
+  src/infer/store_targets.mn).
   Changing those two answers of `root_of_stop` on 2026-12-06 left both
   programs building. Probe lines in the label check (2026-12-07, pin 682)
   showed why: the store's target, the operation's answer, is placed at
@@ -2078,13 +2080,13 @@ the landing that closes it.
   guard a callee's precondition hands to its caller". Without the hole's
   line the first lists the division and the second names the operator `/`.
   `row_of_subtree` (src/graph.mn) answers `None` for a body that holds a
-  hole, meaning that its row is not known, and `carries` (src/infer.mn)
+  hole, meaning that its row is not known, and `carries` (src/infer/enters.mn)
   reads `None` as "does not carry" (§11.1).
 - A branch that never returns leaves its function's claim open. With `type
   Count = Int where 0 <= self`, `fn or_stop(n: Int) -> Count = if n < 0 {
   trap() } else { n }` is left pending at `Count`, and so it is with
   `exhausted()`. Such a call has no value, so it gives the claim nothing to
-  hold for. That an op never returns is known to src/infer.mn
+  hold for. That an op never returns is known to src/infer/grades.mn
   (`op_never_returns`) and out of src/verify.mn's sight (2026-12-22, pin
   698; §11.3, an op's face).
 - `mentl teach` proposes locks, preconditions and lifts and little else,
@@ -2417,7 +2419,7 @@ the landing that closes it.
   a call of the reader of text. `mentl query src/rename.mn reports` then
   stopped with "trap: memory is exhausted" (exit 134) while it looked for the
   chain of calls to name (pin 702, 2026-12-23): `carrying_children`
-  (src/infer.mn) asks of each part of each body on the way whether it carries
+  (src/infer/enters.mn) asks of each part of each body on the way whether it carries
   the effect, and each asking resolves the rows below it again (§11.1(c),
   §5.O).
 - No course lesson has a constant footprint. Each allocates its file's
@@ -2645,17 +2647,17 @@ the landing that closes it.
   copied at each use (§11.3).
 - Two readers of an arm's value disagree about a tail that performs the
   arm's own op again. The caret's reason skips such a tail
-  (`arm_own_value`, src/infer.mn), and the value walk reads it as one of
+  (`arm_own_value`, src/infer/installs.mn), and the value walk reads it as one of
   the install's values (`install_arm_tails`, src/graph.mn). The walk
   cannot ask whether the op returns at all: the test of an op declared
-  `-> !` (`op_never_returns`) reads the op's scheme through src/infer.mn,
+  `-> !` (`op_never_returns`) reads the op's scheme through src/infer/grades.mn,
   which src/graph.mn sits below. Since F11b (pin 693) the arena forwards
   `Alloc`'s `exhausted`, so the walk reads an arena install's value as
   its body's or that perform's; no claim measured on 2026-12-17 reads it.
   That an op never returns belongs on its face, where every reader can
   read it (§11.3).
 - A call that hands a function to a parameter reads the function's type
-  through `chase_deep` (`fn_arg_of`, src/infer.mn), which folds each bound
+  through `chase_deep` (`fn_arg_of`, src/infer/calls.mn), which folds each bound
   row into a new row value. The parameter's cell, or the cell of a field's
   contribution, is bound to that copy where an edge to the function's own
   row belongs. A probe compiler that reads the type through `chase_ty`
@@ -2689,7 +2691,7 @@ the landing that closes it.
 - How many copies of a library function a program holds can depend on the
   order its callers were judged in. A store that may land in memory older
   than an open arena marks the type of the function it calls (`demand_move`,
-  src/infer.mn). A generic caller judged after that takes the mark with its
+  src/infer/store_targets.mn). A generic caller judged after that takes the mark with its
   copy of the type, and one judged before does not, so the lowering keys
   their copies apart. With two callers of `wmap_add`, one generic and one that
   stores inside an arena, a program holds one copy where the second is
@@ -2744,7 +2746,10 @@ the landing that closes it.
   check a.mn` then says "E_MissingVariable error: twice at a:3:13-3:18" (pin
   706, 2026-12-24). With `a.mn` named `main.mn` the same command writes both
   files. No fixture holds that, since a transcript runs at the repository's
-  root, where a battery's copy has no `main.mn` (§11.B, P3). A project is one
+  root, where a battery's copy has no `main.mn` (§11.B, P3). For the same
+  reason a move of declarations that nothing in the program uses, to a file of
+  their own, is refused: no file would import the new one, so what moved could
+  not be judged again (tests/frontier/move.transcript). A project is one
   graph once a module is a scope, and every use is then an edge the edit reads
   (§11.4).
 - A handler cannot be declared inside a function body. In `fn under(run)
@@ -2801,7 +2806,7 @@ the landing that closes it.
   the list as a value, and `mentl check` refuses the use of the result
   with E_TypeMismatch, `([Int], (Int) -> Int with Pure) vs [a]`, naming
   neither the rule nor the literal (2026-12-21, pin 696; `fanned_list`,
-  src/infer.mn; §11.3).
+  src/infer/stages.mn; §11.3).
 - A refusal of a program with an answer in it (`mentl run FILE:L:C`, `mentl
   compile FILE:L:C`) names each place as it stands once the answer is
   written, so on the `??`'s own line a column after it is off by the letters
@@ -2930,8 +2935,9 @@ the landing that closes it.
 - Code in a comment is not judged, an `Hβ.*` label in the source is plain
   text, and a comment can silence a gate. `mentl verify` counts the
   comments that carry coordinates, commit hashes, spec citations, lifecycle
-  prose, archaeology, banners and silencers, and none of those counts is
-  falling (§11.5).
+  prose, archaeology, banners and silencers. The banners fall as F17 parts
+  the files they mark. The other counts fall only where a landing happens to
+  touch a comment (§11.5).
 - 17 fixtures in tests/micros keep notes about a first compiler that could not
   compile the feature they are named for, and some of them work the feature's
   answer out in arithmetic and never use it, so they pass whatever it does.
@@ -2951,7 +2957,7 @@ the landing that closes it.
 mentl land [--quick | --board]      # the landing pass: this tree's compiler judged cheapest first, stopping at the first failure — format, verify, march, every test directory beside the frontier gate, the page — every verdict kept by the bytes it judged, pinned once; --quick = where the tree stands; --board = the same board on the pinned boot
 mentl verify [path]                 # the standing bounds on the medium's own source (src/board.mn), read off one judged graph; a rise refuses
 mentl check [path]                  # every module of the link judged, no emit; no path: the project
-mentl query <entry> <question>      # type NAME · effects NAME · ownership NAME · why NAME [Effect] · flow NAME · claim NAME · where NAME · refs of NAME · provider of OP · writes of FIELD · reads of FIELD · variants TYPE · census [<shape>] · text NEEDLE · prose NEEDLE · owed <dir> · written-back · traps · decls · modules · imports · performs · env · heads · ghosts · cost · smt · reports · verification · unresolved · unreferenced · unreachable · orphan-claims · cycles · groups [N]; `<question> in MODULE` narrows a site question to one module
+mentl query <entry> <question>      # type NAME · effects NAME · ownership NAME · why NAME [Effect] · flow NAME · claim NAME · where NAME · refs of NAME · provider of OP · writes of FIELD · reads of FIELD · variants TYPE · census [<shape>] · text NEEDLE · prose NEEDLE · owed <dir> · written-back · traps · decls · modules · imports · performs · env · heads · ghosts · cost · smt · reports · verification · unresolved · unreferenced · unreachable · orphan-claims · cycles · groups [N] · needs in MODULE; `<question> in MODULE` narrows a site question to one module
 mentl move <file>:<line>[-<line>][,…] <module>   # the declarations on those lines moved to another file, with what only they need; the import lines follow, and a move that would make two files import each other is refused with the names that cross
 mentl why <file> <fn> [<Effect>]    # the declaration's reason, then where each effect of its row enters
 mentl where <file> <name>           # a declaration's head, row, widths and address
@@ -3148,67 +3154,95 @@ stand before the landings that edit the same lines by hand. F17 stands before
 them because every landing after it reads and edits files that hold one subject
 each.
 
-- F17. A source file holds one subject. Pin 706 serves what makes the cuts:
-  `mentl move`, the questions `cycles` and `groups`, and the board's two counts
-  (CLAUDE.md, "Mentl builds Mentl", has the rule and the reasons). What is left
-  is to part the compiler's own files.
+- F17. A source file holds one subject. Pin 707 serves what makes the cuts:
+  `mentl move`, the questions `cycles`, `groups` and `needs in MODULE`, and the
+  board's two counts (CLAUDE.md, "Mentl builds Mentl", has the rule and the
+  reasons). The judgment is parted: `src/infer.mn` held 21,556 lines and holds
+  251, and 35 files under `src/infer/` hold the rest, each with its subject at
+  its head. What is left is to part the other long files.
   - The law. A declaration needs each one it refers to. Declarations that need
     each other, directly or through others, are one group, and a group stands in
     one file. Two files that import each other are one file written as two, so a
     cut is right only where the part that leaves never needs the file it left.
     The verb refuses any other cut and names what crosses.
   - Measured. `mentl query src/main.mn "census long-file"` lists 16 files longer
-    than 1,500 lines on pin 706, from `pipeline` at 1,845 to `infer` at 21,556.
-    `mentl query src/main.mn cycles` lists one pair that imports each other,
-    `types` and `effects`. Asked of pin 705's source, `groups` showed three files
-    whose longest group is one walk longer than the limit, which no cut
-    shortens: `infer` (46 declarations in 2,080 lines), `lower` (56 in 1,816)
-    and `backends/wasm` (40 in 1,629). The parser's is 1,443 lines.
-  - What a person sees. Each of the 16 files is parted from the bottom up into
-    files named for their subjects, each with a head comment that says what it
-    holds. The count of long files falls from 16 to the 3 that hold a walk, and
-    its ceiling in src/board.mn falls with each landing. A banner comment that
-    marks a subject inside a long file leaves with the cut, so that count falls
-    too (202 on pin 706).
-  - How a cut is made. `mentl query src/main.mn "groups in MODULE"` lists a
-    file's parts in the order of what needs what. A subject's top declarations
-    are named to `mentl move`, and what only they need follows. A refusal names
-    what to move first. A hand-written `own` or `ref` that moves into a new file
-    is taken out where the compiler infers the same, as the 6 in src/order.mn
-    were.
+    than 1,500 lines on pin 707, from `format` and `pipeline` at 1,865 to
+    `backends/wasm` at 9,593. `mentl query src/main.mn cycles` lists one pair
+    that imports each other, `types` and `effects`. Three files hold one walk
+    longer than the limit, which no cut shortens: `infer/walk` at 2,568 lines,
+    whose walk over expressions is one group of 46 declarations in 2,080
+    lines, and, asked of pin 705's source, `lower` (56 in 1,816) and
+    `backends/wasm` (40 in 1,629). The parser's longest group is 1,443 lines.
+    `mentl` stands at 1,477 lines: the cuts gave it 12 more import lines, and a
+    29-line comment about code deleted long ago left it.
+  - What a person sees. Each long file is parted into files named for their
+    subjects, each with a head comment that says what it holds. The count of
+    long files falls from 16 to the 3 that hold a walk, and its ceiling in
+    src/board.mn falls with each landing from F17c on. The judgment's cut left
+    it at 16, since `infer/walk` took the place of `infer`. A drawn-line
+    comment that marks a subject inside a long file leaves with the cut: 14
+    left with the judgment's, and the board holds 188.
+  - How a cut is planned. A file's subjects are not ranges of its text. Of 44
+    subjects read off the judgment's text in its order, 43 needed each other in
+    a ring. `mentl query src/main.mn "needs in MODULE"` lists, for each
+    declaration of a file, what it needs of that file. From that list the
+    subjects are written lowest first. Where a declaration needs a subject
+    above its own, it moves up to that subject or what it needs moves down,
+    whichever moves fewer lines, and a group moves whole. For the judgment that
+    filed 2,833 of 20,455 lines under another subject than their place in the
+    text suggested. It is also why unification stands above the claims: an
+    update of a declared record claims its fields inside unification.
+  - The plan is the next verb gap. The session made it with a script of its
+    own, over the compiler's answer, and then moved 35 subjects one command at
+    a time, each judging the whole compiler again. So F17c first lets `mentl
+    move` take a whole plan, several destinations judged once, and answer a plan
+    that cannot stand with the declarations that must stand elsewhere. Not yet
+    known: the form a person writes a plan in.
+  - How a cut is made. The subjects are moved lowest first, so that what moves
+    needs nothing that stays. A refusal names what crosses, and tells a call
+    from a citation. A comment cannot cite a declaration of a file that
+    imports its own, so such a citation is said in plain words before the
+    move. The plan found 43 of them in the judgment. 44 comments of other files
+    named `infer.mn` where they meant the judgment, and say so now.
+  - Ownership markers. Before a file is parted, each hand-written `own` and
+    `ref` is taken out where `mentl doc FILE` prints the same heads without it.
+    Of the judgment's 64, 49 went and 15 carry a decision. tools/drift-audit.sh
+    refuses a file's rise only where the count over all of src/ rises too, so a
+    marker that moves is read as a move. The long files left hold 350 of the
+    402 `ref` and 26 of the 27 `own`.
   - How a cut is proved. The verb compares every reference, and every mention
     in a comment, before and after, and writes nothing where one would reach
-    another declaration. Then the compiler built before a batch of moves and the
-    one built after it each compile the same source, and the two modules are
-    equal byte for byte. Measured for the first cut, src/order.mn: both wrote
-    the module the first was built from. The two compilers' own modules cannot
-    be compared as text, since a function's table index, the addresses of its
-    strings and the lines it names all move: `tools/emit-diff.py` lists 2,240
-    of their 11,847 functions as different.
+    another declaration. Then the pinned compiler and the one built from the
+    parted source each compile one source, and the two modules are equal byte
+    for byte. Measured for the judgment's 35 cuts on the parted source, and on
+    the source before the cuts (30,104,079 bytes). The two compilers' own
+    modules cannot be compared as text, since a function's table index, the
+    addresses of its strings and the lines it names all move.
   - The pair ends here. The part of `types` that prints types and reports reads
     rows through `effects`, which reads the types. That part, with what needs
     it, moves to a file above both, and the board's count of import lines
     between files that import each other falls from 2 to 0. Not yet measured:
     how much of `types` goes with it.
-  - What moves with a cut. tools/verify.sh names eight source files where it
+  - What moves with a cut. tools/verify.sh names the source files where it
     looks for quoted library names. PLAN and SYNTAX name a function beside its
-    file, as in "(`enforce_row_gate`, src/infer.mn)". Each is brought up to date
-    by the landing that moves the function. The store-age walk, about 4,500
-    lines of `infer` that K7c deletes, gets files of its own, so K7c deletes
-    files. K7b's candidate, kept outside the repository, is carried to the
+    file, as in "(`enforce_row_gate`, src/infer/enters.mn)". Each is brought up
+    to date by the landing that moves the function. The store-age walk stands
+    in six files of its own, `src/infer/store_*.mn`, 4,227 lines that K7c
+    deletes. K7b's candidate, kept outside the repository, is carried to the
     parted source by hand.
   - What it leaves alone. The three walks stay over the limit until the lists of
     names leave them (R11) or an effect parts them. A program that imports a
     moved file and is not the project's own is not judged (§7, "What a person
     meets").
-  - It adds no code to the wheel, so it adds no place that can trap, no walk by
-    an index and no list of names.
-  - Four landings, each a pin, since a function's name in the module holds its
-    file's. F17b parts `infer`. F17c parts `verify`, `types`, `effects` and
-    `graph`, and ends the pair. F17d parts `lower`, `backends/wasm`, `derive` and
-    `asm`. F17e parts `parser`, `format`, `query`, `synth_proposer`, `pipeline`,
-    `space` and `main`. Each receipt carries `census long-file` and the board's
-    banner count before and after.
+  - A cut adds no code to the wheel, so it adds no place that can trap, no walk
+    by an index and no list of names. The verb's plan is new code, and F17c's
+    box says what pays for it.
+  - Three landings, each a pin, since a function's name in the module holds its
+    file's. F17c builds the plan into the verb, parts `verify`, `types`,
+    `effects` and `graph`, and ends the pair. F17d parts `lower`,
+    `backends/wasm`, `derive` and `asm`. F17e parts `parser`, `format`, `query`,
+    `synth_proposer`, `pipeline`, `space`, `main` and `mentl`. Each receipt
+    carries `census long-file` and the board's banner count before and after.
 - T5b. What a declared type states of a field is a fact of every value of the
   type, records and constructors alike, since every way to make such a value
   claims it. §7 has the programs that are right and refused
@@ -3343,7 +3377,7 @@ K7. A value's place is a part of its type, and the walks that guess it
    the design below is the builder's from them (Morgan reverses it by
    saying so).
    - Where the place is kept. `unify` joins two bound types part by part
-     and links no cells (`unify_roots` and `unify_types`, src/infer.mn),
+     and links no cells (`unify_roots` and `unify_types`, src/infer/unify.mn),
      and a scheme is its type with every bound cell written out
      (`chase_deep`, called by `generalize_signature`). A fact kept at a
      cell is lost at both, so the place is a part of the type itself.
@@ -3441,7 +3475,7 @@ K7. A value's place is a part of its type, and the walks that guess it
      so what is known of a place rides, copies and is read by the
      demand mechanism the judgment already has. `GraphWrite` gains
      `graph_fresh_place(Reason) -> Handle` and `FreshHandle` gains
-     `mint_place(Reason) -> Int`. `CellSort` (src/infer.mn) gains
+     `mint_place(Reason) -> Int`. `CellSort` (src/infer/unify.mn) gains
      `CellPlace`. Every exhaustive match over these types gains its arm:
      34 over `NodeKind` and 17 over `TypeDemand`, listed in the map
      `cells.md`.
@@ -3518,7 +3552,7 @@ K7. A value's place is a part of its type, and the walks that guess it
    - Types stay one identity wherever they are compared. Measured on K7a's
      emitted compiler: the compiler compares two types with `==` in five
      functions (`argument_field`, `check_one_instance_arg`,
-     `handed_to_itself` and two literals in src/infer.mn, and `bound_ty` in
+     `handed_to_itself` and two literals under src/infer/, and `bound_ty` in
      src/verify.mn), compares rows in `gate_present` and `owes_more`, and
      effect names in `row_alpha_shallow`, `same_said_edge`,
      `same_eff_name` and `names_alloc`. Each compares what
@@ -3647,7 +3681,7 @@ F11. A list's facts are stated once, where they are formed, so the
      range meets its base, and a store into a list checks nothing a type
      already says (`Hβ.infer.byte-narrowing-ground-discharge`). Measured
      on 2026-12-18 on pin 696, with programs and with a probe compiler
-     that reported each place `same_ground` (src/infer.mn) lets a byte and
+     that reported each place `same_ground` (src/infer/unify.mn) lets a byte and
      an `Int` meet:
      - Only the check inside `store_strided` (lib/lists.mn) stops a value
        outside 0 to 255 from entering a byte list: `list_set("ab", 0,
@@ -3730,7 +3764,7 @@ F11. A list's facts are stated once, where they are formed, so the
 - L5e. What an answer asks of its caller goes where an argument's demand
   goes. A contract claimed at a hole is raised on the hole alone, while an
   argument's contract is learned by a parameter that states none
-  (`discharge_arg`, src/infer.mn) and is owed by each call of the function
+  (`discharge_arg`, src/infer/claims.mn) and is owed by each call of the function
   (`learned_calls_owe`). §7's first three programs.
 - L5f. An answer is asked about every claim that stands on what the program
   does today. Since L7 a claim whose reading went through a function's calls
@@ -3792,8 +3826,9 @@ F11. A list's facts are stated once, where they are formed, so the
   value or with `??`, and through an alias are each refused where they lose
   an effect and accepted where they are correct. A head shows the row:
   `use_it(ref h: Holds(() -> Int with e)) -> Int with e`. F9b's
-  contributions and close (`field_contribution`, `field_rows_close`,
-  src/infer.mn) and the declaration's row cell leave. Two more tests:
+  contributions and close (`field_contribution`, src/infer/calls.mn, and
+  `field_rows_close`, src/infer.mn) and the declaration's row cell leave. Two
+  more tests:
   - `fn under_pause(f) = f() ~> pause`, whose arm stores its continuation
     in a field that `main` resumes after the handler of `Get` has ended: it
     builds and stops for `Get`. It needs the handler's world carried in its
@@ -3872,7 +3907,7 @@ F11. A list's facts are stated once, where they are formed, so the
   arenas leave with it (§11.10).
 - T1b. A call that leaves open a claim its callee's body leans on is
   refused, with the guard that settles it. A callee leans on a parameter's
-  claim when a proof in its body stood on it: `guard_stood` (src/infer.mn)
+  claim when a proof in its body stood on it: `guard_stood` (src/infer/rows.mn)
   moves the row the proven claim guards into that parameter's guard, and
   `pay_guard` charges it at a call whose argument does not hold the claim,
   while the check the proof removed never runs. The refusal reads each
@@ -3910,7 +3945,7 @@ F11. A list's facts are stated once, where they are formed, so the
   module group, its receipt carrying the module's census on both compilers.
 - R5. `xs >< f` runs `f` on each element whatever holds the function. Today
   only a declared function is read as a stage (`declared_arrow`,
-  src/infer.mn), and a constructor, an operation, a parameter, a `let` or a
+  src/infer/stages.mn), and a constructor, an operation, a parameter, a `let` or a
   field is paired with the list as a value (§7). The form reads the type of
   what stands there, judged once. Fixtures in tests/syntax, one for each.
 - F5. A module is a scope (§11.4's first part).
@@ -3933,7 +3968,10 @@ These share no reads with the chain, so each lands when its box is exact.
   timed. The wall check refuses at random: sixteen alternating pairs of runs
   put a candidate and its pin 0.2% apart at their medians and 7% apart from
   one run to the next, and P11's candidate was refused three times though it
-  executes no more instructions. The engine's fuel meter reads the same on
+  executes no more instructions. F17b's, which runs 0.18% more instructions
+  than its pin, was refused five times: over ten pairs of readings its time
+  stood from 6% under the pin's to 12% over it (2026-12-24). The engine's
+  fuel meter reads the same on
   every run (`-W fuel`, with `-W max-wasm-stack=4194304`), so a refusal on
   wall time is settled by fuel until the compiler counts its own work. The
   count of places that can trap is held to the pin on the same source, as
@@ -4735,7 +4773,7 @@ the parameter. And a handler declared `with !F` whose own arm performs
 function h calls comes from here and uses F" (pin 682: "and the function
 passed to it here uses F"), though no function is passed or called: at a
 handler's exit the reason carries the declaration alone
-(`mismatch_reason`, src/infer.mn), and `effect_breach` (src/types.mn)
+(`mismatch_reason`, src/infer/enters.mn), and `effect_breach` (src/types.mn)
 words that reason for a function a gate judged at a call or a
 construction. The chain that would name the arm does not enter a
 handler's arms (§11.1(c)).
@@ -5112,10 +5150,10 @@ checks. Every step is gated by m3 under `sequential_compose` being
 byte-identical to m3 under `parallel_compose`, with the two wall times on
 the board.
 What stands between a fork and a second thread. With `~> parallel_compose`
-installed over the fanout in `speculate`'s arm (`src/infer.mn`), pin
+installed over the fanout in `speculate`'s arm (`src/infer/fork.mn`), pin
 ed44d08f50e7 refused the compiler's own source four times, each
 `E_ThreadedBranchEffect` at that fanout (2026-11-10). `mentl why
-src/infer.mn forked <Effect>` names where each effect enters. Two of the
+src/infer/fork.mn forked <Effect>` names where each effect enters. Two of the
 four have left: `StateWalk` with the verifier's ledger (2026-11-13), and
 `Fail` with L7, since a fork keeps new words of its own and asks the table
 below for none. The parallel run has not been repeated since. The other two
@@ -5261,8 +5299,10 @@ written as an index walk is accepted. A pair cannot flow into a
 two-parameter stage: `pairs |> each(f)` is refused with "function arity
 mismatch: 2 param(s) vs 1 param(s)", though a pattern parameter, `fn
 g((a, b))`, is accepted.
-`census iteration` does not count a walk that counts down
-(`branch_replay_verify`, src/infer.mn). `census wildcard-roster` does not count
+`census iteration` does not count a walk that counts down: of `fn up(xs, i)`,
+which calls `up(xs, i + 1)`, and `fn down(xs, i)`, which calls `down(xs, i -
+1)`, it lists the first alone (a scratch program, 2026-12-24).
+`census wildcard-roster` does not count
 an arm that binds a name over three or more constructors with only `_`
 arguments, `shown @ (TInt | TFloat | … )`: `value_type` and
 `width_badge` in src/query.mn each hold one, and the census counts 0 in

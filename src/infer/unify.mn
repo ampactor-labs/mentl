@@ -1,0 +1,976 @@
+// unify.mn — two types made one
+//
+// Unification binds free cells so that two types become the same type, or
+// reports where they cannot. A record's row is unified field by field, and an
+// update of a record relates its row to the row it copies.
+import effects
+
+import graph
+
+import infer/claims
+
+import infer/ctx
+
+import infer/demands
+
+import infer/guards
+
+import infer/rows
+
+import infer/schemes
+
+import types
+
+import verify
+
+// Whether a row cell must not be bound by a use, the test `unify_row` asks
+// when two open rows each bring cells of their own: a declaration's
+// pre-registered row, which the exit prune keeps and its own judgment fills,
+// and the row of a frame still open, which its exit replaces. Bound to a
+// use's fresh cell, either one loses what it held: the copy is pruned at
+// the user's exit, or the replace drops the link. A pre-registered cell
+// that carries a gate is bound forward as before: an annotation's negation
+// (a return type written `() -> Int with !E`) rides that bind onto the row
+// it meets, and with the flip its refusal was reported twice.
+fn row_kept_by_exit(c) = c < inf_mint_ceiling() && len(gates_at(c)) == 0
+
+// Whether a row cell is the row of a frame still open, which its exit
+// replaces: the unify binds a use's cell to it, rather than it to the use's,
+// where the bind would drop effects the frame's side names.
+fn row_replaced_by_exit(c) = inf_frame_row(c)
+
+// Unification — graph-direct, Hazel-productive.
+// Every unification carries the span of the AST site that triggered
+// it. `span` threads through the recursive walk; `graph_bind` writes
+// store `Located(span, reason)`, which is what `graph_reason_at` reads
+// back at any handle the walk touched.
+fn unify(h_a, h_b, span: ValidSpan, reason) = {
+  // Union-find: find both ROOTS (graph_chase_handle follows the TVar
+  // chain to the canonical handle), then union the ROOTS — never the
+  // surface aliases. Binding the surface re-points an aliased use-site
+  // (NBound(TVar(root))) and strands the root free, so lower reads the
+  // param local type-blind and `word == "fn"` emits pointer i32.eq. The
+  // root-equality guard stops a root being bound to a handle that chases
+  // back to it (the self-cycle a record unification would loop on).
+  let ra = graph_chase_handle(h_a)
+  let rb = graph_chase_handle(h_b)
+  if ra == rb {
+    ()
+  } else {
+    match graph_chase(ra) {
+      GNode(ka, _) => match graph_chase(rb) {
+        GNode(kb, _) => unify_roots(ra, rb, cell_sort(ka), cell_sort(kb), span, reason),
+      },
+    }
+  }
+}
+
+// What a root holds, in the sort a unification reads it: a variable no one
+// has bound, a type, a row, or the hole an earlier error left.
+type CellSort = CellFree | CellType(Ty) | CellRow | CellHole
+
+fn cell_sort(k) = match k {
+  NFree(_) => CellFree,
+  NBound(t) => CellType(t),
+  NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) => CellRow,
+  NErrorHole(_) => CellHole,
+}
+
+// Two roots join whatever their sorts, and no pair is passed over in
+// silence. A row meets a row as rows join everywhere else (`unify_row`); a
+// variable no one has bound becomes the other root, its demands riding with
+// it; a type meets a type structurally. So the row an arm performs through
+// an operation's function parameter is the handler's instance argument, and
+// each install binds it (PLAN §4㉜). A type meeting a row is the judgment's
+// own error, named where it happens; none occurs in the wheel or the
+// batteries.
+fn unify_roots(ra, rb, sa, sb, span: ValidSpan, reason) = match sa {
+  CellHole => (),
+  CellFree => match sb {
+    CellRow => free_meets_row(ra, rb, span, reason),
+    CellFree => alias_free(ra, rb, span, reason),
+    CellType(_) => alias_free(ra, rb, span, reason),
+    CellHole => alias_free(ra, rb, span, reason),
+  },
+  CellType(ta) => match sb {
+    CellFree => alias_free(rb, ra, span, reason),
+    CellType(tb) => unify_types(ta, tb, span, reason),
+    CellRow => type_meets_row(ta, span),
+    CellHole => (),
+  },
+  CellRow => match sb {
+    CellFree => free_meets_row(rb, ra, span, reason),
+    CellType(tb) => type_meets_row(tb, span),
+    CellRow => unify_row(
+      mk_ef_open([], ra),
+      mk_ef_open([], rb),
+      row_kept_by_exit,
+      row_replaced_by_exit,
+      span,
+      reason
+    ),
+    CellHole => (),
+  },
+}
+
+// One variable comes to be another. What was asked of it is asked of the other
+// first (`demands_ride`). Each pair of records that waited for it is related
+// again once the two are one.
+fn alias_free(free, other, span: ValidSpan, reason) = {
+  let copies = copies_waiting(free)
+  demands_ride(free, other, span)
+  graph_bind(free, TVar(other), Located(span, reason))
+  copies |> each(rows_relate(??, span, reason))
+}
+
+// A variable no one has bound becomes the row it meets, unless something
+// already asked it to be a number or to have a shape, which no row can be.
+fn free_meets_row(free, row, span: ValidSpan, reason) = if any(demand_wants_type, graph_demands_of(free)) {
+  report(EInternalInvariant("a variable that must be a number or have a shape meets a row of effects", span))
+} else {
+  alias_free(free, row, span, reason)
+}
+
+fn demand_wants_type(d) = match d {
+  DemandNumber(_) => true,
+  DemandShape(_) => true,
+  DemandCopy(_) => false,
+  DemandLacks(_) => false,
+  DemandSpill(_) => false,
+  DemandHeld(_) => false,
+}
+
+// A type and a row of effects are different sorts, so the judgment that
+// joined them broke its own rule, and says so where it happened.
+fn type_meets_row(ty, span: ValidSpan) =
+  report(EInternalInvariant("the type `{show_type(ty)}` meets a row of effects", span))
+
+// A cell meets a type the judgment states, as a unification with a cell
+// holding that type would, with no cell minted to hold it; a hole stays the
+// hole it is, and a row is no type's to meet.
+fn meet_ty(h, ty, span: ValidSpan, reason) = match graph_chase(graph_chase_handle(h)) {
+  GNode(NFree(_) | NBound(_), _) => unify_types(TVar(h), ty, span, reason),
+  GNode(NErrorHole(_) | NRowFree(_) | NRowBound(_) | NRecordRowBound(_, _), _) => (),
+}
+
+// Type-name equality with the String proof pinned at the boundary (the sibling
+// of effects.mn's field_name_eq). A bare `==` on two nominal type names emits
+// pointer-eq under the seed, so names interned in different passes never match;
+// pinning `: String` makes it the structural str_eq. One home for the compare.
+fn type_name_eq(a: String, b: String) with Pure = a == b
+
+fn unify_types(a, ref b, span: ValidSpan, reason) = {
+  let right_is_wrapper = match b {
+    TAlias(_, _) => true,
+    TRefined(_, _) => true,
+    TReprPin(_, _) => true,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => false,
+  }
+  let left_is_wrapper_or_var = match a {
+    TVar(_) => true,
+    TAlias(_, _) => true,
+    TRefined(_, _) => true,
+    TReprPin(_, _) => true,
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => false,
+  }
+  if right_is_wrapper && !left_is_wrapper_or_var {
+    match b {
+      TAlias(_, inner_b) => unify_types(a, inner_b, span, reason),
+      // The pin is a gradient INPUT (§4① — an annotation, not a type):
+      // identity unifies at the base; only emission reads the width.
+      TReprPin(_, base_b) => unify_types(a, base_b, span, reason),
+      // A concrete type meets the refined wrapper: unify against the BASE
+      // only. The refinement OBLIGATION is never accrued here — this arm
+      // has no value node, so its old verify pended the raw predicate with
+      // `self` unsubstituted, forever undecidable, one noise entry per
+      // refined-param unification. The value-bearing homes own the
+      // discharge: the let annotation and the fn return
+      // (apply_refinement_constraint via subst_self) and the call boundary
+      // (discharge_arg_refinements — R2's third site).
+      TRefined(base_b, _) => unify_types(a, base_b, span, reason),
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => (),
+    }
+  } else {
+    match a {
+      TInt => expect_same(a, b, span, reason),
+      TFloat => expect_same(a, b, span, reason),
+      // String IS [byte] (§4①): a String unifies with a byte list, and with any
+      TUnit => expect_same(a, b, span, reason),
+      // The byte scalar routes through the ground check like every word
+      // (expect_same reads same_ground's Byte~Byte and the Byte~Int
+      // value-equality); without this arm TByte fell to the catch-all's
+      // type_mismatch and refused Byte vs Byte itself.
+      TByte => expect_same(a, b, span, reason),
+      // An address meets only an address: same_ground holds no Int arm
+      // for it, so the number an address is never was and is a mismatch.
+      TAddr(_) => expect_same(a, b, span, reason),
+      TVar(ha) => match b {
+        TVar(hb) => unify(ha, hb, span, reason),
+        // A cell holds a shape (`shape_of`), so a refinement never enters
+        // it: the variable meets the BASE, as every other arm meets a
+        // refinement. Binding the wrapper ran the occurs check over a base
+        // that may be the cell itself — a provision over a function's
+        // position is `TRefined(TVar(c), …)` around that position's own cell
+        // — and `fn max_by(f, xs) = reduce(xs, …)` in the prelude refused as
+        // an infinite type (H4·D's first m2).
+        TRefined(base_b, _) => unify_types(a, base_b, span, reason),
+        // CARRIED-TRUTH: the left handle may ALREADY be bound (a use-site handle the graph
+        // proved — e.g. a lambda arg's `(r) -> ret`). Read it live: if NBound,
+        // unify `b` AGAINST that existing type, never `graph_bind` over it. The
+        // raw bind discards the proof and orphans its inner vars — the config-fn
+        // /HOF field-access disconnect (a callee's resolved param type bound
+        // onto the lambda handle erased the lambda's own arrow, so the param
+        // never met the binder and its field read floored on an open row). A
+        // genuinely-free var still binds.
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => {
+          let root = graph_chase_handle(ha)
+          match graph_chase(root) {
+            GNode(NBound(inner), _) => unify_types(inner, b, span, reason),
+            GNode(_, mint_reason) => if occurs_in_live(root, b) {
+              report(EOccursCheck(root, b, span))
+              // The poly-recursion teach rides the refusal: an infinite
+              // type running through a fn's OWN param/return mint is the
+              // self-call-at-a-different-type shape's fingerprint — name
+              // the fn and the signature route (the refusal stands; the
+              // narration is the question that beats the guess).
+              match mint_reason {
+                FnParam(owner, _, _) => report(TPolyRecursionSignature(owner, span)),
+                FnReturn(owner, _) => report(TPolyRecursionSignature(owner, span)),
+                Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | MatchBranch(_, _)
+                | ListElement(_) | IfBranch(_) | LetBinding(_, _) | Unified(_, _) | Instantiation(_, _)
+                | Placeholder(_) | MissingVar(_) | Refinement(_, _) | Located(_, _) | InferredCallReturn(_, _)
+                | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
+                | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => (),
+              }
+            } else {
+              // A FUNCTION type entering a gated cell is a row write: the
+              // gate on the cell (a terminal whose sort was still open when
+              // the declaration gated it) judges the fn's row here, since
+              // graph_bind is not graph_bind_row and would otherwise carry
+              // the row past every gate.
+              match b {
+                TFun(_, _, brow, _) => gate_check_push(root, brow, span),
+                TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+                | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+                | TAlias(_, _) | TValue(_) => (),
+              }
+              // The same writer's demand half: every demand the cell carries
+              // judges or reads the type entering it (demands_push), and the
+              // records that waited for it are related again.
+              let copies = copies_waiting(root)
+              demands_push(graph_demands_of(root), b, span)
+              graph_bind(root, b, Located(span, reason))
+              copies |> each(rows_relate(??, span, reason))
+            },
+          }
+        },
+      },
+      TList(ea, _) => match b {
+        TList(eb, _) => unify_types(ea, eb, span, ListElement(reason)),
+        TVar(_) => unify_types(b, a, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+      },
+      TTuple(ea, _) => match b {
+        TTuple(eb, _) => unify_type_lists(ea, eb, span, reason),
+        TVar(_) => unify_types(b, a, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+      },
+      TFun(pa, ra, ea, _) => match b {
+        TFun(pb, rb, eb, _) => {
+          // DESIGN Ch 2 Insight 7: parameters ARE tuples. When arities
+          // match, pair positionally. When one side has a single-param
+          // TTuple(N) and the other has N params, decompose and pair
+          // element-wise. When one side has a single TVar param, bind
+          // it to a TTuple of the other side's param types. The same
+          // rule handles `fn f(a, b) = ...` called via `|>` with a
+          // 2-tuple — no splat operator, no adapter, just structural
+          // pairing that the graph already knows how to do.
+          pair_fn_params(pa, pb, span, reason)
+          unify_types(ra, rb, span, FnReturn("fn", reason))
+          unify_row(ea, eb, row_kept_by_exit, row_replaced_by_exit, span, reason)
+        },
+        TVar(_) => unify_types(b, a, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TName(_, _, _)
+        | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+      },
+      TName(na, aa, _) => match b {
+        // type_name_eq pins the String proof: a bare `na == nb` on two type
+        // names carries no proof through the seed's weak inference and emits
+        // POINTER-eq, so a name interned in one pass ("Iterate" at
+        // register_effect_ops) never matches the byte-identical name interned
+        // in another (the handler's instance at register_handler) — the args
+        // then skip unify_type_lists and every effect-instance position stays
+        // free (fold's accumulator floored at `acc ++ xs`). The §9 name-compare
+        // class; the field_name_eq precedent, one home for the type-name compare.
+        TName(nb, ab, _) => if type_name_eq(na, nb) {
+          unify_type_lists(aa, ab, span, reason)
+        } else {
+          type_mismatch(a, b, span, reason)
+        },
+        // A record of a declared type has the fields its declaration states,
+        // so `p.age` reads one, and a parameter typed `{name: String, ...}`
+        // takes one. A closed record, `{name: String}`, is another type and is
+        // refused.
+        TRecordOpen(_, _, _) => unify_records(a, b, span, reason),
+        TVar(_) => unify_types(b, a, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+      },
+      TRecord(_, _) => match b {
+        TRecord(_, _) | TRecordOpen(_, _, _) => unify_records(a, b, span, reason),
+        TVar(_) => unify_types(b, a, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+      },
+      TRecordOpen(_, _, _) => match b {
+        TRecord(_, _) | TRecordOpen(_, _, _) | TName(_, _, _) => unify_records(a, b, span, reason),
+        TVar(_) => unify_types(b, a, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+      },
+      // Refined types unify by their BASES; no arm here accrues an
+      // obligation — unification has no value node, so a raw-pred verify
+      // pends `self` unsubstituted forever (the noise class the debt
+      // surfacing exposed). The value-bearing homes own the discharge:
+      // the let annotation, the fn return, and the call boundary
+      // (apply_refinement_constraint / discharge_arg_refinements —
+      // subst_self against the live node). Refined-vs-refined predicate
+      // IMPLICATION is the SMT band's question (Hβ.verify.smt-handler-swap),
+      // never a conjunction pended at the unify.
+      TRefined(base_a, _) => match b {
+        TRefined(base_b, _) => unify_types(base_a, base_b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+        | TAlias(_, _) | TValue(_) => unify_types(base_a, b, span, reason),
+      },
+      TCont(ria, saa, da, wa, _) => match b {
+        TCont(rib, sab, db, wb, _) => {
+          // The continuation's TYPE carries four facts; unify ALL four. (1)
+          // resume input R. (2) answer S. (3) resume cardinality:
+          // OneShot/MultiShot are distinct
+          // representations (stack frame vs heap record), so a mismatch is a
+          // hard E_ResumeWorldMismatch. (4) the effect-WORLD: a row unification at the
+          // resume edge — resuming a continuation under a changed handler-set
+          // is unify(captured_world, resume_site_world). !E lifted to the TIME
+          // axis (§4③ modal frontier); a now-unhandled resume is a compile/load
+          // error, never a silent memcpy'd miscompile (Law 7).
+          unify_types(ria, rib, span, reason)
+          unify_types(saa, sab, span, reason)
+          if disciplines_compatible(da, db) { () } else { report(EResumeWorldMismatch(da, db, span)) }
+          unify_row(wa, wb, row_kept_by_exit, row_replaced_by_exit, span, reason)
+        },
+        TVar(_) => unify_types(b, a, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
+      },
+      // RN.2 — Unification alias preservation
+      TAlias(name, inner_a) => match b {
+        TVar(_) => unify_types(b, a, span, reason),
+        TAlias(_, inner_b) => unify_types(inner_a, inner_b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TValue(_) => unify_types(inner_a, b, span, reason),
+      },
+      // The pin peels like the alias (RN.2's shape): a var binds the
+      // PINNED type (repr_of chases to the pin); anything else meets the base.
+      TReprPin(_, base_a) => match b {
+        TVar(_) => unify_types(b, a, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+        | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => unify_types(base_a, b, span, reason),
+      },
+      TValue(_) => match b {
+        TVar(_) => unify_types(b, a, span, reason),
+        TAlias(_, inner_b) => unify_types(a, inner_b, span, reason),
+        TRefined(base_b, _) => unify_types(a, base_b, span, reason),
+        TReprPin(_, base_b) => unify_types(a, base_b, span, reason),
+        TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+        | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => type_mismatch(a, b, span, reason),
+      },
+    }
+  }
+}
+
+fn expect_same(ref a, b, span: ValidSpan, reason) = match b {
+  // The var may ALREADY be bound — a constructor-argument reference is
+  // NBound(TVar(binder)), the graph's live proof that the arg IS the
+  // param. A raw graph_bind(hb, a) CLOBBERS that binding, orphaning the
+  // binder: the arg reference learns the scalar, the parameter never does
+  // (a Float ctor field left the param an unresolved var → i32 floor →
+  // f64-through-i32 trap). Flip to the one canonical var path (every other
+  // unify arm does) — it chases hb live, unifies the scalar against the
+  // bound inner (binding the binder for a free chain, reporting a genuine
+  // mismatch for a bound-to-conflicting-scalar chain the raw bind masked).
+  TVar(_) => unify_types(b, a, span, reason),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => if same_ground(a, b) { () } else { type_mismatch(a, b, span, reason) },
+}
+
+// H6: exhaustive Ty enumeration. Ground scalars match their same-
+// variant; compound types are structurally equal only if their
+// sub-parts are unified separately (that's unify_types' job, not
+// same_ground's). A new scalar Ty must be added here explicitly.
+fn same_ground(a, b) with Pure = match a {
+  // §4①/STEP 0: a byte VALUE and an Int are ground-EQUAL — both are the one
+  // word (repr RI32) — and this acceptance is CHECK-level only: same_ground
+  // never binds, so a [byte] node never REWRITES to [Int] (no re-stride by
+  // unification, ever; fold_sig keeps "b" != "i"). The check-level form is
+  // forced by inference order: under the Stage Law the datum infers LAST, so
+  // `map((b) => b - 32, s)` types the lambda while `b` is still free — b binds
+  // Int, and only the CALL's param unify meets TByte; a strict split would
+  // refuse the canonical case. The SLOT stays protected where slots actually
+  // live: reads follow the runtime stride carrier (any stride, always honest),
+  // construction follows the RESULT type, the one typed stride-1 store traps
+  // out-of-range (store_strided, the bounds-trap precedent), and str_payload
+  // normalizes stride at the materialization boundary. The compile-time
+  // narrowing gate (ground Int proven 0..255 via R3) is the named refinement
+  // tier on top — Hβ.infer.byte-narrowing-ground-discharge.
+  TInt => match b {
+    TInt => true,
+    TByte => true,
+    TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  },
+  TFloat => match b {
+    TFloat => true,
+    TInt | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  },
+  TUnit => match b {
+    TUnit => true,
+    TInt | TFloat | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  },
+  TByte => match b {
+    TByte => true,
+    TInt => true,
+    TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  },
+  TAddr(_) => match b {
+    TAddr(_) => true,
+    TInt | TFloat | TUnit | TByte | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+  },
+  // Compound types: same_ground rejects; unify_types handles structurally
+  TVar(_) => false,
+  TList(_, _) => false,
+  TTuple(_, _) => false,
+  TFun(_, _, _, _) => false,
+  TName(_, _, _) => false,
+  TRecord(_, _) => false,
+  TRecordOpen(_, _, _) => false,
+  TRefined(_, _) => false,
+  TCont(_, _, _, _, _) => false,
+  TAlias(_, inner) => same_ground(inner, b),
+  // The pin is a gradient INPUT (an annotation, not a type — §4①):
+  // identity is the base's; only emission reads the width.
+  TReprPin(_, base) => same_ground(base, b),
+  // Two instance values agree unless both are known and differ: an operand
+  // nothing grounds may be either, and binds nothing.
+  TValue(x) => match b {
+    TValue(y) => !eff_arg_scalar_unequal(x, y),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) => false,
+  },
+}
+
+// Two resume cardinalities unify iff they pick the SAME representation: the
+// stack frame (OneShot), the heap continuation record (MultiShot) and the
+// dead continuation (Abandon) are three, and any two that differ are the
+// conflict E_ResumeWorldMismatch names. The pins carry the equality's proof.
+fn disciplines_compatible(a: ResumeDiscipline, b: ResumeDiscipline) with Pure = a == b
+
+fn unify_type_lists(as_list, bs_list, span: ValidSpan, reason) = if len(as_list) == 0 && len(bs_list) == 0 {
+  ()
+} else if len(as_list) == 0 || len(bs_list) == 0 {
+  // Arity mismatch: tuple/list lengths differ.
+  report(ETypeArityMismatch(len(as_list), len(bs_list), span))
+} else {
+  unify_types(last(as_list), last(bs_list), span, reason)
+  unify_type_lists(drop_last(as_list), drop_last(bs_list), span, reason)
+}
+
+// TWO RECORDS MEET, however each type is written. Both are read to the ends of
+// their rows, and a field that both know is one field, so its types unify. A
+// closed row refuses a field it does not have, which is what makes a name
+// outside it provably absent. A row still free learns the fields only the other
+// knew, and then ends as the other does. Only the free variable at the end of a
+// row is ever written, so nothing already known of a record is overwritten.
+//
+// Making two fields one can settle what a record related to one of the two waited
+// for (`RowCopy`), which writes at the end of a row. Where an end has moved so, the
+// two records are met again from what they are by then.
+fn unify_records(a, b, span: ValidSpan, reason) = match (record_spelled(a), record_spelled(b)) {
+  (Some((fa, ea)), Some((fb, eb))) => {
+    let extra_a = record_fields_diff(fa, fb)
+    let extra_b = record_fields_diff(fb, fa)
+    if takes_fields(ea, extra_b) && takes_fields(eb, extra_a) {
+      unify_record_fields_loop_shared(fa, fb, intersect_record_fields(fa, fb), span, reason)
+      if ends_at(a, ea) && ends_at(b, eb) {
+        match (ea, eb) {
+          (RowContinues(ta), RowContinues(tb)) => rows_meet(a, extra_b, ta, b, extra_a, tb, span, reason),
+          (RowContinues(ta), _) => record_row_write(ta, extra_b, eb, span, reason),
+          (_, RowContinues(tb)) => record_row_write(tb, extra_a, ea, span, reason),
+          (_, _) => if ea == eb { () } else { type_mismatch(a, b, span, reason) },
+        }
+      } else {
+        unify_records(a, b, span, reason)
+      }
+    } else {
+      type_mismatch(a, b, span, reason)
+    }
+  },
+  (_, _) => type_mismatch(a, b, span, reason),
+}
+
+fn ends_at(ty, end) = match record_spelled(ty) {
+  Some((_, now)) => now == end,
+  None => false,
+}
+
+fn takes_fields(end, fields) = match end {
+  RowContinues(_) => true,
+  RowPlain | RowDeclared(_) => len(fields) == 0,
+}
+
+// Two rows still free. One variable behind different fields is a record that
+// disagrees with itself. Two variables behind the same fields are one row, so one
+// comes to be the other. Otherwise each row is what the other side knew and then
+// what neither has seen, which is one variable that both go on at, so whatever
+// closes one closes the other. The first write can move the second record's end,
+// since an update relates the rows of two records, so the two are read again.
+fn rows_meet(a, extra_b, ta, b, extra_a, tb, span: ValidSpan, reason) = if ta == tb {
+  if len(extra_a) == 0 && len(extra_b) == 0 { () } else { type_mismatch(a, b, span, reason) }
+} else if len(extra_a) == 0 && len(extra_b) == 0 {
+  alias_free(tb, ta, span, reason)
+} else if len(extra_b) == 0 {
+  record_row_write(tb, extra_a, RowContinues(ta), span, reason)
+} else if len(extra_a) == 0 {
+  record_row_write(ta, extra_b, RowContinues(tb), span, reason)
+} else {
+  record_row_write(ta, extra_b, RowContinues(graph_fresh_row(Located(span, reason))), span, reason)
+  unify_records(a, b, span, reason)
+}
+
+fn unify_record_fields_loop_shared(fa, fb, names, span: ValidSpan, reason) = if len(names) == 0 {
+  ()
+} else {
+  let n = last(names)
+  let pa = find_record_field_pos(fa, n)
+  let pb = find_record_field_pos(fb, n)
+  if pa >= 0 && pb >= 0 {
+    match list_index(fa, pa) {
+      (_, ta) => match list_index(fb, pb) {
+        (_, tb) => unify_types(ta, tb, span, reason),
+      },
+    }
+  }
+  unify_record_fields_loop_shared(fa, fb, drop_last(names), span, reason)
+}
+
+// The names both field lists hold, in the first list's order.
+fn intersect_record_fields(fa, fb) = fa |> filter(field_shared_with(fb, ??)) |> map(field_name)
+
+fn field_shared_with(fb, f) = find_record_field_pos(fb, field_name(f)) >= 0
+
+fn record_fields_diff(left, right) = {
+  let n = len(left)
+  match record_fields_diff_loop(left, right, 0, n, make_list(n), 0) {
+    (buf, count) => slice(buf, 0, count),
+  }
+}
+
+fn record_fields_diff_loop(left, right, i, n, buf, count) = if i >= n {
+  (buf, count)
+} else {
+  let entry = list_index(left, i)
+  match entry {
+    (name, _) => match if find_record_field_pos(right, name) < 0 {
+      let extended = list_extend_to(buf, count + 1)
+      let written = list_set(extended, count, entry)
+      (written, count + 1)
+    } else {
+      (buf, count)
+    } {
+      (next_buf, next_count) => record_fields_diff_loop(left, right, i + 1, n, next_buf, next_count),
+    },
+  }
+}
+
+fn find_record_field_pos(fields, name) = find_record_field_pos_loop(fields, name, 0, len(fields))
+
+fn find_record_field_pos_loop(fields, name: String, i, n) = if i >= n {
+  -1
+} else {
+  match list_index(fields, i) {
+    (existing, _) => if field_name_eq(existing, name) { i } else { find_record_field_pos_loop(fields, name, i + 1, n) },
+  }
+}
+
+fn build_record_field_types(fields) = map({ (name, value) => (name, TVar(value)) }, fields)
+
+// H4.1 projection — pull the value handles out of a record-field list
+// for region-join lookup. Field names aren't needed for region
+// tracking; only the per-value handles matter.
+fn record_field_handles(fields) = map({ (_, value) => value }, fields)
+
+// H2.3: validate a nominal record literal's fields against the
+// declared schema. Both lists arrive sorted by field name (parser
+// sort + RecordSchemeKind sort invariant). Pointwise check:
+//   - missing declared field    → E_RecordFieldMissing
+//   - extra unknown field       → E_RecordFieldExtra
+//   - matched name              → unify value's handle with declared ty
+fn check_nominal_record_fields(declared, provided, type_name, span: ValidSpan) =
+  check_nominal_record_loop(declared, provided, type_name, span, 0, 0, len(declared), len(provided))
+
+fn check_nominal_record_loop(declared, provided, type_name, span: ValidSpan, i, j, ni, nj) = if i >= ni && j >= nj {
+  ()
+} else if i >= ni {
+  // Provided has extras
+  match list_index(provided, j) {
+    (extra, _) => {
+      report(ERecordFieldExtra(extra, type_name, span))
+      check_nominal_record_loop(declared, provided, type_name, span, i, j + 1, ni, nj)
+    },
+  }
+} else if j >= nj {
+  match list_index(declared, i) {
+    (missing, _) => {
+      report(ERecordFieldMissing(missing, type_name, span))
+      check_nominal_record_loop(declared, provided, type_name, span, i + 1, j, ni, nj)
+    },
+  }
+} else {
+  match list_index(declared, i) {
+    (dn, dt) => match list_index(provided, j) {
+      (pn, pv) => if field_name_eq(dn, pn) {
+        let expect_h = mint(Inferred("record field type"))
+        graph_bind(expect_h, dt, Located(span, Inferred("declared field type")))
+        unify(pv, expect_h, span, OpConstraint("record field", Inferred("declared"), Inferred("provided")))
+        field_owes(dt, pv, pv)
+        check_nominal_record_loop(declared, provided, type_name, span, i + 1, j + 1, ni, nj)
+      } else if str_lt(dn, pn) {
+        report(ERecordFieldMissing(dn, type_name, span))
+        check_nominal_record_loop(declared, provided, type_name, span, i + 1, j, ni, nj)
+      } else {
+        report(ERecordFieldExtra(pn, type_name, span))
+        check_nominal_record_loop(declared, provided, type_name, span, i, j + 1, ni, nj)
+      },
+    },
+  }
+}
+
+fn unify_param_lists(a, b, span: ValidSpan, reason) = if len(a) == 0 || len(b) == 0 {
+  ()
+} else {
+  let ta = param_ty(last(a))
+  let tb = param_ty(last(b))
+  unify_types(ta, tb, span, reason)
+  unify_param_lists(drop_last(a), drop_last(b), span, reason)
+}
+
+// Parameters pair POSITIONALLY, arity for arity. This fn carried a second
+// rule until 2026-09-27 — "parameters ARE tuples": a single tuple-typed or
+// free parameter decomposed against N parameters, so a pipe could deliver
+// a pair to a two-parameter function without a splat. The emit never
+// realized that rule on any shape, measured the day a pair-destructuring
+// arm literal handed to fold trapped inside the wheel's own build: piping
+// a pair into a two-parameter function trapped at the indirect call,
+// calling one with a single pair returned 0 silently, and a two-parameter
+// function passed where a pair-taking callback was called trapped — four
+// programs that checked clean and executed unproven. A type-layer rule
+// the calling convention does not carry is a miscompile with a signature,
+// so the shapes REFUSE here (E_FnArityMismatch) and the capability is the
+// calling-convention landing, `Hβ.lower.parameter-product-calling-convention`.
+fn pair_fn_params(pa, pb, span: ValidSpan, reason) = if len(pa) == len(pb) {
+  unify_param_lists(pa, pb, span, reason)
+} else {
+  arity_mismatch(len(pa), len(pb), span)
+}
+
+fn arity_mismatch(la, lb, span: ValidSpan) = report(EFnArityMismatch(la, lb, span))
+
+// The subscript's generic path — total over sequences: the receiver
+// forces to a list of the fresh element (a String receiver peels
+// through its alias to the byte list, so the element binds TByte).
+// The tuple-const route in the IndexExpr arm runs FIRST; this force is
+// what a free or sequence receiver takes, and what reports the honest
+// mismatch when a runtime-variable index meets a heterogeneous product.
+// The subscript receiver's SHALLOW read: the root's own binding,
+// alias-peeled — never the deep fold (chase_deep_at's depth belt is
+// for value-boundary folds, not a mid-judgment probe). An unbound or
+// non-tuple root answers TUnit here, which no tuple arm matches — the
+// caller falls to the generic force.
+fn index_receiver_shallow(rh) = match graph_chase(rh) {
+  GNode(NBound(rty), _) => fold_strip(rty),
+  GNode(_, _) => TUnit,
+}
+
+fn infer_index_force(rh, ih, handle, span: ValidSpan) = {
+  let elem_h = mint(Inferred("subscript element"))
+  let exp_r = mint(Inferred("subscript receiver"))
+  graph_bind(exp_r, TList(TVar(elem_h), place_none), Located(span, Inferred("subscript receiver")))
+  unify(rh, exp_r, span, Inferred("subscript receiver"))
+  graph_bind(handle, TVar(elem_h), Located(span, Inferred("subscript result")))
+  // PARTIALITY IS A ROW FACT, one primitive over (TRAP): the read traps
+  // where `0 <= i < len(xs)` fails, so the site raises that precondition as
+  // the claim it is (PInBounds) and reads the claim's verdict — proven, the
+  // read is the unchecked traversal and charges no Trap; refuted, the read
+  // is refused at the site; open, the checked read's own row carries the
+  // Trap.
+  // An open claim is the site's own row fact, as an open division's is: the
+  // Trap is charged here, read off the claim, never only through whichever
+  // callee the link happens to carry (a program judged with no library
+  // still traps at the read), and the note is the verdict the lowering reads
+  // to choose the read it emits (`claim_open_at`). A proven claim leaves the
+  // Trap where its proof stood, as a proven division's does
+  // (`trap_where_stood`).
+  let proven = verify_claim(
+    handle,
+    handle,
+    PInBounds(rh, ih),
+    Located(span, Inferred("a sequence read is partial"))
+  ) |> trap_where_stood(handle) ~> noting_stood
+  // The sugar calls what its lowering performs: `xs[i]` emits the read the
+  // claim's verdict chose, so the node is linked to it and charges its
+  // declared row (`sugar_calls`). The tuple-const route stays chargeless:
+  // its extraction is compile-time.
+  sugar_calls(handle, handle, subscript_callee(proven))
+}
+
+// A record row variable's write: what it is bound to learns the reads the
+// variable carries, then the bind. Every row writer goes through here. A
+// field the row lacks refuses, since a record holds one field of each name.
+// A row is said to lack names only where a view reads it without the fields
+// in front of it — a bound rest, a rest named twice in a signature — since
+// every other view holds those fields in front and cannot learn them again;
+// so the row past the written fields lacks them, and everything this row
+// lacked, exactly when this row lacked anything. Each pair of records that
+// waited for this row is related again, so the other one learns what this one
+// has learned.
+fn record_row_write(t, fields, tail, span: ValidSpan, reason) = {
+  let ds = graph_demands_of(t)
+  let lacks = flat_map(demand_lacks, ds)
+  let held = filter(field_named_in(lacks, ??), fields)
+  if len(held) > 0 {
+    row_lacks_refuse(held, t, span, reason)
+  } else {
+    let copies = copies_waiting(t)
+    each(shape_push_row(??, fields, tail), flat_map(demand_shape, ds))
+    each(spill_push_row(??, fields, tail, span), flat_map(demand_spill, ds))
+    graph_bind_record_row(t, fields, tail, Located(span, reason))
+    each(held_push(??, TRecordOpen([], t, place_none)), flat_map(demand_held, ds))
+    match tail {
+      RowContinues(next) => if len(lacks) > 0 { row_lacks_install(next, lacks ++ map(field_name, fields)) },
+      RowPlain | RowDeclared(_) => (),
+    }
+    copies |> each(rows_relate(??, span, reason))
+  }
+}
+
+// Relates a record and the one made from it. Every variable that one of the two
+// still waits for carries the relation, and each of the two is given what the
+// other knows.
+fn rows_relate(c: RowCopy, span: ValidSpan, reason) = {
+  open_at(c.base) ++ open_at(c.made) |> each(row_copy_carry(??, c))
+  rows_copy(c, span, reason)
+}
+
+// Gives each of two related records what the other has learned. A field that both
+// hold past the names left out is one field, so its types are unified. That can
+// settle a variable the two waited for, which relates them again, so both are read
+// afresh for the fields that only one of them holds. Once neither holds more than
+// the other, what is open is how each row ends.
+fn rows_copy(c: RowCopy, span: ValidSpan, reason) = {
+  let of_base = fields_past(c.base, c.left)
+  let of_made = fields_past(c.made, c.left)
+  unify_record_fields_loop_shared(
+    of_base,
+    of_made,
+    intersect_record_fields(of_base, of_made),
+    span,
+    reason
+  )
+  let kept = fields_past(c.base, c.left)
+  let shown = fields_past(c.made, c.left)
+  match (record_fields_diff(kept, shown), record_fields_diff(shown, kept)) {
+    ([], []) => copy_ends(c, span, reason),
+    ([], more) => row_learns(c.base, more, span, reason),
+    (more, _) => row_learns(c.made, more, span, reason),
+  }
+}
+
+// A record learns fields that the one related to it holds. They are written where
+// the rest of its row stands open, with a rest of their own behind them. A closed
+// row holds no more fields, so there the two disagree.
+fn row_learns(ty, fields, span: ValidSpan, reason) = match record_spelled(ty) {
+  Some((_, RowContinues(t))) => record_row_write(t, fields, RowContinues(graph_fresh_row(Located(span, reason))), span, reason),
+  Some((_, RowPlain | RowDeclared(_))) => type_mismatch(TRecord(fields, place_none), ty, span, reason),
+  None => (),
+}
+
+// How the rows of two related records end, once both hold the same fields past the
+// names left out. What was made is a value of a declared type exactly when the
+// record it was made from is one, an update wrote every name that was left out,
+// and the type has each of those names. Then each value written owes what the type
+// states of its field. Anything else that is made is a plain record. A row that a
+// declared type closed says which of the two it is only once its fields are known,
+// and nothing is settled before that.
+fn copy_ends(c: RowCopy, span: ValidSpan, reason) = match (record_spelled(c.base), record_spelled(c.made)) {
+  (Some((fb, eb)), Some((fm, em))) => {
+    let back = all(is_rewritten(fb, ??), c.left)
+    match (eb, em) {
+      // One row behind both holds none of the names left out that the first record
+      // does not show in front of it. Two rows are one where the names left out
+      // stand in front of both.
+      (RowContinues(b), RowContinues(m)) => if b == m {
+        row_lacks_install(b, map({ out => out.name }, c.left) |> filter({ name => !states_name(fb, name) }))
+      } else if back {
+        alias_free(m, b, span, reason)
+      } else {
+        ()
+      },
+      (RowContinues(b), _) => match record_is(fm, em) {
+        IsDeclared(_) => if all(can_be_rewritten(row_lacks(b), ??), c.left) {
+          takes_on(c.base, em, span, reason)
+        } else {
+          // The first record is a plain one then. Closing its row asks the two again,
+          // and that one time says that they disagree.
+          record_row_write(b, [], RowPlain, span, reason)
+        },
+        IsPlain => if back { record_row_write(b, [], RowPlain, span, reason) } else { () },
+        IsUndecided(_) => (),
+      },
+      (_, _) => match (record_is(fb, eb), back) {
+        (IsUndecided(_), true) => (),
+        (IsDeclared(_), true) => match em {
+          // What was made holds every field already, so only the end of its row is
+          // missing. Writing it relates the two again, and its fields are met there.
+          RowContinues(m) => record_row_write(m, [], eb, span, reason),
+          RowPlain | RowDeclared(_) => {
+            takes_on(c.made, eb, span, reason)
+            written_owe(c)
+          },
+        },
+        (_, _) => stays_plain(c.made, span, reason),
+      },
+    }
+  },
+  (_, _) => (),
+}
+
+// Whether an update wrote a name that the record it copies, not known whole yet,
+// can hold. The rest that a pattern leaves of a record holds none of the names
+// the pattern took.
+fn can_be_rewritten(lacked, out: LeftOut) =
+  is_some(out.value) && !any({ name => name == out.name }, lacked)
+
+// A record comes to be a value of the declared type that closed another record's
+// row, applied to whatever its own fields hold.
+fn takes_on(ty, end, span: ValidSpan, reason) = match end {
+  RowDeclared(decl) => match graph_published(decl) {
+    Some((scheme, _, _)) => becomes_value_of(ty, end, instantiate(scheme, decl), span, reason),
+    None => (),
+  },
+  RowPlain | RowContinues(_) => (),
+}
+
+// Each field that the record holds meets the one the type states, and a row still
+// open learns the others and ends with the type. A row that ended otherwise is
+// another record's.
+fn becomes_value_of(ty, end, declared, span: ValidSpan, reason) = match (record_row_of(ty), record_row_of(fold_resolve(declared))) {
+  (Some((known, _)), Some((stated, _))) => {
+    unify_record_fields_loop_shared(known, stated, intersect_record_fields(known, stated), span, reason)
+    match record_row_of(ty) {
+      Some((held, RowContinues(t))) => record_row_write(t, record_fields_diff(stated, held), end, span, reason),
+      Some((_, now)) => if now == end { () } else { type_mismatch(ty, declared, span, reason) },
+      None => (),
+    }
+  },
+  (_, _) => (),
+}
+
+// A record that is a value of no declared type: its row ends there, and one that
+// already is such a value is refused.
+fn stays_plain(ty, span: ValidSpan, reason) = match record_spelled(ty) {
+  Some((_, RowContinues(t))) => record_row_write(t, [], RowPlain, span, reason),
+  Some((fields, end)) => match record_is(fields, end) {
+    IsDeclared(_) => type_mismatch(record_ty(fields, RowPlain, place_none), ty, span, reason),
+    IsPlain | IsUndecided(_) => (),
+  },
+  None => (),
+}
+
+// Each value that an update wrote owes what the declared type of the record it
+// made states of its field.
+fn written_owe(c: RowCopy) = match record_spelled(fold_resolve(c.made)) {
+  Some((stated, _)) => c.left |> each(written_owes(stated, c.used_at, ??)),
+  None => (),
+}
+
+fn written_owes(stated, used_at, out: LeftOut) = match (find({ (name, _) => name == out.name }, stated), out.value) {
+  (Some((_, ty)), Some(v)) => field_owes(ty, v, unwrap_or(used_at, v)),
+  (_, _) => (),
+}
+
+// What a declared type states of a field, asked of the value written there. A
+// parameter of a function still being judged learns it, so each call of the
+// function owes it. The claim is said where the value is written, or at the use of
+// a general function that decided which type the record is of.
+fn field_owes(stated, v, said_at) = {
+  learn_precondition(v, stated)
+  claim_refinement(stated, v, said_at)
+  ()
+}
+
+// A form of the language that calls a library function, as `xs[i]` calls
+// `list_index`. The form's node is linked to the library's own declaration
+// (`vocabulary_decl`), never to a local or a declaration of the program that
+// shares the name, so `refs of` the function lists the form, and the lowering
+// calls what the edge reaches. The function's row is charged where the form's
+// cost lands. The library is judged before the modules that import it, so the
+// row is there to read. A program linked without the function draws no edge and
+// is charged nothing, and the lowering reports what is missing.
+fn sugar_calls(at, charged, name: String) = match vocabulary_decl(name) {
+  Some(d) => calls_form(at, charged, d),
+  None => (),
+}
+
+// A node that calls a declaration the judgment chose for it, a sugar's
+// primitive or the form beneath a proven check, is linked to that
+// declaration, which is what the lowering calls there, and the declaration's
+// row is charged where the construct's cost lands.
+fn calls_form(at, charged, d) = {
+  graph_ref_link(at, d)
+  charge_published(charged, d)
+}
+
+// A declaration's published row, charged where a construct's cost lands.
+fn charge_published(charged, d) = match graph_published(d) {
+  Some((scheme, _, _)) => match instantiate(scheme, charged) {
+    TFun(_, _, row, _) => inf_add_row_at(charged, row),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (),
+  },
+  None => (),
+}

@@ -1,0 +1,744 @@
+// patterns.mn — patterns and the binders they declare
+//
+// A pattern is judged against the value it takes apart, and each name in it is
+// declared where it is written. A function's parameters are declared the same
+// way.
+import canon
+
+import effects
+
+import graph
+
+import infer/calls
+
+import infer/chains
+
+import infer/claims
+
+import infer/demands
+
+import infer/exhaust
+
+import infer/handlers
+
+import infer/register
+
+import infer/rows
+
+import infer/schemes
+
+import infer/unify
+
+import parser
+
+import types
+
+import verify
+
+// A bound rest is linked to the slice it cuts with, and pays the row of the
+// cut beneath the slice's bounds check: the arm runs only where the list
+// holds the prefix, so that check never raises its `Trap`.
+fn rest_cuts(at, charged) = match vocabulary_decl(list_rest_callee()) {
+  Some(d) => {
+    graph_ref_link(at, d)
+    match vocabulary_decl(list_rest_cut()) {
+      Some(cut) => charge_published(charged, cut),
+      None => (),
+    }
+  },
+  None => (),
+}
+
+// Pattern inference
+//
+// A pattern's shape CONSTRAINS the scrutinee — it never overwrites it.
+// graph_bind on the scrutinee's own handle clobbered its proven type
+// (the fanout tuple's f64 elements re-bound to fresh free vars: the
+// writer stored at the proven widths, the pattern's reader floored to
+// words — the split-truth miscompile). The pattern's own node holds the
+// shape and the scrutinee UNIFIES with it, so proven element/payload types
+// flow into the binders and a shape mismatch is a diagnostic, never a
+// silent retype.
+fn constrain_scrutinee(pat, scrutinee_h, ty, span: ValidSpan, reason) = if pat == scrutinee_h {
+  // A sub-pattern is its part's cell, bound to the part's type where the
+  // whole was taken apart: its shape meets that type.
+  unify_types(TVar(pat), ty, span, reason)
+} else {
+  graph_bind(pat, ty, Located(graph_span_of(pat), reason))
+  // drift-audit: ignore — the two sides of ONE unification edge (scrutinee node, pattern-shape node), not parallel arrays
+  unify(scrutinee_h, pat, span, reason)
+}
+
+// A pattern that asks nothing of its value's shape is that value: its node
+// meets the scrutinee's cell, and a sub-pattern's node is its part's. What a
+// pre-registered module binder learned from a forward reference, a type or a
+// demand, meets the initializer's cell with it.
+fn pat_is_value(pat, handle) = unify(pat, handle, graph_span_of(pat), Inferred("pattern"))
+
+// Every pattern node is judged here, once: the shape it asks of the value
+// at its position, the names it binds, and at a constructor the edge to the
+// declaration its name resolves to. `handle` is the cell of the value the
+// pattern takes apart — the scrutinee for a pattern a match or a let holds,
+// the pattern's own node for a sub-pattern, which is the cell of the part it
+// takes apart — and a binder is declared at its pattern's node, where it is
+// written.
+fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
+  PVar(name) => {
+    pat_is_value(pat, handle)
+    declare_binder(name, pat, handle, Inferred("pattern"))
+  },
+  PWild => pat_is_value(pat, handle),
+  PLit(v) => {
+    let ty = match v {
+      LVInt(_) => TInt,
+      LVFloat(_) => TFloat,
+      LVString(_) => ty_string,
+      LVBool(_) => TName("Bool", [], place_none),
+    }
+    constrain_scrutinee(pat, handle, ty, span, Inferred("literal pattern"))
+  },
+  // A pattern IS a reference: the constructor resolves here, once, and the
+  // edge is drawn on the pattern's own node as a value reference's is, so
+  // `refs of` the constructor answers the patterns that take its values
+  // apart. Arity and exhaustiveness read the very scheme the edge reaches.
+  PCon(name, sub_pats) => match ref_resolve(name, pat) {
+    None => {
+      pat_is_value(pat, handle)
+      report(EMissingVariable("constructor: {name}", graph_span_of(pat)))
+      each(infer_pat_unknown_part(??, span), sub_pats)
+    },
+    Some(decl) => match graph_published(decl) {
+      None => {
+        pat_is_value(pat, handle)
+        each(infer_pat_unknown_part(??, span), sub_pats)
+      },
+      // A constructor with fields is a function to its type, so the value
+      // matched has the type it answers and the sub-patterns its parameters.
+      // One with none is its type. A declared record's name takes the record
+      // apart that it is applied to (`record_ctor_type`). Any other name binds
+      // the value to the name's type and leaves its sub-patterns alone.
+      Some(entry) => match entry {
+        (scheme, reason, kind) => {
+          let ty = match kind {
+            RecordSchemeKind(declared) => record_ctor_type(scheme, declared, handle),
+            FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
+            | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
+            | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => instantiate(scheme, handle),
+          }
+          match ty {
+            TFun(params, ret_ty, _row, _) => {
+              constrain_scrutinee(pat, handle, ret_ty, span, VarLookup(name, reason))
+              bind_pcon_subpats(params, sub_pats, handle, span, reason, name)
+            },
+            TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+            | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+            | TAlias(_, _) | TValue(_) => constrain_scrutinee(pat, handle, ty, span, VarLookup(name, reason)),
+          }
+        },
+      },
+    },
+  },
+  PTuple(pats) => infer_pat_tuple(pat, pats, handle, span),
+  PList(pats, rest) => infer_pat_list(pat, pats, rest, handle, span),
+  PRecord(flds, rest) => {
+    // Bind scrutinee to TRecordOpen of the named fields with a
+    // fresh row variable — the pattern accepts any record with AT
+    // LEAST these fields. Each field's sub-pattern is the cell of
+    // that field; field-puning patterns are PVar and bind into env
+    // via infer_pat's recursion.
+    let row_h = graph_fresh_row(Inferred("record pattern row"))
+    let field_specs = build_pat_record_field_specs(flds, span)
+    let pat_ty = mk_record_open(field_specs, row_h, place_none)
+    constrain_scrutinee(pat, handle, pat_ty, span, Inferred("record pattern"))
+    // The pattern places each field by the receiver's whole field set.
+    shape_demand(handle, OuterShape)
+    infer_pat_record_subs(flds, field_specs, handle, span)
+    match rest {
+      // A bound rest is a record built here, of the fields that the pattern does
+      // not name, so its row lacks the names in front of it. It is related to
+      // the record it was taken from as an update's record is to its base, and
+      // is never a value of a declared type.
+      Some(r) => if rest_names_a_binder(rest) {
+        let past = graph_fresh_row(Inferred("record pattern rest"))
+        row_lacks_install(past, map(field_name, field_specs))
+        let taken = mk_record_open([], past, place_none)
+        infer_pat_part(r, taken, part_of(handle, PartRest), Inferred("record pattern rest"), span)
+        rows_relate(
+          RowCopy{
+            base: pat_ty,
+            left: map({ (name, _) => LeftOut{name, value: None} }, field_specs),
+            made: taken,
+            used_at: None,
+          },
+          span,
+          Inferred("record pattern rest")
+        )
+        inf_add_row_at(handle, construction_row())
+      } else {
+        infer_pat_part(
+          r,
+          mk_record_open([], row_h, place_none),
+          part_of(handle, PartRest),
+          Inferred("record pattern rest"),
+          span
+        )
+      },
+      None => (),
+    }
+  },
+  PAlt(branches) => {
+    // Every branch constrains the SAME scrutinee handle — branch
+    // pattern types unify through it by construction. The binding
+    // law (the pattern-alternation walkthrough §3): branches bind the
+    // same names with unifiable types; the body sees the unified
+    // type. Each branch's binder types are read back IMMEDIATELY
+    // after its walk (env entries shadow across branches; the law
+    // check needs per-branch snapshots).
+    pat_is_value(pat, handle)
+    let branch_binds = map((b) => infer_pat_alt_branch(b, handle, span), branches)
+    enforce_alt_binding_law(branch_binds, span)
+  },
+  PAs(name, inner) => {
+    // The as-pattern binds the WHOLE value its position takes apart, as a
+    // binder standing alone does, and the inner pattern destructures the
+    // same value.
+    pat_is_value(pat, handle)
+    declare_binder(name, pat, handle, Inferred("as-pattern"))
+    infer_pat(inner, handle, span)
+  },
+}
+
+// A binder is declared where it is written, at its pattern's node, and is
+// the cell of the value at its position: a sub-pattern's node is that cell
+// itself, and a pattern a match or a let holds names the value it is handed
+// whole, whose cell it publishes.
+fn declare_binder(name: String, pat, handle, why) = {
+  env_extend(
+    name,
+    Frozen([], TVar(handle)),
+    Located(graph_span_of(pat), LetBinding(name, why)),
+    ValueScheme,
+    pat
+  )
+  note_binder_bounds(handle)
+}
+
+// Record the integer bounds of a let or destructured part once, when it is
+// bound, for the path's proof to read off the sparse binder-bounds column
+// (`binder_gaps`). Parameters and handler state carry their own facts;
+// non-Int values have no integer bounds; lets whose value is already a term
+// (`term_of`) unfold to that term directly and never stand as their own
+// measure.
+fn note_binder_bounds(b) = match graph_binder_of(b) {
+  Some(ParamFact(_)) => (),
+  Some(StateFact(_)) => (),
+  Some(PartFact(_)) => if node_is_int(b) { write_binder_bounds(b) } else { () },
+  None => if node_is_int(b) && expr_may_bound(b) && term_of(b, NoSelf) == None {
+    write_binder_bounds(b)
+  } else {
+    ()
+  },
+}
+
+fn write_binder_bounds(b) = match binder_bounds_of(b) {
+  Some(bounds) => graph_binder_bounds_note(b, bounds),
+  None => (),
+}
+
+// Fast pre-filter for let expressions: skip plain unrefined calls whose
+// published return states no refinement and is neither a word primitive nor a
+// length op, so unbounded lets never allocate leaf lists.
+fn expr_may_bound(b) = if len(graph_claims_of(b)) > 0 {
+  true
+} else {
+  match graph_node_body(b) {
+    NExpr(CallExpr(callee, _)) => callee_may_bound(callee),
+    NExpr(PipeExpr(PForward, _, stage)) => callee_may_bound(stage),
+    NExpr(_) => true,
+    NStmt(_) => false,
+    NPat(_) => false,
+    NHole(_) => false,
+    NModule(_) => false,
+    NLink(_) => false,
+    NTypeAnn(_) => false,
+    NName(_) => false,
+    NRow(_) => false,
+    NParam(_) => false,
+  }
+}
+
+fn callee_may_bound(callee) = is_length_callee(callee) || match graph_chase(callee) {
+  GNode(NBound(TFun(_, ret, _, _)), _) => ty_carries_refinement(ret) || callee_is_word_prim(callee),
+  GNode(_, _) => true,
+}
+
+fn callee_is_word_prim(callee) = match graph_ref_decl(callee) {
+  Some(d) => match graph_published(d) {
+    Some((_, _, PrimitiveKind(_))) => true,
+    Some(_) => false,
+    None => false,
+  },
+  None => false,
+}
+
+// Re-note destructured pattern binders after a let's `: T` annotation or a
+// tuple/list scrutinee unification binds their element types.
+fn note_pat_bounds(pat) = match pat_of(pat) {
+  PVar(_) => note_binder_bounds(pat),
+  PWild => (),
+  PLit(_) => (),
+  PCon(_, subs) => note_pats_bounds(subs),
+  PTuple(subs) => note_pats_bounds(subs),
+  PList(subs, rest) => {
+    note_pats_bounds(subs)
+    match rest {
+      Some(r) => note_pat_bounds(r),
+      None => (),
+    }
+  },
+  PRecord(fields, rest) => {
+    note_fields_bounds(fields)
+    match rest {
+      Some(r) => note_pat_bounds(r),
+      None => (),
+    }
+  },
+  PAlt(branches) => note_pats_bounds(branches),
+  PAs(_, inner) => {
+    note_binder_bounds(pat)
+    note_pat_bounds(inner)
+  },
+}
+
+fn note_pats_bounds(pats: [Int]) = match pats {
+  [] => (),
+  [p, ...more] => {
+    note_pat_bounds(p)
+    note_pats_bounds(more)
+  },
+}
+
+fn note_fields_bounds(fields) = match fields {
+  [] => (),
+  [(_, sub), ...more] => {
+    note_pat_bounds(sub)
+    note_fields_bounds(more)
+  },
+}
+
+fn node_is_int(h) = match graph_chase(h) {
+  GNode(NBound(t), _) => ty_is_int(t),
+  GNode(_, _) => false,
+}
+
+fn ty_is_int(t) = match t {
+  TInt => true,
+  TAlias(_, inner) => ty_is_int(inner),
+  TRefined(base, _) => ty_is_int(base),
+  TReprPin(_, base) => ty_is_int(base),
+  TVar(h) => node_is_int(h),
+  TFloat => false,
+  TUnit => false,
+  TByte => false,
+  TAddr(_) => false,
+  TList(_, _) => false,
+  TTuple(_, _) => false,
+  TFun(_, _, _, _) => false,
+  TName(_, _, _) => false,
+  TRecord(_, _) => false,
+  TRecordOpen(_, _, _) => false,
+  TCont(_, _, _, _, _) => false,
+  TValue(_) => false,
+}
+
+// A sub-pattern is the cell of the part it takes apart: its node is bound to
+// the part's type, carries the edge to the whole it was taken from, and is
+// judged as the value it is — a binder it writes declared at it.
+fn infer_pat_part(sub, ty, fact, reason, span: ValidSpan) = {
+  graph_bind(sub, ty, Located(graph_span_of(sub), reason))
+  graph_binder_note(sub, fact)
+  infer_pat(sub, sub, span)
+}
+
+// A sub-pattern under a constructor no declaration answers is its own cell,
+// of a type nothing constrains; it takes apart no known part.
+fn infer_pat_unknown_part(sub, span: ValidSpan) = {
+  let reason = Inferred("a pattern under an unknown constructor")
+  graph_bind(sub, TVar(mint(reason)), Located(graph_span_of(sub), reason))
+  infer_pat(sub, sub, span)
+}
+
+// The edge from a part to the whole it was destructured from, where nothing
+// declares the part's contract.
+fn part_of(whole, step) = PartFact({declared: None, step, whole})
+
+// Walk one alternation branch, then snapshot its (name, type) binds
+// while they are still the latest env entries.
+fn infer_pat_alt_branch(b, handle, span: ValidSpan) = {
+  infer_pat(b, handle, span)
+  map((n) => (n, alt_binder_ty(n, b, span)), pat_binder_names(b))
+}
+
+fn alt_binder_ty(ref n, branch, span: ValidSpan) = match env_lookup(n) {
+  Some(entry) => match entry {
+    (scheme, _, _) => instantiate(scheme, branch),
+  },
+  None => {
+    // pat_binders said n binds, the walk did not extend it — the
+    // branch's binding genuinely failed; surface as the law's
+    // diagnostic rather than fabricating a type.
+    report(EPatternAlternationBindingMismatch("alternation binder never bound: {n}", span))
+    TVar(mint(Located(span, Inferred("alternation binder lost"))))
+  },
+}
+
+// SYNTAX.md §"Pattern alternation — rule": all branches bind the
+// same name set; per-name types unify across branches (the body
+// sees the unified type). Branch 0 is the reference set.
+fn enforce_alt_binding_law(branch_binds, span: ValidSpan) = match branch_binds {
+  [] => (),
+  [first, ...rest] => each(
+    (bi) => if alt_same_name_set(first, bi) {
+      each(
+        {
+          (n, ty_i) => match find({ (m, _) => m == n }, first) {
+            Some(q0) => match q0 {
+              (_, ty_0) => unify_types(ty_0, ty_i, span, Located(span, Inferred("alternation common type"))),
+            },
+            None => (),
+          },
+        },
+        bi
+      )
+    } else {
+      report(EPatternAlternationBindingMismatch("alternation branches bind different names", span))
+    },
+    rest
+  ),
+}
+
+fn alt_same_name_set(a, b) = len(a) == len(b) && all({ (n, _) => any({ (m, _) => m == n }, b) }, a)
+
+// A record pattern's field types, one variable each, the record the pattern
+// asks of its value built from them.
+fn build_pat_record_field_specs(flds, span: ValidSpan) = map(
+  {
+    (name, _) => {
+      let h = mint(Inferred("record pattern field"))
+      (name, TVar(h))
+    },
+  },
+  flds
+)
+
+// Each field's sub-pattern is the cell of that field.
+fn infer_pat_record_subs(flds, specs, whole, span: ValidSpan) = each(
+  {
+    ((fname, sub_pat), (_, ty)) => infer_pat_part(
+      sub_pat,
+      ty,
+      part_of(whole, PartField(fname)),
+      Inferred("record pattern field"),
+      span
+    ),
+  },
+  zip(flds, specs)
+)
+
+// Each element's sub-pattern is the cell of its position, at a type of its
+// own the tuple the pattern asks of its value is built from.
+fn infer_pat_tuple(pat, pats, parent_handle, span: ValidSpan) = {
+  let elem_tys = map(
+    {
+      (i, p) => {
+        let ty = TVar(mint(Inferred("tuple pattern element")))
+        infer_pat_part(p, ty, part_of(parent_handle, PartIndex(i)), Inferred("tuple pattern element"), span)
+        ty
+      },
+    },
+    enumerate(pats)
+  )
+  // The scrutinee's proven element types flow into the bound vars, and
+  // an arity mismatch is a unification failure at this edge — the exact
+  // constraint the sibling infer_pat_list draws for lists.
+  constrain_scrutinee(
+    pat,
+    parent_handle,
+    TTuple(elem_tys, place_none),
+    span,
+    Inferred("tuple pattern")
+  )
+  note_pats_bounds(pats)
+}
+
+// A list's elements share one type, and each element's sub-pattern is its
+// own cell of it — two binders of one list pattern are two values. The rest
+// is the cell of the list past the prefix.
+fn infer_pat_list(pat, pats, rest, parent_handle, span: ValidSpan) = {
+  let elem_ty = TVar(mint(Inferred("list pattern element")))
+  each(
+    infer_pat_part(
+      ??,
+      elem_ty,
+      part_of(parent_handle, PartElem),
+      Inferred("list pattern element"),
+      span
+    ),
+    pats
+  )
+  let list_ty = TList(elem_ty, place_none)
+  constrain_scrutinee(pat, parent_handle, list_ty, span, Inferred("list pattern"))
+  note_pats_bounds(pats)
+  match rest {
+    None => (),
+    Some(r) => {
+      infer_pat_part(r, list_ty, part_of(parent_handle, PartRest), Inferred("list rest pattern"), span)
+      // a bound rest is cut as a slice at run time: the pattern calls the
+      // slice and the list it cuts pays what the cut costs (`rest_cuts`)
+      if rest_names_a_binder(rest) { rest_cuts(pat, parent_handle) }
+    },
+  }
+}
+
+// Each PCon sub-pattern is the cell of its constructor field, at the field's
+// type. Its fact is the edge to the value it was destructured from, with the
+// field's declared refinement — owed by every construction where it was
+// built. An arity mismatch reports EConstructorArity FIRST; the aligned
+// prefix still binds (productive-under-error).
+fn bind_pcon_subpats(params, sub_pats, whole, span: ValidSpan, reason, ctor_name) = {
+  if len(params) != len(sub_pats) {
+    report(EConstructorArity(ctor_name, len(params), len(sub_pats), span))
+  }
+  each(
+    {
+      (i, (param, sub_pat)) => infer_pat_part(
+        sub_pat,
+        param_ty(param),
+        PartFact({declared: refined_or_none(param_ty(param)), step: PartCtor(ctor_name, i), whole}),
+        VarLookup(ctor_name, reason),
+        span
+      ),
+    },
+    enumerate(zip(params, sub_pats))
+  )
+}
+
+fn refined_or_none(ty) = if ty_carries_refinement(ty) { Some(ty) } else { None }
+
+// A CATCH-ALL ARM OVER A SUM IS REFUSED (E_CatchAllOverSum): it stands for
+// the roster the arms before it leave, and a constructor declared later
+// would join it unread. The refusal carries the roster and the arm's pattern
+// node, the one home the census and `mentl tighten` read them from.
+fn refuse_catch_all(scrut, arms) = match catch_all_arm(scrut, arms) {
+  Some((pat, roster)) => report(ECatchAllOverSum(roster, pat, graph_span_of(pat))),
+  None => (),
+}
+
+// A destructuring pattern's shape, claimed of its value as a partial read's
+// precondition is (the TRAP law at `infer_index_force`), and located at the
+// node that charges the Trap a mismatch is, the let or the match, so the
+// claim stands where the program can stop: proven, it costs nothing;
+// refuted, it is refused there (E_RefinementRejected); open, that node's
+// row carries the Trap, and `with !Trap` refuses it until the shape is proven
+// or matched. The value walk decides it (`shape_decide`, verify.mn) from
+// what the value's edges say it is.
+fn claim_shape(scrut, handle, witness: String, arm) = match arm {
+  (pat, _) => {
+    let at = graph_span_of(pat)
+    let proven = match verify_claim(
+      pat,
+      pat,
+      PPatternMatch(pat, scrut),
+      Located(at, Inferred("a destructuring pattern is partial: `{witness}` escapes it"))
+    ) {
+      Some(held) => held,
+      None => false,
+    }
+    if proven { () } else { inf_add_row_at(pat, trap_row()) }
+  },
+}
+
+// An arm's parameters take the op's declared parameter types, positionally:
+// each parameter node is the cell of the op's argument at its position, and
+// its pattern is declared there as a function's is. An arity mismatch
+// reports EHandlerArmArity FIRST; the aligned prefix still binds
+// (productive-under-error).
+fn bind_arm_args(args, params, op_name, span: ValidSpan) = {
+  if len(args) != len(params) { report(EHandlerArmArity(op_name, len(params), len(args), span)) }
+  each(bind_arm_arg(op_name, ??), zip(args, params))
+  declare_param_binders(args, op_name)
+}
+
+// Registration — ADT constructors, effect ops, handlers
+//
+// A parameter is a node of its own (`NParam`), the cell of the argument its
+// position takes, and its pattern binds against it as a let's pattern binds
+// against its value. build_param_types resolves a signature's parameters to
+// ONE shared identity each, binding the parameter's node to it so the body's
+// reads (the binder's TVar) and the generalized scheme share one cell
+// (Carried-Truth). It threads ONE qmap across the whole signature, so the
+// case rule (a lowercase TName leaf → a shared quantified TVar, through
+// quantify_ctor_ty's TFun/TList recursion) makes `init: b` and the `b` inside
+// `f: (b,a) -> b` the SAME var — `fold`'s accumulator propagates. A concrete
+// annotation (`name: String`, a refinement, a repr pin) binds the node too
+// (the Intent Boundary read live), and the annotation's own node beside it,
+// where the caret reads it. An unannotated parameter is a bare variable: its
+// node IS its fresh var (quantified). Without the shared conversion a
+// lowercase TName is a RIGID nominal that mismatches every concrete arg
+// (recovered, word-floored) — the pureElem class.
+fn param_cell_is_free(ph) = match graph_chase(ph) {
+  GNode(NFree(_), _) => true,
+  GNode(_, _) => false,
+}
+
+fn build_param_types(params) = match build_param_scope(params) {
+  (tys, _scope) => tys,
+}
+
+// The parameters' types and the signature's scope they leave: every
+// variable a lowercase name declared (type variables by name, row variables
+// and named rests by their keys), so the return and the clause read the
+// same cells.
+fn build_param_scope(params) = build_param_types_loop(params, [], 0)
+
+fn build_param_types_loop(params, qmap, i) = if i >= len(params) {
+  ([], qmap)
+} else {
+  let p = list_index(params, i)
+  let name = param_binder(p)
+  match match param_ann(p) {
+    None => (TVar(p), qmap),
+    // A written type is quantified into the parameter's cell. The first
+    // judgment of a signature binds the cell; a later one — the declaration's
+    // own after its pre-registration, a Mycroft round — finds it bound and
+    // meets it there.
+    Some(a) => match quantify_ctor_ty(ann_ty_of(a), qmap, graph_reason_at(p)) {
+      (conv, q) => {
+        let at = graph_span_of(a)
+        if param_cell_is_free(p) {
+          graph_bind(p, conv, Located(at, Declared(name)))
+        } else {
+          unify_types(TVar(p), conv, at, Declared(name))
+        }
+        if param_cell_is_free(a) { graph_bind(a, conv, Located(at, Declared(name))) } else { () }
+        (conv, q)
+      },
+    },
+  } {
+    (chosen, qmap1) => match build_param_types_loop(params, qmap1, i + 1) {
+      (rest, qmap2) => (
+        [TParam(name, chosen, param_marker(p), param_marker(p), param_dflt(p), guards_nothing())] ++ rest,
+        qmap2
+      ),
+    },
+  }
+}
+
+// A parameter's pattern binds against the parameter's node, the cell of the
+// argument its position takes, as a let's pattern binds against its value. A
+// bare name is declared at its own node — so a reference's edge reaches the
+// name in the head, and `binder_read_by` answers the parameter's cell — under
+// the parameter's own reason and its authored ownership marker; an as-pattern
+// binds the whole the same way; any other pattern takes the argument apart,
+// each part declared at its own node (`infer_pat`). The head binds in two
+// passes, the order the lowering binds in: every parameter's whole first, so
+// of two parameters of one name the later is read, then the parts each
+// destructuring pattern takes apart where the body begins, which hide a
+// whole of their name.
+fn declare_param_binders(params, owner: String) = {
+  binders_once(flat_map({ p => pat_binders(param_pat(p)) }, params))
+  params |> enumerate |> each(declare_param_whole(owner, ??))
+  each(declare_param_parts, params)
+}
+
+// A head, across its parameters and their patterns, and a pattern bind each
+// name once: of two binders of one name a use could reach either, and a
+// parameter list holds one field per name. The second is refused, naming
+// the first.
+fn binders_once(binders) = binders |> enumerate |> each(binder_once(binders, ??))
+
+fn binder_once(binders, ib) = match ib {
+  (i, (name, node)) => match find({ (m, _) => m == name }, take(i, binders)) {
+    Some((_, first)) => report(EDuplicateBinder(name, graph_span_of(first), graph_span_of(node))),
+    None => (),
+  },
+}
+
+// A parameter's whole is declared under the parameter's own reason, at the
+// name: its binder is the cell of the argument, and the Why at a use and at
+// the binder both name the parameter.
+fn declare_param_whole(owner: String, ip) = match ip {
+  (i, p) => {
+    let pat = param_pat(p)
+    match pat_of(pat) {
+      PVar(name) | PAs(name, _) => {
+        let why = Located(graph_span_of(pat), FnParam(owner, i, Inferred("param of '{owner}'")))
+        graph_bind(pat, TVar(p), why)
+        env_extend(name, Frozen([], TVar(p)), why, ParamScheme(param_marker(p)), pat)
+      },
+      PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) => (),
+    }
+  },
+}
+
+fn declare_param_parts(p) = {
+  let pat = param_pat(p)
+  match pat_of(pat) {
+    PVar(_) => (),
+    PAs(_, inner) => infer_pat(inner, p, graph_span_of(p)),
+    PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) => infer_pat(pat, p, graph_span_of(p)),
+  }
+}
+
+// A parameter written as a destructuring pattern asserts the argument's
+// shape, as a match of one arm asserts its scrutinee's: the
+// value a pattern leaves uncovered is the claim, located at the parameter —
+// proven along the argument's edges, refuted there, or open with the frame's
+// row carrying the `Trap` a mismatch is. Raised inside the frame, after the
+// parameter's fact is noted, so the walk reads the precondition and the
+// charge lands in the declaration's row.
+fn claim_param_shapes(params) = params |> each({
+  p => {
+    let pat = param_pat(p)
+    match uncovered([[pat_of(pat)]], 1) {
+      Some(witness) => claim_shape(p, p, join(", ", witness), (pat, p)),
+      None => (),
+    }
+  },
+})
+
+// Apply a let-binding's `: T` annotation as a refinement constraint on the
+// value node. The value's node HANDLE is live here (unlike the generic TRefined
+// arm of unify_types, which carries only the predicate + span), so subst_self
+// binds `self` to the value and Verify decides the predicate on the literal —
+// `let bad: Sample = 1.5` rejects, `let ok: Sample = 0.5` compiles; a
+// non-constant value stays V_Pending (node_const → None). Resolve the annotation
+// through its alias edge (quantify_ctor_ty — the same resolution build_param_types
+// uses), then discharge the refinement. The annotation's node is a cell holding
+// the type it declares.
+fn apply_let_annotation(ann, ann_ty, value_handle, span: ValidSpan) = match quantify_ctor_ty(ann_ty, [], Located(span, Inferred("let annotation"))) {
+  (resolved, _q) => {
+    graph_bind(ann, resolved, Located(graph_span_of(ann), Inferred("let annotation")))
+    // The refinement is a CLAIM about the value, decided where the value
+    // is made; a reader of the binder reads the value itself (the value
+    // walk follows the reference's link to it), so an open claim stays
+    // debt and never becomes a fact. It used to be rebound onto the value's
+    // class whatever its verdict — `let k: Positive = e - 1` read Positive
+    // at `100 / k` while `0 < e - 1` was still owed (P0).
+    claim_refinement(resolved, value_handle, ann)
+    // The base unify: the annotation is a real CONSTRAINT, not decoration —
+    // `let x: Int = "hi"` refused here (measured passing clean before this
+    // edge existed).
+    unify_types(TVar(value_handle), resolved, span, Inferred("let annotation pins the value"))
+    note_binder_bounds(value_handle)
+  },
+}
+
+// A config parameter is a parameter node like a function's, the cell its
+// install's argument fills: its name is declared where it is written, and
+// its references link there. The cells come back in order, for the arms'
+// age scope.
+fn bind_handler_config_params(config, hname: String) = {
+  declare_param_binders(config, hname)
+  config
+}

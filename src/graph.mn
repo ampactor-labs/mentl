@@ -579,7 +579,7 @@ fn tail_of_arm(arm) = match arm {
 // of the handler it installs (`install_arm_tails`). The one home the claim
 // decider, the leaves, the path read, the flow label, the function-value
 // walk and the memory walk (`stops_of`) read a value's structure through. A
-// claim NOTED over a value stays with the join's own tails (infer.mn's
+// claim NOTED over a value stays with the join's own tails (the judgment's
 // note_claim): a handler's arms are shared by every install, and a note
 // there would claim for all of them.
 fn value_tails(h) = match join_tails(h) {
@@ -695,7 +695,7 @@ handler references_linked {
 // resuming. Every other node is a stop the reader continues through by its
 // own question: the verifier asks which allocation a value may be
 // (roots_of, src/verify.mn), the judgment which older memory a store into
-// it reaches (targets_of, src/infer.mn).
+// it reaches (the judgment's targets_of).
 fn stops_of(h) = match value_tails(h) {
   Some(tails) => tails |> flat_map(stops_of),
   None => match graph_node_body(h) {
@@ -1464,7 +1464,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
     }
     resume() with guard_diags = g2
   },
-  graph_bind_hole(handle, reason) => // The productive-under-error poison write (infer.mn:24's law, given its
+  graph_bind_hole(handle, reason) => // The productive-under-error poison write (the judgment's law, given its
   // graph op): the node becomes an OBSERVED FAILURE. No occurs check — a hole
   // carries no type to cycle through. A column of the version like every
   // write, so a restored speculation takes a poison back with everything
@@ -2726,7 +2726,7 @@ fn destructure_body(arms) = match arms {
 // WHO DECIDES whether a product is a record. A positional destructure is an
 // AST fact, so the product's own judgment reads it; a pipe's merge turns on
 // the stage's ARROW, which is judged after the product, so the PIPE charges
-// its left (infer.mn's infer_pipe) once it knows. Everything else escapes and is
+// its left (the judgment's infer_pipe) once it knows. Everything else escapes and is
 // charged where it is built.
 type ProductFate = PfConsumed | PfByPipe | PfEscapes
 
@@ -3170,7 +3170,7 @@ fn reach_table_has(table, from: Int, to: Int) = match wmap_get(table, from) {
 // into ONE concatenated weave: the last line any module reached WAS the total,
 // because the modules were laid end to end. The per-module parse makes every
 // file start at line 1, so the max became the LONGEST MODULE — this answered
-// 9929 (infer.mn's own length) for the whole 59,501-line wheel, and for two
+// 9929 (its longest file's length) for the whole 59,501-line wheel, and for two
 // different entries whose only shared module was that one. A ratchet reading
 // too small does not go red; it goes BLIND, and accepts every rise beneath the
 // number it now reports (§11 tripwire 4). Summing the per-module extents is

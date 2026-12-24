@@ -32,15 +32,34 @@ fn stmts_by_file(mods) = mods |> sort_by(module_file) |> flat_map(module_stmts)
 fn module_file(mh) = module_of(mh).file
 
 // THE PROGRAM'S EDGES BY PLACE over some statements: each reference and each
-// mention as the place it stands and the place its declaration stands. A place
+// mention as a record of two places, its owner, where it stands, and what it
+// has named, where its declaration stands. A place
 // is a node's index in the walk of the statements in order, each node before
 // its children. So two judgments of the same statements in the same order
 // compare edge for edge, whatever handles each minted. A declaration no walk
 // meets, a cell the judgment minted for a primitive, stands at place -1, and a
 // mention's comment at the negated place past it.
+//
+// Two things in the list follow the order of the program's files and no edge,
+// so each is put in an order of its own. The mentions of one declaration are
+// listed by the places of their comments, where the judgment keeps them in the
+// order it met the comments. And a mention of a word that the program's texts
+// write is tied to the first text that writes it in a file the comment's file
+// reaches, which another order of the files can make another text. Such a
+// mention is listed as its comment's place with `in_a_text` for what it names,
+// after every other edge and in the order of the comments.
 fn edges_over(stmts) = match fold((handle_set(graph_next()), 0), placed_node, stmts) {
-  (at, _) => stmts |> flat_map(subtree_edges(at, ??)),
+  (at, _) => {
+    let edges = stmts |> flat_map(subtree_edges(at, ??))
+    filter(names_a_node, edges) ++ (edges |> filter(cites_a_text) |> sort_by(edge_owner))
+  },
 }
+
+let in_a_text = -2
+
+fn cites_a_text(edge) = edge.named == in_a_text
+
+fn names_a_node(edge) = !cites_a_text(edge)
 
 fn placed_node(acc, h) = match acc {
   (at, j) => fold((placed_at(j, at, h), j + 1), placed_node, node_children(h)),
@@ -51,13 +70,19 @@ fn subtree_edges(at, h) = node_edges(at, h) ++ flat_map(subtree_edges(at, ??), n
 fn node_edges(at, h) = {
   let k = place_of(at, h)
   let uses = match graph_ref_decl(h) {
-    Some(d) => [(k, place_of(at, d))],
+    Some(d) => [{named: place_of(at, d), owner: k}],
     None => [],
   }
-  uses ++ map(mention_edge(at, k, ??), graph_comment_refs_of(h))
+  uses ++ (graph_comment_refs_of(h) |> map(mention_edge(at, cited_place(k, h), ??)) |> sort_by(edge_owner))
 }
 
-fn mention_edge(at, k, owner) = (-1 - place_of(at, owner), k)
+// What a mention of the node `h` names in its edge: the place of `h`, or
+// `in_a_text` where `h` is a text.
+fn cited_place(k, h) = if is_some(lit_text(h)) { in_a_text } else { k }
+
+fn edge_owner(edge) = edge.owner
+
+fn mention_edge(at, k, owner) = {named: k, owner: -1 - place_of(at, owner)}
 
 fn place_of(at, h) = match place_among(at, h) {
   [k, ..._] => k,
@@ -97,11 +122,13 @@ fn rewritten_verdict(entry: String, before, how: String) = match driver_link_sco
 // walked in the same order list their edges in the same order, so the lists
 // align edge by edge.
 fn first_moved(before, after, stmts, how: String) = match find(pair_differs, zip(before, after)) {
-  Some((_, (k, d))) => Some(moved_edge(stmts, k, d, how)),
-  None => if len(before) == len(after) {
-    None
-  } else {
-    Some("the {how} program draws {int_to_str(len(after))} edge(s) where the program drew {int_to_str(len(before))}")
+  Some((was, now)) => Some(parted_at(before, after, stmts, was, now, how)),
+  None => match drop(len(after), before) {
+    [was, ..._] => Some(edge_lost(stmts, was, how)),
+    [] => match drop(len(before), after) {
+      [now, ..._] => Some(edge_gained(stmts, now, how)),
+      [] => None,
+    },
   },
 }
 
@@ -109,14 +136,57 @@ fn pair_differs(p) = match p {
   (e, f) => e != f,
 }
 
-fn moved_edge(stmts, k, d, how: String) = if k < 0 {
-  "the mention in the comment on {place_text(stmts, -1 - k)} would read {decl_text(stmts, d)}, in the {how} text"
+// The edge the two lists part at, said for a person. An edge that the other
+// list holds further on is not the one that changed. So where the new program's
+// edge stood in the old one too, the old program's edge is lost, and where the
+// old program's edge still stands in the new one, the new program's edge is
+// gained. Otherwise one name or one comment reads another declaration.
+fn parted_at(before, after, stmts, was, now, how: String) = if holds_edge(before, now) && !holds_edge(after, was) {
+  edge_lost(stmts, was, how)
+} else if holds_edge(after, was) && !holds_edge(before, now) {
+  edge_gained(stmts, now, how)
+} else if edge_owner(was) == edge_owner(now) {
+  moved_edge(stmts, was, now, how)
 } else {
-  "the name at {place_text(stmts, k)} would read {decl_text(stmts, d)}, in the {how} text"
+  edge_lost(stmts, was, how)
 }
 
-fn decl_text(stmts, d) =
-  if d < 0 { "nothing the program declares" } else { "the declaration at {place_text(stmts, d)}" }
+fn holds_edge(edges, edge) = any({ e => e == edge }, edges)
+
+fn moved_edge(stmts, was, now, how: String) = if now.owner < 0 {
+  "the mention in the comment on {comment_text(stmts, now)} reads {decl_text(stmts, was.named)}, and would read {decl_text(stmts, now.named)} in the {how} text"
+} else {
+  "the name at {place_text(stmts, now.owner)} reads {decl_text(stmts, was.named)}, and would read {decl_text(stmts, now.named)} in the {how} text"
+}
+
+// An edge the program draws and the program judged again would not.
+fn edge_lost(stmts, was, how: String) = if was.named == in_a_text {
+  "the comment on {comment_text(stmts, was)} cites a word that no text in its file's reach would write in the {how} program"
+} else if was.owner < 0 {
+  "the comment on {comment_text(stmts, was)} cites {decl_text(stmts, was.named)}, and would cite nothing the program declares in the {how} text"
+} else {
+  "the name at {place_text(stmts, was.owner)} reads {decl_text(stmts, was.named)}, and would read nothing in the {how} text"
+}
+
+// An edge the program judged again would draw and the program does not.
+fn edge_gained(stmts, now, how: String) = if now.named == in_a_text {
+  "the comment on {comment_text(stmts, now)} would cite a word of a text in the {how} program, and cites none now"
+} else if now.owner < 0 {
+  "the comment on {comment_text(stmts, now)} would cite {decl_text(stmts, now.named)} in the {how} text, and cites nothing the program declares now"
+} else {
+  "the name at {place_text(stmts, now.owner)} would read {decl_text(stmts, now.named)} in the {how} text, and reads nothing now"
+}
+
+// Where the comment of a mention stands: the node it hangs on.
+fn comment_text(stmts, edge) = place_text(stmts, -1 - edge.owner)
+
+fn decl_text(stmts, d) = if d == in_a_text {
+  "a word that the program's texts write"
+} else if d < 0 {
+  "nothing the program declares"
+} else {
+  "the declaration at {place_text(stmts, d)}"
+}
 
 fn place_text(stmts, k) = match drop(k, stmts |> flat_map(nodes_under)) {
   [h, ..._] => site_address(h),

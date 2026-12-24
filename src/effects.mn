@@ -1340,7 +1340,7 @@ fn gate_install_instances(is, g: Gate, span) = match is {
 }
 
 // A free cell of either sort in row position (the NFree tolerance
-// row_var_is_free names in infer.mn, read here at the mechanism layer).
+// row_var_is_free names in the judgment, read here at the mechanism layer).
 fn row_var_is_free_cell(v) = match graph_chase(v) {
   GNode(NRowFree(_), _) => true,
   GNode(NFree(_), _) => true,
@@ -1390,7 +1390,7 @@ fn notes_enter(root, notes) = match notes {
 
 // One row bound into every edge of a set, for each arm of the unify that
 // binds more than one. The handler every judgment runs under checks the
-// write (infer.mn's row_gate), so nothing is checked here.
+// write (the judgment's row_gate), so nothing is checked here.
 fn bind_edges_to(ref ws: [RowEdge], row, ref span, ref reason) = match ws {
   [] => (),
   [w, ...rest] => {
@@ -1963,7 +1963,7 @@ fn name_set_prefix_index_loop(ref buf, ref name, i, n) = if i >= n {
 // — are two members, since the dispatch routes each by its own instance and
 // a row that kept one would say an install absorbs what the run passes on.
 // A declaration's exit joins its free instance variables of one effect (the
-// judgment's join, in infer.mn), so a scheme carries one, and a fixpoint
+// judgment's join), so a scheme carries one, and a fixpoint
 // over schemes settles. Nested matches, never a pair scrutinee: this runs
 // for every entry pair every row operation meets, and a tuple is a heap
 // record per call.
@@ -2186,7 +2186,7 @@ fn effect_op_names(en: String) = match env_lookup(en) {
 // memory table, the WASI import set, the erased cast) — or the name owns no
 // ops at all (a compiler attribution: a row fact, never an evidence
 // dispatch). Such an effect needs no handler at the executable root, and the
-// two readers that ask — the root settle (infer.mn) and the threaded-branch
+// two readers that ask — the judgment's root settle and the threaded-branch
 // race rule (lower.mn) — skip it the way they skip nothing else. A default
 // handler does not ground: the perform's singleton tier direct-calls it, but
 // a stateful default with no live install reads its zero state global, the

@@ -1,0 +1,187 @@
+// ctx.mn — the context a judgment runs in
+//
+// `InferCtx` is the effect the walk performs to ask about the function it is
+// inside: its row, its frame, and what is still open. Its handler stands in
+// fork.mn. This file holds the effect, the facts a frame hands back where it
+// ends, how a reference is used, and the name a statement declares.
+import types
+
+// Infer-local effect for row accumulation.
+// Each `FnStmt` / `LambdaExpr` pushes a `(row_handle, accumulated_row)`
+// frame. Every effect-op CALL inside the body adds its effect to the
+// accumulated row (the op's TFun row carries Closed[eff]; infer_call reads
+// it live and inf_add_row joins it). On scope exit, the accumulated row
+// binds to the handle via `graph_bind_row`. One write; no conflict.
+// What a frame's exit hands back, the handler's own state and nothing read
+// off the graph: the frame's authored declaration, its row cell, its
+// accumulated row and its span; the cells whose live types the completion
+// prune keeps reachable (the whole stack's signatures and the open runs'
+// registrations); the enclosing frames' row cells; and the pass's ceiling.
+// The body computes and finalizes the published row from these
+// (exit_frame), where the graph it reads is the one the judgment writes.
+type FrameExit = {
+  ceiling: Int,
+  declared: [(RowTerm, Bool, EConn)],
+  enclosing: [Int],
+  fn_span: Span,
+  raw: EffRow,
+  reentries: [Reentry],
+  row_handle: Int,
+  sig_cells: [Int],
+  spills: [(Int, Int)],
+}
+
+// A reference, made inside a frame, to a declaration whose binding group is
+// still being judged: the referring node, the declaration it names, and how
+// it is used. A recursion is such a reference, and the frame decides each one
+// where it ends.
+type Reentry = {decl: Int, site: Int, use: RefUse}
+
+effect InferCtx {
+  inf_enter_fn(Int, Span, [(RowTerm, Bool, EConn)])
+  // Whether a cell is the row of a frame still open: the row its exit
+  // replaces with the frame's verdict, which a use must never bind.
+  inf_frame_row(Int) -> Bool
+  // The frame's exit hands back the facts the CALLER publishes from — never
+  // a row it computed itself: an arm of this handler reads no graph, since
+  // an arm's perform resolves OUTER of its own install, so a chase made
+  // here would read a graph instance other than the body's own and miss
+  // what it bound (the group completion fold then walked a DAG as deep as
+  // the group, measured 2026-10-20). The write and the gate check run in
+  // the body's world (exit_frame). A no-frame exit answers a negative cell.
+  inf_exit_fn() -> FrameExit
+  inf_frame_params([Int])
+  // A block's run of fn declarations registers its members in the middle of
+  // the walk, before any of their bodies is read. While the run is judged,
+  // every exit keeps what those registrations reach, as it keeps what the
+  // module's own registrations reach.
+  inf_keep_open([Int])
+  inf_keep_close()
+  inf_add_row(EffRow)
+  // A fold over a type still free where it stands: the site and its
+  // operand, decided where the frame's judgment ends. False where no frame
+  // is open.
+  inf_note_spill(Int, Int) -> Bool
+  // A reference back into a binding group still being judged, decided where
+  // the frame's judgment ends.
+  inf_note_reentry(Reentry)
+  // Whether a parameter belongs to a frame still open. Once its function's
+  // judgment has ended, its callers read what it was published as, so it can no
+  // longer learn a precondition.
+  inf_param_open(Int) -> Bool
+  // A frame that owns no record of its own: a fanout branch's thunk, and a
+  // literal a verb applies in place. A feedback line's tick charges the
+  // nearest frame that does (`inf_add_row_owner`), since the line is the
+  // enclosing record's (SYNTAX §«<~»).
+  inf_mark_transparent()
+  inf_add_row_owner(EffRow)
+  // Replace the open frame's accumulated row — a handler's exit cutting its
+  // remainder world out of the residual before it is published
+  // (register_handler), the cut computed in the body, since an arm of this
+  // handler reads no graph.
+  inf_replace_row(EffRow)
+  inf_current_row() -> EffRow
+  inf_current_world() -> EffRow
+  inf_enter_arm(Int, Ty)
+  inf_exit_arm()
+  inf_arm_tys() -> Option((Int, Ty))
+  // The install-frame mark: a tee body's frame is ONE install's scope, so
+  // same-named instance fragments of an effect ITS HANDLER answers (yield's
+  // + result's) join by position; an effect the handler does not answer is
+  // a plain accumulation there, as it is in every other frame (joining a
+  // caller's independent callee instances unified Float with Int across the
+  // wheel — the 286-error m3 census — and, inside persist's install, a cast
+  // of a list with a cast of a thunk, which no handler serves).
+  // The mark carries what the tee ABSORBS, so the accumulation seam knows
+  // which instances are one install's.
+  inf_mark_install_frame(Int, [EffName])
+  inf_install_absorbs() -> [EffName]
+  // The install whose arms answer the effect of this interned name: the
+  // innermost mark that handles it, or None where no open install does.
+  inf_install_answering(Int) -> Option(Int)
+  // The pass's prereg ceiling — graph_next at the moment pre-registration
+  // completed, set once per pass by its driver. The finalize's completion
+  // prune reads it: a free edge minted at or above it is an unconstrained
+  // judgment copy (drops as pure); below it, a prereg live link (kept).
+  set_mint_ceiling(Int)
+  inf_mint_ceiling() -> Int
+  // The OPEN declaration's entry mint — graph_next when the top-level
+  // judgment in progress began, set at each statement's judgment when no
+  // frame is open. With the ceiling it bounds the instance column to the
+  // copies an exit install can miss: a root below the ceiling is a
+  // pre-registered cell of an unjudged co-member, a root at or above the
+  // entry is a cell of the declaration being judged (a self-reference's
+  // copy); every other root belongs to an exited declaration whose gates
+  // were installed before the copy was minted and are copied at the mint.
+  inf_open_decl(Int)
+  inf_decl_entry() -> Int
+  // Does module `from` import module `to`, transitively? Read off the
+  // module DAG's reachability table, built once per judgment from the
+  // graph's own import edges (F0b): does `from` import `to` transitively,
+  // or is `to` in the prelude's closure, which the driver links into every
+  // compile unasked.
+  inf_module_reaches(Int, Int) -> Bool
+  // The instance's state as a value: a fork installs an instance seeded with
+  // the state of the instance below it, so the frames and marks its option
+  // pushes are its own, and a keep adopts the kept option's final state
+  // below.
+  inf_seed() -> CtxSeed
+  inf_adopt(CtxSeed)
+}
+
+// An install the judgment is inside: the frame depth it opened at, the effect
+// names its arms answer, and the install node.
+type InstallMark = {depth: Int, handled: [EffName], install: Int}
+
+// The judgment's frame stack as a value — the state a fork's instance is
+// seeded with and a keep adopts. A frame is the record `inf_enter_fn` pushes.
+type CtxSeed = {
+  arm_stack: [(Int, Ty)],
+  decl_entry: Int,
+  install_marks: [InstallMark],
+  kept: [[Int]],
+  mint_ceiling: Int,
+  reach: [[(Int, [Int])]],
+  stack: [{accumulated_row: EffRow, declared: [(RowTerm, Bool, EConn)], fn_span: Span, owner: Bool, params: [Int], reentries: [Reentry], row_handle: Int, spills: [(Int, Int)]}],
+}
+
+// How a reference is used: as a call's callee, as a stage, or as a value. A
+// constructor or op name in VALUE position is the parameter product with
+// every field unsupplied (SYNTAX §«Partial application» — a bare name IS the
+// name applied to nothing), so its judgment writes that product, and the
+// partial the frame mints for it is a closure record it pays for; a stage
+// is that product applied where it stands, minting nothing; a callee
+// reference writes nothing, the call's product being the call node's.
+type RefUse = RefCalled | RefStaged | RefValued
+
+fn stmt_decl_name(ref node) = node |> graph_node_body |> body_decl_name
+
+// The name of the top-level declaration that holds a position
+// (`enclosing_decl`). A declaration names itself. A module value's binder is the
+// value's own cell, which a variable pattern binds, and it is named by the let
+// that holds it. A position no declaration holds names nothing.
+fn enclosing_decl_name(h) = match enclosing_decl(h) {
+  None => "",
+  Some(d) => stmt_decl_name(d),
+}
+
+// The name a declaration's body declares — read off the body, so a reader
+// holding only a handle asks `graph_node_body` and lands here.
+fn body_decl_name(body) = match body {
+  NStmt(FnStmt(name, _, _, _, _)) => name,
+  NStmt(TypeDefStmt(name, _)) => name,
+  NStmt(EffectDeclStmt(name, _, _)) => name,
+  NStmt(HandlerDeclStmt(name, _, _, _, _, _)) => name,
+  NStmt(HandlerChainStmt(name, _)) => name,
+  NStmt(RefineStmt(name, _, _)) => name,
+  NStmt(AliasStmt(name, _)) => name,
+  NStmt(RowAliasStmt(name, _)) => name,
+  NStmt(LetStmt(pat, _, _)) => match pat_of(pat) {
+    PVar(name) => name,
+    // A destructured let declares no name and contributes no index entry.
+    PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) | PAs(_, _) => "",
+  },
+  // A statement that declares no name contributes no index entry.
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => "",
+}

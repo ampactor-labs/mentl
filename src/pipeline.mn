@@ -29,6 +29,8 @@
 //   clock_real, tick_real, sample_at, deadline_real → clock.mn
 import graph
 
+import arena
+
 import backends/wasm
 
 import cli
@@ -47,7 +49,19 @@ import format
 
 import fs
 
+import groups
+
 import infer
+
+import infer/chase
+
+import infer/enters
+
+import infer/fork
+
+import infer/mentions
+
+import infer/store_ages
 
 import intern
 
@@ -62,6 +76,8 @@ import mentl
 import own
 
 import parser
+
+import persist
 
 import query
 
@@ -1657,6 +1673,7 @@ type QueryVerb
   | QVUnplacedCauses
   | QVGroups
   | QVCycles
+  | QVNeeds
   | QVUnknownVerb
 
 fn classify_query_verb(w: String) with Pure = if w == "type" {
@@ -1733,6 +1750,8 @@ fn classify_query_verb(w: String) with Pure = if w == "type" {
   QVGroups
 } else if w == "cycles" {
   QVCycles
+} else if w == "needs" {
+  QVNeeds
 } else {
   QVUnknownVerb
 }
@@ -1763,7 +1782,7 @@ fn parse_query_string(scope: String, q) = {
           | QVReports | QVFlow | QVClaim | QVCensus | QVWhere | QVDecls | QVVariants | QVModules | QVImports
           | QVUnreferenced | QVUnreachable | QVPerforms | QVUnwinds | QVEnv | QVOrphanClaims | QVCost
           | QVGhosts | QVHeads | QVSmt | QVText | QVProse | QVWrites | QVReads | QVTraps | QVWrittenBack
-          | QVUnplacedCauses | QVGroups | QVCycles | QVUnknownVerb
+          | QVUnplacedCauses | QVGroups | QVCycles | QVNeeds | QVUnknownVerb
         ) => build_question(verb, w2, q, scope),
       }
     },
@@ -1832,6 +1851,7 @@ fn build_question(verb, arg, raw, scope: String) = match verb {
     }
   },
   QVCycles => QCycles,
+  QVNeeds => QNeeds,
   QVUnknownVerb => QUnknown(raw),
 }
 

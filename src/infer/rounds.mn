@@ -1,0 +1,492 @@
+// rounds.mn — a recursive declaration judged in rounds
+//
+// A function that calls itself at another type is judged again with the type
+// it published, until that type stops changing. This file holds the rounds and
+// the comparison of two types up to the names of their variables.
+import effects
+
+import infer/chase
+
+import infer/schemes
+
+import types
+
+// The Mycroft ASSUMPTION at round 2 — the name pre-bound poly over its
+// own FRESH cells (the sig'd path's shape with fresh vars standing for
+// the unauthored types): self-calls instantiate per use instead of
+// chaining the mono cells. The row is assumed fresh-open; a self-call's
+// row ⊆ the body's own row by the fixpoint argument, so dropping the
+// self-charge under-attributes nothing the body does not already carry.
+fn mycroft_fresh_param(p) = TParam(
+  param_binder(p),
+  TVar(mint(Inferred("mycroft assumed param"))),
+  param_marker(p),
+  param_marker(p),
+  param_dflt(p),
+  guards_nothing()
+)
+
+fn mycroft_prebind(name: String, params, span: ValidSpan, decl) = {
+  let fresh_params = map(mycroft_fresh_param, params)
+  let fn_ty = TFun(
+    fresh_params,
+    TVar(mint(FnReturn(name, Inferred("mycroft assumed return")))),
+    mk_ef_open([], graph_fresh_row(Inferred("mycroft assumed row of '{name}'"))),
+    place_none
+  )
+  graph_publish(decl, Frozen(free_in_ty(fn_ty), fn_ty), Located(span, Declared(name)), FnScheme)
+}
+
+// Alpha-equality over detached Ty values — the Mycroft accept's
+// STABILITY BELT: the recheck round's published scheme must equal the
+// assumed one up to a bijective renaming of quantified cells, or the
+// acceptance is the unsound window (self-calls checked against a
+// scheme that is not the one published). Pure structural walk; the
+// mapping list carries the bijection. Rows compare by their SETS
+// (presents/absents structural ==) with tails equal when both closed,
+// both all, or both open — edge-set identity is cell-numbering and
+// never survives a re-judgment, so the row half's stability rides the
+// row machinery (the v1 boundary, named at the peer).
+fn alpha_pairs_ok(m, x, y) = match m {
+  [] => (true, [(x, y)]),
+  [(a, b), ...rest] => if a == x {
+    (b == y, m)
+  } else if b == y {
+    (false, m)
+  } else {
+    match alpha_pairs_ok(rest, x, y) {
+      (ok, rest2) => (ok, if ok { [(a, b)] ++ rest2 } else { m }),
+    }
+  },
+}
+
+fn ty_alpha_eq(t1, t2, m) = match t1 {
+  TVar(x) => match t2 {
+    TVar(y) => alpha_pairs_ok(m, x, y),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TInt => (
+    match t2 {
+      TInt => true,
+      TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+    },
+    m
+  ),
+  TFloat => (
+    match t2 {
+      TFloat => true,
+      TInt | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+    },
+    m
+  ),
+  TUnit => (
+    match t2 {
+      TUnit => true,
+      TInt | TFloat | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+    },
+    m
+  ),
+  TByte => (
+    match t2 {
+      TByte => true,
+      TInt | TFloat | TUnit | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+    },
+    m
+  ),
+  TAddr(_) => (
+    match t2 {
+      TAddr(_) => true,
+      TInt | TFloat | TUnit | TByte | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+      | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+      | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+    },
+    m
+  ),
+  TList(e1, _) => match t2 {
+    TList(e2, _) => ty_alpha_eq(e1, e2, m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TTuple(es1, _) => match t2 {
+    TTuple(es2, _) => ty_list_alpha_eq(es1, es2, m, 0),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TFun(ps1, r1, row1, _) => match t2 {
+    TFun(ps2, r2, row2, _) => if len(ps1) != len(ps2) {
+      (false, m)
+    } else {
+      match param_list_alpha_eq(ps1, ps2, m, 0) {
+        (ok1, m1) => if ok1 {
+          match ty_alpha_eq(r1, r2, m1) {
+            (ok2, m2) => if ok2 { (row_alpha_shallow(row1, row2), m2) } else { (false, m2) },
+          }
+        } else {
+          (false, m1)
+        },
+      }
+    },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TName(n1, args1, _) => match t2 {
+    TName(n2, args2, _) => if n1 == n2 { ty_list_alpha_eq(args1, args2, m, 0) } else { (false, m) },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TRecord(fs1, _) => match t2 {
+    TRecord(fs2, _) => field_list_alpha_eq(fs1, fs2, m, 0),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TRecordOpen(fs1, v1, _) => match t2 {
+    // Two rows compare as the records their chains spell, never link by link:
+    // the same row can be reached through differently-shaped chains.
+    TRecordOpen(fs2, v2, _) => match record_row_full(fs1, v1) {
+      (all1, e1) => match record_row_full(fs2, v2) {
+        (all2, e2) => row_ends_alpha_eq(field_canonicalize(all1), e1, field_canonicalize(all2), e2, m),
+      },
+    },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TRefined(b1, _) => match t2 {
+    TRefined(b2, _) => ty_alpha_eq(b1, b2, m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TAlias(n1, i1) => match t2 {
+    TAlias(n2, i2) => if n1 == n2 { ty_alpha_eq(i1, i2, m) } else { (false, m) },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TValue(_) => (false, m),
+  },
+  TReprPin(r1, b1) => match t2 {
+    TReprPin(r2, b2) => if r1 == r2 { ty_alpha_eq(b1, b2, m) } else { (false, m) },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TCont(i1, a1, d1, w1, _) => match t2 {
+    TCont(i2, a2, d2, w2, _) => if d1 == d2 {
+      match ty_alpha_eq(i1, i2, m) {
+        (ok1, m1) => if ok1 {
+          match ty_alpha_eq(a1, a2, m1) {
+            (ok2, m2) => if ok2 { (row_alpha_shallow(w1, w2), m2) } else { (false, m2) },
+          }
+        } else {
+          (false, m1)
+        },
+      }
+    } else {
+      (false, m)
+    },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TAlias(_, _) | TValue(_) => (false, m),
+  },
+  TValue(a1) => match t2 {
+    TValue(a2) => (frag_arg_same(a1, a2), m),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) => (false, m),
+  },
+}
+
+fn ty_list_alpha_eq(xs, ys, m, i) = if len(xs) != len(ys) {
+  (false, m)
+} else if i >= len(xs) {
+  (true, m)
+} else {
+  match ty_alpha_eq(list_index(xs, i), list_index(ys, i), m) {
+    (ok, m2) => if ok { ty_list_alpha_eq(xs, ys, m2, i + 1) } else { (false, m2) },
+  }
+}
+
+fn param_list_alpha_eq(ps1, ps2, m, i) = if i >= len(ps1) {
+  (true, m)
+} else {
+  match ty_alpha_eq(param_ty(list_index(ps1, i)), param_ty(list_index(ps2, i)), m) {
+    (ok, m2) => if ok { param_list_alpha_eq(ps1, ps2, m2, i + 1) } else { (false, m2) },
+  }
+}
+
+// Two flattened rows: equal fields, and ends that agree: both closed by one
+// type or by none, or both free and paired by the renaming.
+fn row_ends_alpha_eq(fs1, e1, fs2, e2, m) = match (e1, e2) {
+  (RowContinues(r1), RowContinues(r2)) => match alpha_pairs_ok(m, r1, r2) {
+    (ok, m1) => if ok { field_list_alpha_eq(fs1, fs2, m1, 0) } else { (false, m1) },
+  },
+  (_, _) => if e1 == e2 { field_list_alpha_eq(fs1, fs2, m, 0) } else { (false, m) },
+}
+
+fn field_list_alpha_eq(fs1, fs2, m, i) = if len(fs1) != len(fs2) {
+  (false, m)
+} else if i >= len(fs1) {
+  (true, m)
+} else {
+  match list_index(fs1, i) {
+    (n1, t1) => match list_index(fs2, i) {
+      (n2, t2) => if n1 == n2 {
+        match ty_alpha_eq(t1, t2, m) {
+          (ok, m2) => if ok { field_list_alpha_eq(fs1, fs2, m2, i + 1) } else { (false, m2) },
+        }
+      } else {
+        (false, m)
+      },
+    },
+  }
+}
+
+fn row_alpha_shallow(r1, r2) = match r1 {
+  EfRow(p1, a1, t1) => match r2 {
+    EfRow(p2, a2, t2) => if p1 == p2 {
+      if a1 == a2 {
+        match t1 {
+          EtClosed => match t2 {
+            EtClosed => true,
+            EtOpen(_) | EtAll => false,
+          },
+          EtAll => match t2 {
+            EtAll => true,
+            EtClosed | EtOpen(_) => false,
+          },
+          EtOpen(_) => match t2 {
+            EtOpen(_) => true,
+            EtClosed | EtAll => false,
+          },
+        }
+      } else {
+        false
+      }
+    } else {
+      false
+    },
+  },
+}
+
+// The round-3 RECHECK's assumption — the round-2 RESULT scheme, detached
+// from its rolled-back cells: the published Ty chased deep BEFORE the
+// rollback (a heap value, rollback-proof), its quantified cells re-minted
+// fresh and substituted, its row rebuilt fresh-open (the top row cell is
+// unquantified and would dangle).
+fn mycroft_recheck_pair(c) = (c, mint(Inferred("mycroft recheck var")))
+
+fn rebind_recheck(name: String, q, ty0, span: ValidSpan, decl) = {
+  let mapping = map(mycroft_recheck_pair, q)
+  let ty1 = subst_ty(ty0, mapping)
+  let ty2 = match ty1 {
+    TFun(ps, r, _, pl) => TFun(ps, r, mk_ef_open([], graph_fresh_row(Inferred("mycroft recheck row of '{name}'"))), pl),
+    other @ (
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+      | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+      | TAlias(_, _) | TValue(_)
+    ) => other,
+  }
+  graph_publish(
+    decl,
+    Frozen(map({ (_, fresh) => fresh }, mapping), ty2),
+    Located(span, Declared(name)),
+    FnScheme
+  )
+  // The assumed type rides back to the accept, whose gate transfer pairs
+  // its cells with the published ones.
+  ty2
+}
+
+// THE GATE TRANSFER at the Mycroft accept. The recheck round's self-calls
+// instantiate the ASSUMED scheme's cells, not the judgment's, so the copies
+// a performing callback binds are noted under the recheck cells — and the
+// exit install landed on the judgment's terminals. The stability belt has
+// just proven the two schemes alpha-equal, so their cells correspond
+// position by position: every gate on a published row cell is installed
+// on its recheck twin, which walks the twin's noted copies and judges them
+// (`fn run(f, x) with !E = if depth(x) > 0 { run(() => op(), [x]) } else
+// { f() }` — polymorphic recursion under a negation, with the leak on the
+// recursive call). The pairing walks the two types together and pairs the
+// cells of single-edge open row tails, the shape a parameter's row is; a
+// multi-edge tail pairs nothing, since alpha-equality does not order its
+// edges (named at the belt's own comment), and that shape reaches a
+// declared negation through no signature this pass can write.
+fn mycroft_gate_transfer(published, assumed, span: ValidSpan) =
+  mycroft_transfer_pairs(mycroft_row_pairs(published, assumed, []), span)
+
+fn mycroft_transfer_pairs(pairs, span: ValidSpan) = match pairs {
+  [] => (),
+  [(p, a), ...rest] => {
+    mycroft_gates_onto(graph_gates_of(graph_chase_handle(p)), a, span)
+    mycroft_transfer_pairs(rest, span)
+  },
+}
+
+fn mycroft_gates_onto(gs, cell, span: ValidSpan) = match gs {
+  [] => (),
+  [g, ...rest] => {
+    gate_install(cell, g, span)
+    mycroft_gates_onto(rest, cell, span)
+  },
+}
+
+fn mycroft_row_pairs(t1, t2, acc) = match t1 {
+  TFun(ps1, r1, row1, _) => match t2 {
+    TFun(ps2, r2, row2, _) => mycroft_row_pairs(r1, r2, mycroft_param_pairs(ps1, ps2, 0, mycroft_tail_pair(row1, row2, acc))),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => acc,
+  },
+  TList(e1, _) => match t2 {
+    TList(e2, _) => mycroft_row_pairs(e1, e2, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+  },
+  TTuple(es1, _) => match t2 {
+    TTuple(es2, _) => mycroft_list_pairs(es1, es2, 0, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+  },
+  TName(_, as1, _) => match t2 {
+    TName(_, as2, _) => mycroft_list_pairs(as1, as2, 0, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => acc,
+  },
+  TRecord(fs1, _) => match t2 {
+    TRecord(fs2, _) => mycroft_field_pairs(fs1, fs2, 0, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => acc,
+  },
+  TRecordOpen(fs1, v1, _) => match t2 {
+    TRecordOpen(fs2, v2, _) => match record_row_full(fs1, v1) {
+      (all1, _) => match record_row_full(fs2, v2) {
+        (all2, _) => mycroft_field_pairs(field_canonicalize(all1), field_canonicalize(all2), 0, acc),
+      },
+    },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => acc,
+  },
+  TRefined(b1, _) => match t2 {
+    TRefined(b2, _) => mycroft_row_pairs(b1, b2, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => acc,
+  },
+  TAlias(_, i1) => match t2 {
+    TAlias(_, i2) => mycroft_row_pairs(i1, i2, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TValue(_) => acc,
+  },
+  TReprPin(_, b1) => match t2 {
+    TReprPin(_, b2) => mycroft_row_pairs(b1, b2, acc),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => acc,
+  },
+  TCont(i1, a1, _, w1, _) => match t2 {
+    TCont(i2, a2, _, w2, _) => mycroft_row_pairs(a1, a2, mycroft_row_pairs(i1, i2, mycroft_tail_pair(w1, w2, acc))),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TAlias(_, _) | TValue(_) => acc,
+  },
+  TVar(_) => acc,
+  TInt => acc,
+  TFloat => acc,
+  TUnit => acc,
+  TByte => acc,
+  TAddr(_) => acc,
+  TValue(_) => acc,
+}
+
+fn mycroft_tail_pair(row1, row2, acc) = match row1 {
+  EfRow(_, _, t1) => match row2 {
+    EfRow(_, _, t2) => match t1 {
+      EtOpen(vs1) => match t2 {
+        EtOpen(vs2) => if len(vs1) == 1 && len(vs2) == 1 {
+          push(acc, (edge_cell(list_index(vs1, 0)), edge_cell(list_index(vs2, 0))))
+        } else {
+          acc
+        },
+        EtClosed | EtAll => acc,
+      },
+      EtClosed | EtAll => acc,
+    },
+  },
+}
+
+fn mycroft_param_pairs(ps1, ps2, i, acc) = if i >= len(ps1) || i >= len(ps2) {
+  acc
+} else {
+  mycroft_param_pairs(
+    ps1,
+    ps2,
+    i + 1,
+    mycroft_row_pairs(param_ty(list_index(ps1, i)), param_ty(list_index(ps2, i)), acc)
+  )
+}
+
+fn mycroft_list_pairs(xs, ys, i, acc) = if i >= len(xs) || i >= len(ys) {
+  acc
+} else {
+  mycroft_list_pairs(xs, ys, i + 1, mycroft_row_pairs(list_index(xs, i), list_index(ys, i), acc))
+}
+
+fn mycroft_field_pairs(fs1, fs2, i, acc) = if i >= len(fs1) || i >= len(fs2) {
+  acc
+} else {
+  match (list_index(fs1, i), list_index(fs2, i)) {
+    ((_, a), (_, b)) => mycroft_field_pairs(fs1, fs2, i + 1, mycroft_row_pairs(a, b, acc)),
+  }
+}
+
+// The Mycroft rounds, in the order they are judged in: the first that holds
+// is kept.
+type Round = MonoRound | PolyRound | ReportRound
+
+// The pre-registered row cell reads the judgment cell, so every charge that
+// chained it before this body was judged reads what the exit finalizes. The
+// link is written before the unify of the two types because that unify
+// never binds a pre-registered cell to a cell the judgment minted, and the
+// judgment cell, minted now, is the one the exit replaces. A cell an earlier
+// round of this declaration already linked is left to that unify.
+fn prereg_row_link(prereg_ty, judged, span: ValidSpan) = match prereg_ty {
+  TFun(_, _, row, _) => match row {
+    EfRow(_, _, EtOpen(edges)) => each(prereg_edge_link(judged, span, ??), edges),
+    EfRow(_, _, EtClosed) | EfRow(_, _, EtAll) => (),
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => (),
+}
+
+fn prereg_edge_link(judged, span: ValidSpan, e) = {
+  let pre = graph_chase_handle(edge_cell(e))
+  match graph_chase(pre) {
+    GNode(NRowFree(_), _) => graph_bind_row(
+      pre,
+      mk_ef_open([], judged),
+      Located(span, Inferred("the body's row, which the pre-registered row reads"))
+    ),
+    GNode(_, _) => (),
+  }
+}

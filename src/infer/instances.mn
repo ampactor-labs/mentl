@@ -1,0 +1,458 @@
+// instances.mn — an effect's instance at a perform, an install and a declaration
+//
+// `Sample(48000)` and `Sample(44100)` are two effects. Here an instance's
+// arguments are checked against the effect's parameters, bound where an
+// operation is performed with a literal, and joined where an install serves
+// them.
+import canon
+
+import effects
+
+import graph
+
+import infer/ctx
+
+import infer/register
+
+import infer/schemes
+
+import infer/unify
+
+import types
+
+// The declared row's INSTANCE — a constraint the inferred is verified
+// against (the Intent-Boundary law), and for a value-parameterized effect
+// the authored instance (`with Sample(48000)`, `with Sample(rate)`) is what
+// the body's instance variables are: each entry of the body whose instance
+// no compile-time fact names yet takes the declared one at its cell, so
+// every perform and call the entry stands for runs at the instance the
+// declaration states. A value already there keeps its own truth, which the
+// subsumption judges.
+fn bind_declared_instances(row_handle, declared_row, span) = match declared_row {
+  EfRow(dp, _, _) => match resolve_row(mk_ef_open([], row_handle)) {
+    EfRow(bp, _, _) => each(bind_to_declared(dp, span, ??), bp),
+  },
+}
+
+fn bind_to_declared(dp, span, b) = match b {
+  EParameterized(bn, bargs) => match find(pin_source_for(bn, bargs, ??), dp) {
+    Some(d) => match d {
+      EParameterized(_, dargs) => each(bind_declared_at(dargs, span, ??), enumerate(bargs)),
+      ENamed(_) | EPure => (),
+    },
+    None => (),
+  },
+  ENamed(_) | EPure => (),
+}
+
+fn pin_source_for(bn, bargs, d) = match d {
+  EParameterized(dn, dargs) => dn == bn && !eff_args_provably_distinct(dargs, bargs, 0),
+  ENamed(_) | EPure => false,
+}
+
+fn bind_declared_at(dargs, span, ib) = match ib {
+  (i, barg) => if i < len(dargs) {
+    bind_instance_arg(barg, list_index(dargs, i), span, Inferred("the instance the declaration states"))
+  } else {
+    ()
+  },
+}
+
+// An instance variable takes a value: a scalar, or an operand nothing
+// grounds; a type dimension is the install flow's, and a value already there
+// keeps its own truth.
+fn bind_instance_arg(barg, a, span, reason) = match barg {
+  EAVar(v) => match a {
+    EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) => unify(v, ty_arg_handle(TValue(a)), span, reason),
+    EAType(_) | EAVar(_) => (),
+  },
+  EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) | EAType(_) => (),
+}
+
+// A declaration's instance variables of one effect are one: the performs and
+// calls of its body that name no instance run at the one instance the
+// declaration does, so it states one rate and a caller binds one. Joined at
+// the exit, before the declared row binds them and the scheme quantifies.
+fn join_free_instances(row_handle, span) = match resolve_row(mk_ef_open([], row_handle)) {
+  EfRow(present, _, _) => {
+    let _ = fold([], join_instance(span, ??, ??), present)
+    ()
+  },
+}
+
+fn join_instance(span, seen, e) = match e {
+  EParameterized(n, args) => if any(arg_is_instance_var, args) {
+    match find(same_effect_name(n, ??), seen) {
+      Some(prior) => match prior {
+        EParameterized(_, pargs) => {
+          each(join_var_at(pargs, span, ??), enumerate(args))
+          seen
+        },
+        ENamed(_) | EPure => seen,
+      },
+      None => push(seen, e),
+    }
+  } else {
+    seen
+  },
+  ENamed(_) | EPure => seen,
+}
+
+fn same_effect_name(n, e) = match e {
+  EParameterized(m, _) => m == n,
+  ENamed(_) | EPure => false,
+}
+
+fn join_var_at(pargs, span, ia) = match ia {
+  (i, a) => if i < len(pargs) {
+    match a {
+      EAVar(v) => match list_index(pargs, i) {
+        EAVar(w) => unify(v, w, span, Inferred("one instance per declaration")),
+        EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) | EAType(_) => (),
+      },
+      EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) | EAType(_) => (),
+    }
+  } else {
+    ()
+  },
+}
+
+// The binding a callee's edge reaches — a reference's declaration or binder,
+// or for a callee applied to its configuration the reference it applies — as
+// that declaration published it: what an env lookup of the spelling answered
+// before the judgment linked the reference, read off the link instead, so a
+// local that shares a module-level name is the local.
+fn callee_binding(h) = match tee_handler_decl(h) {
+  Some(d) => graph_published(d),
+  None => None,
+}
+
+// H4 alloc-region tracking (region_enter/region_exit) opened a region
+// when a `handle` block absorbed Alloc. With `handle` dissolved into
+// `~>` (the one install verb), region-opening belongs on the PTee
+// install when the installed handler absorbs Alloc — the cursor reads
+// the handler's HandlerKind row live and opens a region iff Alloc ∈ E.
+// Positive-form peer: Hβ.infer.region-on-tee-alloc-absorb. Until then the
+// region effect + own.mn handler stand as dormant capability surface.
+//
+// Build an `EffRow` from the authored effect terms — each (EffName,
+// negated, EConn). The with-clause is a SIGNED SET, not a running union:
+// positive terms name what the body may perform (composed by the authored
+// connective via the effects.mn algebra); negated terms name what it
+// provably must NOT (one forbidden set — complements compose by
+// intersection). The row is their meet:
+//
+//   P only       → Closed[P]
+//   !N only      → ¬Closed[N]                       (the universe-minus stance)
+//   P + !N mixed → Closed[P] ∩ ¬Closed[N] = Closed[P ∖ N]
+//
+// A raw union would collapse `Cursor + IC + !Mutate` to ¬Mutate — set-true
+// but contract-false: the positives ARE the published API (callers thread
+// evidence from them); the negation is the GATE. An authored `Pure` is
+// absolute (D3) and dominates the clause at every caller, not only those
+// that pre-check has_pure_declared. A name both admitted and forbidden
+// drops out of the meet, so the body's own perform fails the subsumption
+// gate LOUDLY (E_EffectMismatch) — never a silent contradiction.
+//
+// Each authored instance in a with-clause judges against the effect's
+// registered signature — the TTuple scheme register_effect_ops
+// publishes (the one home). Arity disagreement reports as the
+// constructor-arity class at the declaration; a scalar-literal arg
+// whose ground type disagrees with the declared param reports the
+// mismatch. Type- and node-shaped args carry the instance-unification
+// flow (the modal frontier's admit-through-instantiation face) and
+// pass this ground check.
+// Every name a clause or a named row writes RESOLVES — to an effect the link
+// declares or to a row alias — or the declaration refuses. A lowercase name is
+// a row variable (SYNTAX's case rule) and `Pure` is the identity; anything
+// else that the env does not hold as an effect is a word the program
+// invented, and a negation of it constrains nothing: `with !Network` over a
+// link that declares no Network checked clean and proved nothing until
+// 2026-10-12 (lib/persist.mn carried one). The refusal is E_MissingVariable,
+// the same class a reference to an undeclared name takes, with the term
+// named as an effect.
+fn check_effect_names(effs, span: ValidSpan) = each(
+  {
+    (RtGroup(ts), _negated, _conn) => check_effect_names(ts, span),
+    (RtEff(ename, at), _negated, _conn) => check_effect_name(ename, at, span),
+  },
+  effs
+)
+
+// One name of a row, resolved: a row variable, `Pure`, an effect the env
+// declares or a row alias; anything else is refused at the span given. A
+// name an author wrote is linked, at the node it is written at, to the
+// declaration it names, so `refs of` an effect answers the rows that name it.
+fn check_effect_name(ename, at, span: ValidSpan) = if row_var_spelled(ename) || is_pure_eff_name(ename) {
+  ()
+} else {
+  match env_resolve(eff_name_str(ename)) {
+    Some(d) => match graph_published(d) {
+      Some((_, _, kind)) => match kind {
+        EffectDeclKind(_, _) | RowAliasKind(_) => match at {
+          Some(n) => graph_ref_link(n, d),
+          None => (),
+        },
+        FnScheme | ValueScheme | ParamScheme(_) | EffectOpScheme(_, _, _) | HandlerKind(_, _, _, _, _)
+        | HandlerChainKind(_) | ConstructorScheme(_, _) | RecordSchemeKind(_) | TypeVariants(_)
+        | PrimitiveKind(_) => report(EMissingVariable("effect: {eff_name_str(ename)}", span)),
+      },
+      None => report(EMissingVariable("effect: {eff_name_str(ename)}", span)),
+    },
+    None => report(EMissingVariable("effect: {eff_name_str(ename)}", span)),
+  }
+}
+
+// An op's signature, its names linked where the link is whole: the return
+// its node holds, and each parameter's type.
+fn link_op_written(op) = match op {
+  (_, op_params, _, op_node) => {
+    link_written(op_node)
+    each(link_param_written, op_params)
+  },
+}
+
+// A parameter's written type, each name in it linked where the link is
+// whole: an op's parameter, or an effect's instance parameter.
+fn link_param_written(p) = each(link_written, written_cells(param_ty(p)))
+
+// A parameter list's written annotations, each name linked where the link is
+// whole.
+fn link_params_written(params) = each(
+  {
+    p => match param_ann(p) {
+      Some(a) => link_written(a),
+      None => (),
+    },
+  },
+  params
+)
+
+fn check_instance_args(effs, span: ValidSpan) = each(
+  {
+    (RtGroup(ts), _negated, _conn) => check_instance_args(ts, span),
+    (RtEff(ename, _), _negated, _conn) => match ename {
+      EParameterized(h, args) => match env_lookup(intern_name_of(h)) {
+        Some(entry) => match entry {
+          (sch, _, EffectDeclKind(_, _)) => match judgment_ty(sch) {
+            TTuple(ptys, _) => if len(args) != len(ptys) {
+              report(EConstructorArity(intern_name_of(h), len(ptys), len(args), span))
+            } else {
+              each(
+                (i) => check_one_instance_arg(list_index(args, i), list_index(ptys, i), span),
+                range(0, len(args))
+              )
+            },
+            TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TVar(_)
+            | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+            | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (),
+          },
+          _ => (),
+        },
+        None => (),
+      },
+      ENamed(_) | EPure => (),
+    },
+  },
+  effs
+)
+
+// A string literal's type is the String sequence, which is no ground scalar,
+// so the ground compare alone refused `!E("A")` against its own
+// `effect E(name: String)`. Compare the stripped types structurally beside
+// the scalar-ground shortcut.
+fn check_one_instance_arg(arg, pty, span: ValidSpan) = match instance_arg_scalar_ty(arg) {
+  Some(aty) => if same_ground(aty, fold_strip(pty)) || fold_strip(aty) == fold_strip(pty) {
+    ()
+  } else {
+    report(ETypeMismatch(aty, pty, Inferred("a parameterized effect's instance argument"), span))
+  },
+  None => (),
+}
+
+// A scalar literal arg's ground type; type/node args answer None (their
+// typing is the instance-unification flow, not a ground compare).
+fn instance_arg_scalar_ty(arg) = match arg {
+  EAInt(_) => Some(TInt),
+  EAFloat(_) => Some(TFloat),
+  EAString(_) => Some(ty_string),
+  EAType(_) => None,
+  EANode(_) => None,
+  // interned identities: an effect name has no ground value type, and a
+  // ctor's result rides the instance-unification flow — both pass the
+  // ground check the way the node arm does
+  EAEffect(_) => None,
+  EACon(_) => None,
+  EAVar(_) => None,
+}
+
+// THE PERFORM GROUNDS ITS INSTANCE (E1). An op parameter that shares its name
+// with one of its effect's own parameters IS that parameter at the perform:
+// under `effect Environ(name: String) { env(name: String) -> String }`,
+// `env("PORT")` charges `Environ("PORT")`. Every perform instantiates its
+// op's instance variables fresh (`register_effect_ops`), and the argument at
+// such a parameter binds its variable after the arguments are judged: a
+// literal is the instance, and a computed argument is an operand nothing
+// grounds, provably distinct from none, so a negation over it holds exactly
+// when the reads it guards are literal.
+fn grounded_perform_row(fh, cname: String, crow, args, span: ValidSpan) = match perform_dim_slots(fh) {
+  None => crow,
+  Some((en, slots)) => {
+    let dims = map(perform_slot_value(args, ??), slots)
+    if env_read_is_ungrounded(en, cname, dims) { report(EEnvNameUngrounded(span)) } else { () }
+    match crow {
+      EfRow(ps, _, _) => each(perform_ground_entry(intern_str(en), map(perform_slot_arg(args, ??), slots), span, ??), ps),
+    }
+    crow
+  },
+}
+
+// A perform's answering install, written where its row is charged: the
+// innermost install in this function's frames whose arms answer the op's
+// effect, written only when that install's node encloses the perform inside
+// one declaration (`install_encloses`). A perform that no install here
+// answers, or one inside a nested function or a lambda, leaves no edge; a
+// caller's handler answers it.
+fn note_perform_install(handle, fh) = match callee_binding(fh) {
+  Some((_, _, EffectOpScheme(en, _, _))) => match inf_install_answering(intern_str(en)) {
+    Some(install) => if install_encloses(install, handle) { graph_perform_install_note(handle, install) } else { () },
+    None => (),
+  },
+  Some(_) | None => (),
+}
+
+// Whether the install's node encloses `h` inside one declaration: the walk
+// up the parents reaches the install before a nested function or a lambda,
+// whose performs are answered by whoever calls it.
+fn install_encloses(install, h) = match graph_parent_of(h) {
+  Some(p) => if p == install {
+    true
+  } else {
+    match graph_node_body(p) {
+      NStmt(FnStmt(_, _, _, _, _)) => false,
+      NExpr(LambdaExpr(_, _)) => false,
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+      | NRow(_) | NParam(_) => install_encloses(install, p),
+    }
+  },
+  None => false,
+}
+
+// The (argument position, dim position) pairs an op grounds, with its
+// effect's name — None for a callee whose edge reaches no op, or an op none
+// of whose parameters names its effect's.
+fn perform_dim_slots(func) = match callee_binding(func) {
+  Some((sch, _, EffectOpScheme(en, _, _))) => match judgment_ty(sch) {
+    TFun(ps, _, _, _) => {
+      let dims = effect_dim_names(en)
+      let slots = fold([], perform_slot_of(dims, ??, ??), enumerate(ps))
+      if len(slots) == 0 { None } else { Some((en, slots)) }
+    },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => None,
+  },
+  None | Some(_) => None,
+}
+
+fn effect_dim_names(en: String) = match env_lookup(en) {
+  Some(entry) => match entry {
+    (_, _, EffectDeclKind(_, ds)) => ds,
+    _ => [],
+  },
+  None => [],
+}
+
+fn perform_slot_of(dims, acc, ip) = match ip {
+  (ai, p) => match find({ (_, d) => d == param_name(p) }, enumerate(dims)) {
+    Some((di, _)) => push(acc, (ai, di)),
+    None => acc,
+  },
+}
+
+// A slot's value at this perform: the argument's literal, or None where the
+// argument is computed (or the call leaves the slot to a default or a hole).
+fn perform_slot_value(args, slot) = match slot {
+  (ai, di) => (di, if ai < len(args) { literal_eff_arg(list_index(args, ai)) } else { None }),
+}
+
+fn literal_eff_arg(arg) = match graph_node_body(arg) {
+  NExpr(LitString(s)) => Some(EAString(s)),
+  NExpr(LitInt(k)) => Some(EAInt(k)),
+  NExpr(LitFloat(f)) => Some(EAFloat(f)),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => None,
+}
+
+// A slot's argument at this perform: the node handed there, or None where the
+// call leaves the slot to a default or a hole.
+fn perform_slot_arg(args, slot) = match slot {
+  (ai, di) => (di, if ai < len(args) { Some(list_index(args, ai)) } else { None }),
+}
+
+fn perform_ground_entry(enh, slot_args, span, e) = match e {
+  EParameterized(n, eargs) => if n == enh { each(perform_ground_dim(eargs, span, ??), slot_args) } else { () },
+  ENamed(_) | EPure => (),
+}
+
+// The argument binds the instance variable at its dim: its literal, or the
+// operand itself where nothing grounds it.
+fn perform_ground_dim(eargs, span, slot_arg) = match slot_arg {
+  (di, Some(arg)) => if di < len(eargs) {
+    bind_instance_arg(
+      list_index(eargs, di),
+      eff_arg_of_node(arg),
+      span,
+      Inferred("the instance the perform names")
+    )
+  } else {
+    ()
+  },
+  (_, None) => (),
+}
+
+// A REQUIRED environment read must name its variable at the read: lib's
+// `env` op of `Environ` (lib/environ.mn) — host vocabulary the medium names, as
+// it names `Alloc` and `Trap` — with its name dim left opaque has no name the
+// launch gate can check (env_demand_check in lib/environ.mn). `env_opt`, the
+// optional read, takes any name.
+fn env_read_is_ungrounded(en: String, cname: String, dims) =
+  en == "Environ" && cname == "env" && any({ (_, None) => true, (_, Some(_)) => false }, dims)
+
+fn eff_arg_of_node(n) = match literal_eff_arg(n) {
+  Some(a) => a,
+  None => EANode(n),
+}
+
+// A Ty's graph handle: a TVar IS its handle (join directly, no allocation); a
+// concrete arg is minted+bound once (rare — instance args are fresh vars).
+fn ty_arg_handle(ty) = match ty {
+  TVar(h) => h,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => {
+    let h = mint(Inferred("instance arg"))
+    graph_bind(h, ty, Inferred("instance arg"))
+    h
+  },
+}
+
+// A written name linked where every declaration of the link is registered,
+// then the names its children write: a type name to the type it denotes, and
+// an effect name in a function type's row to the effect or named row it
+// denotes. A name that denotes nothing is refused where it is written. A
+// constructor's fields and an op's signature are read when their declarations
+// register, before a type declared later in the link, or the declaring type
+// itself, has a declaration to link to.
+fn link_written(c) = {
+  match graph_node_body(c) {
+    NTypeAnn(TName(name, _, _)) => match type_decl_named(name) {
+      Some(d) => graph_ref_link(c, d),
+      None => if is_type_name(name) { report(EMissingVariable("type: {name}", graph_span_of(c))) },
+    },
+    NName(RowEffect(ename)) => check_effect_name(ename, Some(c), graph_span_of(c)),
+    NTypeAnn(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(ArmOp(_))
+    | NName(StateWrite(_)) | NRow(_) | NParam(_) => (),
+  }
+  each(link_written, body_child_handles(graph_node_body(c)))
+}

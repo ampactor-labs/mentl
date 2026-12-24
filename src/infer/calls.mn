@@ -1,0 +1,1049 @@
+// calls.mn — a call: its callee, its slots and its function arguments
+//
+// A reference is resolved and linked to its declaration. A call's arguments
+// fill the callee's parameters by position and by label, and a slot left open
+// makes a partial application. A function handed as an argument brings its row
+// to the parameter it fills.
+import canon
+
+import effects
+
+import graph
+
+import infer/chains
+
+import infer/channel
+
+import infer/chase
+
+import infer/claims
+
+import infer/ctx
+
+import infer/demands
+
+import infer/grades
+
+import infer/installs
+
+import infer/instances
+
+import infer/register
+
+import infer/rows
+
+import infer/schemes
+
+import infer/store_ages
+
+import infer/store_calls
+
+import infer/store_targets
+
+import infer/unify
+
+import infer/values
+
+import parser
+
+import types
+
+import verify
+
+// A bare constructor, op, primitive or fold face reference's product: no
+// arguments, one cell per slot, so the partial the lowering mints for it
+// reads each open slot at its own width. Held as a value, the partial is a
+// closure record the frame builds, so the reference charges what building
+// one costs; a stage applies it where it stands and builds none. A nullary
+// constructor's reference is the value itself, not an arrow, and writes none.
+fn bare_reference_product(handle, ty, span: ValidSpan, use) = match ty {
+  TFun(ps, _, _, _) => {
+    let cells = map(open_slot_cell(span, ??), ps)
+    graph_product_note(handle, cells, cells, CallSuspended)
+    match use {
+      RefValued => inf_add_row_at(handle, construction_row()),
+      RefStaged | RefCalled => (),
+    }
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => (),
+}
+
+// A reference to a name: the scheme the scope holds for it is instantiated and
+// the node is bound to that type. Where the name is an `own` parameter, the use
+// consumes it: `check_consume_at_use` performs for every reference, and the
+// handler of the affine ledger decides which names are owned.
+fn infer_var_ref(name, handle, span: ValidSpan, use) = match ref_resolve(name, handle) {
+  None => {
+    report(unresolved(name, handle, span))
+    // The miss IS the fact — poison, never a normal-looking var. The old
+    // TVar(handle) self-bind tripped graph_bind's own occurs check (a
+    // spurious 0:0 E_OccursCheck per missing name) and read downstream as
+    // an unconstrained var (the ownership move-default false positives).
+    // A hole no-ops in unify, preserves the handle through generalize, and
+    // keeps every consumer silent: one miss, one diagnostic.
+    graph_bind_hole(handle, Located(span, MissingVar(name)))
+  },
+  Some(decl) => {
+    // F0b (2026-09-27): a name that resolves only because the whole link
+    // carries it — declared in a module this reference's module never
+    // imports — refuses HERE, at the reference. The declarer is the module
+    // its declaration was born in; a local binder is born in the
+    // reference's own module, and a primitive in the prelude, which every
+    // module reaches.
+    let rm = graph_module_of(handle)
+    let dm = graph_module_of(decl)
+    if dm != rm && !inf_module_reaches(rm, dm) {
+      report(EMissingImport(name, module_name_of_handle(rm), module_name_of_handle(dm), span))
+    } else {
+      ()
+    }
+    match graph_published(decl) {
+      Some((scheme, reason, kind)) => {
+        note_reentry(decl, handle, use, kind)
+        judge_reference(name, handle, span, use, scheme, reason, kind)
+      },
+      None => graph_bind_hole(handle, Located(span, MissingVar(name))),
+    }
+  },
+}
+
+// A reference to a function or a handler whose binding group is still being
+// judged re-enters that judgment, which is how a recursion is seen; the
+// frame decides it where it ends (`reentries_decided`). A module value is
+// computed once, so reading one never recurs, and a parameter, a local, a
+// constructor or an operation is no group's member.
+fn note_reentry(decl, site, use, kind) = match kind {
+  FnScheme | HandlerKind(_, _, _, _, _) | HandlerChainKind(_) => if ages_in_open_group(decl) { inf_note_reentry(Reentry{decl, site, use}) } else { () },
+  ValueScheme | ParamScheme(_) | ConstructorScheme(_, _) | EffectOpScheme(_, _, _)
+  | PrimitiveKind(_) | RecordSchemeKind(_) | EffectDeclKind(_, _) | RowAliasKind(_) | TypeVariants(_) => (),
+}
+
+// Why a name was linked to nothing: no declaration carries it, or the one
+// that does is a module value that reads the value the reference stands in.
+fn unresolved(name: String, handle, span: ValidSpan) = match env_resolve(name) {
+  Some(decl) => EModuleValueCycle(decl_names_of(value_cycle(handle, decl), []), span),
+  None => EMissingVariable(name, span),
+}
+
+// A resolved reference judged against what its declaration published.
+fn judge_reference(name: String, handle, span: ValidSpan, use, scheme, reason, kind) = {
+  // A seq-op MENTION types as its FACE, never the raw body's scheme (the
+  // substrate boundary: list_set's `l + 8` types l Int, and only the op's
+  // own body may read that; the saturated and holed CALL paths already
+  // force the face — the bare mention was the last raw-scheme leak,
+  // measured as `xs |> len` unifying List against Int while emitting
+  // correctly, the 3.3 false-diagnostic drift). The row stays the callee's
+  // own declared row.
+  let ty = if reaches_substrate(handle) {
+    seq_face_ty(name, scheme, use, handle)
+  } else {
+    instantiate(scheme, handle)
+  }
+  graph_bind(handle, ty, Located(span, VarLookup(name, reason)))
+  // Carry parameter ownership from the declaration into Consume. No
+  // recovery lookup: SchemeKind names the binding's construction origin.
+  check_consume_at_use(name, kind, span)
+  match use {
+    RefCalled => (),
+    RefStaged | RefValued => match kind {
+      ConstructorScheme(_, _) => bare_reference_product(handle, ty, span, use),
+      EffectOpScheme(_, _, _) => bare_reference_product(handle, ty, span, use),
+      PrimitiveKind(_) => bare_reference_product(handle, ty, span, use),
+      FnScheme => if reaches_substrate(handle) && is_fold_face(name) {
+        bare_reference_product(handle, ty, span, use)
+      } else {
+        ()
+      },
+      RecordSchemeKind(_) | EffectDeclKind(_, _) | HandlerKind(_, _, _, _, _) | ParamScheme(_)
+      | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_) | ValueScheme => (),
+    },
+  }
+}
+
+// A callee's fold is charged by its call (`infer_seq_op`), so only a face
+// held or staged carries the fold's cost in its row.
+fn seq_face_ty(name: String, scheme, use, at) = {
+  let elem = TVar(mint(Inferred("sequence element")))
+  match seq_op_sig(name, elem) {
+    Some(sig) => match sig {
+      (ptys, ret) => match instantiate(scheme, at) {
+        TFun(_, _, crow, pl) => TFun(
+          build_ctor_params(ptys, 0),
+          ret,
+          match use {
+            RefCalled => crow,
+            RefStaged | RefValued => union_row(crow, fold_face_value_row(name, ptys)),
+          },
+          pl
+        ),
+        // a seq-op whose scheme is not fn-shaped keeps its own read
+        other @ (
+          TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+          | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+          | TAlias(_, _) | TValue(_)
+        ) => other,
+      },
+    },
+    // the two tables enumerate the same names; productive if they diverge
+    None => instantiate(scheme, at),
+  }
+}
+
+// A NAMED callee that resolved to nothing — the shape whose parameter
+// product the move-vs-borrow read cannot ground: a reference the judgment
+// could not link (`infer_var_ref`). Param-position and lambda callees have
+// resolvable schemes and keep normal inference; only the VarRef-with-no-link
+// shape borrows its direct args (the miss already reported once).
+fn callee_missing_in_env(func) = match graph_node_body(func) {
+  NExpr(VarRef(_)) => graph_ref_decl(func) == None,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => false,
+}
+
+// The authored-own declarations of one signature, in the body's own
+// consume frame. A `ref` or unmarked param declares nothing: only an
+// authored `own` is a promise to finish.
+fn declare_authored_owns(ref params, span: ValidSpan) = params |> each((p) => match param_marker(p) {
+  Own => match pat_of(param_pat(p)) {
+    PVar(n) => consume_declare(n, span),
+    PAs(n, _) => consume_declare(n, span),
+    PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) => (),
+  },
+  Ref => (),
+  Unmarked => (),
+})
+
+fn check_consume_at_use(name, kind, span: ValidSpan) = match kind {
+  ParamScheme(authored) => consume(name, authored, span),
+  FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_)
+  | EffectDeclKind(_, _) | HandlerKind(_, _, _, _, _) | RowAliasKind(_) | TypeVariants(_)
+  | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => consume(name, Unmarked, span),
+}
+
+// seq_force — bind the i-th argument's type to `ty` (a no-op past the end).
+// `graph_bind` on a VarRef handle propagates to the bound variable (the same
+// mechanism the `xs[i]` IndexExpr arm uses to force its receiver).
+fn seq_force(ah, i, ty, span: ValidSpan) = if len(ah) > i {
+  // Force = UNIFY, never overwrite. graph_bind would DISCARD the arg's proven
+  // type (a Carried-Truth violation — `fold([], …)` loses that `[]` is a list,
+  // so the accumulator var never learns `[a]`); unify unions the arg's root
+  // with the expected type, reading BOTH truths and propagating structurally
+  // into a lambda's params / an empty literal's element.
+  //
+  // §4① made total: a String IS its byte-list alias, so a TList-shaped
+  // force unifies through the peel and `len(name)` on a String is
+  // canonical with no receiver probe — the sentinel special-case this
+  // replaces guarded a nullary Ty that no longer exists.
+  meet_ty(list_index(ah, i), ty, span, Inferred("sequence operand"))
+} else {
+  ()
+}
+
+// The sequence node-kind's projections — typed by the element, the cursor
+// reading or building a sequence. A sequence is `[a]`; the i32 pointer is
+// substrate BELOW the type. These REPLACE the load_i32 library typing: the
+// body is what `lower` emits (the rope walk, the offset load), the TYPE is THIS
+// projection. One fresh `a` per call binds the receiver(s) to `[a]`, indices to
+// `Int`, values to `a`. `lower` still calls the lib fns; only their TYPE moves
+// here, to the node-kind that owns it.
+// The substrate FACE table — ONE home for every seq-op's typed signature
+// (params, result) over a caller-minted element var. Both readers derive
+// from it: the saturated fast path forces each argument position against
+// its face type (infer_seq_op below), and a HOLED/under-applied call
+// builds its product-with-holes from the same face (infer_call) — the env
+// scheme is the RAW body's (list_set's `l + 8` types l Int) and must
+// never type a caller (the lib-first order made that scheme visible and
+// every `|> list_set(??, …)` pipe mismatched — 14 wheel sites). A
+// position typed by a fresh var (seq_unconstrained) is deliberately
+// unconstrained: the presence test (slot_present) reads any slot's word.
+fn seq_op_sig(cname: String, elem) = match cname {
+  "slot_present" => Some(([seq_unconstrained()], TName("Bool", [], place_none))),
+  "to_string" => Some(([seq_read_whole()], ty_string)),
+  "hash" => Some(([seq_read_whole()], TInt)),
+  _ => seq_face(cname, elem),
+}
+
+fn seq_unconstrained() = TVar(mint(Inferred("unconstrained substrate operand")))
+
+// The show and hash faces' operand: any type, read whole — the demand is the
+// primitive's own typing rule, so it reaches the argument at a call and the
+// callback's parameter where the name is passed as a value.
+fn seq_read_whole() = {
+  let h = mint(Inferred("structurally read operand"))
+  shape_install(h, WholeShape)
+  TVar(h)
+}
+
+// `hash` taken as a value folds wherever it is applied, so its function type
+// carries what the fold over its operand costs; a call charges where it
+// stands (`fold_spill_charge`). The show builds the string it answers, which
+// its declared row says.
+fn fold_face_value_row(cname: String, ptys) = match ptys {
+  [operand] => if cname == "hash" { spill_value_row(operand) } else { mk_ef_pure() },
+  [] | [_, _, ..._] => mk_ef_pure(),
+}
+
+fn spill_value_row(ty) = match fold_spill(ty) {
+  SpillNever => mk_ef_pure(),
+  SpillAlways => construction_row(),
+  SpillOpen(vars) => mk_ef_open([], spill_wait(vars, span_zero())),
+}
+
+fn seq_force_list(ah, ptys, i, span: ValidSpan) = if i >= len(ptys) {
+  ()
+} else {
+  seq_force(ah, i, list_index(ptys, i), span)
+  seq_force_list(ah, ptys, i + 1, span)
+}
+
+// A saturated call of a sequence primitive, judged by its face. The answer
+// says whether it is a list store into a list its own extent allocated
+// (`ages_list_store`), which the call's shape carries.
+fn infer_seq_op(cname, fh, args, handle, answer, span: ValidSpan) = {
+  let elem = TVar(mint(Inferred("sequence element")))
+  let fresh = match seq_op_sig(cname, elem) {
+    Some(sig) => match sig {
+      (ptys, ret) => {
+        seq_force_list(args, ptys, 0, span)
+        graph_bind(answer, ret, Located(span, Inferred("substrate face of '{cname}'")))
+        // A hash folds its argument, which pays for a type that nests.
+        if cname == "hash" && len(args) == 1 {
+          fold_spill_charge(handle, list_index(args, 0), span)
+        } else {
+          ()
+        }
+        // An in-place store: its claim is on the buffer it writes, and the
+        // answer says whether every target is the extent's own, which the
+        // call's shape carries for the barrier (`CallAppliedFresh`).
+        if cname == "list_set" && len(args) == 3 {
+          ages_list_store(handle, list_index(args, 0), [list_index(args, 2)])
+        } else {
+          false
+        }
+      },
+    },
+    // A table member with no face row is unreachable by construction
+    // (is_seq_op and seq_op_sig enumerate the same names); the floor keeps
+    // productive-under-error alive if they ever diverge.
+    None => {
+      graph_bind(answer, TList(elem, place_none), Located(span, Inferred("sequence")))
+      false
+    },
+  }
+  // Hβ.infer.seq-op-row-from-callee RESOLVED (2026-07-24): the callee's OWN
+  // declared row, read live — the same Carried-Truth read
+  // infer_call_saturated makes. The seq-op family's honest rows
+  // (push/slice/list_concat/make_list carry Alloc + MemoryWrite, lists.mn) now
+  // attribute at every call site. The 2026-07-17 revert's OOM was one
+  // representation era stale (measured then on the 559k-line wheel against
+  // the 4GB ceiling; the current wheel compiles at ~694MB peak — the
+  // re-measurement, not the arena, un-gated this).
+  // The row the call charges is its face's: where the face's claim held, the
+  // row of the form beneath the primitive's check, which the lowering calls;
+  // otherwise the primitive's own (`proven_form`).
+  match proven_form(cname, args, handle, span) {
+    Some(d) => calls_form(handle, handle, d),
+    None => inf_add_row_at(handle, mutation_masked(handle, fh, substrate_row(fh), args)),
+  }
+  // What the face writes, asked of the arguments it writes.
+  ages_mutation_call(handle, fh, args)
+  fresh
+}
+
+// A partial sequence primitive's precondition is a claim on its face, decided
+// at every explicit call exactly as `xs[i]` decides its own, so the two
+// spellings of one read carry one claim. Proven, the call is the form beneath
+// the check (`proven_twin`), whose declaration this answers so that the call
+// is linked to it, charges its row, and is lowered to it (`calls_form`);
+// refuted, the call is refused where it stands, since a read or a cut
+// the text fixes out of range is the program's meaning; open, the call keeps
+// the primitive, the primitive's own declared row carries the `Trap`, and the
+// claim is owed at the call, where `mentl check` prints it and the settle
+// asks it again (`owe_face_claim`).
+fn proven_form(cname: String, args, call, span: ValidSpan) = match face_claim(cname, args) {
+  Some(pred) => face_form(cname, pred, call, span) ~> noting_stood,
+  None => None,
+}
+
+fn face_form(cname: String, pred, call, span: ValidSpan) = match predicate_decide(pred) {
+  Some(true) => {
+    // The Trap stays where the proof stood, as a proven division's does
+    // (`trap_where_stood`).
+    guard_stood(trap_row(), call)
+    match proven_twin(cname) {
+      Some(twin) => vocabulary_decl(twin),
+      None => None,
+    }
+  },
+  Some(false) | None => owe_face_claim(pred, call, span),
+}
+
+// A face claim the fragment refutes or leaves open is written at the call:
+// the first is refused where it stands, and the second stays open where
+// `mentl check` prints it; the call keeps the primitive.
+// A proven one keeps no entry, because the call's link to the form beneath
+// the check already records it (`calls_form`).
+fn owe_face_claim(pred, call, span: ValidSpan) = {
+  verify_claim(call, call, pred, Located(span, Inferred("a sequence primitive's precondition")))
+  None
+}
+
+// The claim a primitive's face states of the arguments of a call with every
+// argument in place: a read's bounds, a cut's bounds. A primitive whose face
+// states no claim, or a call of another shape, claims nothing here.
+fn face_claim(cname: String, args) = match cname {
+  "list_index" | "byte_at" => match args {
+    [xs, i] => Some(PInBounds(xs, i)),
+    [] | [_] | [_, _, _, ..._] => None,
+  },
+  "slice" | "str_slice" => match args {
+    [xs, start, end] => Some(PSliceBounds(xs, start, end)),
+    [] | [_] | [_, _] | [_, _, _, _, ..._] => None,
+  },
+  _ => None,
+}
+
+// A substrate primitive's own declared row, read live off its callee; the
+// Memory floor survives only for an unresolved callee (productive-under-error,
+// the seq_op_sig None floor's twin).
+fn substrate_row(fh) = match graph_chase(fh) {
+  GNode(NBound(TFun(_, _, crow, _)), _) => crow,
+  GNode(_, _) => mk_ef_closed([ENamed(intern_str("Memory"))]),
+}
+
+// What a call's judgment built: the applied result, the product with holes —
+// the closure a partial application mints wherever it is not completed in
+// place — or a holed substrate call, which the lowering never mints (its pipe
+// completes it, and a hole left in value position is refused as a hole). A
+// holed form carries its product: a node per parameter, the cells typing the
+// slots nothing fills among them, and the open slots, which ride the call
+// node's product. An applied `list_set` into a list its own extent allocated
+// is saturated fresh, which the call's shape carries to the emitter
+// (`CallAppliedFresh`).
+type CallForm = CallSaturated | CallSaturatedFresh | CallPartial([Int], [Int]) | CallSubstrateHoled([Int], [Int])
+
+// The product a call's judgment built: an applied call's slots are the nodes
+// that fill them, and a holed form carries its own, open cells included.
+fn form_slots(form, slots) = match form {
+  CallSaturated | CallSaturatedFresh => slot_fillers(slots),
+  CallPartial(nodes, _) => nodes,
+  CallSubstrateHoled(nodes, _) => nodes,
+}
+
+// The slots a holed form leaves open, in slot order; an applied call leaves
+// none.
+fn form_open(form) = match form {
+  CallSaturated | CallSaturatedFresh => [],
+  CallPartial(_, open) => open,
+  CallSubstrateHoled(_, open) => open,
+}
+
+// The shape the judgment decided, written on the product for the lowering
+// and the gradient to read.
+fn form_shape(form) = match form {
+  CallSaturated => CallApplied,
+  CallSaturatedFresh => CallAppliedFresh,
+  CallPartial(_, _) => CallSuspended,
+  CallSubstrateHoled(_, _) => CallSuspended,
+}
+
+// A call judged at `handle`, the node where its row, claims and store ages are
+// written, and answering at `answer`, the node bound to its value: the same
+// node for a call as it is written, and the boundary's result cell for a
+// share's branch, whose value the share collects.
+fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
+  let cname = callee_name(func)
+  // The arguments of a call that leaves no slot open, in slot order.
+  let args = slot_fillers(slots)
+  // The substrate fast-path fires only for a SATURATED call that leaves no
+  // slot open — both facts read live (an open slot or an authored hole from
+  // the slots, the arity from the callee's declared product) — and for a
+  // saturated call at an operand, where the hole is a value. It previously fired on
+  // shape-of-name alone, so `list_set(??, i, v)` was typed saturated: the
+  // `??` never became the partial the pipe completes, and every seq-op
+  // pipe stage mismatched (14 census sites). An under-applied or holed
+  // seq-op call is the product-with-holes like any other call.
+  if reaches_substrate(func) && !slots_open(slots, site) && len(slots) == len(callee_params_at(func)) {
+    if infer_seq_op(cname, func, args, handle, answer, span) {
+      CallSaturatedFresh
+    } else {
+      CallSaturated
+    }
+  }
+  // A HOLED/under-applied substrate call is the product-with-holes built
+  // from the FACE (seq_op_sig — the same one home the saturated path
+  // forces against), never from the env scheme: the scheme is the raw
+  // body's own (list_set's `l + 8` types l Int), and typing a caller's
+  // partial from it unified every `|> list_set(??, …)` pipe datum with
+  // Int the moment the lib-first order made the scheme visible. The
+  // partial carries the primitive's own declared row, as the saturated
+  // call charges it, so a stage or a value built from it pays what the
+  // primitive costs where it is applied.
+  else if reaches_substrate(func) {
+    let elem = TVar(mint(Inferred("sequence element")))
+    match seq_op_sig(cname, elem) {
+      Some(sig) => match sig {
+        (ptys, ret) => match infer_call_partial(
+          slots,
+          build_ctor_params(ptys, 0),
+          ret,
+          union_row(substrate_row(func), fold_face_value_row(cname, ptys)),
+          handle,
+          span,
+          site,
+          cname
+        ) {
+          (nodes, open) => CallSubstrateHoled(nodes, open),
+        },
+      },
+      // A table member with no face row is unreachable by construction
+      // (the two enumerate the same names); the floor keeps
+      // productive-under-error alive if they ever diverge.
+      None => {
+        graph_bind(answer, TList(elem, place_none), Located(span, Inferred("sequence")))
+        CallSaturated
+      },
+    }
+  } else {
+    // A record's name applied to a record, `R({den: 5, n: 1})`. The name is
+    // published at the type it makes, which is no function, so the call is
+    // judged at the function that name is here (`record_ctor_type`).
+    match record_ctor_arrow_view(func, cname, span) {
+      Some(vh) => {
+        infer_call_saturated(args, vh, handle, answer, span, cname)
+        CallSaturated
+      },
+      // HOLE-COMPLETION (SYNTAX §«Partial application — the product with a
+      // hole»): a call that leaves a parameter's slot open — a slot no
+      // argument, label or default fills, or an authored `??` — IS the
+      // product with holes: its type is the fn of the OPEN slots' params. The callee's TParam
+      // nodes are reused whole (the param product's identity carries); the row
+      // rides the result fn — a partial performs nothing, and forming it
+      // mints the closure its caller is charged for. At an operand the `??`
+      // is a value hole and the call applies (`CallSite`).
+      None => match graph_chase(func) {
+        GNode(NBound(TFun(ps, pret, prow, _)), _) => if len(slots) < len(ps) || slots_open(slots, site) {
+          partial_form(infer_call_partial(slots_for(ps, slots, cname), ps, pret, prow, handle, span, site, cname))
+        } else {
+          infer_call_saturated(args, func, handle, answer, span, cname)
+          CallSaturated
+        },
+        // A callee whose arrow is not yet known — a field of an unannotated
+        // record, a parameter, a forward local — is called with the
+        // arguments it is given, and its arrow is what they say. A stage
+        // completes such a callee with the piped value last (the Stage
+        // Law), so `x |> rig.tone(320.0)` types the field
+        // `(Float, Float) -> Float`, never the curried reading SYNTAX says
+        // the medium has no mechanism for (Pulse's filter field trapped at
+        // the indirect call, 2026-10-06).
+        GNode(_, _) => {
+          infer_call_saturated(args, func, handle, answer, span, cname)
+          CallSaturated
+        },
+      },
+    }
+  }
+}
+
+// A record's type where it is used and its fields there, the type's own
+// parameters fresh for the use. So under `type Box = {value: a}` the literal
+// `Box{value: 1}` is a `Box(Int)` beside a `Box(String)`.
+fn record_at_use(scheme, declared, at) = {
+  let made = instantiate(scheme, at)
+  let args = type_params_of(Frozen([], made))
+  (
+    made,
+    if len(args) == 0 { declared } else { map(ground_field(type_params_of(scheme), args), declared) }
+  )
+}
+
+// The function a record's name is where it is applied to a record, or takes
+// one apart: from a record of the declared fields to the declared type.
+fn record_ctor_type(scheme, declared, at) = match record_at_use(scheme, declared, at) {
+  (made, fields) => TFun(build_ctor_params([TRecord(fields, place_none)], 0), made, mk_ef_pure(), place_none),
+}
+
+// The type a record's name is applied at, in a cell of its own, where the
+// callee's edge reaches a declared record.
+fn record_ctor_arrow_view(func, cname: String, span: ValidSpan) = match callee_binding(func) {
+  Some((scheme, reason, RecordSchemeKind(declared))) => {
+    let vh = mint(Inferred("record-ctor arrow view of '{cname}'"))
+    graph_bind(vh, record_ctor_type(scheme, declared, func), Located(span, VarLookup(cname, reason)))
+    Some(vh)
+  },
+  None | Some(_) => None,
+}
+
+// The `??` hole's declaration-order index among a call's raw args (-1: none).
+// An AUTHORED hole (a caret id) in argument position is the partial's field
+// marker; a hole the proposer MINTED (id 0) is a value the next fill
+// supplies — `Some(??)` offered at an `Option(Int)` hole is `Some` of a value
+// to be proposed next, never `Some` awaiting its field (C7: until then the
+// enumerator's fielded constructors judged as partials and were refused
+// against the hole they were built for).
+fn call_hole_index(args, i) = if i >= len(args) {
+  -1
+} else {
+  match graph_node_body(list_index(args, i)) {
+    NHole(id) => if id == 0 { call_hole_index(args, i + 1) } else { i },
+    NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => call_hole_index(args, i + 1),
+  }
+}
+
+// The product with holes, typed: every parameter keeps its slot. A slot
+// nothing fills takes a cell typed at its parameter, and so does a parameter
+// past the written arguments of a callee whose parameters were not known
+// when they were written; an authored `??` is typed by its own node, so it
+// learns its expected type (the gradient's food at the absence). Each filled
+// slot unifies with its parameter and raises what the parameter claims. The
+// call's type is the fn of the open slots' params, in slot order. Answers
+// the product's nodes and its open slots.
+fn infer_call_partial(slots, params, pret, prow, handle, span: ValidSpan, site, cname) = {
+  let placed = zip(slots, params) |> map(placed_slot(span, handle, ??))
+  let open = placed |> filter(placed_open(site, ??))
+  graph_bind(
+    handle,
+    TFun(map(placed_param, open), pret, prow, place_none),
+    Located(
+      span,
+      InferredCallReturn(cname, Inferred("partial application — the product with a hole"))
+    )
+  )
+  (map(placed_slot_node, placed), map(placed_slot_node, open))
+}
+
+fn partial_form(product) = match product {
+  (nodes, open) => CallPartial(nodes, open),
+}
+
+// A callee whose parameters were not known when its arguments were written
+// takes those arguments in order, and each parameter past them keeps its
+// slot open or takes its default.
+fn slots_for(ps, slots, cname) =
+  if len(slots) < len(ps) { resolve_call_args(ps, slot_fillers(slots), cname) } else { slots }
+
+// A parameter's slot in a partial's product, paired with what fills it: the
+// node written there, judged against the parameter, or the cell typing the
+// slot where nothing fills it.
+fn placed_slot(span: ValidSpan, call_h, entry) = match entry {
+  (SlotFilled(n), p) => {
+    judge_filled_slot(span, call_h, n, p)
+    (entry, n)
+  },
+  (SlotOpen, p) => (entry, open_slot_cell(span, p)),
+}
+
+fn placed_open(site, placed) = match placed {
+  ((slot, _), _) => slot_open_at(site, slot),
+}
+
+fn placed_param(placed) = match placed {
+  ((_, p), _) => p,
+}
+
+fn placed_slot_node(placed) = match placed {
+  (_, n) => n,
+}
+
+// The cell typing a slot a partial leaves open, bound to its parameter's type
+// here, so the lowering reads each open slot at its own width (a slot an
+// authored `??` holds is typed by the hole node itself). An open slot used
+// to be typed by the partial node, whose type is the product's own arrow, so
+// a wide parameter's local was declared at the arrow's word and never
+// defined: `fadd(1.5)` over a Float pair checked clean and did not assemble
+// (measured 2026-09-30 on boot 523f1732).
+fn open_slot_cell(span: ValidSpan, p) = {
+  let c = mint(Inferred("a slot the call leaves open"))
+  graph_bind(c, param_ty(p), Located(span, Inferred("declaration-order param")))
+  c
+}
+
+// One filled slot of a partial against its declaration-order param: unified,
+// then raised as a claim of the call. A SUPPLIED slot is a refinement
+// construction site like any call arg. A hole holds no value yet, so it
+// raises nothing — its obligation lands when the suspension is filled — but
+// the slot's contract is noted on it, so what the medium proposes there
+// satisfies what the parameter demands: `choose(??)` over `n: Positive`
+// proposed `0` before, the hole's claims being empty.
+fn judge_filled_slot(span: ValidSpan, call_h, ah, p) = {
+  unify_slot(ah, p, span)
+  match graph_node_body(ah) {
+    NHole(_) => note_contract(param_ty(p), ah),
+    NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => discharge_arg(p, ah, span, call_h),
+  }
+}
+
+fn unify_slot(ah, p, span: ValidSpan) = {
+  let pty_h = mint(Inferred("declared param at partial call"))
+  graph_bind(pty_h, param_ty(p), Located(span, Inferred("declaration-order param")))
+  unify(ah, pty_h, span, Inferred("argument fills its declaration-order param"))
+}
+
+// ─── The directional fn-arg edge (Hβ.effects.directional-fn-row-edge) ──
+//
+// A position masks when BOTH sides are bound TFuns of equal arity: the
+// non-row components meet symmetrically here (nested params, the
+// return). Where the param's row is closed, it is a gate on the
+// argument's row, as a declared negation is: what the argument's row
+// holds now is judged against it, so a quieter argument fits under it,
+// and each free part of the argument's row carries it, so what that part
+// comes to hold later is judged where it is bound. Admitting the free
+// part with nothing carried let `fn outer(k) = run(() => k())`, over `fn
+// run(g: () -> Int with E)`, accept `outer(() => fop())`, and the run
+// stopped at a perform nothing handled.
+// An arg not yet TFun-bound keeps the symmetric path whole (a lambda
+// learns its shape FROM the param); an arity mismatch keeps it too (the
+// wholesale unify owns that refusal). Returns the masked positions.
+//
+// A flow position teaches its row variable only once every position has
+// spoken: two callbacks typed by one variable (`f: () -> Int with e, g: ()
+// -> Int with e`) hand it the union of their rows, a lower bound. Bound at
+// the first position met, the variable read as a closed cap at the next, and
+// a pure callback beside an effectful one refused the call.
+fn fn_arg_directional_positions(dps, arg_handles, fh, span: ValidSpan) = {
+  let (masked, flows) = zip(dps, arg_handles) |> enumerate |> fold(([], []), directional_step(span, ??, ??))
+  flows_learned(flows, fh, span)
+  masked
+}
+
+// What a call does with the rows handed to its parameters whose rows are
+// open, read from the callee's face. A constructor stores each function in
+// its field, so each row is one contribution to the field's row
+// (`field_contribution`); for any other callee the parameter's cell learns
+// the rows (`learn_flow_rows`).
+fn flows_learned(flows, fh, span: ValidSpan) = match flows {
+  [] => (),
+  _ => match callee_binding(fh) {
+    Some((_, _, ConstructorScheme(_, _))) => flows |> each(field_contribution(span, ??)),
+    None | Some(_) => learn_flow_rows(flows, span),
+  },
+}
+
+// A function a construction stores in a field adds its row to the field's
+// row. The row is bound to a cell of its own, which takes the field's
+// gates, so a gate a reader of the field installed before this construction
+// judges the row here, and the cell is noted under the field's
+// cell, so a gate installed after it reaches the row too (`gate_install`).
+// The field's cell is bound once, when the whole program is judged.
+fn field_contribution(span: ValidSpan, flow) = match flow {
+  (cell, row) => {
+    let k = graph_fresh_row(Inferred("the row of a function a construction stores in a field"))
+    gates_copy(gates_at(cell), k)
+    graph_instance_note(graph_chase_handle(cell), k)
+    graph_bind_row(
+      k,
+      row,
+      Located(span, Inferred("the function this construction stores in its field"))
+    )
+  },
+}
+
+fn directional_step(span: ValidSpan, acc, entry) = match acc {
+  (masked, flows) => match entry {
+    (i, (dp, ah)) => match fold_strip(chase_deep(param_ty(dp))) {
+      // The directional meet fires only when the param's declared row is a
+      // CONCRETE cap (closed or the !-stance EtAll) — a VAR-tailed param
+      // row is the effect-polymorphic FLOW channel (map's f: the arg's
+      // row must UNIFY into the var so the caller carries it; masking it
+      // severed the flow and the wheel's census convicted 297 sites in
+      // one march), never a cap to subsume under.
+      TFun(pps, pret, prow, _) => if row_cap_form(prow) {
+        match fn_arg_of(ah, len(pps)) {
+          Some((aps, aret, arow)) => {
+            fn_arg_component_meet(aps, pps, aret, pret, span)
+            cap_gate(resolve_row(prow), resolve_row(arow), span)
+            (push(masked, i), flows)
+          },
+          None => acc,
+        }
+      } else {
+        // A parameter whose row is only free cells, with no effect named
+        // beside them, is how a function polymorphic in its row hands the
+        // argument's row on to its caller (`map`'s `f`). The position is
+        // masked and the row flows one way: the parameter's cells, private
+        // to this call, learn the argument's row (`flows_learned`), and the
+        // argument's own cell is never written, so a named function passed
+        // to `map` takes no row from each call. A row that names effects
+        // beside its free cells keeps the call's two-way meet.
+        match chase_row_deep(prow, 0) {
+          EfRow(pres2, abs2, EtOpen(vs)) => if len(pres2) == 0 && len(abs2) == 0 && edges_unmasked(vs) {
+            match fn_arg_of(ah, len(pps)) {
+              Some((aps, aret, arow)) => {
+                fn_arg_component_meet(aps, pps, aret, pret, span)
+                (push(masked, i), flows ++ map(flow_pair(arow, ??), vs))
+              },
+              None => acc,
+            }
+          } else {
+            acc
+          },
+          EfRow(_, _, _) => acc,
+        }
+      },
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+      | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+      | TAlias(_, _) | TValue(_) => acc,
+    },
+  },
+}
+
+// A parameter's closed row `cap` held against a function argument's row
+// `v`. The row is judged at the call, and a refusal there names the call's
+// place once, as every diagnostic does. Each free part of the row carries
+// the gate with the call's place in its reason, so a refusal where that
+// part is bound later says which call's parameter it breaks.
+fn cap_gate(cap, v, span) = {
+  let why = Inferred("the type of the parameter this function is passed to")
+  gate_judge(mk_gate(cap, why), v, span)
+  gate_push(mk_gate(cap, Located(span, why)), v, span)
+}
+
+// The argument at a function-typed position, when it is a bound function of
+// the position's arity: its parameters, return and row.
+fn fn_arg_of(ah, arity) = match graph_chase(ah) {
+  GNode(NBound(aty), _) => match fn_ty_parts(fold_strip(chase_deep(aty))) {
+    Some((aps, aret, arow)) => if len(aps) == arity { Some((aps, aret, arow)) } else { None },
+    None => None,
+  },
+  GNode(_, _) => None,
+}
+
+// A function type's parameters, return and row, as the type holds them.
+fn fn_ty_parts(ty) = match ty {
+  TFun(ps, ret, row, _) => Some((ps, ret, row)),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => None,
+}
+
+fn flow_pair(arow, w) = (edge_cell(w), arow)
+
+// Each flow cell learns, once, every row the call hands it: the one row when
+// one position flows into it, their union when several share it.
+fn learn_flow_rows(flows, span: ValidSpan) =
+  flows |> map(flow_cell) |> unique |> each(learn_flow_row(flows, span, ??))
+
+fn flow_cell(pair) = match pair {
+  (c, _) => c,
+}
+
+fn learn_flow_row(flows, span: ValidSpan, cell) = {
+  let rows = flows |> filter(flows_into(cell, ??)) |> map(flow_row)
+  let row = match rows {
+    [one] => one,
+    _ => fold(EfRow([], [], EtClosed), union_row, rows),
+  }
+  graph_bind_row(cell, row, Located(span, Inferred("the arg edge teaches the param's flow row")))
+}
+
+fn flows_into(cell, pair) = match pair {
+  (c, _) => c == cell,
+}
+
+fn flow_row(pair) = match pair {
+  (_, r) => r,
+}
+
+fn fn_arg_component_meet(aps, pps, aret, pret, span: ValidSpan) = {
+  each(
+    {
+      (ap, pp) => unify_types(
+        param_ty(ap),
+        param_ty(pp),
+        span,
+        Inferred("a fn argument's param meets the declared param")
+      ),
+    },
+    zip(aps, pps)
+  )
+  unify_types(aret, pret, span, Inferred("a fn argument's return meets the declared return"))
+}
+
+// The wholesale-unify slots: a masked position takes a fresh
+// unconstrained var (its meet already ran directionally above); every
+// other position carries its argument's own handle as before.
+fn build_inferred_params_masked(handles, masked) = masked_params_walk(handles, masked, 0)
+
+fn masked_params_walk(handles, masked, i) = if i >= len(handles) {
+  []
+} else {
+  let slot = if int_in(masked, i, 0) {
+    mk_param("_", TVar(mint(Inferred("directionally-met fn-arg slot"))))
+  } else {
+    mk_param("_", TVar(list_index(handles, i)))
+  }
+  [slot] ++ masked_params_walk(handles, masked, i + 1)
+}
+
+// ─── The replay value barrier (Hβ.own.linear-tier-and-persist-value-barrier) ──
+//
+// The ROW half landed first: a fn-typed param whose declared row severs
+// the host under the !-stance (!WASI + !Filesystem, EtAll tail —
+// persist_branch's own contract) IS a replay boundary: the callee re-runs
+// the thunk, and the row severs what a replay cannot un-send. This is the VALUE half: a frame-declared
+// authored `own` FREE in that thunk crosses the wire as bytes while its
+// duty-to-finish stays behind — each resumed run re-consumes it. Replay
+// is the parallel fan on the TIME axis, so BParallel's collision law
+// applies across runs exactly as across `><` arms: one ledger, both
+// axes. Narration tier per the census arming law; the message teaches
+// the two honest moves.
+fn replay_barrier_gate(dps, args, span: ValidSpan, i) = if i >= len(dps) || i >= len(args) {
+  ()
+} else {
+  match fold_strip(chase_deep(param_ty(list_index(dps, i)))) {
+    TFun(_, _, prow, _) => if row_severs_replay(prow) {
+      report_owns_across(consume_declared(), collect_free_vars(list_index(args, i), []), span)
+    },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => (),
+  }
+  replay_barrier_gate(dps, args, span, i + 1)
+}
+
+// A row severs replay when its !-stance forbids the host — WASI, the
+// boundary itself, and Filesystem, the capability over it — the exact
+// contract persist_branch's declared row states. The stance is a GATE now
+// (the universe appears in gates and nowhere else): an authored `!WASI +
+// !Filesystem` on the thunk's type is a
+// free row terminal whose cell carries the negation, so the read follows
+// the row to its one terminal and reads the bound there; the value form
+// stays readable for a row that still folds to the universe.
+fn row_severs_replay(row) = match chase_row_deep(row, 0) {
+  EfRow(_, absent, EtAll) => absent_severs(absent),
+  EfRow(_, _, EtOpen(edges)) => match edges {
+    [e] => gates_sever(gates_at(edge_cell(e))),
+    _ => false,
+  },
+  EfRow(_, _, _) => false,
+}
+
+// The host pair, by name — the effects whose absence severs a branch from
+// the host. Each is declared in every link that persists, and the row law
+// (check_effect_names) refuses a clause naming an effect no declaration backs,
+// so this conjunction cannot demand a phantom: a name here that nothing
+// declares would constrain nothing, and the barrier it guards would vanish
+// with it (the frontier's persist value-barrier leg holds the narration,
+// T_OwnAcrossReplay, against the boot).
+fn absent_severs(absent) = absent_forbids(absent, "WASI") && absent_forbids(absent, "Filesystem")
+
+// The negation gates at a terminal, read as one forbidden set.
+fn gates_sever(gs: [Gate]) = absent_severs(gates_forbidden(gs))
+
+fn gates_forbidden(gs: [Gate]) = match gs {
+  [] => [],
+  [g, ...rest] => match gate_row(g) {
+    EfRow(_, a, EtAll) => name_set_union(a, gates_forbidden(rest)),
+    EfRow(_, _, _) => gates_forbidden(rest),
+  },
+}
+
+fn absent_forbids(ref absent, target: String) = any((e) => eff_name_str(e) == target, absent)
+
+fn report_owns_across(ref owns, frees, span: ValidSpan) = each(
+  (name) => if string_in_list(frees, name) { report(TOwnAcrossReplay(across_replay_msg(name), span)) },
+  owns
+)
+
+// The message's one mint, String-pinned (spec_mangle's law — the each
+// lambda judges datum-last while the name is still free; the pin
+// anchors at the named call, unconsumed_msg's twin).
+fn across_replay_msg(name: String) =
+  "'{name}' is an open own captured across a replay boundary — a resumed run consumes it again; finish it before the persist, or move its whole lifetime inside the thunk"
+
+fn infer_call_saturated(args, fh, handle, answer, span: ValidSpan, cname) = {
+  // drift-audit: ignore — "return" is a Reason string, not an imperative keyword
+  let ret_h = mint(InferredCallReturn(cname, Inferred("return")))
+  // THE ONE-WAY CALL EDGE (D9 rung 1's B1+B3+charge arc). One pre-unify
+  // chase serves all three reads. The directional fn-arg edge: a
+  // fn-typed argument's TOP row meets its declared fn-typed param by
+  // SUBSUMPTION (arg ⊆ the param's declared cap), never by the
+  // wholesale unify's symmetric equality — a Pure fn is admitted
+  // wherever a `with Tick` fn is expected (the equality refused it,
+  // measured); masked positions get fresh slots so the symmetric meet
+  // never re-runs. The TOP-LEVEL row is one-way the same wing: on the
+  // bound path the expectation's row IS the callee's own crow, so
+  // unify_row meets identical rows and no-ops — a use of a name never
+  // teaches the name's row (D5 at the call edge; the hub's per-caller
+  // teach-back deleted with zero new unify machinery). On the free path
+  // the callee has no row to read — fh := expected wholesale, and the
+  // fresh row cell BECOMES the callee's row cell (the forward/param
+  // channel, unsevered).
+  let chased_f = graph_chase(fh)
+  let masked = match chased_f {
+    GNode(NBound(TFun(dps0, _, _, _)), _) => {
+      // AN ARITY CHECK CANNOT LIVE HERE, and the attempt is worth recording
+      // because the site looks perfect: the callee is BOUND to a TFun and
+      // the args are in hand, so both counts are right there. A probe over
+      // the whole micro corpus printed 1052 hits across eight distinct
+      // shapes and `len(args)` NEVER differed from `len(dps0)` — not even
+      // for `add(1, 2, 3)`, which arrived as `cname=add args=2 dps0=2`.
+      // The surplus is dropped upstream, in fill_arg_slots, whose slot
+      // buffer is sized by the parameter product; by the time any judgment
+      // runs the counts are equal by construction and the evidence is gone.
+      // The refusal lives at that drop (src/types.mn place_positional).
+      replay_barrier_gate(dps0, args, span, 0)
+      fn_arg_directional_positions(dps0, args, fh, span)
+    },
+    GNode(_, _) => [],
+  }
+  let erow = match chased_f {
+    GNode(NBound(TFun(_, _, crow0, _)), _) => crow0,
+    GNode(_, _) => mk_ef_open([], graph_fresh_row(InferredCallReturn(cname, Inferred("effects")))),
+  }
+  let expected = TFun(build_inferred_params_masked(args, masked), TVar(ret_h), erow, place_none)
+  let expected_h = mint(InferredCallReturn(cname, Inferred("expected function type")))
+  graph_bind(expected_h, expected, Located(span, InferredCallReturn(cname, Inferred("expected"))))
+  unify(fh, expected_h, span, InferredCallReturn(cname, Inferred("unification")))
+  graph_bind(answer, TVar(ret_h), Located(span, InferredCallReturn(cname, Inferred("result"))))
+  // THE CHARGE IS THE CALLEE'S ROW VERBATIM — its live tail edges
+  // intact, never a resolve's fold (the B1 revert's payment: a resolve
+  // at charge time folds a possibly-unjudged callee's row to a bare
+  // VALUE the caller banks forever — Carried-Truth inverted, a snapshot
+  // where an edge belonged; charging verbatim keeps every read fresh by
+  // construction, folding at READ time where reads are pure). For a
+  // prereg'd callee crow is the bare edge to its live accumulator cell;
+  // for a published scheme it is the instantiated caller-private copy;
+  // for a pre-free callee (an effect-polymorphic param, a local
+  // closure, a loose forward) fh is bound to expected by the unify
+  // above, so crow IS the fresh row cell — the polymorphic share
+  // generalize quantifies and call sites instantiate. One arm serves
+  // every case; the union beneath (tail_join's set union) is what lets
+  // a second callee's edge survive the frame's accumulation. The
+  // unify-failure path charges nothing (the mismatch already reported).
+  match graph_chase(fh) {
+    GNode(NBound(TFun(_, _, crow, _)), _) => {
+      inf_add_row_unified_at(
+        handle,
+        grounded_perform_row(fh, cname, mutation_masked(handle, fh, crow, args), args, span)
+      )
+      note_perform_install(handle, fh)
+    },
+    GNode(_, _) => (),
+  }
+  // The call boundary is a refinement CONSTRUCTION site: each declared
+  // refined param discharges against ITS argument's live node (subst_self
+  // — value-proof R2's third site, beside the let annotation and the fn
+  // return). This is the one value-bearing home for the obligation;
+  // unify_types' wrapper arm has no value node in scope and accrues
+  // nothing (its old raw-pred verify pended one forever-undecidable entry
+  // per refined-param unification — noise the debt surfacing exposed).
+  // The partial path's supplied-arg discharge is the same law at
+  // unify_args_positionally. What the call owes is what every function the
+  // callee can be demands, read along its edges (`call_owes`).
+  call_owes(fn_leaves(fh), args, handle, span)
+  ages_call(handle, fh, args)
+}
+
+// The chain an install names, and the handlers it installs. None for a handler, a
+// value or an anonymous install, and for a chain that leads back to itself before
+// it reaches a handler.
+fn chain_of(right) = match chain_named(right) {
+  None => None,
+  Some(_) => match handlers_named([], right) {
+    [] => None,
+    members => Some((callee_name(right), members)),
+  },
+}

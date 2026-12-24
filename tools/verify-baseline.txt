@@ -15,12 +15,11 @@ desugar_vocabulary: 44
 
 # The ownership markers the wheel's source authors; inference grades the
 # rest, so each falls as a marker becomes a fact the judgment derives.
-authored_own_max: 29
-authored_ref_max: 449
+authored_own_max: 27
+authored_ref_max: 402
 
-# The self-compile's peak RSS in KB (the march's m3 leg, the minimum of three
-# on a breach): 1% over the CI runner's reading of the boot it holds, since
-# the board runs on every push and the runner reads higher than this machine.
+# The self-compile's peak RSS in KB (the march's m3 leg, the minimum of three on a breach): 1% over the CI runner's
+# reading of the boot it holds, since the board runs on every push and the runner reads higher than this machine.
 selfcompile_peak_kb_max: 421100
 
 # The KB the candidate's image line peak may exceed the pinned boot's on the same wheel (the guest's `arena: … line peak N KB`): two compilers on one input, a reading no machine moves. A landing whose deletions do not cover the facts it keeps pays their measured price on one dated line, closed by the next commit:

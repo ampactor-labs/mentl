@@ -1,0 +1,366 @@
+// exhaust.mn — whether a match's arms cover every value
+//
+// The arms of a match form a matrix of patterns, read column by column. A value
+// that reaches no arm is named as a pattern.
+import graph
+
+import types
+
+import verify
+
+// A matrix row holds patterns as values; a sub-pattern enters a row as the
+// pattern its node holds.
+fn arm_row(arm) = match arm {
+  (pat, _body) => [[pat_of(pat)]],
+}
+
+// Some value of width `n` that escapes every row of the matrix, as one
+// rendered pattern per column, or None when the rows cover everything. The
+// first column decides by what stands at its heads: constructors (Bool's two
+// literals among them, by `norm_row`) through the type's roster, each
+// constructor's payloads folded back under its name; tuples by their
+// positions; a list as the sum it is, empty or a head before a rest; a
+// record by the union of the fields its patterns name, an unnamed field `_`;
+// and any other literal only by a row that is wild there, since no set of
+// literals covers a word or a text. The read is STRICT where it used to take
+// a literal, list or record column as covered: three readers stand on it —
+// the refusal, the roster a catch-all is written as, and the last arm of an
+// exhaustive match running untested — and the lenient read wrote `None =>
+// ()` for a `_` after `Some(false)`, so `Some(true)` reached no arm and the
+// wheel trapped in `verify_claim` (measured 2026-10-14).
+fn uncovered(rows, n) = if n == 0 {
+  if len(rows) == 0 { Some([]) } else { None }
+} else {
+  let rs = flat_map(norm_row, rows)
+  match column_ctors(rs) {
+    [] => match tuple_width(rs) {
+      Some(k) => witness_tuple(k, uncovered(map(tuple_row(k, ??), rs), k + n - 1)),
+      None => if any(row_list_at_front, rs) {
+        uncovered_list(rs, n)
+      } else {
+        match record_fields_at_front(rs) {
+          [] => uncovered_literals(rs, n),
+          fields => witness_record(fields, uncovered(flat_map(record_row(fields, ??), rs), len(fields) + n - 1)),
+        }
+      },
+    },
+    heads => match ctor_roster(list_index(heads, 0)) {
+      // no roster for the type (a nominal record's one constructor registers
+      // none): the column is read as covered, as before
+      [] => witness_prefix("_", uncovered(map(rest, rs), n - 1)),
+      roster => match filter(roster_missing(heads, ??), roster) {
+        [] => first_uncovered(roster, rs, n),
+        [(_, cname, tys), ..._] => witness_prefix(
+          witness_ctor(cname, map({ _ => "_" }, tys)),
+          uncovered(map(rest, filter(row_wild_at_front, rs)), n - 1)
+        ),
+      },
+    },
+  }
+}
+
+// A row's first column, normalized: an as-pattern is its inner pattern, an
+// alternation is one row per branch, and a Bool literal is the constructor
+// it names, since `Bool` is the sum `False | True` (the prelude).
+fn norm_row(row) = match row {
+  [PAs(_, inner), ...tail] => norm_row([pat_of(inner)] ++ tail),
+  [PAlt(branches), ...tail] => flat_map({ b => norm_row([pat_of(b)] ++ tail) }, branches),
+  [PLit(LVBool(b)), ...tail] => [[PCon(bool_ctor_name(b), [])] ++ tail],
+  _ => [row],
+}
+
+fn bool_ctor_name(b) = if b { "True" } else { "False" }
+
+// A literal column: each literal present is covered by the rows that name it
+// or are wild there, and every other value by the wild rows alone.
+fn uncovered_literals(rs, n) = match fold(None, literal_step(rs, n, ??, ??), literal_heads(rs)) {
+  Some(w) => Some(w),
+  None => witness_prefix("_", uncovered(map(rest, filter(row_wild_at_front, rs)), n - 1)),
+}
+
+fn literal_step(rs, n, acc, lv) = match acc {
+  Some(w) => Some(w),
+  None => witness_prefix(lit_witness(lv), uncovered(map(rest, filter(row_lit_or_wild(lv, ??), rs)), n - 1)),
+}
+
+fn literal_heads(rs) = fold([], literal_head, rs)
+
+fn literal_head(acc, row) = match row {
+  [PLit(lv), ..._] => if any({ x => x == lv }, acc) { acc } else { push(acc, lv) },
+  _ => acc,
+}
+
+fn row_lit_or_wild(lv, row) = match row {
+  [PLit(x), ..._] => x == lv,
+  [PWild, ..._] => true,
+  [PVar(_), ..._] => true,
+  _ => false,
+}
+
+fn lit_witness(lv) = match lv {
+  LVInt(n) => int_to_str(n),
+  LVFloat(f) => float_to_str(f),
+  LVString(s) => "\"{s}\"",
+  LVBool(b) => if b { "true" } else { "false" },
+}
+
+// A list column as the sum it is: a row covers `[]` by an empty or a
+// rest-only pattern, and a head before a rest by a prefix, whose first
+// element and remaining list become two columns of their own.
+fn uncovered_list(rs, n) = match uncovered(flat_map(list_nil_row, rs), n - 1) {
+  Some(w) => Some(["[]"] ++ w),
+  None => match uncovered(flat_map(list_cons_row, rs), n + 1) {
+    Some([h, t, ...more]) => Some([witness_list(h, t)] ++ more),
+    Some(short) => Some(short),
+    None => None,
+  },
+}
+
+fn witness_list(h: String, t: String) = if t == "[]" { "[{h}]" } else { "[{h}, ...]" }
+
+fn row_list_at_front(row) = match row {
+  [PList(_, _), ..._] => true,
+  _ => false,
+}
+
+fn list_nil_row(row) = match row {
+  [PList([], _), ...tail] => [tail],
+  [PList(_, _), ..._] => [],
+  [PWild, ...tail] => [tail],
+  [PVar(_), ...tail] => [tail],
+  _ => [],
+}
+
+fn list_cons_row(row) = match row {
+  [PList([], None), ..._] => [],
+  [PList([], Some(_)), ...tail] => [[PWild, PWild] ++ tail],
+  [PList([p, ...ps], rst), ...tail] => [[pat_of(p), PList(ps, rst)] ++ tail],
+  [PWild, ...tail] => [[PWild, PWild] ++ tail],
+  [PVar(_), ...tail] => [[PWild, PWild] ++ tail],
+  _ => [],
+}
+
+// A record column: the union of the fields its patterns name, each row's
+// pattern for a field it names and `_` for one it leaves to the rest.
+fn record_fields_at_front(rs) = fold([], record_field_names, rs)
+
+fn record_field_names(acc, row) = match row {
+  [PRecord(fields, _), ..._] => fold(acc, add_field_name, fields),
+  _ => acc,
+}
+
+fn add_field_name(acc, field) = match field {
+  (name, _) => if any({ x => x == name }, acc) { acc } else { push(acc, name) },
+}
+
+fn record_row(fields, row) = match row {
+  [PRecord(flds, _), ...tail] => [map(field_pattern(flds, ??), fields) ++ tail],
+  [PWild, ...tail] => [wildcards(len(fields)) ++ tail],
+  [PVar(_), ...tail] => [wildcards(len(fields)) ++ tail],
+  _ => [],
+}
+
+fn field_pattern(flds, name: String) = match find({ (f, _) => f == name }, flds) {
+  Some((_, p)) => pat_of(p),
+  None => PWild,
+}
+
+fn witness_record(fields, w) = match w {
+  Some(ws) => Some(["\{{join(", ", field_witnesses(fields, take(len(fields), ws)))}\}"] ++ drop(len(fields), ws)),
+  None => None,
+}
+
+fn field_witnesses(fields, ws) = match (fields, ws) {
+  ([f, ...fs], [w, ...rest]) => ["{f}: {w}"] ++ field_witnesses(fs, rest),
+  _ => [],
+}
+
+fn row_wild_at_front(row) = match row {
+  [PWild, ..._] => true,
+  [PVar(_), ..._] => true,
+  _ => false,
+}
+
+// The constructors the first column names, each once, in row order.
+fn column_ctors(rs) = fold([], column_ctor, rs)
+
+fn column_ctor(acc, row) = match row {
+  [PCon(name, _), ..._] => if any({ n => n == name }, acc) { acc } else { push(acc, name) },
+  _ => acc,
+}
+
+fn roster_missing(heads, spec) = match spec {
+  (_, cname, _) => !any({ h => h == cname }, heads),
+}
+
+// Every constructor named: the first whose specialization some value escapes
+// is the witness, its payload columns folded back under its name.
+fn first_uncovered(roster, rs, n) = match roster {
+  [] => None,
+  [(_, cname, tys), ...more] => {
+    let k = len(tys)
+    match uncovered(flat_map(specialize_row(cname, k, ??), rs), k + n - 1) {
+      Some(w) => Some([witness_ctor(cname, take(k, w))] ++ drop(k, w)),
+      None => first_uncovered(more, rs, n),
+    }
+  },
+}
+
+// The row under constructor `cname` of arity `k`: its payload patterns in
+// place of the constructor, a wildcard's `k` wildcards, another
+// constructor's row gone.
+fn specialize_row(cname: String, k, row) = match row {
+  [PCon(c, ps), ...tail] => if c == cname {
+    if len(ps) == k { [map(pat_of, ps) ++ tail] } else { [wildcards(k) ++ tail] }
+  } else {
+    []
+  },
+  [PWild, ...tail] => [wildcards(k) ++ tail],
+  [PVar(_), ...tail] => [wildcards(k) ++ tail],
+  _ => [],
+}
+
+// A CATCH-ALL ARM OVER A SUM IS THE ROSTER THE AUTHOR DECLINED TO WRITE
+// (Morgan, 2026-10-13). What `_` or a bare binder swallows there is the
+// scrutinee's constructors less what the arms before it cover whole, and a
+// constructor declared later joins it unread — drift mode 10 at the arm
+// itself. This is that roster as the pattern that names it: each escaping
+// constructor with its payload left to `_` (a wildcard inside a constructor
+// is honest), under the arm's binder when it bound one, Bool's two by their
+// literals. None when the arm is no catch-all, when the scrutinee is no sum
+// (a word, a sequence, a product, a function — `_` there is the honest
+// complement), or when nothing escapes the arms before it (the arm is
+// dead). The judgment refuses the arm with it, and the census
+// (CsWildcardOverSum, src/query.mn) and `mentl tighten` read it off the
+// refusal.
+fn roster_of(scrut, before, pat) = match sum_roster(lookup_ty(scrut)) {
+  [] => None,
+  roster => match filter(ctor_escapes(flat_map(norm_row, flat_map(arm_row, before)), ??), roster) {
+    [] => None,
+    escaping => Some(Roster(roster_binder(pat), map(ctor_roster_entry, escaping))),
+  },
+}
+
+// The first catch-all arm of a match over a sum: its pattern and the roster
+// that names what it stands for; a later catch-all is dead and is not
+// counted twice. A match of one arm, or of no catch-all, answers without
+// building anything.
+fn catch_all_arm(scrut, arms) = if len(arms) > 1 && any(arm_is_catch_all, arms) {
+  fold(None, catch_all_first(scrut, arms, ??, ??), enumerate(arms))
+} else {
+  None
+}
+
+fn arm_is_catch_all(arm) = match arm {
+  (pat, _) => pat_is_catch_all(pat),
+}
+
+// A match's only arm is a binding, never a dispatch — `{ x => body }` is the
+// one-parameter function literal, `match v { x => … }` a `let` — so a
+// catch-all is convicted only after an arm it could be the roster of.
+fn catch_all_first(scrut, arms, acc, indexed) = match acc {
+  Some(found) => Some(found),
+  None => match indexed {
+    (i, (pat, _)) => if i > 0 && pat_is_catch_all(pat) {
+      match roster_of(scrut, take(i, arms), pat) {
+        Some(roster) => Some((pat, roster)),
+        None => None,
+      }
+    } else {
+      None
+    },
+  },
+}
+
+fn pat_is_catch_all(pat) = match pat_of(pat) {
+  PWild => true,
+  PVar(_) => true,
+  PAs(_, inner) => pat_is_catch_all(inner),
+  PAlt(branches) => any(pat_is_catch_all, branches),
+  PCon(_, _) => false,
+  PLit(_) => false,
+  PTuple(_) => false,
+  PList(_, _) => false,
+  PRecord(_, _) => false,
+}
+
+// The constructors of a scrutinee's type when it is a sum, through an alias,
+// a refinement or a pin; empty for every other shape and for a nominal
+// record, which registers none.
+fn sum_roster(ty) = match ty {
+  TName(name, _, _) => declared_variants(name, []),
+  TAlias(_, base) => sum_roster(base),
+  TRefined(base, _) => sum_roster(base),
+  TReprPin(_, base) => sum_roster(base),
+  TInt => [],
+  TFloat => [],
+  TUnit => [],
+  TByte => [],
+  TAddr(_) => [],
+  TList(_, _) => [],
+  TTuple(_, _) => [],
+  TFun(_, _, _, _) => [],
+  TVar(_) => [],
+  TRecord(_, _) => [],
+  TRecordOpen(_, _, _) => [],
+  TCont(_, _, _, _, _) => [],
+  TValue(_) => [],
+}
+
+// Whether some value of the constructor escapes the rows before the arm —
+// the same specialization the witness walk makes, over rows `norm_row` has
+// already read (Bool's literals as its two constructors among them).
+fn ctor_escapes(before, spec) = match spec {
+  (_, cname, tys) => match uncovered(flat_map(specialize_row(cname, len(tys), ??), before), len(tys)) {
+    Some(_) => true,
+    None => false,
+  },
+}
+
+// One escaping constructor as the roster names it: its name and its payload
+// count.
+fn ctor_roster_entry(spec) = match spec {
+  (_, cname, tys) => (cname, len(tys)),
+}
+
+// The arm's catch-all spelled out: the escaping constructors under the
+// arm's binder when it bound one (`b @ (C(_) | D)`), bare otherwise. An
+// alternation holding a `_` stood for the whole roster, so the roster
+// replaces it whole.
+fn roster_binder(pat) = match pat_of(pat) {
+  PVar(name) => Some(name),
+  PAs(name, _) => Some(name),
+  PWild | PAlt(_) | PCon(_, _) | PLit(_) | PTuple(_) | PList(_, _) | PRecord(_, _) => None,
+}
+
+fn wildcards(k) = if k <= 0 { [] } else { [PWild] ++ wildcards(k - 1) }
+
+// A tuple column: the width of any tuple pattern in it.
+fn tuple_width(rs) = match find(row_tuple_at_front, rs) {
+  Some([PTuple(ps), ..._]) => Some(len(ps)),
+  None | Some(_) => None,
+}
+
+fn row_tuple_at_front(row) = match row {
+  [PTuple(_), ..._] => true,
+  _ => false,
+}
+
+fn tuple_row(k, row) = match row {
+  [PTuple(ps), ...tail] => if len(ps) == k { map(pat_of, ps) ++ tail } else { wildcards(k) ++ tail },
+  [_, ...tail] => wildcards(k) ++ tail,
+  [] => [],
+}
+
+fn witness_prefix(first: String, w) = match w {
+  Some(cols) => Some([first] ++ cols),
+  None => None,
+}
+
+fn witness_tuple(k, w) = match w {
+  Some(cols) => Some(["({join(", ", take(k, cols))})"] ++ drop(k, cols)),
+  None => None,
+}
+
+fn witness_ctor(cname: String, payload) =
+  if len(payload) == 0 { cname } else { "{cname}({join(", ", payload)})" }

@@ -100,7 +100,7 @@ fn claim_kept(keep, noted: (ClaimAt, ClaimVerdict)) = match noted {
 // The claims of the whole program that `keep` holds of, in the order of
 // their nodes. The column's read builds a list of every verdict of the
 // program, so each reader runs it in an extent whose exit reclaims that list
-// and keeps only the answer: the two settles in theirs (src/infer.mn), and
+// and keeps only the answer: the judgment's two settles in theirs, and
 // the readers below in an arena each. With the self-compile's reads of the
 // column run in the open, its peak stood 1,224 KB above a probe that read
 // the column not at all (2026-11-13).
@@ -147,7 +147,7 @@ fn reask_of(pred) = match decide_noting(pred) {
 // The verdict of a decided claim: the kind of proof it has where it holds.
 fn decided_by(held, proof) = if held { proof } else { ClaimRefused }
 
-// What an answer leaves owing once it stands at its hole (src/infer.mn's
+// What an answer leaves owing once it stands at its hole (the judgment's
 // infer_answer). A claim of the program that waited on the hole may go on
 // waiting on another hole, which is that hole's to settle. A claim the
 // answer's own judgment raised is the answer's to settle, so it may wait on

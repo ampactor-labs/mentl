@@ -1,0 +1,382 @@
+// handlers.mn — a handler's arms and what they answer
+//
+// An arm's arguments are bound to its operation's parameters, the operation's
+// payload is unified with what the arm resumes with, and the effects that a
+// handler's arms name are derived.
+import effects
+
+import graph
+
+import infer/claims
+
+import infer/ctx
+
+import infer/demands
+
+import infer/grades
+
+import infer/guards
+
+import infer/rows
+
+import infer/schemes
+
+import infer/unify
+
+import parser
+
+import types
+
+// An arm naming no op the link declares is refused at the arm, and its result
+// is a variable nothing binds.
+fn undeclared_arm_op(op_name: String, arm_span: ValidSpan) = {
+  report(EMissingVariable("handler arm op: {op_name}", arm_span))
+  TVar(mint(Inferred("undeclared op result")))
+}
+
+// An arm may not resume an op declared `-> !` (`EResumeOfNever`): its result
+// is quantified per perform, so the value the arm would hand back has no one
+// type every performer can receive.
+fn never_resume_check(hname: String, arm: {args: [Node], body: Node, op: Node}) = if op_never_returns(graph_ref_decl(arm.op)) && grade_resumes(arm_grade(arm)) {
+  report(EResumeOfNever(hname, handler_arm_op_name(arm), graph_span_of(arm.body)))
+}
+
+// Whether a grade holds a resume on some path.
+fn grade_resumes(grade) = match grade {
+  RNone => false,
+  RNever => false,
+  RLeave => false,
+  RTail => true,
+  RDeep => true,
+  RMany => true,
+}
+
+// An op's declared parameter is a precondition: every performer owes it at
+// its argument (`discharge_arg`), so the arm's argument assumes it, as a
+// function's parameter assumes its own — the dual of an op's declared return,
+// which every resume owes. A parameter that states no refinement has nothing
+// to assume and nothing to guard, so its argument holds no fact.
+fn bind_arm_arg(op_name: String, pair) = match pair {
+  (a, param) => {
+    graph_bind(a, param_ty(param), Located(graph_span_of(a), Declared(op_name)))
+    if ty_states_refinement(param_ty(param)) {
+      graph_binder_note(
+        a,
+        ParamFact({
+          guard: graph_fresh_row(Inferred("what a precondition of op '{op_name}' guards")),
+          owes: guards_nothing(),
+          pre: Stated(param_ty(param)),
+        })
+      )
+    } else {
+      ()
+    }
+  },
+}
+
+// A row fact an arm proves by its argument's precondition is paid where the
+// arm stands: the arms of an op are judged apart from its performers, so its
+// guard has no exit its performers could read. Its cell is written with what
+// was paid, so no cell is left unjudged.
+fn pay_arm_guard(a) = match graph_binder_of(a) {
+  Some(ParamFact(f)) => {
+    if guards_nothing_row(resolve_row(f.owes)) { () } else { inf_add_row(f.owes) }
+    graph_finalize_row(f.guard, f.owes, Inferred("what an arm's argument guards, paid at the arm"))
+  },
+  Some(PartFact(_)) | Some(StateFact(_)) | None => (),
+}
+
+// Unify a handler's payload var with the op's payload type carried in its
+// (instantiated) row — Iterate(a) ⇒ unify a with P. This is the handler
+// half of the payload flow; `~>` then unifies P with the body's E(performed).
+// Bind the handler's instance var to the op's instance `TName(E, [args])`, read
+// from the (instantiated) op row — so every arm of the handler shares ONE instance
+// (yield/result share `element`; get()/set(v:s) share `s`) and `~>` unifies it
+// per-position with the body's performed instance. Was: unify EACH arg to one
+// payload_h, which crossed positions on a multi-payload effect (the result()->r
+// element~result cycle). One instance, one unify; positions never cross.
+fn unify_op_payload(op_row, inst_h, span: ValidSpan) = match op_instance_ty(op_row) {
+  None => (),
+  Some(inst) => {
+    let ih = mint(Located(span, Inferred("op instance")))
+    graph_bind(ih, inst, Located(span, Inferred("op instance")))
+    unify(ih, inst_h, span, Inferred("effect instance to handler"))
+  },
+}
+
+// The op's OWN instance `TName(E, [args])` from its single-effect row — the
+// effect name is read LIVE from the row's EParameterized (Carried-Truth: the
+// name is already there, never passed in), so `~>` unifies it per-position with
+// the body's performed instance and every arm of the handler shares one instance.
+fn op_instance_ty(row) = match row {
+  EfRow(names, _, _) => op_instance_in_names(names),
+  _ => None,
+}
+
+fn op_instance_in_names(names) = {
+  let insts = flatten(map(
+    {
+      EParameterized(nm, args) => [TName(intern_name_of(nm), eparam_arg_tys(args), place_none)],
+      ENamed(_) => [],
+      EPure => [],
+    },
+    names
+  ))
+  if len(insts) == 0 { None } else { Some(last(insts)) }
+}
+
+// The effect's instance arguments as its first op's scheme writes them
+// (register_effect_ops' eff_vars), read LIVE; none for a bare
+// (unparameterized) effect. The handler mints one fresh variable per
+// argument so generalize quantifies each and every install freshens the
+// whole instance.
+fn effect_instance_args(ename) = {
+  let ops = match env_lookup(ename) {
+    Some(entry) => match entry {
+      (_, _, EffectDeclKind(o, _)) => o,
+      _ => [],
+    },
+    None => [],
+  }
+  match ops {
+    [] => [],
+    [op0, ..._] => match env_lookup(op0) {
+      Some(oe) => match oe {
+        (sch, _, _) => op_scheme_args(sch),
+      },
+      None => [],
+    },
+  }
+}
+
+// An op's scheme is a function by its registration; a bare effect's op has
+// no instance positions. A scheme that is no function is another
+// declaration's entry under the op's name — the compiler's own invariant
+// broken, refused where it is read.
+fn op_scheme_args(sch) = match judgment_ty(sch) {
+  TFun(_, _, row, _) => match op_instance_ty(row) {
+    Some(TName(_, args, _)) => args,
+    None | Some(_) => [],
+  },
+  other @ (
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_)
+  ) => {
+    report(EInternalInvariant("an op's scheme is `{show_type(other)}`, no function", span_zero()))
+    []
+  },
+}
+
+// One fresh instance variable for each argument of the handler's
+// `Handler(E(v1..vn))`, of the sort the effect's argument has: a row where
+// the ops name a row (`run_it(() -> Int with e)` makes `Run(e)`), so the
+// handler's instance and an arm's copy of that row unify into one variable
+// and each install binds the row the arm performs (PLAN §4㉜). A type
+// variable there kept the two apart.
+fn mint_instance_vars(ename: String, args) = match args {
+  [] => [],
+  [arg, ...rest] => [instance_var_like(ename, arg)] ++ mint_instance_vars(ename, rest),
+}
+
+fn instance_var_like(ename: String, arg) = if is_row_arg(arg) {
+  mint_row(Inferred("effect '{ename}' instance"))
+} else {
+  mint(Inferred("effect '{ename}' instance"))
+}
+
+fn is_row_arg(arg) = match var_of(arg) {
+  Some(h) => is_row_handle(h),
+  None => false,
+}
+
+// The handler's effect name, read LIVE from the op→effect edge (§2 follow-the-
+// edge): each arm handles an op, and that op's EffectOpScheme carries the effect
+// that declared it. The parser names no effect (leaves ename ""), so reading the
+// real name here is what makes the whole instance flow — unify_op_payload (the
+// arm half) and unify_install_payload (the `~>` half) — key on the true effect
+// `Iterate` instead of a blank `""` that matches nothing (the m3 concat floors:
+// the accumulator's fragments never found each other through a nameless
+// instance). Falls back to the handler's own name when it is its own effect's
+// sole declaration (Hβ.infer.handler-effect-name-is-live-edge, now live).
+// The FULL handled set — every distinct effect the arms touch, as EffNames.
+// A handler may absorb several effects (multieffect's buffer handles Emit AND
+// Collect); the install's subtraction takes the whole set — subtracting only
+// derive_handler_ename's single pick left the sibling effect on the caller's
+// row (the false E_EffectUnhandled on an absorbed effect).
+fn derive_handler_enames(arms, i, acc) = if i >= len(arms) {
+  acc
+} else {
+  let acc2 = match env_lookup(handler_arm_op_name(list_index(arms, i))) {
+    Some(entry) => match entry {
+      (_, _, kind) => match kind {
+        EffectOpScheme(en, _, _) => {
+          let enn = ENamed(intern_str(en))
+          if name_set_contains(acc, enn) { acc } else { push(acc, enn) }
+        },
+        FnScheme | ConstructorScheme(_, _) | RecordSchemeKind(_) | EffectDeclKind(_, _)
+        | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
+        | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => acc,
+      },
+    },
+    None => acc,
+  }
+  derive_handler_enames(arms, i + 1, acc2)
+}
+
+// THE HANDLER IS EXHAUSTIVE OVER EVERY EFFECT ITS ARMS ANSWER — the
+// match-exhaustiveness law at a handler (SYNTAX §Handler declarations). An
+// install subtracts from its body's row the effects its arms answer, by
+// name, so the subtraction is exact only when every op of each such effect
+// has an arm: a perform of an op with no arm walks past the install at
+// runtime and reaches whatever is outside it, which the row never saw.
+// Measured 2026-09-30 (tests/micros/mn-handler-partial-refuses.mn): a
+// handler answering one op of a two-op effect, installed under a declared
+// negation of that effect, compiled clean and trapped reading the evidence
+// at the root. A handler that means to answer
+// some ops of an effect forwards the rest — an arm performing its own op
+// resolves to the enclosing handler, and the row carries it — or declares
+// the ops it answers as their own effect. Judged at the walk's registration,
+// where every effect's op list is in the env whatever the source order.
+fn handler_exhaustive_check(hname: String, arms, span: ValidSpan) = each(
+  {
+    en => match handler_missing_ops(en, arms) {
+      [] => (),
+      missing => report(EHandlerInexhaustive(hname, en, missing, span)),
+    },
+  },
+  handler_effect_names(arms)
+)
+
+// The effect's declared ops no arm answers.
+fn handler_missing_ops(en: String, arms) = filter(
+  { op => !any({ arm => field_name_eq(handler_arm_op_name(arm), op) }, arms) },
+  effect_op_names(en)
+)
+
+fn derive_handler_ename(arms, fallback: String) = if len(arms) == 0 {
+  fallback
+} else {
+  match env_lookup(handler_arm_op_name(last(arms))) {
+    Some(entry) => match entry {
+      (_, _, kind) => match kind {
+        EffectOpScheme(en, _, _) => en,
+        FnScheme | ConstructorScheme(_, _) | RecordSchemeKind(_) | EffectDeclKind(_, _)
+        | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
+        | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => derive_handler_ename(drop_last(arms), fallback),
+      },
+    },
+    None => derive_handler_ename(drop_last(arms), fallback),
+  }
+}
+
+// Each arm of a handler joined to its operation. `hd` is the handler's
+// declaration, so a reader follows the edge and never looks its name up.
+fn draw_op_edges(arms, hd) = arms |> each(arm_joined(hd, ??))
+
+// The operation an arm answers takes the handler among those that answer it,
+// and the arm's grade in how often it resumes. The join only ever raises what is
+// said of the operation, so joining an arm twice says what joining it once does.
+fn arm_joined(hd, arm) = {
+  let grade = arm_grade(arm)
+  match env_resolve(handler_arm_op_name(arm)) {
+    Some(op) => match graph_published(op) {
+      Some((scheme, reason, EffectOpScheme(ename, providers, before))) => {
+        let disc = disc_with_arm(providers, before, arm_disc_of(grade))
+        graph_publish(
+          op,
+          scheme_with_disc_cost(scheme, disc),
+          reason,
+          EffectOpScheme(ename, providers_joined(providers, hd), disc)
+        )
+      },
+      Some(_) | None => (),
+    },
+    None => (),
+  }
+}
+
+// The op's handlers once `hd` declares an arm for it: `hd` joins the ones
+// already drawn, once, and a handler an edit replaced is no handler of the
+// op — its next version takes its place rather than standing beside it.
+fn providers_joined(providers, hd: Int) = {
+  let current = filter(graph_node_current, providers)
+  if any({ d => d == hd }, current) { current } else { push(current, hd) }
+}
+
+// A MultiShot op's row carries the remainder record. The perform site
+// reifies the continuation as a heap record (LMakeContinuation, through the
+// one allocator), so performing the op IS an allocation, and the row says
+// so — `!Alloc` over a two-resume op refuses
+// (tests/micros/mn-multishot-perform-alloc.mn, which compiled clean while
+// the row read Pure: a false absence proof at a shape the crown never
+// wrote). The row is the one home every reader already reads — the call
+// site, the address surface, the root gate — so no site charges it twice;
+// the union is idempotent, so a re-drawn arm never doubles it.
+fn scheme_with_disc_cost(scheme, disc) = match disc {
+  MultiShot => match scheme {
+    Frozen(q, ty) => Frozen(q, ty_with_row_added(ty, construction_row())),
+    Live(h) => Live(h),
+  },
+  OneShot => scheme,
+  Abandon => scheme,
+  Stops => scheme,
+}
+
+fn ty_with_row_added(ty, extra) = match ty {
+  TFun(ps, ret, row, pl) => TFun(ps, ret, union_row(row, extra), pl),
+  other @ (
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_)
+  ) => other,
+}
+
+fn bind_handler_state_names(state, arms, hname) = {
+  let updates = arms |> flat_map(arm_updates)
+  updates |> each(link_update(state, ??))
+  state |> each(bind_handler_state_name(updates, hname, ??))
+}
+
+// The field an update writes resolves once, among its handler's state
+// fields, where the name was typed, and its node is linked to the field's
+// binder. An update naming no field writes nothing anything reads, so it is
+// refused, never dropped: `resume(0) with m = n + 1` beside `with n = 0`
+// compiled clean and `n` stayed 0 (pin 53f7404b).
+fn link_update(state, upd) = match find({ sf => state_field_name(sf) == state_field_name(upd) }, state) {
+  Some(sf) => graph_ref_link(state_field_node(upd), state_field_node(sf)),
+  None => report(EMissingVariable("state field: {state_field_name(upd)}", graph_span_of(state_field_node(upd)))),
+}
+
+// A state field is declared where its name is written, its binder the cell
+// of its init, and the init is one of its values among the arms' writes —
+// each update whose name links to it: noted before any arm is judged, so no
+// claim an arm raises over the state reads it as its init alone.
+fn bind_handler_state_name(updates, hname: String, sf) = {
+  let name = state_field_name(sf)
+  let nh = state_field_node(sf)
+  let ih = state_field_init(sf)
+  let why = Located(graph_span_of(nh), StateBinding(name, hname))
+  graph_bind(nh, TVar(ih), why)
+  env_extend(name, Frozen([], TVar(ih)), why, ValueScheme, nh)
+  graph_binder_note(
+    ih,
+    StateFact({stores: [], writes: [ih] ++ (updates |> filter(writes_field(nh, ??)) |> map(state_field_init))})
+  )
+}
+
+fn writes_field(nh, upd) = graph_ref_decl(state_field_node(upd)) == Some(nh)
+
+// Every `resume … with` update in an arm's body, read off the one total
+// child projection before the arm is judged.
+fn arm_updates(arm) = subtree_updates(handler_arm_body(arm))
+
+fn subtree_updates(h) = {
+  let body = graph_node_body(h)
+  let here = match body {
+    NExpr(ResumeExpr(_, updates)) => updates,
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => [],
+  }
+  here ++ (body_child_handles(body) |> flat_map(subtree_updates))
+}

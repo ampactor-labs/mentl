@@ -10,7 +10,13 @@
 // judgment refuses the shape it counts.
 import types
 
+import groups
+
+import infer/fork
+
 import query
+
+import verify
 
 // One limit: the question, and the most places its answer may name. A question
 // answered without places refuses, since there is nothing in it to count.
@@ -196,7 +202,7 @@ fn board_bounds() = [
   // arguments (`mentl query src/main.mn "census wildcard-roster"`). A constructor
   // added to a sum must be added to each of them. A default that answers the empty
   // value (PLAN §4⑪), a record or an edge takes their place.
-  Bound({ceiling: 1285, question: QCensus(CsWildcardRoster)}),
+  Bound({ceiling: 1284, question: QCensus(CsWildcardRoster)}),
   // The files longer than a reader takes in one go (`file_lines_most`). `mentl
   // query src/main.mn groups` says how each comes apart, and `mentl move` parts
   // it. A new subject is a new file.
@@ -217,19 +223,19 @@ fn board_bounds() = [
   // The comments that hold what docs/SYNTAX.md ("Comments") says a comment is not,
   // one bound for each kind. First, a file and a line where a name would be an
   // edge: it is wrong after the first edit above that line.
-  Bound({ceiling: 7, question: QCensus(CsProseClass(PcCoordinate))}),
+  Bound({ceiling: 4, question: QCensus(CsProseClass(PcCoordinate))}),
   // A path that names no file.
   Bound({ceiling: 0, question: QCensus(CsProseClass(PcPathNoFile))}),
   // A commit's hash. History is git's.
   Bound({ceiling: 28, question: QCensus(CsProseClass(PcCommit))}),
   // A numbered citation of the archived specifications.
-  Bound({ceiling: 16, question: QCensus(CsProseClass(PcSpecCitation))}),
+  Bound({ceiling: 15, question: QCensus(CsProseClass(PcSpecCitation))}),
   // How something was, where a comment says how it is.
-  Bound({ceiling: 28, question: QCensus(CsProseClass(PcLifecycle))}),
+  Bound({ceiling: 27, question: QCensus(CsProseClass(PcLifecycle))}),
   // The words of the compiler that first built this one.
-  Bound({ceiling: 46, question: QCensus(CsProseClass(PcArchaeology))}),
+  Bound({ceiling: 45, question: QCensus(CsProseClass(PcArchaeology))}),
   // A drawn line. `mentl fmt` is to remove them (PLAN §11.5).
-  Bound({ceiling: 202, question: QCensus(CsProseClass(PcBanner))}),
+  Bound({ceiling: 188, question: QCensus(CsProseClass(PcBanner))}),
   // A marker that keeps the drift check from reading the line below it. One leaves
   // when the check reads the shape of the code where it reads its text today.
   Bound({ceiling: 73, question: QCensus(CsProseClass(PcSilencer))}),

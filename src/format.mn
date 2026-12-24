@@ -184,7 +184,7 @@ fn render_fanout_vertical(branches) = match branches {
 }
 
 // An install node the judgment bound `ChainInstall`: the node its author
-// wrote the chain's name at and how many members it became (infer.mn's
+// wrote the chain's name at and how many members it became (the judgment's
 // infer_chain_install). A parse-only render never meets one — the rewrite is
 // the judgment's — so `mentl fmt` reads the authored reference as written.
 fn chain_installed(h) = chain_of_reason(graph_reason_at(h))
@@ -916,10 +916,9 @@ fn lines_hold(parts) = {
 }
 
 // A part's text, with a brace for what a splice shows.
-fn text_alone(part) = match graph_node_body(part) {
-  NExpr(LitString(text)) => text,
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => "\{",
+fn text_alone(part) = match lit_text(part) {
+  Some(text) => text,
+  None => "\{",
 }
 
 // A part as it stands between the quotes: text as `written` writes it, or a

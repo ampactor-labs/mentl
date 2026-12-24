@@ -7,6 +7,7 @@ fn area(s) = match s {
   Rect(w, h) => times(w, h),
 }
 
+// A product, which `area` and `rim` both need.
 fn times(a, b) = a * b
 
 // The rim of a shape.
@@ -18,3 +19,11 @@ fn rim(s) = match s {
 fn double(n) = n + n
 
 fn twice_area(s) = double(area(s))
+
+// Half of a product, as `rim` is half of its sides twice.
+fn half(n) = times(n, 1) / 2
+
+// A quarter, which is half of a half. `whole` undoes it.
+fn quarter(n) = half(half(n))
+
+fn whole(n) = quarter(n) * 4

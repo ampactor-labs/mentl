@@ -1,0 +1,768 @@
+// store_settle.mn — a binding group's claims settled together
+//
+// The members of a group that call each other publish their claims when the
+// group ends. Each is read again through what the last round found, until no
+// claim grows.
+import imap
+
+import infer/rows
+
+import infer/store_claims
+
+import infer/store_notes
+
+import infer/store_targets
+
+import parser
+
+import types
+
+fn publish_own_answers(pending) = match pending {
+  [] => (),
+  [m, ...more] => {
+    publish_own_answer(m)
+    publish_own_answers(more)
+  },
+}
+
+fn add_pending_sites(pending, table) = match pending {
+  [] => table,
+  [m, ...more] => add_pending_sites(more, add_member_calls(m.calls, table)),
+}
+
+fn add_member_calls(calls, table) = match calls {
+  [] => table,
+  [(site, callee, args), ...more] => add_member_calls(more, wmap_add(table, site, (callee, args))),
+}
+
+fn publish_returns_list(sites, returns, holds, pending) = match pending {
+  [] => (),
+  [m, ...more] => {
+    publish_returns(sites, returns, holds, m)
+    publish_returns_list(sites, returns, holds, more)
+  },
+}
+
+fn answer_writes_list(sites, returns, holds, pending) = match pending {
+  [] => (),
+  [m, ...more] => {
+    answer_writes_settle(sites, returns, holds, m)
+    answer_writes_list(sites, returns, holds, more)
+  },
+}
+
+fn resolved_calls_pending(sites, returns, holds, pending, acc) = match pending {
+  [] => acc,
+  [m, ...more] => resolved_calls_pending(
+    sites,
+    returns,
+    holds,
+    more,
+    acc ++ resolved_calls_walk(sites, returns, holds, m, m.calls)
+  ),
+}
+
+fn deferred_sites_note(deferred) = match deferred {
+  [] => (),
+  [entry, ...more] => {
+    deferred_site_note(entry)
+    deferred_sites_note(more)
+  },
+}
+
+// Whether some member of the group made a call into the group: a deferred
+// call, a store into the answer of such a call, or such an answer standing
+// in what a member answers, what its answer's parts hold, or what it puts
+// into its parameters. A group no call enters is settled by its members' own
+// answers, with no table and no round, as a lone function is.
+fn group_waits_on_itself(pending) = match pending {
+  [] => false,
+  [m, ...more] => member_waits(m) || group_waits_on_itself(more),
+}
+
+fn member_waits(m) =
+  len(m.calls) > 0 || len(m.written) > 0 || has_answer_target(m.answer) || has_answer_target(m.holds) || has_answer_target(m.deep_holds) || puts_wait(m.puts)
+
+fn puts_wait(puts) = match puts {
+  [] => false,
+  [(_, _, ts), ...more] => has_answer_target(ts) || puts_wait(more),
+}
+
+fn has_answer_target(ts: [StoreTarget]) = match ts {
+  [] => false,
+  [t, ...more] => target_is_answer(t) || has_answer_target(more),
+}
+
+fn target_is_answer(t) = match t {
+  TgAnswer(_) | TgAnswerPart(_) => true,
+  TgParam(_, _) | TgState(_) => false,
+  TgCapture(_) | TgOlder(_) => false,
+  TgChain(_) | TgStatic(_) => false,
+  TgFresh(_) => false,
+}
+
+// A member of a group no call enters publishes what its own body answers,
+// what its answer's parts hold, and what it puts into its parameters.
+fn publish_own_answer(m) = match graph_store_claim_of(m.decl) {
+  Some(StoreClaim(s)) => {
+    let puts = seq_face_puts(m.decl, s.mutated, puts_of(m.puts, m.params))
+    let ret = join_puts_into_returns(seq_face_returns(m.decl, returns_of(m.answer, m.params)), puts)
+    let shallow_h = returns_of(m.holds, m.params)
+    let raw_holds = match shallow_h {
+      ReturnsFresh | ReturnsDeepFresh => combine_holds(shallow_h, returns_of(m.deep_holds, m.params)),
+      ReturnsParams(_, _) | ReturnsPartOf(_, _) => shallow_h,
+      ReturnsMix(_, _, _) | ReturnsStatic(_) => shallow_h,
+      ReturnsOlder => shallow_h,
+    }
+    let holds = join_puts_into_returns(seq_face_holds(m.decl, raw_holds), puts)
+    graph_store_claim_note(m.decl, StoreClaim({...s, holds, puts, returns: ret}))
+  },
+  None => (),
+}
+
+// If a function returns or holds a part of a parameter and also puts a source
+// into that parameter, the returned or held part may be that source as well.
+fn join_puts_into_returns(r, puts) = match r {
+  ReturnsPartOf(ps, _) => join_puts_for_parts(ps, puts, r),
+  ReturnsMix(_, ps, _) => join_puts_for_parts(ps, puts, r),
+  ReturnsFresh | ReturnsDeepFresh => r,
+  ReturnsParams(_, _) | ReturnsStatic(_) => r,
+  ReturnsOlder => r,
+}
+
+fn join_puts_for_parts(ps: [Int], puts, acc) = match puts {
+  [] => acc,
+  [(q, _, src), ...more] => join_puts_for_parts(ps, more, if index_in(ps, q) { returns_join_r(acc, src) } else { acc }),
+}
+
+fn join_puts_members(members: [Int]) = match members {
+  [] => (),
+  [decl, ...more] => {
+    member_join_puts_into_returns(decl)
+    join_puts_members(more)
+  },
+}
+
+fn member_join_puts_into_returns(decl) = match graph_store_claim_of(decl) {
+  Some(StoreClaim(s)) => if len(s.puts) == 0 {
+    ()
+  } else {
+    let next_ret = join_puts_into_returns(s.returns, s.puts)
+    let next_holds = join_puts_into_returns(s.holds, s.puts)
+    if same_claim(next_ret, s.returns) && same_claim(next_holds, s.holds) {
+      ()
+    } else {
+      graph_store_claim_note(decl, StoreClaim({...s, holds: next_holds, returns: next_ret}))
+    }
+  },
+  None => (),
+}
+
+// What the group's close knows of a member's answer while it settles: not
+// read yet, the least answer, which adds nothing to what reads it; or the
+// returns the member's body answers, read through the others' answers.
+type GroupAnswer = AnswerNotYet | AnswerIs(Returns)
+
+// What each member of the group answers, and what its answer's parts hold,
+// each in a table by its declaration: the least fixpoint of the members'
+// bodies read through each other's answers, from not read yet in both
+// tables. A fresh answer is not the least: a part of fresh memory is
+// whatever was stored into it, which the holds table says.
+fn group_returns(pending, sites) = returns_rounds(
+  pending,
+  sites,
+  unread_returns(pending, wmap_new(64)),
+  unread_returns(pending, wmap_new(64))
+)
+
+fn unread_returns(pending, table) = match pending {
+  [] => table,
+  [m, ...more] => unread_returns(more, wmap_add(table, m.decl, AnswerNotYet)),
+}
+
+// One round reads every member's body through the tables of the round
+// before, into tables of its own, since a table is written in place. The
+// rounds end when a round changes no member's answer and no member's holds,
+// and they are bounded: a round only adds a parameter to either or falls to
+// older memory, as the claims' fixpoint says.
+fn returns_rounds(pending, sites, returns, holds) = {
+  let (next_returns, next_holds) = member_rounds(pending, sites, returns, holds, wmap_new(64), wmap_new(64))
+  if all_returns_settled(returns, next_returns, pending) && all_returns_settled(holds, next_holds, pending) {
+    (returns, holds)
+  } else {
+    returns_rounds(pending, sites, next_returns, next_holds)
+  }
+}
+
+fn member_rounds(pending, sites, returns, holds, next_returns, next_holds) = match pending {
+  [] => (next_returns, next_holds),
+  [m, ...more] => {
+    let shallow_h = member_return(sites, returns, holds, false, m.holds, m)
+    let combined_h = match shallow_h {
+      ReturnsFresh | ReturnsDeepFresh => combine_holds(shallow_h, member_return(sites, returns, holds, true, m.deep_holds, m)),
+      ReturnsParams(_, _) | ReturnsPartOf(_, _) => shallow_h,
+      ReturnsMix(_, _, _) | ReturnsStatic(_) => shallow_h,
+      ReturnsOlder => shallow_h,
+    }
+    member_rounds(
+      more,
+      sites,
+      returns,
+      holds,
+      wmap_add(
+        next_returns,
+        m.decl,
+        AnswerIs(seq_face_returns(m.decl, member_return(sites, returns, holds, false, m.answer, m)))
+      ),
+      wmap_add(next_holds, m.decl, AnswerIs(seq_face_holds(m.decl, combined_h)))
+    )
+  },
+}
+
+fn all_returns_settled(table, next, pending) = match pending {
+  [] => true,
+  [m, ...more] => return_settled(table, next, m) && all_returns_settled(table, next, more),
+}
+
+// Whether a member's answer is the same in two rounds.
+fn return_settled(table, next, m) = match wmap_get(next, m.decl) {
+  Some(a) => match wmap_get(table, m.decl) {
+    Some(b) => same_group_answer(a, b),
+    None => false,
+  },
+  None => false,
+}
+
+fn same_group_answer(a, b) = match a {
+  AnswerNotYet => match b {
+    AnswerNotYet => true,
+    AnswerIs(_) => false,
+  },
+  AnswerIs(ra) => match b {
+    AnswerNotYet => false,
+    AnswerIs(rb) => same_claim(ra, rb),
+  },
+}
+
+// What a member answers, or what its answer's parts hold, in one round: the
+// targets read off its body, each call into the group read through the
+// tables.
+fn member_return(sites, returns, holds, deep: Bool, ts, m) =
+  returns_of(resolve_answers(sites, returns, holds, deep, [], ts), m.params)
+
+// Targets with each call into the group read as what its callee answers in
+// the returns table, and a part of such an answer as what its callee's
+// answer holds in the holds table.
+fn resolve_answers(sites, returns, holds, deep: Bool, seen, ts: [StoreTarget]) -> [StoreTarget] = match ts {
+  [] => [],
+  [t, ...more] => resolve_target(sites, returns, holds, deep, seen, t) ++ resolve_answers(sites, returns, holds, deep, seen, more),
+}
+
+// An answer or a part of one not read yet adds nothing.
+fn resolve_target(sites, returns, holds, deep: Bool, seen, t) = match t {
+  TgAnswer(s) => match site_answer(sites, returns, holds, deep, seen, s) {
+    None => [],
+    Some(ts) => ts,
+  },
+  TgAnswerPart(s) => match site_holds(sites, returns, holds, deep, seen, s) {
+    None => [],
+    Some(ts) => ts,
+  },
+  TgParam(_, _) | TgState(_) => [t],
+  TgCapture(_) | TgOlder(_) => [t],
+  TgChain(_) | TgStatic(_) => [t],
+  TgFresh(_) => [t],
+}
+
+fn site_fresh_targets(deep: Bool, fresh: Freshness) = match fresh {
+  NoFresh => [],
+  ShallowFresh => if deep { [TgOlder(0)] } else { [TgFresh(0)] },
+  DeepFresh => [TgFresh(0)],
+}
+
+// What the call `s` into the group answers, read through its callee's entry
+// in the returns table: the targets of what it handed the parameters the
+// callee answers, or what those arguments' parts hold. None where the
+// callee's answer is not read yet, or where the answer is met again inside
+// its own reading: it adds nothing, which makes the reading the least
+// fixpoint. A call the group did not record, or a callee the table does not
+// hold, answers older memory.
+fn site_answer(sites, returns, holds, deep: Bool, seen, s) = if index_in(seen, s) {
+  None
+} else {
+  match wmap_get(sites, s) {
+    None => Some([TgOlder(0)]),
+    Some((callee, args)) => match wmap_get(returns, callee) {
+      None => Some([TgOlder(0)]),
+      Some(AnswerNotYet) => None,
+      Some(AnswerIs(ReturnsFresh | ReturnsDeepFresh)) => Some([TgFresh(0)]),
+      Some(AnswerIs(ReturnsParams(idxs, fresh))) => Some(resolve_answers(sites, returns, holds, deep, seen ++ [s], handed_slots_vals(args, idxs)) ++ fresh_targets(fresh)),
+      Some(AnswerIs(ReturnsPartOf(idxs, fresh))) => Some(resolve_answers(sites, returns, holds, deep, seen ++ [s], handed_slots_holds(args, idxs)) ++ fresh_targets(fresh)),
+      Some(AnswerIs(ReturnsMix(ws, ps, fresh))) => {
+        let seen2 = seen ++ [s]
+        let wts = resolve_answers(sites, returns, holds, deep, seen2, handed_slots_vals(args, ws))
+        let pts = resolve_answers(sites, returns, holds, deep, seen2, handed_slots_holds(args, ps))
+        Some(wts ++ pts ++ fresh_targets(fresh))
+      },
+      Some(AnswerIs(ReturnsStatic(ns))) => Some(static_targets(ns)),
+      Some(AnswerIs(ReturnsOlder)) => Some([TgOlder(0)]),
+    },
+  }
+}
+
+fn handed_slots_vals(args, idxs: [Int]) -> [StoreTarget] = match idxs {
+  [] => [],
+  [i, ...more] => handed_at_slot(args, i) ++ handed_slots_vals(args, more),
+}
+
+fn handed_slots_holds(args, idxs: [Int]) -> [StoreTarget] = match idxs {
+  [] => [],
+  [i, ...more] => handed_holds_at_slot(args, i) ++ handed_slots_holds(args, more),
+}
+
+// What a store into a part of the answer of the call `s` into the group
+// reaches, read through its callee's entry in the holds table: fresh for a
+// fresh answer's parts, the targets of what it handed the parameters the
+// parts are, or what those arguments' parts hold, and older memory where
+// they hold older memory. None where the callee's holds are not read yet, or
+// where the call is met again inside its own reading. A call the group did
+// not record, or a callee the table does not hold, holds older memory.
+fn site_holds(sites, returns, holds, deep: Bool, seen, s) = if index_in(seen, s) {
+  None
+} else {
+  match wmap_get(sites, s) {
+    None => Some([TgOlder(0)]),
+    Some((callee, args)) => match wmap_get(holds, callee) {
+      None => Some([TgOlder(0)]),
+      Some(AnswerNotYet) => None,
+      Some(AnswerIs(ReturnsFresh)) => Some(site_fresh_targets(deep, ShallowFresh)),
+      Some(AnswerIs(ReturnsDeepFresh)) => Some([TgFresh(0)]),
+      Some(AnswerIs(ReturnsParams(idxs, fresh))) => Some(resolve_answers(sites, returns, holds, deep, seen ++ [s], handed_slots_vals(args, idxs)) ++ site_fresh_targets(deep, fresh)),
+      Some(AnswerIs(ReturnsPartOf(idxs, fresh))) => Some(resolve_answers(sites, returns, holds, deep, seen ++ [s], handed_slots_holds(args, idxs)) ++ site_fresh_targets(deep, fresh)),
+      Some(AnswerIs(ReturnsMix(ws, ps, fresh))) => {
+        let seen2 = seen ++ [s]
+        let wts = resolve_answers(sites, returns, holds, deep, seen2, handed_slots_vals(args, ws))
+        let pts = resolve_answers(sites, returns, holds, deep, seen2, handed_slots_holds(args, ps))
+        Some(wts ++ pts ++ site_fresh_targets(deep, fresh))
+      },
+      Some(AnswerIs(ReturnsStatic(ns))) => Some(static_targets(ns)),
+      Some(AnswerIs(ReturnsOlder)) => Some([TgOlder(0)]),
+    },
+  }
+}
+
+// What a deferred call handed the slot `i`: its own targets (`handed_at_slot`)
+// and what its parts hold (`handed_holds_at_slot`). A parameter a default
+// fills is older, as `written_beyond` says.
+fn handed_at_slot(args, i) = if 0 <= i && i < len(args) {
+  match list_index(args, i) {
+    (vs, _) => vs,
+  }
+} else {
+  [TgOlder(0)]
+}
+
+fn handed_holds_at_slot(args, i) = if 0 <= i && i < len(args) {
+  match list_index(args, i) {
+    (_, hs) => hs,
+  }
+} else {
+  [TgOlder(0)]
+}
+
+// The member's claim says what the tables found it answers, what its
+// answer's parts hold, and what it puts into its parameters. Either still not
+// read once the rounds end says older memory, which keeps it safe.
+fn publish_returns(sites, returns, holds, m) = match graph_store_claim_of(m.decl) {
+  Some(StoreClaim(s)) => match wmap_get(returns, m.decl) {
+    Some(answer) => {
+      let resolved_puts = resolve_member_puts(sites, returns, holds, m.puts, [])
+      let puts = seq_face_puts(m.decl, s.mutated, puts_of(resolved_puts, m.params))
+      let ret = join_puts_into_returns(settled_answer(Some(answer)), puts)
+      let settled_holds =
+        join_puts_into_returns(seq_face_holds(m.decl, settled_answer(wmap_get(holds, m.decl))), puts)
+      graph_store_claim_note(m.decl, StoreClaim({...s, holds: settled_holds, puts, returns: ret}))
+    },
+    None => (),
+  },
+  None => (),
+}
+
+fn resolve_member_puts(sites, returns, holds, puts, acc) = match puts {
+  [] => acc,
+  [(b, reach, ts), ...more] => resolve_member_puts(
+    sites,
+    returns,
+    holds,
+    more,
+    acc ++ [(b, reach, resolve_answers(sites, returns, holds, true, [], ts))]
+  ),
+}
+
+// What a member's entry says once the rounds end: the returns it settled
+// on, or older memory where it was never read.
+fn settled_answer(entry) = match entry {
+  Some(AnswerIs(r)) => r,
+  Some(AnswerNotYet) | None => ReturnsOlder,
+}
+
+// Each store a member made into the answer of a call into the group, read
+// as a store into what the answer is: a parameter of the member's own, or a
+// part of one, is written; handler state, or memory it reaches, is written
+// beyond; anything else is memory nothing names. An answer not read yet adds
+// nothing, as `resolve_target` reads it. The claim is published once, where
+// it changed.
+fn answer_writes_settle(sites, returns, holds, m) = if len(m.written) == 0 {
+  ()
+} else {
+  match graph_store_claim_of(m.decl) {
+    Some(StoreClaim(s)) => {
+      let next = answer_writes_apply(sites, returns, holds, m.params, m.written, s)
+      if len(next.mutated) == len(s.mutated) && len(next.parts) == len(s.parts) && next.beyond == s.beyond {
+        ()
+      } else {
+        graph_store_claim_note(m.decl, StoreClaim(next))
+      }
+    },
+    None => (),
+  }
+}
+
+fn answer_writes_apply(sites, returns, holds, params, written: [Int], acc) = match written {
+  [] => acc,
+  [w, ...more] => answer_writes_apply(
+    sites,
+    returns,
+    holds,
+    params,
+    more,
+    answer_write_targets(params, resolve_target(sites, returns, holds, false, [], TgAnswer(w)), acc)
+  ),
+}
+
+fn answer_write_targets(params, ts: [StoreTarget], acc) = match ts {
+  [] => acc,
+  [t, ...more] => answer_write_targets(params, more, answer_write_into(params, acc, t)),
+}
+
+// One target a store into an answer reaches, joined into the claim. No call
+// into the group remains once the answer is read, and one that did would
+// be memory nothing names.
+fn answer_write_into(params, s, t) = match t {
+  TgParam(b, ReachValue) => {...s, mutated: add_index(s.mutated, handle_position(params, b))},
+  TgParam(b, ReachParts) => {
+    ...s,
+    mutated: add_index(s.mutated, handle_position(params, b)),
+    parts: add_index(s.parts, handle_position(params, b)),
+  },
+  TgOlder(_) | TgCapture(_) => {...s, beyond: beyond_join(s.beyond, WritesOlder)},
+  TgAnswer(_) | TgAnswerPart(_) => {...s, beyond: beyond_join(s.beyond, WritesOlder)},
+  TgStatic(_) => {...s, beyond: beyond_join(s.beyond, WritesOlder)},
+  TgChain(_) | TgState(_) => {...s, beyond: beyond_join(s.beyond, WritesState)},
+  TgFresh(_) => s,
+}
+
+// A member's deferred calls, each with its caller and, per argument, what the
+// member handed there once every answer is read: whether it is memory older
+// than the frame or handler state, and the parameters of the member's own it
+// may be.
+fn resolved_calls_walk(sites, returns, holds, m, calls) = match calls {
+  [] => [],
+  [call, ...more] => [resolved_call(sites, returns, holds, m, call)] ++ resolved_calls_walk(sites, returns, holds, m, more),
+}
+
+fn resolved_call(sites, returns, holds, m, call) = match call {
+  (site, callee, args) => (m.decl, site, callee, resolve_arg_ages(sites, returns, holds, m.params, args)),
+}
+
+fn resolve_arg_ages(sites, returns, holds, params, args) = match args {
+  [] => [],
+  [pair, ...more] => [resolve_arg_age(sites, returns, holds, params, pair)] ++ resolve_arg_ages(sites, returns, holds, params, more),
+}
+
+fn resolve_arg_age(sites, returns, holds, params, pair) = match pair {
+  (vs, hs) => (
+    age_of_targets(params, resolve_answers(sites, returns, holds, false, [], vs)),
+    age_of_targets(params, resolve_answers(sites, returns, holds, true, [], hs))
+  ),
+}
+
+// The age of what one argument reaches: what it is beyond the frame's
+// parameters, the parameters it may be, by position, and those it reaches
+// through their parts. Memory the frame allocated is none of them.
+fn age_of_targets(params, ts) = age_of_targets_walk(params, ts, (WritesNothingOlder, [], []))
+
+fn age_of_targets_walk(params, ts: [StoreTarget], acc) = match ts {
+  [] => acc,
+  [t, ...more] => age_of_targets_walk(params, more, add_age(params, acc, t)),
+}
+
+fn add_age(params, age, t) = match age {
+  (b, ps, pps) => match t {
+    TgOlder(_) | TgCapture(_) => (beyond_join(b, WritesOlder), ps, pps),
+    TgAnswer(_) | TgAnswerPart(_) => (beyond_join(b, WritesOlder), ps, pps),
+    TgStatic(_) => (beyond_join(b, WritesOlder), ps, pps),
+    TgChain(_) | TgState(_) => (beyond_join(b, WritesState), ps, pps),
+    TgParam(x, ReachValue) => (b, add_index(ps, handle_position(params, x)), pps),
+    TgParam(x, ReachParts) => (b, add_index(ps, handle_position(params, x)), add_index(pps, handle_position(params, x))),
+    TgFresh(_) => age,
+  },
+}
+
+// A deferred call that writes memory older than its caller's frame, or a
+// parameter of the caller's, is where the caller's late Mutate enters: the
+// call's node is noted, as a call whose callee had said what it writes is.
+fn deferred_site_note(entry) = match entry {
+  (_, site, callee, ages) => if call_writes_older(graph_store_claim_of(callee), ages) {
+    graph_row_note(site, mutate_row())
+  } else {
+    ()
+  },
+}
+
+fn call_writes_older(claim, ages) = match claim {
+  Some(StoreClaim(g)) => writes_older_memory(g.beyond) || any_arg_written_older(ages, g.parts, g.mutated),
+  None => true,
+}
+
+fn any_arg_written_older(ages, parts, mutated: [Int]) = match mutated {
+  [] => false,
+  [i, ...more] => arg_written_older(ages, parts, i) || any_arg_written_older(ages, parts, more),
+}
+
+fn arg_written_older(ages, parts, i) =
+  writes_older_memory(written_beyond(ages, i, reach_at(parts, i))) || len(written_params(ages, i, reach_at(parts, i))) > 0
+
+fn settle_writes_rounds(deferred) =
+  if settle_deferred_walk(deferred, false) { settle_writes_rounds(deferred) } else { () }
+
+fn settle_deferred_walk(deferred, grew: Bool) = match deferred {
+  [] => grew,
+  [entry, ...more] => settle_deferred_walk(more, settle_deferred(grew, entry)),
+}
+
+fn settle_deferred(grew, entry) = match entry {
+  (caller, _, callee, ages) => match graph_store_claim_of(caller) {
+    Some(StoreClaim(c)) => {
+      let next = callee_writes_through(c, graph_store_claim_of(callee), ages)
+      if len(next.mutated) == len(c.mutated) && len(next.parts) == len(c.parts) && next.beyond == c.beyond && len(next.applies) == len(c.applies) && next.opaque == c.opaque && same_puts(next.puts, c.puts) {
+        grew
+      } else {
+        graph_store_claim_note(caller, StoreClaim(next))
+        true
+      }
+    },
+    None => grew,
+  },
+}
+
+// A deferred call's callee applies a parameter or puts into a parameter: the
+// caller inherits each parameter write, each parameter put (and when the
+// callee both puts into `i` and writes parts of `i`, the caller also writes
+// what was put into `i`), and each applied parameter.
+fn callee_writes_through(c, callee_claim, ages) = match callee_claim {
+  Some(StoreClaim(g)) => {
+    let written = written_through_list(ages, g.parts, g.mutated, c)
+    let with_puts = puts_through_walk(ages, g.parts, g.puts, written)
+    {
+      ...with_puts,
+      applies: applies_through_list(ages, g.applies, c.applies),
+      beyond: beyond_join(with_puts.beyond, g.beyond),
+      opaque: c.opaque || g.opaque || any_applied_unseen(ages, g.applies),
+    }
+  },
+  None => {...c, beyond: WritesOlder},
+}
+
+fn written_through_list(ages, parts, mutated: [Int], acc) = match mutated {
+  [] => acc,
+  [i, ...more] => written_through_list(ages, parts, more, written_through(ages, parts, acc, i)),
+}
+
+fn applies_through_list(ages, entries, acc) = match entries {
+  [] => acc,
+  [entry, ...more] => applies_through_list(ages, more, applies_through(ages, acc, entry)),
+}
+
+fn any_applied_unseen(ages, entries) = match entries {
+  [] => false,
+  [entry, ...more] => applied_unseen(ages, entry) || any_applied_unseen(ages, more),
+}
+
+fn puts_through_walk(ages, parts, puts, acc) = match puts {
+  [] => acc,
+  [(i, reach, stored), ...more] => {
+    let resolved = stored_through(ages, stored)
+    let ps = written_params(ages, i, reach)
+    let pps = written_parted(ages, i, reach)
+    let next_puts =
+      merge_puts_whole_only(ps, pps, resolved, merge_puts_for(pps, ReachParts, resolved, acc.puts))
+    let acc1 = {...acc, puts: next_puts}
+    let acc2 = if index_in(parts, i) { stored_written_through(ages, acc1, stored) } else { acc1 }
+    puts_through_walk(ages, parts, more, acc2)
+  },
+}
+
+fn merge_puts_whole_only(ps: [Int], pps: [Int], r: Returns, acc) = match ps {
+  [] => acc,
+  [p, ...more] => merge_puts_whole_only(
+    more,
+    pps,
+    r,
+    if index_in(pps, p) { acc } else { merge_put(acc, p, ReachValue, r) }
+  ),
+}
+
+fn merge_puts_for(ps: [Int], reach: WriteReach, r: Returns, acc) = match ps {
+  [] => acc,
+  [p, ...more] => merge_puts_for(more, reach, r, merge_put(acc, p, reach, r)),
+}
+
+fn stored_through(ages, stored) = match stored {
+  ReturnsOlder => ReturnsOlder,
+  ReturnsFresh => ReturnsFresh,
+  ReturnsDeepFresh => ReturnsDeepFresh,
+  ReturnsStatic(ns) => ReturnsStatic(ns),
+  ReturnsParams(ws, fresh) => stored_slots_through(ages, ws, ReachValue, fresh_only_returns(fresh)),
+  ReturnsPartOf(ps, fresh) => stored_slots_through(ages, ps, ReachParts, fresh_only_returns(fresh)),
+  ReturnsMix(ws, ps, fresh) => stored_slots_through(
+    ages,
+    ps,
+    ReachParts,
+    stored_slots_through(ages, ws, ReachValue, fresh_only_returns(fresh))
+  ),
+}
+
+fn stored_slots_through(ages, idxs: [Int], reach: WriteReach, acc: Returns) = match idxs {
+  [] => acc,
+  [k, ...more] => {
+    let next = match arg_age(ages, k, reach) {
+      (b, ps, pps) => if writes_older_memory(b) {
+        ReturnsOlder
+      } else {
+        returns_join_r(acc, returns_of_parts(ps, pps, NoFresh) |> returns_settled)
+      },
+    }
+    stored_slots_through(ages, more, reach, next)
+  },
+}
+
+fn stored_written_through(ages, acc, stored) = match stored {
+  ReturnsFresh | ReturnsDeepFresh => acc,
+  ReturnsOlder | ReturnsStatic(_) => {...acc, beyond: beyond_join(acc.beyond, WritesOlder)},
+  ReturnsParams(ws, _) => written_slots_through(ages, ws, ReachValue, acc),
+  ReturnsPartOf(ps, _) => written_slots_through(ages, ps, ReachParts, acc),
+  ReturnsMix(ws, ps, _) => written_slots_through(ages, ps, ReachParts, written_slots_through(ages, ws, ReachValue, acc)),
+}
+
+fn written_slots_through(ages, idxs: [Int], reach: WriteReach, acc) = match idxs {
+  [] => acc,
+  [k, ...more] => {
+    let next = {
+      ...acc,
+      beyond: beyond_join(acc.beyond, written_beyond(ages, k, reach)),
+      mutated: union_indices(acc.mutated, written_params(ages, k, reach)),
+      parts: union_indices(acc.parts, written_parted(ages, k, reach)),
+    }
+    written_slots_through(ages, more, reach, next)
+  },
+}
+
+// One parameter the callee writes, joined into the caller's claim: what the
+// call handed it, read as far as the callee's write reaches, is memory
+// beyond the caller's parameters, or the caller's parameters, whole or
+// through their parts.
+fn written_through(ages, parts, acc, i) = {
+  ...acc,
+  beyond: beyond_join(acc.beyond, written_beyond_at(ages, parts, i)),
+  mutated: fold(acc.mutated, add_index, written_params_at(ages, parts, i)),
+  parts: fold(acc.parts, add_index, written_parted_at(ages, parts, i)),
+}
+
+fn applies_through(ages, acc, entry) = match entry {
+  (path, handed) => written_params(ages, path_position(path), ReachValue) |> map({ p => (rebased_path(path, p), map(handed_through(ages, ??), handed)) }) |> fold(acc, push_applied),
+}
+
+// The same path, read off the caller's parameter at the given position.
+fn rebased_path(path, p) = match path {
+  AppliedParam(_) => AppliedParam(p),
+  AppliedPart(_, step) => AppliedPart(p, step),
+}
+
+fn push_applied(acc, entry) = if any(applied_is(entry, ??), acc) { acc } else { push(acc, entry) }
+
+fn applied_is(a, b) = match a {
+  (path, handed) => match b {
+    (other_path, other) => path == other_path && len(handed) == len(other) && all(handed_same(handed, other, ??), range(0, len(handed))),
+  },
+}
+
+fn handed_same(handed, other, i) = list_index(handed, i) == list_index(other, i)
+
+fn handed_through(ages, h) = match h {
+  HandedParam(q) => match written_params(ages, q, ReachValue) {
+    [p] => HandedParam(p),
+    _ => HandedNone,
+  },
+  HandedLoop(q, k) => match written_params(ages, q, ReachValue) {
+    [p] => HandedLoop(p, k),
+    _ => HandedNone,
+  },
+  HandedNone => HandedNone,
+}
+
+fn applied_unseen(ages, entry) = match entry {
+  (path, _) => len(written_params(ages, path_position(path), ReachValue)) == 0,
+}
+
+// What the call handed the slot `i`, read as far as a write reaches into it:
+// what it is beyond the caller's parameters (memory older than the frame,
+// handler state, or nothing older), the caller's parameters it may be, and
+// those it reaches through their parts. An argument the call did not hand, a
+// parameter its default fills, is read as older, since nothing here says
+// what the default names.
+fn arg_age(ages, i, reach) = if i < len(ages) {
+  match list_index(ages, i) {
+    (value, parts) => match reach {
+      ReachValue => value,
+      ReachParts => parts,
+    },
+  }
+} else {
+  (WritesOlder, [], [])
+}
+
+fn written_beyond(ages, i, reach) = match arg_age(ages, i, reach) {
+  (b, _, _) => b,
+}
+
+fn written_params(ages, i, reach) = match arg_age(ages, i, reach) {
+  (_, ps, _) => ps,
+}
+
+fn written_parted(ages, i, reach) = match arg_age(ages, i, reach) {
+  (_, _, pps) => pps,
+}
+
+// The same three, read as far as the callee's claim says its write at `i`
+// reaches.
+fn written_beyond_at(ages, parts, i) = written_beyond(ages, i, reach_at(parts, i))
+
+fn written_params_at(ages, parts, i) = written_params(ages, i, reach_at(parts, i))
+
+fn written_parted_at(ages, parts, i) = written_parted(ages, i, reach_at(parts, i))
+
+fn mutation_transport(site, args, i) = if i < len(args) {
+  ages_mutation(site, list_index(args, i), ReachValue)
+} else {
+  ages_mutate_older(site)
+}
+
+fn state_field_written_cells(sf) = match graph_binder_of(state_field_init(sf)) {
+  Some(fact) => match fact {
+    StateFact(f) => drop(1, f.writes) ++ f.stores,
+    ParamFact(_) => [],
+    PartFact(_) => [],
+  },
+  None => [],
+}

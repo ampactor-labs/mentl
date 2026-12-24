@@ -1,0 +1,800 @@
+// enters.mn — the row gate, and where an effect enters
+//
+// A declared clause is checked against the row the body performs, where the
+// function's judgment ends. A refusal names the chain of calls through which
+// the refused effect enters, and `mentl why` prints the same chain.
+import effects
+
+import graph
+
+import imap
+
+import infer/channel
+
+import infer/chase
+
+import infer/ctx
+
+import infer/guards
+
+import infer/installs
+
+import infer/instances
+
+import infer/rows
+
+import infer/store_settle
+
+import infer/store_targets
+
+import order
+
+import types
+
+import verify
+
+// The declared-row gate at a declaration's exit — ONE firing site. The
+// body row is read through its cell and FOLDED (resolve_row, never
+// graph_chase: a single-edge alias chases to the terminal and reports the
+// bare cell, and a two-edge tail is its own terminal), so bound edges fold
+// into the presents and free terminals survive as residual edges carrying
+// the masks their paths accumulated. Three moves on that reading:
+//   the GROUND check — presents against the declaration (row_subsumes,
+//     whose free-tail admission is exactly right here: the tail is what
+//     the install constrains);
+//   the INSTALL — the declaration's negation, or its empty closed cap
+//     (`with Pure`), enters every free terminal through the edge's mask
+//     (effects.mn gate_install: the terminal's aliases, its current
+//     content, and every copy minted while this declaration was open);
+//   the over-declared TEACHING — narrated only on a GROUND row. A free
+//     terminal means the body's row is a parameter's row, unjudged here,
+//     and teaching from it fabricated the row it claimed to have read
+//     (`mentl tighten` authored the patch — the medium recommended
+//     narrowing a declaration to `Pure` on a body it had never judged).
+// A positive declared row installs nothing yet: the wheel's authored
+// positive rows are inventories, never caps
+// (Hβ.effects.declared-positive-rows-under-count-callbacks), and gating
+// them before A4 deletes the inventories would refuse every HOF; the
+// negation half of a mixed clause (`with A + !B`) installs as `!B`.
+// The pin (the entry's unknowable value dim becomes the declared scalar)
+// is a decl-exit REPLACE on the STORED row — a finalize, judged like
+// every replace — and runs first so the reading below sees it.
+fn enforce_row_gate(name: String, declared_row, has_pure, row_handle, span: ValidSpan, decl) = {
+  let why = Located(span, Declared(name))
+  bind_declared_instances(row_handle, declared_row, span)
+  let body_row = resolve_row(mk_ef_open([], row_handle))
+  if row_subsumes(body_row, declared_row) {
+    // The ground reading the teaching may judge: a cell nothing ever
+    // charged (free, its own root) is the pure body; a resolved row with
+    // no free terminal is its own truth; a free terminal is unjudged.
+    let ground = if graph_chase_handle(row_handle) == row_handle && row_var_is_free(row_handle) {
+      Some(mk_ef_pure())
+    } else if row_is_ground(body_row) {
+      Some(body_row)
+    } else {
+      None
+    }
+    // The teaching reads the bare positive names alone: a negation is a
+    // proof and a pin or a claim is a decision, while a bare name decides
+    // nothing, since the clause leaves the row open. Within the proven row
+    // the bare names are an inventory (the projected row written by hand),
+    // beyond it they are over-declared, and over an open body row (a
+    // callback's row rides its tail) nothing is known to teach.
+    match declared_bare_row(declared_row) {
+      Some(bare) => match ground {
+        Some(g) => if row_subsumes(bare, g) {
+          report(TRowInventory(declared_row, g, name, span))
+        } else {
+          report(TOverDeclared(declared_row, g, name, span))
+        },
+        None => (),
+      },
+      None => (),
+    }
+  } else if has_pure {
+    report(EPurityViolated(body_row, span))
+  } else {
+    report(EEffectMismatch(
+      declared_row,
+      body_row,
+      mismatch_reason(name, declared_row, body_row, decl, span),
+      span
+    ))
+  }
+  match declared_gate(declared_row, has_pure, why) {
+    Some(g) => gate_terminals(g, body_row, row_handle, span),
+    None => (),
+  }
+}
+
+// The declared row's bare positive names as a closed row of their own —
+// what an inventory or an over-declaration is made of. Instance pins
+// (`Sample(44100)`) are decisions and stay out of it; so do negations.
+// None when the clause authors no bare positive name.
+fn declared_bare_row(declared_row) = match declared_row {
+  EfRow(p, _, _) => {
+    let bare = filter({ ENamed(_) => true, EParameterized(_, _) | EPure => false }, p)
+    if len(bare) == 0 { None } else { Some(EfRow(bare, [], EtClosed)) }
+  },
+}
+
+// ── WHERE AN EFFECT ENTERS — the walk from a row to its site (2026-10-13) ──
+//
+// Every charge is noted on a node of the construct that makes it
+// (`inf_add_row_at` — a pattern's rest charges the scrutinee it is cut from),
+// so "where does WASI enter this declaration" is a descent the graph already
+// carries: from a node to the earliest child whose subtree row carries the
+// effect (`row_of_subtree`), until a node none of whose children carries it
+// — the SITE. A call to an op is the perform, and the chain ends at the
+// effect's declaration; a call to a declaration continues inside that
+// declaration's body, since the one judgment holds every module's notes; a
+// call through a value stops at the value; a callee whose own body does not
+// carry the effect took it in through a function value, whose body the chain
+// enters; a construct that charges by itself — a splice, a list literal, a
+// constructor call — is named where it stands. Each hop is an `EffectEnters`
+// Reason, so `E_EffectMismatch` carries the chain from the declaration whose
+// negation the body violates, the caret's Why lists one per effect of a
+// declaration's row, and `mentl why <entry> <fn> <Effect>` prints it.
+//
+// The refusal's reason: the declaration, then the first forbidden effect's
+// chain from its body. The row's other forbidden effects are in the
+// message's rows, and `mentl why` answers each; a handler's clause has no
+// body here and keeps the declaration alone; a charge the body's nodes never
+// noted (a guard a callee's precondition hands to its caller) is said in the
+// chain's place.
+fn mismatch_reason(name: String, declared_row, body_row, decl, span: ValidSpan) = match decl {
+  None => Located(span, Declared(name)),
+  Some(dh) => match offending_names(declared_row, body_row) {
+    [] => Located(span, Declared(name)),
+    [eff, ..._] => match graph_node_body(dh) {
+      NStmt(FnStmt(_, _, _, _, body)) => Located(span, EffectEnters(eff_name_str(eff), dh, body_entry(eff, body, [dh]))),
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+      | NRow(_) | NParam(_) => Located(span, Declared(name)),
+    },
+  },
+}
+
+// The body's present effects the declaration refuses: a name its negation
+// forbids, a name at another instance than the one its pin states, or, under
+// a closed row (`Pure`, a function type's), a name the row does not list.
+fn offending_names(declared_row, body_row) = match declared_row {
+  EfRow(dp, da, dt) => match body_row {
+    EfRow(bp, _, _) => filter(not_admitted(dp, da, dt, ??), bp),
+  },
+}
+
+fn not_admitted(dp, da, dt, present) = any(eff_forbids(??, present), da) || match dt {
+  EtClosed => !any(eff_admits(??, present), dp),
+  EtOpen(_) => false,
+  EtAll => !pin_holds(dp, present),
+}
+
+// The chains a declaration's row is made of — one per effect its resolved
+// row carries, each from the declaration to the site that charges it — read
+// live for the caret's Why and the why verb, never stored.
+fn effect_entries_of(h) = match graph_node_body(h) {
+  NStmt(FnStmt(_, _, _, _, body)) => match chase_ty(TVar(h)) {
+    TFun(_, _, row, _) => match resolve_row(row) {
+      EfRow(present, _, _) => present |> filter({ EPure => false, ENamed(_) | EParameterized(_, _) => true }) |> map(decl_effect_entry(h, body, ??)),
+    },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => [],
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => [],
+}
+
+fn decl_effect_entry(h, bh, eff) = EffectEnters(eff_name_str(eff), h, body_entry(eff, bh, [h]))
+
+// The chain from a declaration's body: the descent where the body's nodes
+// note the effect, else the one sentence for a charge no node owns.
+fn body_entry(eff, bh, seen) = if carries(eff, bh) {
+  match effect_entry(eff, bh, seen) {
+    Some(r) => r,
+    None => Inferred("every site below calls back into a declaration on this path"),
+  }
+} else {
+  Inferred("the body's row without a site — a guard a callee's precondition hands to its caller")
+}
+
+// The descent: into the earliest child carrying the effect whose own descent
+// reaches a site OFF THE PATH, the next carrier where it does not, and this
+// node is the site where no child carries the effect. None where every site
+// below is a call back into a declaration already on the path: a member of a
+// recursive group carries what its co-members charge, so the first carrier
+// in a body is often the recursive call, and a walk that stopped there named
+// the cycle where the group's one store stood a few lines further on
+// (measured 2026-10-20 on the unifier, whose every chain ended at itself).
+fn effect_entry(eff, h, seen) = match carriers_in_order(eff, h) {
+  [] => entry_at(eff, h, seen),
+  cs => fold(None, entry_through(eff, seen, ??, ??), cs),
+}
+
+fn entry_through(eff, seen, found, c) = match found {
+  Some(_) => found,
+  None => effect_entry(eff, c, seen),
+}
+
+// Which children the walk may enter, under `row_of_subtree`'s own reading of
+// what runs when a node is evaluated: a lambda, a nested fn and a handler
+// declaration mint and install nothing of their bodies; a tee's body may
+// still carry what its handler does not absorb, and carries nothing of what
+// it does, so an absorbed effect enters through the install itself — its
+// arguments, which run in the frame around the install, else its arms, read
+// at `entry_at`; a cycle's delay spec never runs; every other node's
+// children run before it.
+fn carriers_in_order(eff, h) = carrying_children(
+  eff,
+  match graph_node_body(h) {
+    NExpr(LambdaExpr(_, _)) => [],
+    NStmt(FnStmt(_, _, _, _, _)) => [],
+    NStmt(HandlerDeclStmt(_, _, _, _, _, _)) => [],
+    NExpr(PipeExpr(PTee, l, hnd)) => if tee_absorbs_here(hnd, eff) { [hnd] } else { [l, hnd] },
+    NExpr(PipeExpr(PFeedback, l, _)) => [l],
+    body @ (
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+      | NRow(_) | NParam(_)
+    ) => body_child_handles(body),
+  }
+)
+
+// The site's hop: what the effect crosses there, and the chain beyond it.
+fn entry_at(eff, h, seen) = match graph_node_body(h) {
+  NExpr(CallExpr(f, args)) => enters(eff, h, callee_entry(eff, f, args, seen)),
+  NExpr(PipeExpr(PForward, l, stage)) => enters(eff, h, stage_entry(eff, stage, [l], seen)),
+  NExpr(PipeExpr(PTee, _, hnd)) => enters(eff, h, install_entry(eff, hnd, seen)),
+  // A name that is a share's branch is called where it stands, and any other
+  // names a function or a value.
+  NExpr(VarRef(name)) => match graph_product_at(h) {
+    ProductOf(slots, _, CallApplied) | ProductOf(slots, _, CallAppliedFresh) => enters(eff, h, callee_entry(eff, h, slots, seen)),
+    ProductOf(_, _, CallSuspended) | NoProduct => charged_here(
+      eff,
+      h,
+      if names_diverge(eff) {
+        "`{name}` handed on as a value inside its own cycle of calls, where a call of it may never return"
+      } else {
+        charge_word_at(h, NExpr(VarRef(name)))
+      }
+    ),
+  },
+  body @ (
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_)
+  ) => match values_handed(h) |> find(value_carries(eff, ??)) {
+    Some(vh) => enters(eff, h, value_entry(eff, vh, seen)),
+    None => charged_here(eff, h, charge_word_at(h, body)),
+  },
+}
+
+fn charged_here(eff, h, words: String) = Some(EffectEnters(eff_name_str(eff), h, Inferred(words)))
+
+// The hop at a site, over the chain beyond it: none where that chain found
+// no site off the path.
+fn enters(eff, h, beyond) = match beyond {
+  Some(r) => Some(EffectEnters(eff_name_str(eff), h, r)),
+  None => None,
+}
+
+// What a node charges by itself, in words: a match the parse made of a
+// destructuring `let` is the let, whose shape claim is the charge.
+fn charge_word_at(h, body) =
+  if graph_let_born(h) { "the destructuring let" } else { charge_word(body) }
+
+// Through a stage: a reference or a call the pipe completes with the piped
+// value, or a literal applied in place, whose body runs in this frame.
+fn stage_entry(eff, stage_h, piped, seen) = match graph_node_body(stage_h) {
+  NExpr(VarRef(_)) => callee_entry(eff, stage_h, piped, seen),
+  NExpr(CallExpr(f, args)) => callee_entry(eff, f, args ++ piped, seen),
+  NExpr(LambdaExpr(_, body)) => effect_entry(eff, body, seen),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => Some(Inferred("a call through a value")),
+}
+
+// Through an install: the handler's arms and state inits run under the tee,
+// and the install itself charges its record.
+fn install_entry(eff, hnd, seen) = match tee_handler_decl(hnd) {
+  Some(dh) => match graph_node_body(dh) {
+    NStmt(HandlerDeclStmt(hname, _, _, _, _, _)) => match carrying_children(eff, body_child_handles(graph_node_body(dh))) {
+      [] => Some(Inferred("the install of `{hname}`")),
+      cs => fold(None, entry_through(eff, seen, ??, ??), cs),
+    },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => Some(Inferred("the install")),
+  },
+  None => Some(Inferred("the install")),
+}
+
+// Through a callee, by its edge to what it names: an op of the effect is the
+// perform, and the chain ends at the effect's declaration; a function is
+// entered, a module's or a block's alike; a constructor builds its variant,
+// which is the charge; a primitive charges only what its precondition guards,
+// where the claim at its argument is open; a value in scope is where the walk
+// stops.
+fn callee_entry(eff, callee_h, arg_hs, seen) = match graph_node_body(callee_h) {
+  NExpr(VarRef(name)) => match graph_ref_decl(callee_h) {
+    Some(dh) => match graph_published(dh) {
+      Some((_, _, EffectOpScheme(_, _, _))) => Some(op_entry(eff, dh, name)),
+      Some((_, _, ConstructorScheme(_, _))) => Some(Inferred("building `{name}`")),
+      Some((_, _, PrimitiveKind(_))) => Some(Inferred("`{name}`'s precondition, open at its argument")),
+      None | Some(_) => match graph_node_body(dh) {
+        NStmt(FnStmt(_, _, _, _, _)) => decl_entry(eff, name, dh, arg_hs, seen),
+        NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+        | NRow(_) | NParam(_) => Some(Inferred("the function value `{name}`")),
+      },
+    },
+    None => Some(Inferred("`{name}`, which no declaration in this link names")),
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => Some(Inferred("a call through a value")),
+}
+
+// An op's effect is its declaration's parent: the effect declaration whose
+// body holds the op.
+fn op_entry(eff, op_decl, opname: String) = match graph_parent_of(op_decl) {
+  Some(effect_decl) => match graph_node_body(effect_decl) {
+    NStmt(EffectDeclStmt(en, _, _)) => if en == eff_name_str(eff) {
+      EffectEnters(en, effect_decl, Declared(opname))
+    } else {
+      Inferred(foreign_op_charge(opname, en))
+    },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => Declared(opname),
+  },
+  None => Declared(opname),
+}
+
+// An op the walk reaches for an effect not its own charges that effect by
+// what the judgment reads of the call: a store whose address is older than
+// the frame performs Mutate (`effect_store`).
+fn foreign_op_charge(opname: String, en: String) = match effect_store(en) {
+  RsAt(_) | RsAll => "`{opname}`, a store into memory older than the frame it runs in",
+  RsNone => "`{opname}`, an operation of {en}",
+}
+
+// Into a declaration: its body where the body carries the effect; else the
+// effect came in through a function value handed to it — a literal whose
+// body carries it, or a named function whose row does. A declaration already
+// on the path is no site for any effect but Diverge: the walk answers None
+// and the caller tries its next carrier. For Diverge the call back is the
+// site, a recursion the measure did not bound.
+fn decl_entry(eff, name: String, dh, arg_hs, seen) = if handles_contain(seen, dh) {
+  if names_diverge(eff) { Some(Inferred(recursion_words(name, dh, seen))) } else { None }
+} else {
+  match graph_node_body(dh) {
+    NStmt(FnStmt(_, _, _, _, body)) => if carries(eff, body) {
+      effect_entry(eff, body, push(seen, dh))
+    } else {
+      match find(value_carries(eff, ??), arg_hs) {
+        Some(vh) => value_entry(eff, vh, seen),
+        // A call that charges Diverge into a function whose own body does
+        // not carry it yet, and hands it nothing that does, re-enters a
+        // cycle whose members are still being judged.
+        None => Some(Inferred(if names_diverge(eff) {
+          "`{name}`, which calls back into this cycle of calls, and no measure is read across a cycle of two or more functions"
+        } else {
+          "a value handed to `{name}`"
+        })),
+      }
+    },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => Some(Inferred("the value `{name}`")),
+  }
+}
+
+fn recursion_words(name: String, dh, seen) = if self_call_on_path(dh, seen) {
+  "`{name}` again, and no call hands one of its parameters a part of the value it matched"
+} else {
+  "`{name}` again, closing a cycle of calls, and no measure is read across a cycle of two or more functions"
+}
+
+// Whether the declaration called back is the one whose body the walk is in.
+fn self_call_on_path(dh, seen) = seen |> drop(len(seen) - 1) |> any(handle_is(dh, ??))
+
+fn value_carries(eff, vh) = match lambda_body(vh) {
+  Some(body) => carries(eff, body),
+  None => match chase_ty(TVar(vh)) {
+    TFun(_, _, row, _) => row_carries(resolve_row(row), eff),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => false,
+  },
+}
+
+// The values a node runs itself or hands on: the slots that a call or a stage
+// fills, with the stage where it is a function literal, the branches of a `<|`,
+// the parts of a `><`, the second of them a function where the first is a list,
+// and the step of a `<~`.
+fn values_handed(h) = match graph_node_body(h) {
+  NExpr(FanoutExpr(parts)) => parts,
+  NExpr(PipeExpr(PFanout(_), _, stages)) => share_stages(stages),
+  NExpr(PipeExpr(PFeedback, step, _)) => [step],
+  NExpr(PipeExpr(PForward, _, stage)) => match lambda_body(stage) {
+    Some(_) => [stage] ++ applied_args(h),
+    None => applied_args(h),
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => applied_args(h),
+}
+
+// A value handed in is entered where it runs: a literal's body, a named
+// function, a partial application's callee.
+fn value_entry(eff, vh, seen) = match graph_node_body(vh) {
+  NExpr(LambdaExpr(_, body)) => enters(eff, vh, effect_entry(eff, body, seen)),
+  NExpr(VarRef(_)) => enters(eff, vh, callee_entry(eff, vh, [], seen)),
+  NExpr(CallExpr(f, args)) => enters(eff, vh, callee_entry(eff, f, args, seen)),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => Some(Inferred("a function value handed in")),
+}
+
+// Whether a subtree's row carries the effect: an entry of its name that may
+// be its instance, so the walk descends to the stage written for the rate
+// a refusal names, past one written for another.
+fn carries(eff, h) = match row_of_subtree(h) {
+  Some(row) => row_carries(row, eff),
+  None => false,
+}
+
+fn row_carries(row, eff) = match instances_read(row) {
+  EfRow(present, _, _) => any(absorbs_entry(eff, ??), present),
+}
+
+// The children that carry the effect, earliest-placed first — evaluation
+// order is source order among a node's children, and a child the parser
+// placed nowhere comes after every one it did.
+fn carrying_children(eff, hs) =
+  hs |> filter(carries(eff, ??)) |> sort_by({ h => span_order_key(graph_span_of(h)) })
+
+fn span_order_key(sp) = match sp {
+  Span(l, c, _, _) => (if l == 0 { 2147483647 } else { l }, c),
+}
+
+// What a node charges by itself, for a site no call explains. A reference
+// charges nothing of its own, so a note on one is a charge the judgment laid
+// on the value's node for a construct around it — a pattern's rest cut from
+// the scrutinee, a product built from a piped value.
+fn charge_word(body) = match body {
+  NExpr(e) => expr_charge_word(e),
+  NStmt(s) => stmt_charge_word(s),
+  NPat(_) => "the pattern",
+  NHole(_) => "the hole",
+  NModule(_) => "the module",
+  NLink(_) => "the link",
+  NRow(_) => "the row",
+  NTypeAnn(_) => "the annotation",
+  NName(_) => "the row",
+  NParam(_) => "the parameter",
+}
+
+fn expr_charge_word(e) = match e {
+  LitInt(_) => "the literal",
+  LitFloat(_) => "the literal",
+  LitString(_) => "the literal",
+  LitBool(_) => "the literal",
+  LitUnit => "the literal",
+  VarRef(name) => "what is built from `{name}` here",
+  BinOpExpr(op, _, _) => "the operator {binop_to_str(op)}",
+  UnaryOpExpr(_, _) => "the operator",
+  CallExpr(_, _) => "the call",
+  LabeledArg(_, _) => "the argument",
+  LambdaExpr(_, _) => "creating a function value",
+  IfExpr(_, _, _) => "the if",
+  BlockExpr(_, _) => "the block",
+  MatchExpr(_, _) => "the match",
+  ResumeExpr(_, _) => "the resume",
+  MakeListExpr(_) => "building the list",
+  MakeTupleExpr(_) => "building the tuple",
+  MakeRecordExpr(_) => "building the record",
+  RecordUpdateExpr(_, _) => "building the record",
+  NamedRecordExpr(_, _) => "building the record",
+  IndexExpr(_, _) => "the index",
+  MakeStringExpr(_) => "the string interpolation",
+  ShowExpr(_) => "rendering the value",
+  FieldExpr(_, _) => "the field read",
+  PipeExpr(kind, _, _) => pipe_charge_word(kind),
+  FanoutExpr(_) => "the fanout",
+  RestExpr(_) => "the rest",
+  ExprPlaceholder => "the placeholder",
+}
+
+fn pipe_charge_word(kind) = match kind {
+  PFeedback => "the `<~` line, which runs its function and keeps the result for the next call",
+  PForward | PFanout(_) | PTee => "the verb",
+}
+
+fn stmt_charge_word(s) = match s {
+  LetStmt(_, _, _) => "the binding",
+  FnStmt(_, _, _, _, _) => "creating the nested function",
+  TypeDefStmt(_, _) => "the type declaration",
+  EffectDeclStmt(_, _, _) => "the effect declaration",
+  HandlerDeclStmt(_, _, _, _, _, _) => "the handler declaration",
+  HandlerChainStmt(_, _) => "the handler chain declaration",
+  ExprStmt(_) => "the statement",
+  ImportStmt(_) => "the import",
+  RefineStmt(_, _, _) => "the refinement",
+  AliasStmt(_, _) => "the alias",
+  RowAliasStmt(_, _) => "the row alias",
+}
+
+// A judged declaration enters the decls column, which holds a block's `let`s
+// and nested fns beside a module's own.
+fn note_decl(node) = graph_decl_note(node)
+
+fn decl_is_named(name: String, h) = body_decl_name(graph_node_body(h)) == name
+
+// The gate a declaration installs: the empty closed row under `Pure`, or
+// its open row, the negations it forbids and the pins it states. It reaches
+// every free terminal of the body's row through each edge's mask
+// (`gate_through_mask`), so a higher-order function's callbacks are held to
+// the same decisions as its own body: `fn run(f) with !E = f()` refuses
+// `run(() => op_e())`, and `fn run(f) with Sample(48000) = f()` refuses a
+// callback that reads a 44.1 kHz clock.
+fn declared_gate(declared_row, has_pure, why) = if has_pure {
+  Some(mk_gate(mk_ef_pure(), why))
+} else {
+  match declared_row {
+    EfRow(_, _, t) => match t {
+      EtAll => Some(mk_gate(declared_row, why)),
+      EtClosed => Some(mk_gate(declared_row, why)),
+      EtOpen(_) => None,
+    },
+  }
+}
+
+// Every free terminal of the resolved body row takes the gate through its
+// edge's mask, installed on the terminal's ROOT (the cell the writes land
+// on). The declaration's own cell, when it is itself the free terminal
+// (nothing charged it), takes nothing — no write will ever reach it.
+fn gate_terminals(g, body_row, row_handle, span: ValidSpan) = match body_row {
+  EfRow(_, _, t) => match t {
+    EtOpen(vs) => gate_terminal_edges(g, vs, row_handle, span),
+    EtClosed | EtAll => (),
+  },
+}
+
+fn gate_terminal_edges(g, vs: [RowEdge], row_handle, span: ValidSpan) = match vs {
+  [] => (),
+  [e, ...rest] => {
+    let r = graph_chase_handle(edge_cell(e))
+    if r == row_handle {
+      ()
+    } else {
+      match gate_through_mask(g, edge_mask(e)) {
+        Some(g2) => gate_install(r, g2, span),
+        None => (),
+      }
+    }
+    gate_terminal_edges(g, rest, row_handle, span)
+  },
+}
+
+// H4 helper — does a CallExpr's callee resolve to an alloc-returning
+// scheme? Constructors (ConstructorScheme) emit LMakeVariant which
+// heap-allocates; nominal records (RecordSchemeKind, H2.3) reach
+// here only via degenerate CallExpr — canonical form is
+// NamedRecordExpr. Either way the result handle deserves region
+// tracking.
+fn call_is_alloc_returning(func) = match callee_binding(func) {
+  Some((_, _, kind)) => match kind {
+    ConstructorScheme(_, _) => true,
+    RecordSchemeKind(_) => true,
+    FnScheme | EffectOpScheme(_, _, _) | EffectDeclKind(_, _) | HandlerKind(_, _, _, _, _)
+    | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_) | ValueScheme
+    | PrimitiveKind(_) => false,
+  },
+  None => false,
+}
+
+// WHILE A DECLARATION RUNS, ITS NEGATIONS HOLD OF THE ARMS THAT ANSWER IT
+// (PLAN §11.1(a)). An arm runs inside the extent of the perform it answers,
+// so every declaration on a path from the install's body to that perform is
+// running while the arm runs, and what each one's clause negates holds of
+// the arm too. The arm's row is read off its judged body (`row_of_subtree`),
+// its present part alone: the remainder its resume runs is the install's
+// body, which A5's check judges, and a handler's state starts at the
+// install, outside every declaration below it. The check is per op: an arm
+// whose op no negating declaration performs is not read, and an arm's row
+// is read only where one does (`arm_breaches`). Declarations are judged
+// before the declarations that call them (`scc_groups`), so the handler's
+// arms and every body below the install are judged here. The handler's
+// residual row holds every effect its arms and its state use, so an
+// install whose residual names nothing a declaration of the program
+// negates is done before any arm is read. A clause that names an effect is
+// a reference to the effect's declaration, so the negating declarations are
+// read off the effects' own references.
+fn arms_under_negations(right, left, residual, span) = {
+  let uses = residual_uses(residual)
+  match uses |> flat_map(effect_refs) |> flat_map(negating_owner(uses, ??)) {
+    [] => (),
+    gated => match tee_arms(right) {
+      Some(arms) => arms |> flat_map(arm_op_effect) |> name_set_canonicalize |> each(effect_answers_held(arms, gated, left, tee_handler_name(right), span, ??)),
+      None => (),
+    },
+  }
+}
+
+// The arms that answer one effect, against the negating declarations; each
+// declaration counts where a call from the install's body reaches it with
+// no install between that answers the effect.
+fn effect_answers_held(arms, gated, left, hname: String, span, e) = {
+  let answering = filter(answers_effect(e, ??), arms)
+  let reach = {done: wmap_new(16), eff: e, reached: wmap_new(64)}
+  gated |> each(negating_decl_held(answering, left, reach, hname, span, ??))
+}
+
+// One negating declaration against the arms of the effect: where calls from
+// the install's body reach it, the performs of the arms' ops while it runs,
+// in its body and in the functions handed to it at those calls, since it is
+// what runs them. A declaration whose own row neither names the effect nor
+// is left open for a function handed to it performs none of the ops, so it
+// is not climbed from. The functions handed to it are read at every call of
+// it, which can only add a perform to judge. Each effect the clause negates
+// that an arm uses refuses the install once, through the first arm that
+// uses it, and a declaration is judged once per install (`reach.done`).
+fn negating_decl_held(answering, left, reach, hname: String, span, g) = match wmap_get(reach.done, g) {
+  Some(_) => (),
+  None => {
+    wmap_add(reach.done, g, 1)
+    match graph_node_body(g) {
+      NStmt(FnStmt(gname, _, _, clause, body)) => if decl_may_perform(g, reach.eff) && decl_reached(g, left, reach, wmap_new(16)) {
+        let walk = {effs: [reach.eff], seen: wmap_new(64)}
+        wmap_add(walk.seen, g, 1)
+        let performs = op_performs(body, walk) ++ flat_map(site_handed_performs(walk, ??), graph_refs_of(g))
+        answering |> flat_map(arm_breaches(clause, performs, ??)) |> fold([], breach_once) |> each(report_answer_breach(gname, g, clause, hname, ??, span))
+      },
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+      | NRow(_) | NParam(_) => (),
+    }
+  },
+}
+
+// The refusal stands at the install and reads as every negation's does: the
+// declaration and its clause's negations as written, then the path from the
+// perform it makes, through the arm that answers it, to the operation the
+// arm uses.
+fn report_answer_breach(gname: String, decl, clause, hname: String, breach, span) = {
+  let arm = breach.arm
+  let path =
+    "while {gname} runs, `{site_callee(graph_node_body(breach.site))}` is performed at {site_address(breach.site)}, and `{hname}`'s arm at {site_address(arm.op)} answers it: {enters_path(hname, body_entry(breach.eff, arm.body, []))}"
+  report(EEffectMismatch(
+    EfRow([], flat_map(negation_written, clause), EtAll),
+    EfRow(breach.uses, [], EtClosed),
+    EffectEnters(eff_name_str(breach.eff), decl, Inferred(path)),
+    span
+  ))
+}
+
+// The handler's authored row at its exit — the fn path's own steps (the
+// pure collapse, the instance resolution and its argument check, the
+// declared row, the gate on the arms' row) — then the NEGATION half stored
+// on the residual cell itself, so every install reads it against its own
+// remainder (remainder_gates_check).
+fn enforce_handler_clause(hname: String, declared_effs, r_handle, span: ValidSpan) = if len(declared_effs) == 0 {
+  ()
+} else {
+  let has_pure = has_pure_declared(declared_effs)
+  let resolved_effs = resolve_declared_instances(declared_effs)
+  check_effect_names(resolved_effs, span)
+  check_instance_args(resolved_effs, span)
+  let declared_row = build_declared_row(resolved_effs)
+  enforce_row_gate(hname, declared_row, has_pure, r_handle, span, None)
+  match declared_row {
+    EfRow(_, absent, _) => if len(absent) == 0 {
+      ()
+    } else {
+      graph_gate_add(r_handle, mk_gate(mk_ef_neg(absent), Located(span, Declared(hname))))
+    },
+  }
+}
+
+// A group's members are judged one at a time, so a member may call one that
+// has not said what it answers or writes. When the group's judgment ends
+// every member has. First each member's answer is read: the least fixpoint
+// of what the members' bodies answer, each call into the group read through
+// its callee's answer of the round before, and each member's claim says it.
+// Then each store into such a call's answer is read as a store into what the
+// answer is. Then each deferred call is read against its callee's claim:
+// the caller writes each parameter of its own it handed to a parameter the
+// callee writes, and memory older than its frame or handler state wherever
+// it handed such memory there or the callee writes beyond its parameters,
+// read again while any claim grows. Then a member whose claim says it
+// writes, and whose row does not yet say so, takes Mutate late, and its
+// declaration is judged again.
+fn settle_unit_writes() = match ages_group_close() {
+  (members, pending) => if len(pending) == 0 {
+    ()
+  } else if !group_waits_on_itself(pending) {
+    publish_own_answers(pending)
+  } else {
+    let sites = add_pending_sites(pending, wmap_new(64))
+    let (returns, holds) = group_returns(pending, sites)
+    publish_returns_list(sites, returns, holds, pending)
+    answer_writes_list(sites, returns, holds, pending)
+    let deferred = resolved_calls_pending(sites, returns, holds, pending, [])
+    settle_writes_rounds(deferred)
+    join_puts_members(members)
+    deferred_sites_note(deferred)
+    members_write_late(members)
+  },
+}
+
+fn members_write_late(members: [Int]) = match members {
+  [] => (),
+  [d, ...more] => {
+    member_writes_late(d)
+    members_write_late(more)
+  },
+}
+
+fn member_writes_late(decl) = match graph_store_claim_of(decl) {
+  Some(StoreClaim(s)) => if writes_older_memory(s.beyond) || len(s.mutated) > 0 {
+    member_takes(decl, mutate_row(), "a cycle's writes, read when the cycle ended")
+  } else {
+    ()
+  },
+  None => (),
+}
+
+// A cycle's members are judged one at a time, so a member may call one
+// judged after it through a guard that member's exit had not written. Every
+// such guard is written now: what it owes reaches its payers and — since
+// every member of a cycle reaches every other — every member's row, each
+// checked again against its own declaration.
+fn settle_unit_guards(hs) = {
+  let owed = hs |> map(member_owed_late) |> fold(guards_nothing(), row_join)
+  match owed {
+    EfRow(p, _, _) => if len(p) == 0 {
+      ()
+    } else {
+      hs |> each(member_takes(??, mk_ef_closed(p), "a cycle's late precondition guard"))
+    },
+  }
+}
+
+// A member whose row grows past its exit takes the growth into its row and
+// is judged again against its declaration; a row that already carries every
+// name grows nothing, and was judged when those names entered it. The row is
+// read compressing, as the completion fold reads it, since the cycle's rows
+// reach each other along every call. A cell the read compresses keeps what it
+// holds now and no later write of this group reaches it through that cell,
+// which costs nothing a member owes: each member that writes takes its late
+// Mutate here by its own claim, and a late guard is written into every member.
+fn member_takes(handle, owed, why: String) = match graph_node_body(handle) {
+  NStmt(FnStmt(name, _, _, effs, _)) => match graph_chase(handle) {
+    GNode(NBound(TFun(_, _, frow, _)), _) => match frow {
+      EfRow(_, _, EtOpen([e])) => if row_holds_names(resolve_row_compress(mk_ef_open([], edge_cell(e))), owed) {
+        ()
+      } else {
+        let span = graph_span_of(handle)
+        graph_bind_row(edge_cell(e), owed, Located(span, Inferred(why)))
+        declared_holds(handle, name, effs, edge_cell(e), span)
+      },
+      EfRow(_, _, _) => (),
+    },
+    GNode(_, _) => (),
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => (),
+}
+
+// A member's declaration judged again after its row grew past its exit; the
+// refusal carries the chain to where the late effect entered, as the gate
+// at the exit does (`mismatch_reason`).
+fn declared_holds(decl, name: String, effs, row_handle, span: ValidSpan) = if len(effs) == 0 {
+  ()
+} else {
+  let declared_row = build_declared_row(resolve_declared_instances(effs))
+  let body_row = resolve_row(mk_ef_open([], row_handle))
+  if row_subsumes(body_row, declared_row) {
+    ()
+  } else if has_pure_declared(effs) {
+    report(EPurityViolated(body_row, span))
+  } else {
+    report(EEffectMismatch(
+      declared_row,
+      body_row,
+      mismatch_reason(name, declared_row, body_row, Some(decl), span),
+      span
+    ))
+  }
+}

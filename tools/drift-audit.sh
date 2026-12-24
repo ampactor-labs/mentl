@@ -177,15 +177,15 @@ while IFS=$'\t' read -r mode_num mode_name regex scope notes channel; do
     echo
 done < "$PATTERNS"
 
-# ── THE QUIET GATE AT THE KEYSTROKE (2026-09-26) ──
-# verify.sh ratchets the authored own/ref count in src/ (the Hylo bar: a
-# marker the developer had to write is the ownership inference failing), and
-# until today that ratchet fired LAST, after the march and the board — so two
-# stray `ref` markers cost a second full board. The count per file is a text
-# read, so the edit that raises it is refused here, against the file's own
-# committed count, with the same pattern verify counts.
+# The hand-written own and ref markers, held at the edit (2026-09-26). verify.sh
+# counts them over src/ and refuses a rise, but only after the march and the
+# board. A file's count is a text read, so an edit that raises it is refused
+# here, where the count over all of src/ rises too: a marker that moves to
+# another file raises that file's count and not the tree's (2026-12-24).
 qg_pat_own='[(,] *own [a-z_]'
 qg_pat_ref='[(,] *ref [a-z_]'
+qg_tree() { { grep -rohE "$1" "$REPO_ROOT/src" --include='*.mn' || true; } | wc -l; }
+qg_head() { { git -C "$REPO_ROOT" grep -ohE "$1" HEAD -- 'src/*.mn' || true; } | wc -l; }
 for f in "${files[@]}"; do
     rel="${f#"$REPO_ROOT"/}"
     case "$rel" in src/*.mn) ;; *) continue ;; esac
@@ -196,7 +196,7 @@ for f in "${files[@]}"; do
     now_ref=$( { grep -oE "$qg_pat_ref" "$f" || true; } | wc -l)
     was_own=$( { printf '%s' "$was" | grep -oE "$qg_pat_own" || true; } | wc -l)
     was_ref=$( { printf '%s' "$was" | grep -oE "$qg_pat_ref" || true; } | wc -l)
-    if [[ "$now_own" -gt "$was_own" || "$now_ref" -gt "$was_ref" ]]; then
+    if [[ "$now_own" -gt "$was_own" && "$(qg_tree "$qg_pat_own")" -gt "$(qg_head "$qg_pat_own")" ]] || [[ "$now_ref" -gt "$was_ref" && "$(qg_tree "$qg_pat_ref")" -gt "$(qg_head "$qg_pat_ref")" ]]; then
         total_hits=$((total_hits + 1))
         mode_hits[quiet]=$(( ${mode_hits[quiet]:-0} + 1 ))
         echo "━━━ THE QUIET GATE — $rel raises its authored ownership markers"

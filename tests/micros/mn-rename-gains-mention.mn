@@ -1,0 +1,9 @@
+// transcript
+// A comment cites a name that nothing declares. A function renamed to that
+// name would be what the comment cites, so the rename writes nothing.
+// This one adds one, unlike `bump`.
+fn inc(n) = n + 1
+
+fn raise(n) = n + 2
+
+fn main() = inc(1) + raise(1) - 5

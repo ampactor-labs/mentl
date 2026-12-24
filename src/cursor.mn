@@ -46,7 +46,15 @@ import format
 
 import graph
 
-import infer
+import infer/demands
+
+import infer/enters
+
+import infer/handlers
+
+import infer/stages
+
+import infer/walk
 
 import mentl
 

@@ -1,0 +1,164 @@
+// modules.mn — a module's text enters the link
+//
+// A file is lexed and parsed statement by statement, each kept with the text it
+// came from, and the handlers that answer an operation are read off the
+// handlers declared.
+import arena
+
+import graph
+
+import infer/grades
+
+import infer/store_ages
+
+import infer/store_targets
+
+import lexer
+
+import parser
+
+import types
+
+import verify
+
+// Reports dropped, for work that judges no program: reading a file's import
+// lines, whose mistakes the file's own parse reports, and asking whether a
+// claim would hold, whose refusal is the answer. The counts are zero.
+handler diag_quiet {
+  diag_report(_diag, _mh) => resume(),
+  diag_errors() => resume(0),
+  diag_narrations() => resume(0),
+}
+
+// The node of the link, minted and entered before any module is read, so that a
+// report about a name no file answers has a node to stand at. The driver writes
+// the program's modules on it once they are read.
+fn enter_link_root(layer) = {
+  let rspan = Span(1, 0, 1, 0)
+  let link = mint_node(NLink({entry: None, layer, modules: [], prelude: None}), rspan)
+  graph_module_enter(link)
+  link
+}
+
+// A module's node, minted with its text before any module is parsed, so every
+// module can be an import edge of the others before one of them is judged. Each
+// module is parsed on its own, inside its node, so every node born there holds
+// the module's own lines and is known to be the module's.
+fn mint_module(name: String, file: String, text: String, layer) =
+  mint_node(NModule({file, imports: [], layer, passages: [], path: name, text}), text_extent(text))
+
+// The lines a module's text covers, which an edit of it writes again.
+fn text_extent(text) -> ValidSpan = Span(1, 0, count_lines(text) + 2, 0)
+
+// One module parsed inside its node, its passages written there, and its
+// statements: what the formatter reads, which judges no program.
+fn parse_one_module(mh) = {
+  let m = module_of(mh)
+  let passages = parse_lines(mh, m.text, 0, 1, byte_len(m.text)) |> import_set
+  graph_register_node(mh, NModule({...m, passages}))
+  flat_map(passage_stmts, passages)
+}
+
+// The passages of a module's text that begin from byte `pos`, where line
+// `line` starts, up to byte `end`. They are read inside the module's node and
+// from the whole text, so a run of lines that an edit changed gives the
+// passages a reading of all of it gives there, and the last of them may end past
+// `end`.
+fn parse_lines(mh, text, pos, line, end) = {
+  graph_module_enter(mh)
+  passages_from(text, pos, line, end, []) |> list_to_flat
+}
+
+// Each passage is read inside an ARENA of its own (lib/arena.mn): the arena
+// publishes the passage's nodes into the graph, and its tokens and everything
+// built on the way to them die at its exit. One arena around a whole module
+// journaled every cell the module's parse wrote, and the compiler's largest
+// module overflowed the journal, so that arena kept its whole region (measured
+// 2026-10-30).
+fn passages_from(text, pos: ValidOffset, line, end, read) = if pos >= end {
+  read
+} else {
+  match read_passage(text, pos, line) {
+    (p, next) => passages_from(text, next, p.last + 1, end, push(read, p)),
+  }
+}
+
+fn read_passage(text, pos: ValidOffset, line) =
+  lex_statement(text, pos, line) |> parse_lexed(line) ~> arena
+
+// A passage's tokens parsed, with the byte after it; the tokens stay behind in
+// the arena. What is wrong with its text is reported here. Such a passage is
+// parsed all the same, for the names it declares, and what the parser would say
+// of it is dropped, since it would be a guess at a text already misread. So is
+// what the judgment would say (`is_guess`).
+fn parse_lexed(line, lexed) = {
+  let misread = len(lexed.wrong) > 0
+  each(report, lexed.wrong)
+  let stmts =
+    if misread { parse_program(lexed.tokens) ~> diag_quiet } else { parse_program(lexed.tokens) }
+  (Passage{first: line, last: lexed.last, misread, stmts: list_to_flat(stmts)}, lexed.pos)
+}
+
+// What code that performs a handler's operations was judged by, though it
+// names the handler nowhere: the handler's name, a face for each arm, and the
+// effects its arms' operations are declared in. Every arm counts: an arm that
+// resumes once moves an op whose other handler never resumes. A claim read
+// through what an arm answers is noted at the arm's operation instead
+// (`perform_leaves`, src/verify.mn). The arms are read as a program's settled
+// code is, with no scope and no group open, in an extent that keeps the faces
+// alone.
+fn handler_served(h) = match graph_node_body(h) {
+  NStmt(HandlerDeclStmt(name, _, config, state, arms, _)) => {
+    let kind = AgeArm(name, map(state_field_init, state), config)
+    [(name, map(arm_face(kind, arms_write(h), ??), arms), flat_map(arm_effect, arms))]
+  } ~> store_ages(ages_root()) ~> arena,
+  NStmt(_) | NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => [],
+}
+
+// An arm's face: the operation it answers, how often it resumes, whether its
+// handler writes older memory, and whose memory its answer is to code that
+// cannot see the install, read against an arena and against a frame.
+fn arm_face(kind, writes, arm) = (
+  handler_arm_op_name(arm),
+  arm_disc_of(arm_grade(arm)),
+  writes,
+  arm_answer_unseen(kind, arm, ToArena),
+  arm_answer_unseen(kind, arm, ToFrame)
+)
+
+fn arm_effect(arm) = match graph_ref_decl(handler_arm_op(arm)) {
+  Some(d) => match enclosing_decl(d) {
+    Some(e) => [e],
+    None => [],
+  },
+  None => [],
+}
+
+fn handler_arms_of(h) = match graph_node_body(h) {
+  NStmt(s) => match s {
+    HandlerDeclStmt(_, _, _, _, arms, _) => arms,
+    FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _) | HandlerChainStmt(_, _)
+    | RefineStmt(_, _, _) | AliasStmt(_, _) | RowAliasStmt(_, _) | LetStmt(_, _, _) | ExprStmt(_)
+    | ImportStmt(_) => [],
+  },
+  NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
+}
+
+// The effects whose performs an edit of a handler moved: those that the
+// handlers judged again serve with other names or other faces than before. The
+// join an op's entry carries only rises, so the effect declaring the op is
+// judged again, from its own declaration, with every handler that serves it
+// and every perform of it.
+fn served_moved(before, after) =
+  before ++ after |> flat_map(served_effects) |> distinct_handles |> filter({ e => served_by(e, before) != served_by(e, after) })
+
+fn served_effects(s) = match s {
+  (_, _, effects) => effects,
+}
+
+// The handlers of one effect among some, each as its name and its arms' faces,
+// in an order of their own: two handlers can have one name, and what a round
+// judges again comes in no fixed order.
+fn served_by(e, handlers) =
+  handlers |> filter({ s => any({ other => other == e }, served_effects(s)) }) |> map({ (name, faces, _) => (name, faces) }) |> sort

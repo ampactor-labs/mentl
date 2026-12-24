@@ -1,28 +1,50 @@
 $ mentl session tests/frontier/move-demo/main.mn
 ! mentl session: one command on each line, a tab between its words; an empty line ends it
 < query	tests/frontier/move-demo/main.mn	groups 12
-  → shapes: 20 lines, 6 declaration(s) in 6 group(s); the longest group holds 1 declaration(s) in 6 lines: `area`
-      part 1: 10 lines between 1 and 10, 3 declaration(s); it needs 0 of the parts before it, and 3 of its own are needed behind it: `Shape`, `times`, `area`
-      part 2: 10 lines between 11 and 20, 3 declaration(s); it needs 3 of the parts before it
-! session: exit 0, 3496 bytes kept
+  → shapes: 29 lines, 9 declaration(s) in 9 group(s); the longest group holds 1 declaration(s) in 6 lines: `area`
+      part 1: 11 lines between 1 and 11, 3 declaration(s); it needs 0 of the parts before it, and 3 of its own are needed behind it: `times`, `Shape`, `area`
+      part 2: 10 lines between 12 and 21, 3 declaration(s); it needs 3 of the parts before it
+      part 3: 8 lines between 22 and 29, 3 declaration(s); it needs 1 of the parts before it
+! session: exit 0, 3816 bytes kept
+< query	tests/frontier/move-demo/main.mn	needs in shapes
+  → shapes: 9 declaration(s), each with its lines and what it needs of this file
+      Shape 1-2: 
+      area 3-8: Shape times
+      times 9-11: 
+      rim 12-17: Shape times
+      double 18-19: 
+      twice_area 20-21: double area
+      half 22-24: times
+      quarter 25-27: half
+      whole 28-29: quarter
+! session: exit 0, 4464 bytes kept
 < move	tests/frontier/move-demo/shapes.mn:5	measure
   move: nothing written — tests/frontier/move-demo/measure.mn would need `Shape`, `times` of tests/frontier/move-demo/shapes.mn, and tests/frontier/move-demo/shapes.mn needs what moves. Name them too, or move them first
 ! session: exit 1, 2800 bytes kept
-< move	tests/frontier/move-demo/shapes.mn:20	extra
+< move	tests/frontier/move-demo/shapes.mn:11	low
+  move: nothing written — a comment that moves cites `area`, `rim`, which tests/frontier/move-demo/shapes.mn would keep, and tests/frontier/move-demo/shapes.mn needs what moves. Say it in plain words: no file can cite a declaration of a file that imports it
+! session: exit 1, 2480 bytes kept
+< move	tests/frontier/move-demo/shapes.mn:24	low
+  move: nothing written — tests/frontier/move-demo/low.mn would need `times` of tests/frontier/move-demo/shapes.mn, and tests/frontier/move-demo/shapes.mn needs what moves. Name them too, or move them first. A comment that moves also cites `rim`: say those in plain words
+! session: exit 1, 2704 bytes kept
+< move	tests/frontier/move-demo/shapes.mn:29	top
+  move: nothing written — nothing the program holds uses what moves, so no file would import tests/frontier/move-demo/top.mn and the program would lose it. Move it with a declaration that uses it, or to a file the program holds
+! session: exit 1, 2544 bytes kept
+< move	tests/frontier/move-demo/shapes.mn:21	extra
   move: wrote tests/frontier/move-demo/shapes.mn
   move: wrote tests/frontier/move-demo/main.mn
   move: wrote tests/frontier/move-demo/extra.mn
   move: 2 declaration(s) in 4 line(s) moved, 3 file(s) written; the program draws every edge it drew
-! session: exit 0, 3568 bytes kept
+! session: exit 0, 3824 bytes kept
 < check	tests/frontier/move-demo/main.mn
-! session: exit 0, 19880 bytes kept, 6 declaration(s) in 2 module(s) judged again
+! session: exit 0, 38208 bytes kept, 9 declaration(s) in 3 module(s) judged again
 < query	tests/frontier/move-demo/main.mn	cycles
   → 0 import line(s) between files that import each other
 ! session: exit 0, 2360 bytes kept
 < move	tests/frontier/move-demo/shapes.mn:99	extra
   move: nothing written — no declaration of tests/frontier/move-demo/shapes.mn stands on the lines named
 ! session: exit 1, 2488 bytes kept
-< move	tests/frontier/move-demo/shapes.mn:10	main
+< move	tests/frontier/move-demo/shapes.mn:11	main
   move: nothing written — these files would come to import each other: tests/frontier/move-demo/shapes.mn, tests/frontier/move-demo/extra.mn, tests/frontier/move-demo/main.mn
 ! session: exit 1, 2528 bytes kept
 [wrote tests/frontier/move-demo/shapes.mn]
@@ -35,6 +57,7 @@ $ mentl session tests/frontier/move-demo/main.mn
 >   Rect(w, h) => times(w, h),
 > }
 >
+> // A product, which `area` and `rim` both need.
 > fn times(a, b) = a * b
 >
 > // The rim of a shape.
@@ -42,6 +65,14 @@ $ mentl session tests/frontier/move-demo/main.mn
 >   Square(n) => times(4, n),
 >   Rect(w, h) => 2 * (w + h),
 > }
+>
+> // Half of a product, as `rim` is half of its sides twice.
+> fn half(n) = times(n, 1) / 2
+>
+> // A quarter, which is half of a half. `whole` undoes it.
+> fn quarter(n) = half(half(n))
+>
+> fn whole(n) = quarter(n) * 4
 [wrote tests/frontier/move-demo/main.mn]
 > import shapes
 >
@@ -60,3 +91,5 @@ $ mentl query tests/frontier/ring-demo/a.mn cycles
     at tests/frontier/ring-demo/a:1:1-1:9  `b` leads back to this file
 $ mentl query tests/frontier/ring-demo/a.mn census long-file
   → 0 file(s) longer than 1500 lines
+$ mentl query tests/frontier/ring-demo/a.mn needs
+  error: ask it of one file: `needs in MODULE`

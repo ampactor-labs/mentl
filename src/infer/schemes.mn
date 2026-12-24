@@ -1,0 +1,658 @@
+// schemes.mn — a declaration's type made general, and used again
+//
+// Where a declaration's judgment ends, the cells it leaves free become its
+// parameters (`generalize`). Each use copies them to fresh cells
+// (`instantiate`), by a substitution over types and rows.
+import effects
+
+import graph
+
+import infer/chase
+
+import infer/ctx
+
+import infer/demands
+
+import types
+
+// A relation between two records, and a spill, copied for one use of a function.
+// Each names other cells beside the one that carries it, so both are written
+// through the mapping, once every quantified cell has its copy. The two records
+// are then the use's own, and what they come to owe is owed there.
+fn relations_copy(mapping, at) = each(relation_copy(mapping, at, ??), mapping)
+
+fn relation_copy(mapping, at, pair) = match pair {
+  (root, fresh) => each(relation_copy_one(mapping, at, fresh, ??), graph_demands_of(root)),
+}
+
+fn relation_copy_one(mapping, at, fresh, d) = match d {
+  DemandCopy(c) => row_copy_carry(
+    fresh,
+    {...c, base: subst_ty(c.base, mapping), made: subst_ty(c.made, mapping), used_at: Some(at)}
+  ),
+  // The instance's spill lands in the instance's copy of the row, which the
+  // instantiated signature's row carries to the caller that took it; a row
+  // the scheme did not quantify was paid by the declaration's own row.
+  DemandSpill(row) => match find_mapping(mapping, graph_chase_handle(row)) {
+    m => if m >= 0 { spill_install(fresh, m, span_zero()) } else { () },
+  },
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandHeld(_) => (),
+}
+
+// Generalization — Damas-Milner let-gen.
+// Quantify handles that are free in the body but NOT free in env.
+// CONDEMNED FORM (the resolved design D1/D2): in the terminal judgment
+// generalize writes NOTHING — a parameter is the completion-bit read
+// over the decl's planned band, and the stored Forall snapshot this fn
+// mints is the disease the whole tower compensates for. Deletes at
+// rung 3; takes no improvements until then (Anchor 2's condemned
+// clause).
+//
+// H6: exhaustive NodeKind enumeration. Fabricated-value danger:
+// a wildcard arm returning Frozen([], TVar(handle)) silently
+// fabricates a monotype for every non-NBound kind — CLAUDE.md
+// Session Zero names this as a dangerous wildcard. Each non-bound
+// kind gets its own arm with the same fallback spelled out; if a
+// new NodeKind is added, this function fails to compile until its
+// generalization semantic is decided.
+fn generalize_signature(handle) = {
+  let node = graph_chase(handle)
+  match node {
+    GNode(kind, _) => match kind {
+      NBound(ty) => {
+        let body_ty = chase_deep(ty)
+        // A fn quantifies its SIGNATURE's frees only — params and return
+        // (D1's own sentence: instantiate mints fresh cells for exactly
+        // the decl's parameter cells). A free cell reachable only through
+        // the TOP row is never the decl's polymorphism: it is a LIVE LINK
+        // (a co-member's cell, a forward decl's accumulator, an unbound
+        // charge) that instantiation must SHARE, not freshen — freshening
+        // severs it (the B1-revert's mechanism), and quantifying it
+        // multiplies: each reference re-mints every quantified charge
+        // copy, the copies stay free, the caller's exit re-quantifies
+        // them — qvars(f) = Σ refs × qvars(callee), measured to the 4GB
+        // guard inside instantiate on a 6,458-line lib blob (the
+        // one-way-edge arc's prefix bisection). Effect polymorphism
+        // survives whole: map's e occurs in its PARAM type, so the
+        // signature collection carries every genuine poly var.
+        // The row's own frees SPLIT by sort: an EAType payload var inside
+        // an instance (Iterate's element) is TYPE-sort substitutable
+        // polymorphism and must freshen per use — dropping it shared one
+        // element cell across every caller (Float vs Int at the dsp
+        // weave, the 286-class, measured the hour the bare-sig form
+        // ran). Only ROW-sort cells reachable solely through the top row
+        // stay unquantified-and-shared.
+        match body_ty {
+          TFun(dps, ret, frow, _) => (
+            unique(free_in_params(dps) ++ free_in_ty(ret) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(frow))),
+            body_ty
+          ),
+          // The continuation's world is a row POSITION exactly as a fn's
+          // top row is (TCont carries an EffRow): its row-sort roots are
+          // live links instantiation must SHARE, its EAType payload vars
+          // are TYPE-sort polymorphism that freshens — the TFun arm's
+          // split at the TIME altitude. H6: exhaustive Ty arms below —
+          // the former wildcard quantified a continuation's world rows
+          // and silently absorbed every future variant.
+          TCont(input, answer, _, world, _) => (
+            unique(free_in_ty(input) ++ free_in_ty(answer) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(world))),
+            body_ty
+          ),
+          TInt => ([], body_ty),
+          TFloat => ([], body_ty),
+          TUnit => ([], body_ty),
+          TByte => ([], body_ty),
+          TAddr(_) => ([], body_ty),
+          TVar(v) => ([v], body_ty),
+          TList(_, _) => (free_in_ty(body_ty), body_ty),
+          TTuple(_, _) => (free_in_ty(body_ty), body_ty),
+          TName(_, _, _) => (free_in_ty(body_ty), body_ty),
+          TRecord(_, _) => (free_in_ty(body_ty), body_ty),
+          TRecordOpen(_, _, _) => (free_in_ty(body_ty), body_ty),
+          TRefined(_, _) => (free_in_ty(body_ty), body_ty),
+          TAlias(_, _) => (free_in_ty(body_ty), body_ty),
+          TReprPin(_, _) => (free_in_ty(body_ty), body_ty),
+          TValue(_) => ([], body_ty),
+        }
+      },
+      // An unresolved publish QUANTIFIES its own cell: sharing the live cell
+      // let every caller bind it (callers teaching the decl through the
+      // publish — the order-conditional disease at the value boundary; under
+      // the converged judge the decl learns only through its own re-judgment,
+      // and the parallel fan's branches must never bind a shared cell). Each
+      // instantiation freshens into its own band; the decl's cell stays the
+      // decl's own verdict.
+      NFree(_) => ([handle], TVar(handle)),
+      // row handle — BOUND content; shared reads only
+      NRowBound(_) => ([], TVar(handle)),
+      // record-row residual — bound; row sort
+      NRecordRowBound(_, _) => ([], TVar(handle)),
+      // unresolved row — quantified like NFree; instantiate's row-sort mint freshens
+      NRowFree(_) => ([handle], TVar(handle)),
+      // error — preserve handle for diagnostics
+      NErrorHole(_) => ([], TVar(handle)),
+    },
+  }
+}
+
+// What each use of a declaration takes a copy of: the variables its
+// signature leaves open, less those a scope around the declaration holds
+// (`held_outside`), which every use shares. With each comes every variable of a
+// record related to one of them (`RowCopy`): the relation is copied with the
+// scheme, so all that it names is copied together, or the copy would still name
+// the declaration's own cells and every caller would write into them. A row the
+// signature never reaches can still carry the signature's two ends together:
+// `{...{...r, a: 1}, b: 2}` relates the parameter's row to the result's
+// through the inner update's.
+//
+// And with each comes every row a quantified variable's spill waits in that
+// the signature's row carries: a fold over the variable costs what the type
+// it is bound to costs, so each instance pays in a row of its own, never in
+// one every caller shares. A row the declaration's own row does not carry
+// was paid where the declaration already pays all it can come to hold.
+fn generalize_pair(decl, handle) = match generalize_signature(handle) {
+  (open, ty) => {
+    let qs = own_cells(decl, open)
+    let related = if any(waits_for_copy, qs) { own_cells(decl, rows_related_closure(qs)) } else { qs }
+    match spill_rows_held(qs) |> filter(row_carried_by(ty, ??)) {
+      [] => (related, ty),
+      held => (related ++ filter({ r => !any({ q => q == r }, related) }, held), ty),
+    }
+  },
+}
+
+fn own_cells(decl, cells) = filter({ c => !held_outside(decl, c) }, cells)
+
+fn row_carried_by(ty, r) = match ty {
+  TFun(_, _, frow, _) => free_in_row(frow) |> any({ h => graph_chase_handle(h) == r }),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => false,
+}
+
+fn waits_for_copy(q) = len(copies_waiting(graph_chase_handle(q))) > 0
+
+// The closure is walked level by level. Each variable is taken once, in the
+// order it is found, so the walk costs the relations it follows.
+fn rows_related_closure(qs) = {
+  let met = handle_set(256)
+  let named = qs |> filter(first_met(met, ??))
+  rows_closure_levels(met, named, named)
+}
+
+fn rows_closure_levels(met, acc, level) = match level |> flat_map(row_relatives) |> filter(first_met(met, ??)) {
+  [] => acc,
+  fresh => rows_closure_levels(met, acc ++ fresh, fresh),
+}
+
+fn row_relatives(q) = flat_map(copy_relatives, copies_waiting(graph_chase_handle(q)))
+
+// The variables that stand open in two related records.
+fn copy_relatives(c: RowCopy) = free_in_ty(chase_deep(c.base)) ++ free_in_ty(chase_deep(c.made))
+
+fn generalize(decl, handle) = match generalize_pair(decl, handle) {
+  (qs, ty) => Frozen(qs, ty),
+}
+
+// The type a published scheme states: a frozen one's own, and a live one's
+// read off its declaration's cell where it is asked, so no copy is kept.
+fn judgment_ty(b) = match b {
+  Frozen(_, ty) => ty,
+  Live(h) => match generalize_pair(h, h) {
+    (_, ty) => ty,
+  },
+}
+
+// The same with the variables each use takes a copy of.
+fn judgment_pair(b) = match b {
+  Frozen(qs, ty) => (qs, ty),
+  Live(h) => generalize_pair(h, h),
+}
+
+// The type of a declaration at one use of it, the node `at`: each variable that the
+// declaration leaves open is a fresh one there, which carries what was asked of
+// the declaration's own.
+fn instantiate(scheme, at) = match scheme {
+  Frozen(qs, ty) => if len(qs) == 0 {
+    ty
+  } else {
+    let mapping = build_inst_mapping(qs)
+    relations_copy(mapping, at)
+    subst_ty(ty, mapping)
+  },
+  // A declaration still being judged states its type by its own cell, read here.
+  Live(h) => instantiate(generalize(h, h), at),
+}
+
+// A quantified var's domain is carried in the graph — NRowFree means a row
+// variable, minted fresh as a row (graph_fresh_row); NFree means a type
+// variable (graph_fresh_ty). The mint/mint_row op split mirrors
+// graph_fresh_ty/graph_fresh_row and keeps the handler swap total (query
+// renders both as display ids). Read the domain live; never re-derive it.
+fn build_inst_mapping(qs) = map(
+  (old) => {
+    // Key by the union-find ROOT, matching subst_ty's root-keyed lookup: a
+    // quantified var aliased after generalize still freshens (read the root,
+    // carry the whole instance).
+    let root = graph_chase_handle(old)
+    let fresh = if is_row_handle(root) {
+      mint_row(Instantiation("inst", Fresh(root)))
+    } else {
+      mint(Instantiation("inst", Fresh(root)))
+    }
+    // THE COPY IS GATED AS ITS ROOT IS — the gate is a property of the
+    // cell, read live at instantiation and never frozen into the scheme
+    // (the qualified-type reading, `∀r. (E ∉ r) ⇒ …`, with the constraint
+    // on the variable). And a copy minted while the root's declaration is
+    // still OPEN — a self-reference instantiating the pre-registered or
+    // assumed scheme, a cycle member instantiating an unjudged
+    // co-member's — is NOTED under the root, so the exit install that has
+    // not happened yet reaches it (a gate reaching a root walks its
+    // instances). The bound is exact: a root below the prereg ceiling is
+    // an unjudged co-member's cell, one at or above the open entry is this
+    // declaration's own; every other root belongs to an exited declaration
+    // whose gates the copy above already carries.
+    gates_copy(graph_gates_of(root), fresh)
+    demands_copy(graph_demands_of(root), fresh)
+    if root < inf_mint_ceiling() || root >= inf_decl_entry() {
+      graph_instance_note(root, fresh)
+    } else {
+      ()
+    }
+    (root, fresh)
+  },
+  qs
+)
+
+fn gates_copy(gs, fresh) = match gs {
+  [] => (),
+  [g, ...rest] => {
+    graph_gate_add(fresh, g)
+    gates_copy(rest, fresh)
+  },
+}
+
+fn is_row_handle(h) = match graph_chase(h) {
+  GNode(NRowFree(_), _) => true,
+  GNode(NRowBound(_), _) => true,
+  GNode(NRecordRowBound(_, _), _) => true,
+  GNode(_, _) => false,
+}
+
+// H6: exhaustive Ty enumeration. Scalars pass through; aggregates recurse.
+// Substitution is identity for unresolved sites where mapping doesn't have
+// the handle — and identity SHARES (A.3: instantiate shares, never clones).
+// CHECK-THEN-BUILD, the chase_deep_at shape: subst_changes is the Bool
+// change-walk (word returns — zero allocation), and the eager build
+// recurses through this sharing face so unchanged sub-subtrees re-share.
+// A polymorphic reference's clone volume collapses to the mapped spine.
+fn subst_ty(ty, mapping) = if subst_changes(ty, mapping) { subst_ty_build(ty, mapping) } else { ty }
+
+// Would substitution differ from this record? An NBound var inlines its
+// binding (always differs); a free var differs only when the mapping
+// carries its root; aggregates OR their children (short-circuit).
+fn subst_changes(ty, mapping) = match ty {
+  TInt => false,
+  TFloat => false,
+  TUnit => false,
+  TByte => false,
+  TAddr(_) => false,
+  TValue(_) => false,
+  // THE CHECK CHASES, SO THE BUILD CAN SHARE. This answered TRUE for every
+  // bound var — "an NBound var inlines its binding (always differs)" — and
+  // in a JUDGED decl most vars are bound, so check-then-build was here but
+  // never got to answer no: every polymorphic reference rebuilt the callee's
+  // whole type tree. That is Hβ.infer.instantiate-shares-never-clones, whose
+  // cost the docs place on the ALLOCATION channel rather than time.
+  // Following the edge and asking whether the CONTENT changes is the same
+  // question asked where the answer lives: a bound cell holding no mapped
+  // var answers false and its entire subtree SHARES; only a path that
+  // actually reaches a quantified var rebuilds, and it rebuilds exactly as
+  // before. Privacy is untouched — the mapping still decides first, so a
+  // quantified var freshens per use.
+  // Answering by the mapping ALONE is the opposite error and was measured on
+  // the way here: a quantified var sitting BEHIND a binding goes unseen,
+  // never freshens, and polymorphism severs silently.
+  // Termination is the occurs invariant's — graph_bind refuses a type cell
+  // containing itself; the row sort's benign self-loops go through
+  // subst_row_changes, not this walk.
+  TVar(id) => if find_mapping(mapping, graph_chase_handle(id)) >= 0 {
+    true
+  } else {
+    match graph_chase(id) {
+      GNode(NBound(inner), _) => subst_changes(inner, mapping),
+      GNode(_, _) => false,
+    }
+  },
+  TList(elem, _) => subst_changes(elem, mapping),
+  TTuple(elems, _) => subst_list_changes(elems, mapping, 0, len(elems)),
+  TFun(params, ret, eff, _) => subst_params_changes(params, mapping, 0, len(params)) || subst_changes(ret, mapping) || subst_row_changes(eff, mapping),
+  TName(_, args, _) => subst_list_changes(args, mapping, 0, len(args)),
+  TRecord(fields, _) => subst_fields_changes(fields, mapping, 0, len(fields)),
+  // Mapping-first, matching the build: a quantified rest freshens even
+  // when since-bound, so any hit IS a change — at the head or at any link
+  // of the chain the build walks.
+  TRecordOpen(fields, v, _) => subst_fields_changes(fields, mapping, 0, len(fields)) || subst_row_chain_changes(v, mapping),
+  TRefined(base, _) => subst_changes(base, mapping),
+  TCont(input, answer, _, world, _) => subst_changes(input, mapping) || subst_changes(answer, mapping) || subst_row_changes(world, mapping),
+  TAlias(_, inner) => subst_changes(inner, mapping),
+  TReprPin(_, base) => subst_changes(base, mapping),
+}
+
+fn subst_list_changes(tys, mapping, i, n) = if i >= n {
+  false
+} else if subst_changes(list_index(tys, i), mapping) {
+  true
+} else {
+  subst_list_changes(tys, mapping, i + 1, n)
+}
+
+fn subst_params_changes(params, mapping, i, n) = if i >= n {
+  false
+} else if subst_changes(param_ty(list_index(params, i)), mapping) {
+  true
+} else {
+  subst_params_changes(params, mapping, i + 1, n)
+}
+
+fn subst_fields_changes(fields, mapping, i, n) = if i >= n {
+  false
+} else {
+  match list_index(fields, i) {
+    (_, ty) => if subst_changes(ty, mapping) { true } else { subst_fields_changes(fields, mapping, i + 1, n) },
+  }
+}
+
+// The row's change test mirrors subst_row's arms exactly: a merge with a
+// solved bound row always rebuilds; a mapped tail always rebuilds; else
+// only a changed EParameterized payload does.
+fn subst_row_changes(eff, mapping) = match eff {
+  EfRow(ns, ab, t) => {
+    let tail_hit = match t {
+      EtOpen(vs) => subst_edges_changed(vs, mapping),
+      EtClosed | EtAll => false,
+    }
+    tail_hit || subst_names_changes(ns, mapping, 0, len(ns)) || subst_names_changes(ab, mapping, 0, len(ab))
+  },
+}
+
+// The subst change test per edge, structural: a bound edge ALWAYS
+// rebuilds (folding IS the change — the one-level t2 check let a
+// two-deep chain's free terminal ride into every caller, the window-8
+// first-binder race); a free edge of either sort (row_var_is_free's
+// T-handle tolerance) changes exactly on a mapping hit.
+fn subst_edges_changed(vs: [RowEdge], mapping) = match vs {
+  [] => false,
+  [e, ...rest] => {
+    let v = edge_cell(e)
+    let hit = match graph_chase(v) {
+      GNode(NRowBound(_), _) => true,
+      GNode(NRowFree(_), _) => find_mapping(mapping, graph_chase_handle(v)) >= 0,
+      GNode(NFree(_), _) => find_mapping(mapping, graph_chase_handle(v)) >= 0,
+      GNode(_, _) => false,
+    }
+    if hit || subst_names_changes(edge_mask(e), mapping, 0, len(edge_mask(e))) {
+      true
+    } else {
+      subst_edges_changed(rest, mapping)
+    }
+  },
+}
+
+fn subst_names_changes(names, mapping, i, n) = if i >= n {
+  false
+} else {
+  let hit = match list_index(names, i) {
+    EParameterized(_, args) => subst_args_changes(args, mapping, 0, len(args)),
+    ENamed(_) => false,
+    EPure => false,
+  }
+  if hit { true } else { subst_names_changes(names, mapping, i + 1, n) }
+}
+
+fn subst_args_changes(args, mapping, i, n) = if i >= n {
+  false
+} else {
+  let hit = match list_index(args, i) {
+    EAType(ty) => subst_changes(ty, mapping),
+    EAVar(v) => subst_changes(TVar(v), mapping),
+    EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) => false,
+  }
+  if hit { true } else { subst_args_changes(args, mapping, i + 1, n) }
+}
+
+// The eager build — runs only under a proven change; children recurse
+// through subst_ty, so unchanged subtrees re-share at every level.
+// CONDEMNED FORM (the resolved design D1): substitution IS the
+// union-find chase; both subst builds delete with the scheme snapshot
+// they serve.
+fn subst_ty_build(ty, mapping) = match ty {
+  TInt => ty,
+  TFloat => ty,
+  TUnit => ty,
+  TByte => ty,
+  TAddr(_) => ty,
+  TValue(_) => ty,
+  TVar(id) => {
+    // THE FROZEN READ — the mapping decides BEFORE any live chase. A var in
+    // the mapping was free at the freeze, so whatever bound it since is
+    // post-freeze teaching (another caller's private constraint under the
+    // parallel fan) — it freshens, never reads through (Carried-Truth at the
+    // scheme boundary: the freeze exists so readers never read live). Only a
+    // MISS chases: a var deliberately unquantified — the handler
+    // config↔payload two-phase case (config vars are not in the handler
+    // scheme's q, so the arm-walk's later binding legitimately resolves
+    // here), monomorphic self-entries, and pre-freeze-bound structure. The
+    // root-keyed lookup keeps aliased qvars freshening.
+    let replacement = find_mapping(mapping, graph_chase_handle(id))
+    if replacement >= 0 {
+      TVar(replacement)
+    } else {
+      match graph_chase(id) {
+        GNode(NBound(inner), _) => subst_ty(inner, mapping),
+        GNode(_, _) => ty,
+      }
+    }
+  },
+  TList(elem, pl) => TList(subst_ty(elem, mapping), pl),
+  TTuple(elems, pl) => TTuple(subst_list(elems, mapping), pl),
+  TFun(params, ret, eff, pl) => TFun(subst_params(params, mapping), subst_ty(ret, mapping), subst_row(eff, mapping), pl),
+  TName(name, args, pl) => TName(name, subst_list(args, mapping), pl),
+  TRecord(fields, pl) => TRecord(subst_fields(fields, mapping), pl),
+  // Freshen the rest, mirroring subst_row's edge walk: free_in_ty collects
+  // the row's free rest, so generalize quantifies it and instantiate MUST
+  // freshen it. The row is a CHAIN, and the instance is built from all of
+  // it: stopping at the head shared every link past it across every
+  // instantiation, so each caller of a helper that reads two fields wrote
+  // its own record into ONE residual and the last caller's shape set every
+  // caller's offsets (tests/micros/mn-row-two-fields-two-shapes.mn). The
+  // instance is the chain flattened, each field substituted, the rest a
+  // fresh variable of this use or the end that closed the row.
+  TRecordOpen(fields, v, pl) => match subst_row_walk(fields, v, mapping) {
+    (all, end) => record_ty(subst_fields(all, mapping), end, pl),
+  },
+  TRefined(base, pred) => TRefined(subst_ty(base, mapping), pred),
+  TCont(input, answer, disc, world, pl) => TCont(
+    subst_ty(input, mapping),
+    subst_ty(answer, mapping),
+    disc,
+    // world is a row: freshen its row-var like TFun's eff (free_in/subst symmetry)
+    subst_row(world, mapping),
+    pl
+  ),
+  TAlias(name, inner) => TAlias(name, subst_ty(inner, mapping)),
+  TReprPin(r, base) => TReprPin(r, subst_ty(base, mapping)),
+}
+
+fn subst_list(tys, mapping) = map((t) => subst_ty(t, mapping), tys)
+
+fn subst_params(params, mapping) =
+  map((p) => param_with_ty(p, subst_ty(param_ty(p), mapping)), params)
+
+fn subst_fields(fields, mapping) = map({ (name, ty) => (name, subst_ty(ty, mapping)) }, fields)
+
+// A record row's chain read under an instantiation, MAPPING-FIRST at every
+// link — subst_ty's own rule for a type variable: a link the scheme
+// quantified freshens where it stands (whatever was written past it since
+// belongs to the declaration's cells, never to this use), and a link bound
+// before the scheme was taken is walked through.
+fn subst_row_walk(fields, v, mapping) = {
+  let r = graph_chase_handle(v)
+  let fresh = find_mapping(mapping, r)
+  if fresh >= 0 {
+    (fields, RowContinues(fresh))
+  } else {
+    match graph_chase(r) {
+      GNode(kind, _) => match kind {
+        NRecordRowBound(residual, RowContinues(next)) => subst_row_walk(fields ++ residual, next, mapping),
+        NRecordRowBound(residual, end @ (RowPlain | RowDeclared(_))) => (fields ++ residual, end),
+        NBound(t) => match t {
+          TRecordOpen(more, next, _) => subst_row_walk(fields ++ more, next, mapping),
+          TRecord(more, _) => (fields ++ more, RowPlain),
+          // The row stands at the node of the type that closed it.
+          TName(_, _, _) => (fields, RowDeclared(r)),
+          TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+          | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (fields, RowContinues(r)),
+        },
+        NFree(_) | NRowFree(_) | NErrorHole(_) | NRowBound(_) => (fields, RowContinues(r)),
+      },
+    }
+  }
+}
+
+// Whether an instantiation changes a record row's chain: a quantified link,
+// or a substituted field type anywhere along it. A chain with neither is a
+// monomorphic fact, and the instance shares it.
+fn subst_row_chain_changes(v, mapping) = {
+  let r = graph_chase_handle(v)
+  if find_mapping(mapping, r) >= 0 {
+    true
+  } else {
+    match graph_chase(r) {
+      GNode(kind, _) => match kind {
+        NRecordRowBound(residual, RowPlain | RowDeclared(_)) => subst_fields_changes(residual, mapping, 0, len(residual)),
+        NRecordRowBound(residual, RowContinues(next)) => subst_fields_changes(residual, mapping, 0, len(residual)) || subst_row_chain_changes(next, mapping),
+        NBound(t) => match t {
+          TRecordOpen(more, next, _) => subst_fields_changes(more, mapping, 0, len(more)) || subst_row_chain_changes(next, mapping),
+          TRecord(more, _) => subst_fields_changes(more, mapping, 0, len(more)),
+          TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+          | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
+        },
+        NFree(_) => false,
+        NRowFree(_) => false,
+        NErrorHole(_) => false,
+        NRowBound(_) => false,
+      },
+    }
+  }
+}
+
+// Substitution over the row domain — the open tail var is replaced by its
+// fresh instance from the same mapping subst_ty reads. Row handles and type
+// handles are disjoint graph nodes, so the shared mapping never collides:
+// an open tail only ever matches a row entry, a TVar only a type entry.
+// An unchanged row IS its own canonical form (canonical at birth), so the
+// sharing face returns it whole.
+fn subst_row(eff, mapping) =
+  if subst_row_changes(eff, mapping) { subst_row_build(eff, mapping) } else { eff }
+
+// The triple, freshened: parameterized payload TYPES substitute on both
+// fields (each op USE a fresh effect instance); each open EDGE resolves
+// live and substitutes its quantified ROOT, carrying the concrete
+// effects the edge performs (dropping them loses the evidence a caller
+// must thread — Carried-Truth). CONDEMNED FORM (the resolved design
+// D1): deletes with subst_ty_build when schemes are live cells.
+fn subst_row_build(eff, mapping) = match eff {
+  EfRow(ns, ab, t) => {
+    let ns2 = subst_eff_names(ns, mapping)
+    let ab2 = subst_eff_names(ab, mapping)
+    match t {
+      EtOpen(vs) => match subst_edges_build(edges_masked(vs, ab2), (ns2, [], [], false), mapping) {
+        (rp, am, res, saw_all) => row_of_fold(rp, am, res, saw_all),
+      },
+      // The substituted names can collide, so they are deduped before the row is built.
+      EtClosed | EtAll => ef_make(name_set_canonicalize(ns2), name_set_canonicalize(ab2), t),
+    }
+  },
+}
+
+// The subst edge walk, structural (off the Iterate vocabulary).
+fn subst_edges_build(vs: [RowEdge], acc, mapping) = match vs {
+  [] => acc,
+  [e, ...rest] => subst_edges_build(rest, subst_edge_build_into(acc, e, mapping), mapping),
+}
+
+// THE FROZEN READ at the row sort, per EDGE — the mapping decides BEFORE
+// any live chase (the TVar arm's law, one sort over): a quantified edge
+// was free at the freeze, so a later binding is another caller's
+// post-freeze teaching and must freshen — the fresh edge joins the
+// residual. Only a MISS chases. A pre-freeze-bound chain that reaches a
+// quantified root — a free leaf or a payload the mapping names, read as
+// deep as free_in_row's collection (the trio law; the one-level form shared
+// two-deep chains, the measured window-8 first-binder race on
+// handle_to_smt's cell) — folds by RECURSION through the shared assembly,
+// so the root is freshened. A bound chain that reaches none is SHARED as
+// the edge it is, as an unquantified free edge is (either sort —
+// row_var_is_free's tolerance; the mono self-entry and two-phase
+// registration shapes): its content is the declaration's own cells, which
+// every reader resolves live, and a copy of it here is a snapshot the
+// group's later bindings never reach. Copied, a cycle's every reference
+// rebuilt the group's whole edge closure — an eighty-member group threading
+// one record spent its judgment in that fold and exhausted the image.
+fn subst_edge_build_into(acc, e, mapping) = match acc {
+  (p, am, res, saw_all) => {
+    let v = edge_cell(e)
+    let m = if len(edge_mask(e)) == 0 { edge_mask(e) } else { subst_eff_names(edge_mask(e), mapping) }
+    let r0 = find_mapping(mapping, graph_chase_handle(v))
+    if r0 >= 0 {
+      (p, am, tail_set_insert(res, row_edge(r0, m)), saw_all)
+    } else {
+      match graph_chase(v) {
+        GNode(kind, _) => match edge_row_of(kind) {
+          Some(inner) => if row_reaches_mapping(inner, mapping) {
+            match edge_content_into(p, am, res, saw_all, m, subst_row_build(inner, mapping)) {
+              (p2, am2, r2, s2, _) => (p2, am2, r2, s2),
+            }
+          } else {
+            subst_edge_share(p, am, res, saw_all, e, v, m)
+          },
+          None => subst_edge_share(p, am, res, saw_all, e, v, m),
+        },
+      }
+    }
+  },
+}
+
+// A shared edge: with an unmasked path it is itself, never a copy.
+fn subst_edge_share(p, am, res, saw_all, e, v, m) =
+  (p, am, tail_set_insert(res, if len(m) == 0 { e } else { row_edge(v, m) }), saw_all)
+
+// Whether a row's chain reaches a root the mapping freshens: the free
+// leaves and payload variables free_in_row collects, each read at its root.
+fn row_reaches_mapping(inner, mapping) = any(root_mapped(mapping, ??), free_in_row(inner))
+
+fn root_mapped(mapping, r) = find_mapping(mapping, graph_chase_handle(r)) >= 0
+
+// Substitute parameterized payload types through an effect-name list
+// (the row mirror of subst_ty over the row's carried types).
+fn subst_eff_names(names, mapping) = map(
+  (n) => match n {
+    // ONLY EParameterized carries substitutable payload — its TYPES
+    // (Iterate(a) ⇒ Iterate(fresh)) and its instance variables — so it is
+    // reconstructed with the fresh args.
+    EParameterized(s, args) => EParameterized(s, map(subst_eff_arg(??, mapping), args)),
+    // ENamed and EPure carry NOTHING to substitute — carry the live value,
+    // never re-derive it (nothing-drops; carrying the value sidesteps the copy).
+    ENamed(_) => n,
+    EPure => n,
+  },
+  names
+)
+
+// An instance argument under a scheme's mapping: a type substituted, an
+// instance variable the quantified one freshened or the value it stands for.
+fn subst_eff_arg(arg, mapping) = match arg {
+  EAType(ty) => EAType(subst_ty(ty, mapping)),
+  EAVar(v) => value_of_instance(subst_ty(TVar(v), mapping), arg),
+  EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) => arg,
+}

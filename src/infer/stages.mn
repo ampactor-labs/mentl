@@ -1,0 +1,420 @@
+// stages.mn — a function literal, a stage, and the answer at a hole
+//
+// A literal that stands as a pipe's stage is applied in place. This file holds
+// a lambda's site, the slots a stage leaves for the piped value, and what the
+// place of a hole asks of its answer.
+import effects
+
+import graph
+
+import infer/calls
+
+import infer/chains
+
+import infer/channel
+
+import infer/claims
+
+import infer/demands
+
+import infer/enters
+
+import infer/installs
+
+import infer/register
+
+import infer/rows
+
+import infer/schemes
+
+import infer/unify
+
+import own
+
+import types
+
+// Reports held elsewhere, made here.
+fn reports_made(held) = held |> each({ (diag, mh) => diag_report(diag, mh) })
+
+// `~>` handler attachment — the row algebra's handler operator. A handler is
+// (a ! E+r) ⟿ (a ! R+r): row(expr ~> h) = (row(expr) − E) ⊕ R. The body is
+// inferred in a NESTED row scope so its effects do NOT leak (subtraction would
+// be impossible once leaked — the install discipline); the handler value is
+// installed (binding its config args, so a config-param handler's R picks up
+// the actual arg's effect); then (body_row − E) ⊕ R joins the caller's row.
+// Reading the RHS handler's HandlerKind(E, R) is what completes the row algebra
+// — without it map/each lose every effect performed in their arms.
+// A lambda's judgment: its parameters in a scope of their own and its body
+// in a frame of its own. ABSTRACTION IS PURE in what it performs — the body's
+// row rides the lambda's TYPE, and every APPLIER is charged by the call edge,
+// an escaping closure included (its eventual call site reads the row off the
+// closure's type), while the runtime evidence resolves through the live
+// install chain at the perform site (world-as-value R2 — a thunk performs
+// where CALLED). The former create-flows-row edge charged the CREATOR with the
+// closure's whole row — a mint-time-evidence relic that made every
+// absorbed-thunk pattern leak: a thunk passed to an absorbing bracket polluted
+// the creator's row with effects the bracket provably absorbs. What minting
+// COSTS is the record, charged by the arm that mints; a recurrence lambda the
+// lowering inlines into its cycle is judged here and mints nothing.
+//
+// A parameter its CALLERS bind is declared as a function's is: it learns
+// the precondition its body hands it to and guards what that precondition
+// proves, and the lambda's type publishes both — every application reads
+// them there (a call through the value, a function crossing, a pipe
+// stage). A `<~` cycle's prior binds its parameter with no application to
+// raise a claim, so that parameter learns nothing and a demand inside the
+// body stays the body's own.
+type ParamBinder = BoundByCallers | BoundByTheCycle
+
+// Where a literal stands: minted into a closure record, or applied where it
+// stands by a verb — the stage of a `|>` or a `<|`, the left of a `<~` — and
+// so no record at all. An applied literal's body is judged in the scope of
+// the frame it stands in, and a feedback tick inside it charges the record
+// that frame owns.
+type LambdaSite = MintedHere | AppliedInPlace
+
+// A single-parameter lambda literal. Where a verb applies it in place — the
+// left of `<~`, whose parameter binds the prior, and the right of `|>`, whose
+// parameter binds the piped value — the lowering binds the parameter and
+// lowers the body in the frame it stands in (lower.mn's lower_feedback_body
+// and lower_pipe_complete), so no closure is minted and the judgment charges
+// none. One test, both readers.
+fn inlinable_lambda(node) = match graph_node_body(node) {
+  NExpr(LambdaExpr(params, body)) => if len(params) == 1 { Some((params, body)) } else { None },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => None,
+}
+
+// A lambda a verb applies in place with N values to give it — the merge's
+// stage, whose parameters are the product's parts. One parameter is
+// `inlinable_lambda`'s own case; the test is the same one, read at the
+// arity the site supplies.
+fn inlinable_lambda_arity(node, n) = match graph_node_body(node) {
+  NExpr(LambdaExpr(params, body)) => if len(params) == n { Some((params, body)) } else { None },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => None,
+}
+
+// What a stage is handed: a `|>`'s piped value, which may be a product the
+// site builds whose parts fill the stage's open slots (the merge), or a `<|`
+// branch's borrowed input, which a branch always takes whole.
+type StageInput = PipedValue(Int) | SharedInput(Int)
+
+// The parameters a literal stage writes on the page, which say how many
+// values it takes before it is judged: the merge's parts, or one.
+fn stage_literal_arity(stage) = match graph_node_body(stage) {
+  NExpr(LambdaExpr(params, _)) => len(params),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => 1,
+}
+
+// The values a stage is handed for `open` open slots: the parts of a product
+// the pipe's site builds when they are exactly as many as the open slots,
+// which is the merge and builds no record (`(a) >< (b) |> f` is `f(a, b)`);
+// otherwise the input whole, and a product taken whole is the record it was,
+// built where it stands.
+fn stage_handed_values(input, open) = match input {
+  PipedValue(left) => {
+    let n = product_arity_at(left)
+    if n > 1 && n == open {
+      product_part_handles(left)
+    } else {
+      if n > 1 { inf_add_row_at(left, construction_row()) } else { () }
+      [left]
+    }
+  },
+  SharedInput(h) => [h],
+}
+
+// The slots of a stage with the values it is handed in its open ones, in
+// slot order.
+fn stage_slots_filled(slots, values, span: ValidSpan) = match fold(([], values), fill_stage_slot(span, ??, ??), slots) {
+  (filled, _) => filled,
+}
+
+fn fill_stage_slot(span: ValidSpan, acc, s) = match acc {
+  (filled, left) => match stage_slot_taking(s, left, span) {
+    (slot, rest) => (push(filled, slot), rest),
+  },
+}
+
+// What one slot of a stage holds once filled, with the values left: an open
+// slot takes the next value, and any other slot keeps what was written.
+fn stage_slot_taking(s, left, span: ValidSpan) = if slot_open_at(AtCall, s) {
+  match left {
+    [v, ...more] => {
+      marked_by(s, v, span)
+      (SlotFilled(v), more)
+    },
+    [] => (s, []),
+  }
+} else {
+  (s, left)
+}
+
+// A `??` written at the slot a value fills marks where the value goes, so it
+// takes that value's type; a slot nothing was written at marks nothing.
+fn marked_by(s, v, span: ValidSpan) = match s {
+  SlotFilled(h) => unify(h, v, span, handed_slot_reason),
+  SlotOpen => (),
+}
+
+// Why a slot's `??` has the type it has, made once and shared by every slot
+// a pipe or a share fills.
+let handed_slot_reason = Inferred("the value handed to this slot")
+
+// The stage as written is a function of the values its pipe hands it: its
+// node carries that arrow, from the values to the call's answer, so the caret
+// at the stage reads what the pipe applies there, while the call itself is
+// judged and charged at its site. A bare name standing as the stage is the
+// callee's own reference, already bound to the callee's type.
+fn stage_arrow_note(stage, func, values, answer, span: ValidSpan) = if stage == func {
+  ()
+} else {
+  graph_bind(
+    stage,
+    TFun(build_inferred_params(values), TVar(answer), callee_row(func), place_none),
+    Located(span, stage_arrow_reason)
+  )
+}
+
+// Why a stage has the arrow it has, made once and shared by every stage.
+let stage_arrow_reason = Inferred("a stage, as the function of the values its pipe hands it")
+
+// Whether the judgment knows the callee's arrow, with its parameters, none
+// included. A callee whose arrow is not known yet, such as a parameter or a
+// record's field, takes the values after its written arguments (the Stage
+// Law); a known function that takes nothing is a complete call, applied whole
+// to what the pipe hands it.
+fn callee_arrow_known(func) = match graph_chase(func) {
+  GNode(NBound(TFun(_, _, _, _)), _) => true,
+  GNode(_, _) => false,
+}
+
+// The row a callee's arrow carries, or a fresh one where the callee is no
+// function the judgment could read.
+fn callee_row(func) = match graph_chase(func) {
+  GNode(NBound(TFun(_, _, crow, _)), _) => crow,
+  GNode(_, _) => mk_ef_open([], graph_fresh_row(Inferred("the row of a stage whose callee is not a function"))),
+}
+
+// The completed call, judged by the one call judgment at its site, its
+// product written there for every reader and the lowering. It is applied
+// where it stands: the values handed to it have filled its open slots, so a
+// `??` among them is a value hole (`CallSite`).
+fn stage_call_judged(func, slots, site, answer, span: ValidSpan) = {
+  let form = infer_call(func, slots, site, answer, span, AtApplied)
+  graph_product_note(site, form_slots(form, slots), form_open(form), form_shape(form))
+  if call_is_alloc_returning(func) { tag_alloc_join(answer, slot_fillers(slots)) }
+}
+
+// A stage that is a value — a field, a call answering a function, any
+// expression — applied to the values as a call through a value is.
+fn value_stage_applied(values, stage, site, answer, span: ValidSpan) = {
+  infer_call_saturated(values, stage, site, answer, span, callee_name(stage))
+  graph_product_note(site, values, [], CallApplied)
+}
+
+// What the place asks of the type of what stands in it, held in a cell of its
+// own while the answer's judgment writes the hole's: the type the hole's cell
+// holds, or the cell itself with its demands where nothing decided it.
+fn asked_type(hole_h) = {
+  let why = Inferred("what the place asks of the answer")
+  let asked = mint(why)
+  match graph_chase(hole_h) {
+    GNode(NBound(ty), _) => graph_bind(asked, ty, Located(graph_span_of(hole_h), why)),
+    GNode(_, _) => unify(hole_h, asked, graph_span_of(hole_h), why),
+  }
+  asked
+}
+
+// The hole's node takes the answer's body, and the link to the declaration
+// the answer names where it is a name.
+fn stand_at(hole_h, node) = {
+  graph_register_node(hole_h, graph_node_body(node))
+  match graph_ref_decl(node) {
+    Some(decl) => graph_ref_link(hole_h, decl),
+    None => (),
+  }
+}
+
+fn claimed_in_place(h, contract) = {
+  claim_refinement(contract, h, h)
+  ()
+}
+
+// The cell of the value an application answers, apart from the application's
+// own, which that value meets through the hole's type.
+fn answer_cell() = mint(Inferred("what the answer gives where it stands"))
+
+// Where a node stands as the function an application applies: a pipe's
+// stage, with the value piped; a share's branch, with the input shared; a
+// call's callee, with the arguments written.
+type Applying = StageOf(Int, Int) | BranchOf(Int) | CalleeOf(Int, [Int]) | AppliedByNone
+
+fn applying(h) = match graph_parent_of(h) {
+  Some(p) => match expr_at(p) {
+    Some(PipeExpr(PForward, left, stage)) => if stage == h { StageOf(p, left) } else { AppliedByNone },
+    Some(CallExpr(callee, args)) => if callee == h { CalleeOf(p, args) } else { AppliedByNone },
+    Some(MakeTupleExpr(_)) => shared_to(p),
+    Some(_) | None => AppliedByNone,
+  },
+  None => AppliedByNone,
+}
+
+fn shared_to(stages) = match graph_parent_of(stages) {
+  Some(share) => match expr_at(share) {
+    Some(PipeExpr(PFanout(FanShare), input, right)) => if right == stages { BranchOf(input) } else { AppliedByNone },
+    Some(_) | None => AppliedByNone,
+  },
+  None => AppliedByNone,
+}
+
+// A literal standing as the stage is the values bound to its parameters
+// where the pipe stands (lower.mn's lower_applied_in_place): its body was
+// judged in this frame, so what it writes is already this frame's, and the
+// pipe meets its arrow with the values and charges its body's row, mints no
+// closure and asks what its parameters claim of the values.
+fn literal_stage_applied(values, stage, site, answer, span: ValidSpan) = {
+  // drift-audit: ignore — "return" is a Reason string, not an imperative keyword
+  let ret_h = mint(InferredPipeResult("|>", Inferred("return")))
+  let erow = match graph_chase(stage) {
+    GNode(NBound(TFun(_, _, srow0, _)), _) => srow0,
+    GNode(_, _) => mk_ef_open([], graph_fresh_row(InferredPipeResult("|>", Inferred("effects")))),
+  }
+  let expected_h = mint(InferredPipeResult("|>", Inferred("expected fn")))
+  graph_bind(
+    expected_h,
+    TFun(build_inferred_params(values), TVar(ret_h), erow, place_none),
+    Located(span, InferredPipeResult("|>", Inferred("expected")))
+  )
+  unify(stage, expected_h, span, InferredPipeResult("|>", Inferred("target")))
+  graph_bind(answer, TVar(ret_h), Located(span, InferredPipeResult("|>", Inferred("result"))))
+  call_owes(fn_leaves(stage), values, site, span)
+  match graph_chase(stage) {
+    GNode(NBound(TFun(_, _, crow, _)), _) => inf_add_row_unified_at(site, crow),
+    GNode(_, _) => (),
+  }
+  graph_product_note(site, values, [], CallApplied)
+}
+
+// What depth does this `<~` RHS DECLARE? One read, and every judgment
+// about a feedback site's delay line is an arm of it: the causality
+// refusal above, and lower's slot count for the line itself.
+//
+// The depth is decidable exactly when it is written as a literal —
+// `delay(3)` through the prelude fn or `Delay(3)` through the
+// constructor, the two spellings of one FeedbackSpec variant. The callee
+// name IS the authored intent, and reading it is reading the graph.
+type FeedbackDepth
+  // an authored literal — the line is exactly this many priors deep
+  = DepthLiteral(Int)
+  // `delay(n - 1)` — the depth is a runtime value, so no static line
+  // can hold it; refused at the arm rather than silently given one slot
+  | DepthComputed
+  // a state element that names no depth (accumulate / filter_spec): its
+  // prior is the previous tick's value, one slot, nothing to read
+  | DepthUnstated
+
+fn feedback_depth(spec) = match graph_node_body(spec) {
+  NExpr(CallExpr(callee, args)) => match graph_node_body(callee) {
+    NExpr(VarRef(fname)) => if is_delay_spec_name(fname) { delay_arg_depth(args) } else { DepthUnstated },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => DepthUnstated,
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => DepthUnstated,
+}
+
+// The two spellings of the FeedbackSpec depth variant — prelude's `delay`
+// wrapper and the `Delay` constructor it builds.
+fn is_delay_spec_name(fname: String) = fname == "delay" || fname == "Delay"
+
+fn delay_arg_depth(args) = if len(args) == 0 {
+  DepthUnstated
+} else {
+  match graph_node_body(list_index(args, 0)) {
+    NExpr(LitInt(n)) => DepthLiteral(n),
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => DepthComputed,
+  }
+}
+
+// Fanout-verb inference (W2 · W3) — ONE path for `<|` and `>< `, the
+// two surfaces of the one parallel-fanout topology discriminated by
+// input ownership (the `FanOwnership` aspect the glyph authors). Both
+// run their sub-branches inside an `affine_ledger` branching frame
+// (`branch_enter` / `branch_divider` / `branch_exit`); the handler
+// pairwise-checks cross-branch consumes at `branch_exit`, reporting
+// `E_OwnershipViolation` for any name consumed in two or more parallel
+// branches.
+//
+// A VERB DRAWS AN EDGE; IT DOES NOT SCHEDULE. The fanout contributes
+// ZERO effects of its own — `effects_of(fanout) = ⋃ branch rows` — so
+// there is NO injected `Thread` row (the deleted category error: a verb
+// writing an EXECUTION fact into the topology layer). WHO runs the
+// branches is a `~>` handler choice (Seq/Thread/Simd/Gpu), read LIVE at
+// lower from the installed chain — never re-derived here
+// (Hβ.infer.pcompose-independence-not-thread).
+//
+// The two AST shapes are reconciled by the ownership aspect:
+//   `FanDistribute` (`><`) — the N-ary FanoutExpr carrier (the N-ary
+//       law, Hβ.parser.pcompose-nary): branches are PEERS in a list,
+//       each its own value boundary. Result `TTuple` of N branch types.
+//       The PipeExpr(PFanout(FanDistribute)) arm delegates — the kind
+//       survives as the census/glyph key, not a constructed shape.
+//   `FanShare` (`<|`) — INPUT-vs-N-tuple: one input ref-borrowed into a
+//       `MakeTupleExpr` of N branches (degenerate single-branch + empty
+//       `<| ()` forms). Result `TTuple` of branch return types, or the
+//       single branch's type.
+// Net-new follow-up (positive-form, NOT folded into this collapse):
+// Hβ.infer.fanout-ownership-from-use-count — derive the share-vs-own
+// reading from branch-input use-count (the 0/1/2+ inference that drives
+// own/ref, §4⑤) and project the glyph at fmt, so an `own` value through
+// `<|` surfaces E_OwnershipViolation and a shared input under `><`
+// fmt-canonicalizes to `<|`. Today the aspect is authored by the glyph;
+// ownership CHECKS coherence in that follow-up.
+// `xs >< f` is the sequence fanout when its right side is a stage, as the
+// right side of `|>` is: a function literal, a declared function's name, or
+// a call that leaves its last arguments open. It is decided here, from the
+// right side's shape and a name's declaration, before either side is
+// judged, so no branch is judged twice; resolving the name links the
+// reference, so its own judgment reads the link and never resolves it again.
+fn fanned_list(branches) = match branches {
+  [xs, stage] => if is_stage(stage) { Some((xs, stage)) } else { None },
+  [] | [_] | [_, _, _, ..._] => None,
+}
+
+fn is_stage(h) = match graph_node_body(h) {
+  NExpr(LambdaExpr(_, _)) => true,
+  NExpr(VarRef(name)) => is_some(declared_arrow(name, h)),
+  NExpr(CallExpr(f, args)) => call_hole_index(args, 0) >= 0 || leaves_args_open(f, args),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => false,
+}
+
+// A call of a declared function given fewer arguments than it takes: the
+// rest are open, as on the right of `|>`.
+fn leaves_args_open(f, args) = match graph_node_body(f) {
+  NExpr(VarRef(name)) => match declared_arrow(name, f) {
+    Some(n) => len(args) < n,
+    None => false,
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => false,
+}
+
+// How many parameters the function a name declares takes, where the name
+// declares a function.
+fn declared_arrow(name: String, h) = match ref_resolve(name, h) {
+  Some(decl) => match graph_published(decl) {
+    Some((scheme, _, FnScheme)) => match judgment_ty(scheme) {
+      TFun(ps, _, _, _) => Some(len(ps)),
+      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+      | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+      | TAlias(_, _) | TValue(_) => None,
+    },
+    Some(_) | None => None,
+  },
+  None => None,
+}

@@ -473,7 +473,7 @@ fn pair_zero() = (UZero, UZero)
 
 // Componentwise ⊗ (one path runs both) and ⊔ (exactly one alternative
 // runs) over the (consume, read) pair — the lattice ops live in types.mn
-// beside the Usage ADT (one home; infer.mn's resume classifier folds the
+// beside the Usage ADT (one home; the judgment's resume classifier folds the
 // same two).
 fn pair_seq(a, b) = match a {
   (ac, ar) => match b {
@@ -493,7 +493,7 @@ fn pair_join(a, b) = match a {
 // (param_borrows — the same one test the arg walk's borrow bracket reads
 // one phase later); the callee position and every seq-op-shaped access
 // (index receiver, field base, record-update base) are reads. resume_grade
-// (infer.mn) is this walk's sibling over the same lattice — they stay two
+// (the judgment's) is this walk's sibling over the same lattice — they stay two
 // walks because resume carries call-substitution this walk must not, and
 // this walk carries mode resume must not (the stamped two-walks ruling).
 fn usage_of(ref binder, ref node, mode) = match graph_node_body(node) {

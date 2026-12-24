@@ -11,9 +11,19 @@
 // is a scope of its own is `Hβ.driver.per-module-env-overlay`.
 import types
 
+import arena
+
 import fs
 
+import graph
+
 import infer
+
+import infer/fork
+
+import infer/modules
+
+import infer/stages
 
 import io
 

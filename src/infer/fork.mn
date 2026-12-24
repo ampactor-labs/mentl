@@ -1,0 +1,528 @@
+// fork.mn — a judgment tried in a fork, and the handler of the judgment's context
+//
+// A fork runs a judgment over a version of the graph and keeps or drops what it
+// wrote. The handler of `InferCtx` keeps the frames that are open and answers
+// the walk's questions about them.
+import arena
+
+import choice
+
+import effects
+
+import env
+
+import graph
+
+import infer/ctx
+
+import infer/demands
+
+import infer/installs
+
+import infer/rows
+
+import infer/schemes
+
+import infer/stages
+
+import infer/store_ages
+
+import infer/store_targets
+
+import intern
+
+import own
+
+import types
+
+// The root's seed: no frame, no mark, no ceiling, no declaration open, the
+// module reach table not yet read.
+fn ctx_root() =
+  CtxSeed{arm_stack: [], decl_entry: 0, install_marks: [], kept: [], mint_ceiling: 0, reach: [], stack: []}
+
+handler infer_ctx(seed: CtxSeed) with stack = seed.stack, arm_stack = seed.arm_stack, install_marks = seed.install_marks, mint_ceiling = seed.mint_ceiling, decl_entry = seed.decl_entry, reach = seed.reach, kept = seed.kept {
+  inf_seed() => resume(CtxSeed{arm_stack, decl_entry, install_marks, kept, mint_ceiling, reach, stack}),
+  inf_adopt(s) => resume() with stack = s.stack, arm_stack = s.arm_stack, install_marks = s.install_marks, mint_ceiling = s.mint_ceiling, decl_entry = s.decl_entry, reach = s.reach, kept = s.kept,
+  inf_param_open(p) => resume(any({ frame => any({ q => q == p }, frame.params) }, stack)),
+  inf_module_reaches(from, to) => {
+    let table = if len(reach) == 0 { module_reach_table() } else { reach }
+    resume(reach_table_has(table, from, to)) with reach = table
+  },
+  inf_enter_fn(h, fn_span, effs) => // stack = [InferFrame, ...] where each InferFrame is a record:
+  //   {accumulated_row: EffRow, declared: List, fn_span: Span, owner: Bool,
+  //    params: [Int], row_handle: Int}
+  //   declared = [(EffName, negated)] — the fn's authored annotation, born
+  //   with the frame and returned by inf_exit_fn (nested fns get their own)
+  // arm_stack = [(the continuation handle, the op's declared return), ...]
+  //   — the typed-resume context (SYNTAX §Effect declarations): inside
+  //   `op(args) => body` for `op : (P...) -> R` under a handler whose
+  //   handle-result is S, `resume : R -> S`, and R as the op declares it,
+  //   which every resumed value owes. ResumeExpr reads the top frame; a
+  //   stack because handler decls nest inside arm bodies.
+  {
+    // The frame is BORN with its declaration: `effs` = the FnStmt's authored
+    // [(EffName, negated)] list (empty for lambdas / tee bodies / arm scopes).
+    // No ambient declared-scalar to clobber — a nested fn gets its own.
+    let frame = {
+      accumulated_row: mk_ef_pure(),
+      declared: effs,
+      fn_span,
+      owner: true,
+      params: [],
+      reentries: [],
+      row_handle: h,
+      spills: [],
+    }
+    // drift-audit: ignore — bounded-depth frame PUSH (one per fn nesting level, popped at exit; §9 push-at-END), not a loop accumulator
+    resume() with stack = stack ++ [frame]
+  },
+  inf_frame_params(ps) => // The frame's SIGNATURE CELLS — the handles whose live types the
+  // completion prune must keep reachable at exit (a decl's params and
+  // return, a lambda's params and body, a handler's config cells and
+  // state). Recorded once after the frame's own mint; read at EVERY exit
+  // below this frame, not only its own — see inf_exit_fn.
+  if len(stack) == 0 {
+    resume()
+  } else {
+    let frame = last(stack)
+    resume() with stack = push(drop_last(stack), {...frame, params: ps})
+  },
+  inf_keep_open(cells) => resume() with kept = push(kept, cells),
+  inf_keep_close() => if len(kept) == 0 { resume() } else { resume() with kept = drop_last(kept) },
+  inf_exit_fn() => if len(stack) == 0 {
+    resume(FrameExit{
+      ceiling: 0,
+      declared: [],
+      enclosing: [],
+      fn_span: span_zero(),
+      raw: mk_ef_pure(),
+      reentries: [],
+      row_handle: -1,
+      sig_cells: [],
+      spills: [],
+    })
+  } else {
+    let frame = last(stack)
+    // The published row is COMPUTED AND FINALIZED by the caller
+    // (exit_frame) from the facts handed back here: the finalize op, not
+    // the teaching bind — the frame's accumulation is the decl's own total,
+    // and a JOIN would re-widen what row_without_self strips (the teaching
+    // bind joins by the lattice law; the exit REPLACES — two algebras, two
+    // ops) — and both the reads that prune the row and the gate check that
+    // judges it must run in the body's world, where the graph is the
+    // judgment's own instance and every capture bracket the judgment
+    // installed can see a report (an arm's perform resolves OUTER of its
+    // own install, the graph_guard_drain law).
+    //
+    // THE KEEP-SET IS THE WHOLE STACK'S SIGNATURES, not this frame's own.
+    // A nested frame — a lambda, a `~>` body, a fanout thunk — exits
+    // INSIDE the declaration whose parameters its body may call, and a
+    // parameter's row cell escapes through THAT declaration's signature,
+    // exactly as the prune's own third keep category says. The nested
+    // exits used to pass their own signature (the tee and the fanouts:
+    // nothing; the lambda: its own params only), so a parameter's row was
+    // dropped as judgment scratch before the declaration's gate could
+    // read it: `fn run(f) = (f()) ~> h` published Pure, and a program that
+    // performed an effect nobody handles compiled clean and trapped at the
+    // root (tests/lens/negation, the prune probes — measured 2026-09-25).
+    // The two forms this replaced were both measured on scratch copies of
+    // the tree: no prune at nested exits keeps judgment scratch behind
+    // the tee's mask cell, where neither the decl's prune nor the
+    // quantifier reaches it, and ONE caller's effects then leak into a
+    // library function's published row for every later caller (163
+    // mismatches across the wheel); pruning with the inherited keep-set
+    // keeps the parameter and drops the scratch (one under-declared
+    // signature exposed, its own).
+    // AND THE ENCLOSING FRAMES' OWN ROW CELLS: a mono self-reference from
+    // inside a lambda charges the enclosing declaration's live accumulator
+    // (`fn a(n) = … run(() => a(1))`), a judgment-era free cell in no
+    // signature, and the prune dropped it as scratch — the lambda
+    // published Pure while calling a fn that performs E, so a gate pushed
+    // onto the lambda's row reached nothing and `run`'s `!E` was violated
+    // with zero diagnostics (measured 2026-09-27, adv-self-arg). The cell
+    // is a live link exactly as a pre-registered cell is; the declaration's
+    // own exit cuts the edge to itself (row_without_self) as it always did.
+    // AND THE OPEN RUNS' REGISTRATIONS: a block member judged before the
+    // sibling it calls chains the sibling's pre-registered row cell, minted
+    // above the ceiling and free until the sibling's own judgment fills it.
+    let sig_cells = (stack |> map((fr) => fr.params) |> flatten) ++ flatten(kept)
+    let enclosing = drop_last(stack) |> map((fr) => fr.row_handle)
+    // The popped frame's declaration comes back to the closer — the
+    // enforcement site reads it from the resume value, no ambient read.
+    // An install mark on THIS depth pops with its frame.
+    let marks2 = if len(install_marks) > 0 {
+      if mark_depth(last(install_marks)) == len(stack) { drop_last(install_marks) } else { install_marks }
+    } else {
+      install_marks
+    }
+    resume(FrameExit{
+      ceiling: mint_ceiling,
+      declared: frame.declared,
+      enclosing,
+      fn_span: frame.fn_span,
+      raw: frame.accumulated_row,
+      reentries: frame.reentries,
+      row_handle: frame.row_handle,
+      sig_cells,
+      spills: frame.spills,
+    }) with stack = drop_last(stack), install_marks = marks2
+  },
+  inf_mark_install_frame(install, handled) => // drift-audit: ignore — bounded-depth mark PUSH paired with the exit's pop (§9 push-at-END), not a loop accumulator
+  resume() with install_marks = push(install_marks, InstallMark{depth: len(stack), handled, install}),
+  inf_install_absorbs() => resume(if len(install_marks) == 0 {
+    []
+  } else {
+    let mark = last(install_marks)
+    if mark_depth(mark) == len(stack) { mark_handled(mark) } else { [] }
+  }),
+  inf_install_answering(name) => resume(fold(None, mark_answering(name, ??, ??), install_marks)),
+  inf_mark_transparent() => if len(stack) == 0 {
+    resume()
+  } else {
+    resume() with stack = push(drop_last(stack), {...last(stack), owner: false})
+  },
+  inf_add_row_owner(row) => match owner_frame_at(stack, len(stack) - 1) {
+    None => resume(),
+    Some(i) => {
+      let frame = list_index(stack, i)
+      resume() with stack = take(i, stack) ++ [{...frame, accumulated_row: union_row(frame.accumulated_row, row)}] ++ drop(i + 1, stack)
+    },
+  },
+  inf_add_row(row) => if len(stack) == 0 {
+    // No frame is open only where nothing declares a row: a module value
+    // let's init and a proposer's candidate. Each charge was noted on the
+    // node that makes it first (`inf_add_row_at`), which is where a reader
+    // finds it: the executable root gate reads a value let's init row off
+    // its nodes (pipeline.mn's report_unhandled_init); the proof gate does
+    // not yet read a candidate's (`Hβ.synth.candidate-row-is-unjudged`). An
+    // authored return's claim reached here after its declaration's frame had
+    // closed, and its payment was dropped until S6 moved the claim inside.
+    resume()
+  } else {
+    // The union is a plain value join — never a resolve: a fold here
+    // would unwrap a `~>` subtraction's opaque mask edge and re-inline
+    // its underlying set raw, dropping the subtraction for
+    // late-arriving content (the multieffect-leak class; measured as
+    // this arm's own first fold form, reverted same day). Boundedness
+    // is the QUANTIFICATION FLOOR's job at the publish, not a fold's
+    // here.
+    let frame = last(stack)
+    let extended = union_row(frame.accumulated_row, row)
+    // drift-audit: ignore — top-frame REPLACE on a bounded-depth stack (§9 push-at-END), not a loop accumulator
+    resume() with stack = push(drop_last(stack), {...frame, accumulated_row: extended})
+  },
+  inf_replace_row(row) => if len(stack) == 0 {
+    resume()
+  } else {
+    resume() with stack = push(drop_last(stack), {...last(stack), accumulated_row: row})
+  },
+  inf_note_spill(site, operand) => if len(stack) == 0 {
+    resume(false)
+  } else {
+    let frame = last(stack)
+    resume(true) with stack = push(drop_last(stack), {...frame, spills: push(frame.spills, (site, operand))})
+  },
+  inf_note_reentry(r) => if len(stack) == 0 {
+    resume()
+  } else {
+    let frame = last(stack)
+    resume() with stack = push(drop_last(stack), {...frame, reentries: push(frame.reentries, r)})
+  },
+  inf_current_row() => if len(stack) == 0 {
+    resume(mk_ef_pure())
+  } else {
+    let frame = last(stack)
+    resume(frame.accumulated_row)
+  },
+  inf_current_world() => // The continuation world is the current frame's LIVE row variable, not the
+  // accumulated prefix observed at the suspension point. The frame binds that
+  // variable on exit, so effects in the remainder are carried without a copy.
+  {
+    if len(stack) == 0 { resume(mk_ef_pure()) } else { resume(mk_ef_open([], last(stack).row_handle)) }
+  },
+  inf_enter_arm(continuation_h, declared) => // drift-audit: ignore — bounded-depth arm-frame PUSH (§9 push-at-END), not a loop accumulator
+  resume() with arm_stack = arm_stack ++ [(continuation_h, declared)],
+  inf_exit_arm() => if len(arm_stack) == 0 { resume() } else { resume() with arm_stack = drop_last(arm_stack) },
+  inf_arm_tys() => if len(arm_stack) == 0 { resume(None) } else { resume(Some(last(arm_stack))) },
+  set_mint_ceiling(n) => resume() with mint_ceiling = n,
+  inf_mint_ceiling() => resume(mint_ceiling),
+  inf_frame_row(c) => resume(any({ fr => fr.row_handle == c }, stack)),
+  inf_open_decl(n) => if len(stack) == 0 { resume() with decl_entry = n } else { resume() },
+  inf_decl_entry() => resume(decl_entry),
+}
+
+// The nearest frame that owns a record, by position; the transparent frames
+// above it keep their rows as they were.
+fn owner_frame_at(stack, i) = if i < 0 {
+  None
+} else if frame_owns(list_index(stack, i)) {
+  Some(i)
+} else {
+  owner_frame_at(stack, i - 1)
+}
+
+// Every row write a judgment performs reaches this handler before the graph.
+// A bind or a finalize is judged against every gate its cell carries, the
+// gates ride the row's free cells, and a cell a scope holds hands its scope
+// to them (`row_write_judged`). Then the write is forwarded to the graph's
+// own handler, since an arm's perform resolves outside its install. It is
+// installed innermost in every judgment, so no judgment can write a row
+// unchecked. A compression stores the cell's own content again, so it is
+// forwarded as it is.
+handler row_gate {
+  graph_bind_row(cell, row, reason) => {
+    row_write_judged(cell, row, reason)
+    graph_bind_row(cell, row, reason)
+    resume()
+  },
+  graph_finalize_row(cell, row, reason) => {
+    row_write_judged(cell, row, reason)
+    graph_finalize_row(cell, row, reason)
+    resume()
+  },
+  graph_compress_row(cell, row) => {
+    graph_compress_row(cell, row)
+    resume()
+  },
+}
+
+// A refusal stands where the write's reason says it was made.
+fn row_write_judged(cell, row, reason) = {
+  gate_check_push(cell, row, reason_span_or_zero(reason))
+  each(held_push_row(??, row), held_by(cell))
+}
+
+// fresh_for_inference — the FreshHandle install inference runs under:
+// `mint` resolves to real graph handles (graph_fresh_ty). Declared HERE, the
+// op's own layer, so every re-inference chain (synth's candidate verify
+// included) reaches it through `import infer`.
+handler fresh_for_inference {
+  mint(reason) => {
+    let h = graph_fresh_ty(reason)
+    resume(h)
+  },
+  mint_row(reason) => {
+    let h = graph_fresh_row(reason)
+    resume(h)
+  },
+}
+
+// The reports of work that may still be undone, held until it is kept or
+// dropped: a fork's, and those of a declaration judged in an attempt that may be
+// followed by another. What is kept is performed again outside
+// (`reports_made`), so whoever keeps the program's reports sees each as though
+// it had been made there. The counts and the forget are of the reports held
+// here, and reach none below.
+handler diag_branch with held = [] {
+  diag_report(diag, mh) => resume() with held = push(held, (diag, mh)),
+  diag_errors() => resume(count(report_is_error, held)),
+  diag_narrations() => resume(len(held) - count(report_is_error, held)),
+  diag_banked() => resume(held),
+  diag_forget(edited) => resume() with held = filter(diag_stands(edited, ??), held),
+}
+
+// THE FORKING HANDLERS. Speculation is a choice whose resumptions a fork
+// isolates: each handler answers `choose` (lib/choice.mn) by resuming the
+// computation once per option. A site that judges candidates says what one
+// candidate's judgment is; the handler that catches the resumptions says how
+// they are judged, and the fork — the chain installed, the keep or the drop
+// — is written here and nowhere else.
+//
+// EVERY OPTION'S JUDGMENT IS ITS OWN. A resumption runs under the judgment's
+// chain over a graph handler instance of its own (`forked`): the graph
+// instance is seeded with the version the instance below holds (the install
+// around a resume governs the remainder), and above it stand instances of
+// every handler whose arms write the graph — the row gate, the mint, the
+// ledgers (`judgment_ledgers`), an env view over the entries below, a
+// diagnostic collector and the type lookup — because an arm's perform
+// resolves outward from its own install: a handler standing outside the
+// fork would send the option's mints and binds to the instance below. So
+// the option's every write lands in its own instances and the instances
+// below are untouched by construction: the options are independent, a
+// schedule installed over the judgment may run them on threads, and
+// whatever an option wrote dies with its instances unless the arm keeps it.
+// The same resolution rule binds the handlers that stand OUTSIDE every fork
+// — the frame stack (`infer_ctx`), the store ages — the other way: an arm
+// of theirs performing a graph read would reach the instance below the
+// fork and miss what the fork bound, so their arms hand the body the facts
+// it computes from and read no graph (measured 2026-10-20: the frame
+// exit's prune against the root's view published rows whose edges copied
+// co-members' cells, and a group's completion fold walked a DAG as deep as
+// the group).
+// Each resumption runs in an arena (lib/arena.mn): what crosses its exit is
+// the answer, and the world is restored after the resumption ends, so a
+// fact replayed afterwards resolves to the chain the arm stands in. The
+// instances a fork is seeded from are read in the arm, before its options
+// run (`fork_seed`): a branch of a threaded schedule may not reach the
+// handlers below the fork (the race rule), and nothing writes them while the
+// options run.
+//
+// `speculate` judges every option and keeps none: the answers are what the
+// options carried out.
+handler speculate {
+  choose(options) => {
+    let seed = fork_seed()
+    (options >< {
+      o => {
+        match forked(seed, () => resume(o)) {
+          (a, _, _) => a,
+        }
+      } ~> arena,
+    }) |> flatten
+  },
+}
+
+// `first_held` judges the options in order and keeps the first whose answer
+// holds; none after it is resumed. The kept option's final version is
+// adopted into the instance below (`graph_keep`) and its facts replayed
+// there (`branch_join`), so its writes stand as truth where a speculation
+// around it can still undo them, and an option that did not hold leaves
+// nothing behind: its instances die with its arena.
+handler first_held {
+  choose(options) => options |> fold(
+    false,
+    (held, o) => held || {
+      let seed = fork_seed()
+      let kept = {
+        match forked(seed, () => resume(o)) {
+          (true, fv, facts) => Some((fv, facts)),
+          (false, _, _) => None,
+        }
+      } ~> arena
+      match kept {
+        Some((fv, facts)) => {
+          graph_keep(fv)
+          branch_join(facts)
+          true
+        },
+        None => false,
+      }
+    }
+  ),
+}
+
+// What a fork is seeded from: the version of the graph instance, the view of
+// the env instance, the consumed set of the ledger, the frame stack, the
+// store ages, and the table of words with those met above it — everything an
+// option's judgment writes, so the option's writes land in instances of its own
+// and a branch of a threaded schedule reaches no handler below the fork.
+fn fork_seed() =
+  (graph_version(), env_base_view(), consume_base(), inf_seed(), ages_seed(), intern_table_view())
+
+// One option's judgment under the chain, and what it leaves: its answer, the
+// graph instance's final version, and the facts the ledgers hold — the words it
+// met, the env entries, the reports, the consume log, and the frame stack's and
+// the store ages' final state — read inside the chain, where the instances still
+// stand, for a keep to replay below. A claim the option raised needs no
+// replay: its verdict is a column of the graph version the keep merges.
+fn forked(seed, body) = match seed {
+  (v, base, consumed, ctx, ages, words @ (table, met)) => {
+    consume_seed(consumed)
+    let w = world_top()
+    let a = body()
+    world_restore(w)
+    (
+      a,
+      graph_version(),
+      (words_met(words), env_entries(), diag_banked(), consume_log(), inf_seed(), ages_seed())
+    )
+  } ~> row_gate ~> store_ages(ages) ~> infer_ctx(ctx) ~> fresh_for_inference ~> judgment_ledgers ~> env_handler(base) ~> diag_branch ~> lookup_ty_graph ~> graph_handler(v) ~> intern_view(table, met),
+}
+
+// THE JUDGMENT'S LEDGERS, named once: the affine ledger and the region
+// tracker. Every verb's root stands on them, and `forked` installs an
+// instance per fork beside the env view and the graph instance, so what a
+// fork accrues dies with it unless a keep replays it (`branch_join`). A root
+// that stood on fewer let a fork's consume read reach no ledger at all (the
+// fmt verb's teaching, found by the row). A claim is no ledger's: its
+// verdict is written at its node, in the graph instance it was judged in.
+handler judgment_ledgers = affine_ledger ~> region_tracker
+
+// The join: the fork's ledger facts enter the instances below in occurrence
+// order. The env entries are adopted — a name bound to its declaration,
+// whose schemes the graph keep merged already, so nothing is published
+// again and no scheme is re-derived from a value; the claims' verdicts came
+// with the graph keep; the consumes re-perform, and the held reports
+// re-enter. Runs after the fork's installs close, so every perform here
+// resolves to the instances the fork stood over.
+fn branch_join(facts) = match facts {
+  (words, entries, dfacts, clog, ctx, ages) => {
+    words_kept(words)
+    each(adopt_entry, entries)
+    // The kept option's frame stack and store ages become the state below:
+    // its frames and marks are balanced at its end, so the stack is the one
+    // it was seeded with, and what it set — the declaration entry, the
+    // reach table it read, the calls its group deferred — stands as judged
+    // here.
+    inf_adopt(ctx)
+    ages_adopt(ages)
+    // The consume log is PREPEND-ordered; the replay walks from the tail so
+    // the root re-performs in occurrence order. Consumes re-check against
+    // the root's live set — a same-layer double-consume refuses HERE,
+    // deterministically, exactly as the join protocol demands. Only Own
+    // consumes ever enter the sites log (the arm's else branch), so the
+    // replay's ownership arg is Own by construction.
+    branch_replay_consumes(clog, len(clog) - 1)
+    reports_made(dfacts)
+  },
+}
+
+// A kept fork's env entry, adopted below it.
+fn adopt_entry(entry) = match entry {
+  (name, decl) => env_bind(name, decl),
+}
+
+fn branch_replay_consumes(clog, i) = if i < 0 {
+  ()
+} else {
+  match clog[i] {
+    (name, span) => {
+      consume(name, Own, span)
+      branch_replay_consumes(clog, i - 1)
+    },
+  }
+}
+
+// Each name around a run of nested functions stands for one value to all of
+// them: a parameter, a local, a handler's state, and the continuation an
+// arm's `resume` calls. So their types belong to the block that declares the
+// run (`DemandHeld`), and no function of the run quantifies a variable in
+// one.
+fn around_held(block) = {
+  env_locals() |> each(local_held(block, ??))
+  match inf_arm_tys() {
+    Some((continuation, declared)) => {
+      held_push(block, TVar(continuation))
+      held_push(block, declared)
+    },
+    None => (),
+  }
+}
+
+fn local_held(block, entry) = match entry {
+  (_, d) => match graph_published(d) {
+    Some((scheme, _, ValueScheme | ParamScheme(_))) => held_push(block, judgment_ty(scheme)),
+    Some((_, _, FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_)
+    | EffectDeclKind(_, _) | HandlerKind(_, _, _, _, _) | RowAliasKind(_) | TypeVariants(_)
+    | HandlerChainKind(_) | PrimitiveKind(_))) => (),
+    None => (),
+  },
+}
+
+// A `fn` declared in a block is minted where it is declared: lowering builds
+// its closure record there (its captures, or an empty record with none), so
+// the declaring frame pays `Alloc` once per nested fn, as it pays for a
+// lambda it mints (real 2026-09-30: `fn adder(k) with !Alloc = { fn
+// add(x) = x + k; add }` checked clean and allocated, and every maker in
+// lib/dsp returning its nested stage carried a row of `Pure`, found by the
+// allocation audit's first frontier run). A nested fn capturing nothing could
+// be the module's static record and cost nothing; that is a representation
+// the lowering has not built, and the charge follows it when it does
+// (Hβ.lower.captureless-nested-fn-is-static).
+fn nested_fns_charge(stmts) = each(nested_fn_charge, stmts)
+
+fn nested_fn_charge(node) = match graph_node_body(node) {
+  NStmt(FnStmt(_, _, _, _, _)) => inf_add_row_at(node, construction_row()),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => (),
+}

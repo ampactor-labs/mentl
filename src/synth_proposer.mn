@@ -13,13 +13,37 @@ import cursor
 
 import cursor_transport
 
+import driver
+
 import effects
 
 import egraph
 
 import graph
 
-import infer
+import imap
+
+import infer/chase
+
+import infer/fork
+
+import infer/guards
+
+import infer/installs
+
+import infer/rounds
+
+import infer/rows
+
+import infer/schemes
+
+import infer/store_ages
+
+import infer/unify
+
+import infer/values
+
+import infer/walk
 
 import lower
 
@@ -1509,7 +1533,7 @@ fn enumerate_constructors(type_name, args, context) with !Mutate = match env_sna
 // candidate per constructor. A binding is a constructor of `type_name`
 // when its kind is ConstructorScheme AND its scheme's result type is
 // TName(type_name, _) (nullary ctors carry TName directly; fielded ctors
-// carry TFun(_, TName(type_name, _), _)) — per infer.mn:1878-1881.
+// carry TFun(_, TName(type_name, _), _)), as the judgment registers them.
 // Forward walk preserves the enrichment's effect order (oldest entry
 // enriched first, exactly as the rest-before-head recursion ran);
 // reverse restores the newest-first result order consumers saw.

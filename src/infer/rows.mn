@@ -1,0 +1,165 @@
+// rows.mn — what a function's row is charged
+//
+// The effects a function performs are added to its row as the walk meets them.
+// These are the writes: a row added at a node, the row a guard pays at a call,
+// and the rows of one effect that the walk charges for a trap, an allocation, a
+// store or a loop.
+import effects
+
+import infer/ctx
+
+import intern
+
+import types
+
+import verify
+
+// The callee-row accumulation seam. Same-named effect-instance FRAGMENTS
+// join by position ONLY inside an INSTALL frame (a tee body — one
+// install's scope: yield's Iterate(el, r) and result's Iterate(el', r')
+// are fragments of ONE instance, and the name-set union would drop one).
+// Everywhere else the frame is a plain accumulation: joining a CALLER's
+// independent callee instances unified Float with Int across the wheel
+// (fold over [Int] then fold over [Float] in one body — the 286-error m3
+// census). The name-set keeping one entry per name across genuinely
+// distinct instances is the standing representation tension
+// (parameterized-negation-instance).
+// THE ONE WRITER, TWICE OVER (C5): a construct's charge joins the frame's row
+// cell AND is noted on the node that makes it, in one move — the frame
+// keeps the declaration's total, the note keeps the sub-expression's share,
+// and a subtree's row is then a read over structure (row_of_subtree,
+// graph.mn) instead of the shape guess the e-graph's purity gate used to
+// make. Every site that charges a node-owned cost calls this; the frame-
+// only form below stays for the few charges no single node owns.
+fn inf_add_row_at(h, row) = {
+  graph_row_note(h, row)
+  inf_add_row(row)
+}
+
+// A charge the node makes on behalf of the record that owns it — a feedback
+// tick's — joined into the nearest owning frame.
+fn inf_add_row_owner_at(h, row) = {
+  graph_row_note(h, row)
+  inf_add_row_owner(row)
+}
+
+// A partial operation's Trap, by the verdict of the claim that it is total.
+// A proven claim leaves the Trap where its proof stood (`guard_stood`), an
+// open one charges it at the site, and a refuted one is reported where the
+// claim was raised. The answer is whether the claim held.
+fn trap_where_stood(handle, verdict) = match verdict {
+  Some(held) => {
+    if held { guard_stood(trap_row(), handle) } else { () }
+    held
+  },
+  None => {
+    inf_add_row_at(handle, trap_row())
+    false
+  },
+}
+
+// The row a held claim guards, settled by what the claim's proof said it
+// stood on (`Stands`, read here from the install around the claim). A proof
+// that stood on a claim still owed pays the row where the claim stands. Any
+// other proof passes the row to the guard of each parameter whose
+// precondition it stood on, and that parameter's callers pay it where their
+// argument does not prove the precondition. A proof that stood on neither
+// owes nothing.
+fn guard_stood(row, at) =
+  if stood_owed() { pay_row(row, at) } else { stood_params() |> each(carry_guard(row, ??)) }
+
+// The one-effect rows the judgment charges by name, each built once and
+// shared by every site that charges it (`vocab_handle`).
+let alloc_only_row = mk_ef_closed([ENamed(vocab_handle("Alloc"))])
+
+let trap_only_row = mk_ef_closed([ENamed(vocab_handle("Trap"))])
+
+let mutate_only_row = mk_ef_closed([ENamed(vocab_handle("Mutate"))])
+
+let diverge_only_row = mk_ef_closed([ENamed(vocab_handle("Diverge"))])
+
+fn trap_row() = trap_only_row
+
+fn mutate_row() = mutate_only_row
+
+// Mutate subtracted from a row, its tail edges masked with it, as an install
+// subtracts what it absorbs: the Mutate a callback's row carries into the
+// callee's rides the tail, and leaves with the present names.
+fn row_without_mutate(row) = diff_row(row, mutate_row())
+
+// Mutate taken from a row's names alone — the callee's own charges — with
+// the tail as it stands, so what a function this scope hands the callee
+// writes still reaches this scope's callers along it.
+fn row_names_without_mutate(row) = match row {
+  EfRow(present, absent, tail) => if any(names_mutate, present) {
+    ef_make(filter(names_other_than_mutate, present), absent, tail)
+  } else {
+    row
+  },
+}
+
+fn names_other_than_mutate(e) = !names_mutate(e)
+
+fn ty_is_float(ty) = match ty {
+  TFloat => true,
+  TAlias(_, inner) => ty_is_float(inner),
+  TRefined(base, _) => ty_is_float(base),
+  TReprPin(_, base) => ty_is_float(base),
+  TInt | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => false,
+}
+
+// The type args of a parameterized effect's payload (EAType only; a scalar
+// effect arg like Sample(44100) carries no type).
+fn eparam_arg_tys(args) = flatten(map(
+  {
+    EAType(t) => [t],
+    EAInt(_) | EAFloat(_) | EAString(_) | EANode(_) | EAEffect(_) | EACon(_) | EAVar(_) => [],
+  },
+  args
+))
+
+// A guard's row as a call pays it: what its cell already holds is charged
+// at the call as closed names, and every cell still open — a declaration
+// of this judgment unit that has not exited: the caller itself, or a later
+// member of its cycle — takes the caller's row cell as a late payer, settled
+// where the function or its group ends. A frame row never holds a
+// guard cell: a free cell in an effect row is a row variable, the
+// unifier and the quantifier read it as one, and a guard bound by a
+// unification would hand its payers somebody else's effects.
+fn pay_row(row, at) = match resolve_row(row) {
+  EfRow(p, _, t) => {
+    if len(p) > 0 { inf_add_row_at(at, mk_ef_closed(p)) } else { () }
+    match t {
+      EtOpen(vs) => match inf_current_world() {
+        EfRow(_, _, EtOpen([w])) => vs |> each({ e => graph_owe_late(edge_cell(e), edge_cell(w)) }),
+        EfRow(_, _, _) => (),
+      },
+      EtClosed | EtAll => (),
+    }
+  },
+}
+
+// A row charged to a parameter's precondition — `Trap` for a division it
+// proved total, a callee's guard for a claim it discharged — joins what the
+// parameter's fact owes; the exit writes the sum into the guard cell. A
+// parameter with no precondition is owed nothing by its callers, so a claim
+// that held without one stood on something else there, and nothing is
+// written. Nor is a row the parameter already owes written again: every
+// proven read in a function passes the same Trap to the same parameter.
+fn carry_guard(row, param_h) = match graph_binder_of(param_h) {
+  Some(fact) => match fact {
+    ParamFact(f) => match f.pre {
+      Stated(_) | Learned(_) => f.owes |> row_join(row) |> owes_more(param_h, f),
+      Unstated | Unrefined => (),
+    },
+    PartFact(_) => (),
+    StateFact(_) => (),
+  },
+  None => (),
+}
+
+// A parameter's fact written with what it now owes, where that is more than
+// it owed.
+fn owes_more(param_h, f, owes) =
+  if owes == f.owes { () } else { graph_binder_note(param_h, ParamFact({...f, owes})) }

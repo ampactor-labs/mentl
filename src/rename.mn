@@ -20,7 +20,7 @@ import graph
 
 import imap
 
-import infer
+import infer/mentions
 
 import lexer
 

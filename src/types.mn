@@ -222,7 +222,7 @@ fn spec_named(cname: String, spec) = match spec {
 // the result rather than from the quantifier keeps the correspondence
 // positional by construction — a quantifier is a SET, and a set has no
 // positions.
-// Matched at `Frozen` directly rather than through infer.mn's judgment_ty: a
+// Matched at `Frozen` directly rather than through the judgment's judgment_ty: a
 // TypeVariants entry is registered Frozen at its own declaration, and going
 // through the general reader would drag generalize's whole row — including
 // WASI — into every emit-side payload read for a shape that cannot occur.
@@ -281,7 +281,7 @@ fn ground_param(params, args, p) = match p {
 
 // The argument standing in this var's position. Keyed by the union-find ROOT
 // on both sides — a parameter var aliased since the declaration is still that
-// parameter, the same reason infer.mn's subst_ty keys its own lookup by root. A var that
+// parameter, the same reason the judgment's subst_ty keys its own lookup by root. A var that
 // is not a parameter stays itself: a payload may carry vars the type does not
 // quantify, and inventing a grounding for one would be the fabrication this
 // whole read exists to end.
@@ -1284,7 +1284,7 @@ fn disc_yields(d) with Pure = match d {
 type Usage = UZero | UOne | UMany
 
 // The lattice's two composition ops, at the ADT's own home (both the
-// resume classifier's walk in infer.mn and the ownership grade's walk in
+// resume classifier's walk in the judgment and the ownership grade's walk in
 // own.mn fold them; own cannot import infer, so the ops live beside the
 // ADT they fold).
 fn usage_seq(a, b) = match a {
@@ -1490,7 +1490,7 @@ type SchemeKind
   // env(name: String) -> String }`: `env("PORT")` charges
   // `Environ("PORT")`).
   | EffectDeclKind([String], [String])
-  // tag 6 — (residual_row_handle, remainder_world_handle, config params [the fn-param carrier: name + default ride the TParam, names project via lower_param_names], state fields, arms). The remainder world is the row a held resume of this handler RUNS — the cell its arms' continuations carry as their world, never bound: callees reached through a resume gate it, and every install judges those gates against its own remainder (infer.mn's remainder_gates_check). Typed payloads: a bare List here erased the element types the consumers prove (the 581a92f class), and the pattern-constraint unification surfaces the conflict as E_TypeMismatch at every destructure.
+  // tag 6 — (residual_row_handle, remainder_world_handle, config params [the fn-param carrier: name + default ride the TParam, names project via lower_param_names], state fields, arms). The remainder world is the row a held resume of this handler RUNS — the cell its arms' continuations carry as their world, never bound: callees reached through a resume gate it, and every install judges those gates against its own remainder (the judgment's remainder_gates_check). Typed payloads: a bare List here erased the element types the consumers prove (the 581a92f class), and the pattern-constraint unification surfaces the conflict as E_TypeMismatch at every destructure.
   | HandlerKind(Int, Int, [TParam], [{init: Node, name: Node}], [{args: [Node], body: Node, op: Node}])
   // tag 7 — parameter binding carries authored ownership at the env edge
   | ParamScheme(Ownership)
@@ -1524,7 +1524,7 @@ type SchemeKind
   | TypeVariants([(TagId, String, [Ty])])
   // A handler chain (`handler NAME = h1 ~> h2`): the node its declaration holds,
   // read at every `~> NAME`, which becomes the installs of its members there
-  // (chain_of, src/infer.mn). The members are the declaration's own nodes, and
+  // (the judgment's chain_of). The members are the declaration's own nodes, and
   // the install copies them where it stands.
   | HandlerChainKind(Node)
   // A VALUE binding — a let, a pattern variable, a handler arm's argument
@@ -1887,7 +1887,7 @@ type ExecutableBoundary
 // What a call's judgment built of its product: the APPLIED call, whose value
 // is the callee's result, or the product SUSPENDED at a slot — a partial
 // application, the closure awaiting its field. Decided once, at the judgment,
-// by where the call stands and what it supplies (infer.mn's infer_call); the
+// by where the call stands and what it supplies (the judgment's infer_call); the
 // lowering and the gradient read the decision and never take the arguments
 // apart to re-make it (before 2026-10-13 the lowering re-read the authored
 // `??` to decide, so a saturated call holding a value hole would have minted
@@ -1897,11 +1897,11 @@ type ExecutableBoundary
 // the store, so the emitter writes it with no barrier.
 type CallShape = CallApplied | CallSuspended | CallAppliedFresh
 
-// A call's positional product, the judgment's own (infer.mn's infer_call_node):
+// A call's positional product, the judgment's own (the judgment's infer_call_node):
 // one node per declared parameter, in declaration order — an argument, the
 // default that fills an absent field, an authored `??`, or the cell typing a
 // slot nothing fills (bound to the slot's parameter type at the judgment,
-// infer.mn's open_slot_cell) — then the open slots among them, in slot
+// the judgment's open_slot_cell) — then the open slots among them, in slot
 // order, and the shape the judgment decided. A callee whose parameters were
 // not known when the call was written keeps its written arguments, then a
 // cell per parameter past them. Written once at the call node, a column of
@@ -2139,7 +2139,7 @@ type Roots = RootsAt([Int]) | RootsBeyond(Int)
 // the edges the judgment drew. Each reader continues through the stops its
 // own question allows: the verifier through a let to its value (roots_of,
 // src/verify.mn), the judgment through a product to its parts and through a
-// let the extent owns (targets_of, src/infer.mn). A let's binder is its
+// let the extent owns (the judgment's targets_of). A let's binder is its
 // value node; a configuration parameter is a binder with no fact of its own.
 type MemoryStop
   = StopLet(Int)
@@ -2199,10 +2199,10 @@ type BinderFact
   // into what the field holds (`list_set(buf, …)`, directly or through a
   // callee storing into its parameter), as the cells a move of it demands —
   // noted by the arena's store claim where it resolves the target to this
-  // field (infer.mn's ages_settle). The writes replace the record's word; the
+  // field (the judgment's ages_settle). The writes replace the record's word; the
   // stores mutate what it names. The arena's install demand and the race
   // rule read the two together as what an arm writes, one fact with one home
-  // (infer.mn's handler_state_writes, lower.mn's handler_state_writer).
+  // (the judgment's handler_state_writes, lower.mn's handler_state_writer).
   | StateFact({stores: [Int], writes: [Int]})
 
 // Where a destructured part sits in its whole: a tuple's element, a
@@ -2590,7 +2590,7 @@ type ShapeRead = WholeShape | OuterShape | MovedShape
 // two records still waits for carries the demand, so a field that one of them
 // learns reaches the other, whichever is known first. It also decides whether
 // the record that was made is a value of a declared type, and what is then asked
-// of the values an update wrote (infer.mn, rows_copy).
+// of the values an update wrote (the judgment's rows_copy).
 //
 // A spill is a fold's demand: a comparison or a hash over a type that
 // recurs through a field the fold does not reach last keeps the work each
@@ -3767,7 +3767,7 @@ type Stmt
   // `handler NAME = h1 ~> h2(cfg) ~> h3`: the name, and the `~>` tree it names,
   // whose leaves are handlers, bare or applied to their configuration. Where the
   // name is installed, the judgment writes the installs of its members, innermost
-  // first, each a copy of its subtree (src/infer.mn). So every later reader sees
+  // first, each a copy of its subtree. So every later reader sees
   // the installs written out, and the formatter writes the name back
   // (`ChainInstall`).
   | HandlerChainStmt(String, Node)
@@ -3776,7 +3776,7 @@ type Stmt
   | RefineStmt(String, Ty, Node)
   // type X = T where P — nominal refinement: the name, the base, and the
   // predicate's expression as its author wrote it, judged where the type is
-  // declared (infer.mn's judge_predicate) and projected to a Predicate
+  // declared (the judgment's judge_predicate) and projected to a Predicate
   // where the type registers (`node_to_predicate`)
   | AliasStmt(String, Ty)
   // type X = A + B — a named effect row (SYNTAX §«Named effect rows»):
@@ -4134,6 +4134,13 @@ fn vocabulary_decl(name: String) = match env_declarations(name) {
 
 fn is_vocabulary(d, name: String) = vocabulary_decl(name) == Some(d)
 
+// The text a node writes where it is a string, and None for any other node.
+fn lit_text(h) = match graph_node_body(h) {
+  NExpr(LitString(s)) => Some(s),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => None,
+}
+
 effect EnvWrite {
   // A name bound to a declaration. It is bound once, where the declaration
   // enters the scope, and binding it again changes nothing: which declaration a
@@ -4411,7 +4418,7 @@ fn is_module(h) = match graph_node_body(h) {
 }
 
 // The row writes are an effect of their own because two handlers answer
-// them. graph.mn's graph_handler writes the cell. infer.mn's row_gate, which
+// them. graph.mn's graph_handler writes the cell. The judgment's row_gate, which
 // every judgment runs under, first checks the row against what its cell
 // owes, hands what the cell owes on to the row's own cells, and then
 // forwards the write. So no judgment can write a row unchecked, since its
@@ -4476,7 +4483,7 @@ effect GraphWrite {
   graph_instance_note(Int, Int)
   // enter a demand on a type cell — a column of the version, the row gate
   // column's twin over type cells; the judgment's demand sites, the checking
-  // var binds and instantiation's copy are its callers (infer.mn
+  // var binds and instantiation's copy are its callers (the judgment's
   // demand_install / demands_copy)
   graph_demand_add(Int, TypeDemand)
   graph_bind_record_row(Int, [(String, Ty)], RecordRowTail, Reason)
@@ -4573,7 +4580,7 @@ effect GraphWrite {
   // column of the version, so a restored judgment's payments go with it.
   graph_owe_late(Int, Int)
   // THE CLAIMS' write (P0): a refinement claimed of the value at a node,
-  // noted by infer.mn's claim_refinement where the claim is raised. A column
+  // noted by the judgment's claim_refinement where the claim is raised. A column
   // of the version, so a restored judgment's claims go with it.
   graph_claim_note(Int, Ty)
   // A claim and what the judgment or the settle decided of it, written at the
@@ -6011,7 +6018,7 @@ fn fresh_var_name(taken, h, sort) = match sort {
 }
 
 // The name a variable was written with: its cell is minted with the authored
-// lowercase name as its reason — a type parameter's (infer.mn's quantify_ctor_ty), a
+// lowercase name as its reason — a type parameter's (the judgment's quantify_ctor_ty), a
 // clause's row variable (effects.mn's leaf_row_of), a record's named rest.
 fn declared_var_name(h) = match graph_reason_at(h) {
   Declared(n) => if is_var_spelling(n) { Some(n) } else { None },

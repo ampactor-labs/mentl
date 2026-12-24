@@ -1,0 +1,745 @@
+// demands.mn — what a cell is asked while it is still free
+//
+// Arithmetic asks that its operand be a number, a structural read asks for a
+// shape, and a fold over a type not yet known asks to be charged later. Each is
+// a demand kept at the cell. It rides to the cell that stays when two are
+// joined, is copied to each use of a generic declaration, and is judged when a
+// type arrives. `type_mismatch` reports two types that do not meet.
+import effects
+
+import infer/chase
+
+import infer/ctx
+
+import infer/rows
+
+import types
+
+import verify
+
+// Two types that cannot meet, refused where they meet.
+fn type_mismatch(a, b, span: ValidSpan, reason) = report(ETypeMismatch(a, b, reason, span))
+
+// `+ - * / %` and unary `-` unify their operands and ask one more thing of
+// them: a NUMBER. A bound operand is judged on the spot
+// (arith_operand_class); a free one carries the demand as a gate
+// (NumericGate, the gate mechanism's type-cell arm beside the row gate).
+// The one writer — unify's var binds — judges every type that later
+// enters a gated cell: a word passes, a variable inherits the gates, an
+// aggregate refuses E_ArithOnAggregate naming the arithmetic's site.
+// Instantiation copies the gates onto the fresh var (demands_copy), and a
+// copy minted before the demand is reached through the instance column.
+// So `{x: 1} * {x: 2}` refuses at the operator, a generic `a * b` refuses
+// `{x: 1}` at the call that instantiates it, and a floor twin's arithmetic
+// at emit is a word by construction — a wide instantiation mints its own
+// twin and binds the var under it; an aggregate never reaches a bind. The
+// gate is one kind in the cell's demand column (TypeDemand); the shape
+// read below is the other, and both ride the same writer.
+fn numeric_gates_of(cell) = flat_map(demand_number, graph_demands_of(cell))
+
+fn demand_number(d) = match d {
+  DemandNumber(g) => [g],
+  DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => [],
+}
+
+fn numeric_demand(lh, op, span: ValidSpan) = {
+  let root = graph_chase_handle(lh)
+  match graph_chase(root) {
+    GNode(kind, _) => match kind {
+      NFree(_) => numeric_gate_install(root, NumericGate({op, span}), span),
+      NBound(ty) => match arith_operand_class(ty) {
+        AoWord => (),
+        AoAggregate => report(EArithOnAggregate(NumericGate({op, span}), ty, span)),
+        AoUnproven(v) => numeric_gate_install(v, NumericGate({op, span}), span),
+      },
+      NErrorHole(_) => (),
+      NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) => (),
+    },
+  }
+}
+
+// An operand already bound to an aggregate refuses its arithmetic site — the
+// demand's bound case, judged before the operands meet so it is the site's
+// one diagnostic.
+fn arith_refuses(h, op, span: ValidSpan) = match graph_chase(graph_chase_handle(h)) {
+  GNode(NBound(ty), _) => match arith_operand_class(ty) {
+    AoAggregate => {
+      report(EArithOnAggregate(NumericGate({op, span}), ty, span))
+      true
+    },
+    AoWord | AoUnproven(_) => false,
+  },
+  GNode(_, _) => false,
+}
+
+// One arithmetic site enters a cell once, however many paths reach it (an alias,
+// an instance already bound back to its root), which also ends the walk on a
+// cycle.
+fn numeric_gate_present(gs: [NumericGate], g: NumericGate) = any(asked_together(g, ??), gs)
+
+fn asked_together(g: NumericGate, h: NumericGate) = g.span == h.span
+
+// Install on a cell: enter the gate, judge what the cell ALREADY holds (a
+// copy bound before its root was demanded of), reach every instance the
+// column noted under it, and follow an alias to the free terminal the
+// writes land on — the row gate's gate_install, one sort over.
+fn numeric_gate_install(cell, g: NumericGate, span: ValidSpan) = if numeric_gate_present(numeric_gates_of(cell), g) {
+  ()
+} else {
+  graph_demand_add(cell, DemandNumber(g))
+  match graph_chase(cell) {
+    GNode(kind, _) => match kind {
+      NBound(ty) => numeric_judge_push([g], ty, span),
+      NFree(_) | NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => (),
+    },
+  }
+  numeric_install_instances(graph_instances_of(cell), g, span)
+  let r = graph_chase_handle(cell)
+  if r == cell { () } else if numeric_cell_is_free(r) { numeric_gate_install(r, g, span) } else { () }
+}
+
+fn numeric_cell_is_free(v) = match graph_chase(v) {
+  GNode(NFree(_), _) => true,
+  GNode(_, _) => false,
+}
+
+fn numeric_install_instances(is, g: NumericGate, span: ValidSpan) = match is {
+  [] => (),
+  [i, ...rest] => {
+    numeric_gate_install(i, g, span)
+    numeric_install_instances(rest, g, span)
+  },
+}
+
+fn numeric_gates_install(gs: [NumericGate], cell, span: ValidSpan) = match gs {
+  [] => (),
+  [g, ...rest] => {
+    numeric_gate_install(cell, g, span)
+    numeric_gates_install(rest, cell, span)
+  },
+}
+
+// Judge a type entering gated cells: a word passes, a variable (under any
+// wrapper) inherits every gate, an aggregate refuses once, naming the
+// first demand's site.
+fn numeric_judge_push(gs: [NumericGate], ty, span: ValidSpan) = match gs {
+  [] => (),
+  [g, ..._] => match arith_operand_class(ty) {
+    AoWord => (),
+    AoAggregate => report(EArithOnAggregate(g, ty, span)),
+    AoUnproven(v) => numeric_gates_install(gs, v, span),
+  },
+}
+
+// The checking writer at a var→var bind: every demand the vanishing root
+// carries rides to the surviving root — judged or pushed against what it
+// holds, or entered on it while it is free.
+fn demands_ride(ra, rb, span: ValidSpan) = {
+  let ds = graph_demands_of(ra)
+  if len(ds) == 0 {
+    ()
+  } else {
+    match graph_chase(rb) {
+      GNode(kind, _) => match kind {
+        NFree(_) => demands_install(ds, rb, span),
+        NRowFree(_) => demands_install(ds, rb, span),
+        NBound(tb) => demands_push(ds, tb, span),
+        NRecordRowBound(fields, tail) => {
+          each(shape_push_row(??, fields, tail), flat_map(demand_shape, ds))
+          each(spill_push_row(??, fields, tail, span), flat_map(demand_spill, ds))
+          each(held_push(??, TRecordOpen([], rb, place_none)), flat_map(demand_held, ds))
+          rows_reach(ds, rb, span)
+        },
+        NRowBound(row) => each(held_push_row(??, row), flat_map(demand_held, ds)),
+        NErrorHole(_) => (),
+      },
+    }
+  }
+}
+
+// A row variable's demands reaching a row already bound: what it lacks is
+// judged against the fields the row holds and carried to its free end.
+fn rows_reach(ds, rb, span: ValidSpan) = match record_row_full([], rb) {
+  (fields, end) => {
+    let lacks = flat_map(demand_lacks, ds)
+    let held = filter(field_named_in(lacks, ??), fields)
+    if len(held) > 0 { row_lacks_refuse(held, rb, span, Inferred("a row variable's alias")) }
+    match end {
+      RowContinues(t) => row_lacks_install(t, lacks),
+      RowPlain | RowDeclared(_) => (),
+    }
+  },
+}
+
+// A type entering a cell that carries demands: each number judges it, each
+// shape pushes into the variables it holds, each spill is decided by it, and
+// the variables of a type a held cell takes are held with it.
+fn demands_push(ds: [TypeDemand], ty, span: ValidSpan) = {
+  numeric_judge_push(flat_map(demand_number, ds), ty, span)
+  each(shape_push(??, ty), flat_map(demand_shape, ds))
+  each(spill_push(??, ty, span), flat_map(demand_spill, ds))
+  each(held_push(??, ty), flat_map(demand_held, ds))
+}
+
+// The scopes that hold a cell, and its mark (`DemandHeld`): a mark lands on
+// the cell's root, once for each scope, and what a held cell comes to hold
+// is held with it, each variable a type or a row still leaves open.
+fn held_by(cell) = flat_map(demand_held, graph_demands_of(graph_chase_handle(cell)))
+
+fn held_mark(scope, cell) = if any({ s => s == scope }, held_by(cell)) {
+  ()
+} else {
+  graph_demand_add(graph_chase_handle(cell), DemandHeld(scope))
+}
+
+fn held_push(scope, ty) = each(held_mark(scope, ??), free_in_ty(chase_deep(ty)))
+
+fn held_push_row(scope, row) = held_push(scope, TFun([], TUnit, row, place_none))
+
+fn demand_held(d) = match d {
+  DemandHeld(scope) => [scope],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) => [],
+}
+
+// Whether a scope outside a declaration holds a cell, so that the
+// declaration's own type never quantifies it.
+fn held_outside(decl, cell) = any({ scope => !inside(scope, decl) }, held_by(cell))
+
+// Whether a node stands inside another, itself included, by its parent edges.
+fn inside(h, outer) = h == outer || match graph_parent_of(h) {
+  Some(p) => inside(p, outer),
+  None => false,
+}
+
+fn demands_install(ds: [TypeDemand], cell, span: ValidSpan) =
+  each(demand_install(cell, ??, span), ds)
+
+// Two related records carry their relation to what they wait for themselves, once
+// the alias is drawn, by the unification.
+fn demand_install(cell, d, span: ValidSpan) = match d {
+  DemandNumber(g) => numeric_gate_install(cell, g, span),
+  DemandShape(read) => shape_install(cell, read),
+  DemandLacks(_) => graph_demand_add(cell, d),
+  DemandCopy(_) => (),
+  DemandSpill(row) => spill_install(cell, row, span),
+  DemandHeld(scope) => held_mark(scope, cell),
+}
+
+fn demand_shape(d) = match d {
+  DemandShape(read) => [read],
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => [],
+}
+
+fn demand_lacks(d) = match d {
+  DemandLacks(names) => names,
+  DemandNumber(_) | DemandShape(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => [],
+}
+
+fn demand_spill(d) = match d {
+  DemandSpill(row) => [row],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandHeld(_) => [],
+}
+
+// Instantiation's copy: the fresh var carries every demand its root does
+// (the qualified-type reading, `∀t. numeric(t) ⇒ …`, with the constraint on
+// the variable — the row gate's gates_copy, one sort over). For a shape it
+// is the whole propagation: a callee's read, copied onto the instance, meets
+// the caller's own variable at the argument edge and marks it. An update's
+// relation and a spill each name another cell, so each is copied once every
+// quantified cell has its copy. A copy belongs to the use
+// that took it, so no scope of the cell it came from holds it.
+fn demands_copy(ds: [TypeDemand], fresh) = match ds {
+  [] => (),
+  [d, ...rest] => {
+    match d {
+      DemandNumber(_) | DemandShape(_) | DemandLacks(_) => graph_demand_add(fresh, d),
+      DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => (),
+    }
+    demands_copy(rest, fresh)
+  },
+}
+
+// The emit dispatches on a type's STRUCTURE at a comparison, a show and a
+// hash (the whole type) and at a concat, a field load and a record pattern
+// (the outer shape: a list or not, which fields a row holds); everywhere
+// else it reads a width. So the variables a body reads the structure of are
+// exactly the ones a twin of that body keys by structure, and every other
+// one keys by its representation digit (lower.mn's twin_key). The judgment
+// holds each such read at its site, so the read is entered there and the
+// cells carry it as they carry the numeric gate: pushed into what a marked
+// cell is bound to, ridden across an alias, copied at instantiation — which
+// is what carries a callee's read into every caller — and reached through
+// the instance column. It never refuses. A read the judgment does not mark
+// meets a free variable at emit and floors loudly, where the census counts
+// it, never onto another instantiation's layout.
+//
+// It replaced a table the emit built after lowering: a walk of every base
+// body and a fixpoint over the call graph that re-ran what instantiation
+// and unification had already carried, measured at 66 MB of scratch per
+// self-compile (2026-09-28).
+fn shape_demand(h, read) = shape_install(graph_chase_handle(h), read)
+
+// A read reaching a cell lands on its root: a free root carries it, and a
+// bound one passes it into what it is bound to, so the variables a key can
+// ask about hold a mark and the rest of the graph does not. The copies
+// instantiation minted from a cell while it was a root are reached through
+// the instance column.
+fn shape_install(cell, read) = {
+  let r = graph_chase_handle(cell)
+  match graph_chase(r) {
+    GNode(kind, _) => match kind {
+      NBound(ty) => {
+        shape_push(read, ty)
+        shape_reach(r, read)
+      },
+      NRecordRowBound(fields, tail) => {
+        shape_push_row(read, fields, tail)
+        shape_reach(r, read)
+      },
+      NFree(_) | NRowBound(_) | NRowFree(_) | NErrorHole(_) => shape_mark(r, read),
+    },
+  }
+  if r == cell { () } else { shape_reach(cell, read) }
+}
+
+// A free root takes the mark, then its instances do.
+fn shape_mark(r, read) = if any(shape_covers(read, ??), graph_demands_of(r)) {
+  ()
+} else {
+  graph_demand_add(r, DemandShape(read))
+  each(shape_install(??, read), graph_instances_of(r))
+}
+
+// A bound cell's instances, reached once. An instance can alias back to the
+// cell it was copied from — a recursive call unifies its copy with the
+// declaration's own variable — so the cell keeps the mark as the visit, and
+// only where it has instances to reach (without one, the self-compile's
+// first form recursed until the stack ran out).
+fn shape_reach(cell, read) = match graph_instances_of(cell) {
+  [] => (),
+  is => if any(shape_covers(read, ??), graph_demands_of(cell)) {
+    ()
+  } else {
+    graph_demand_add(cell, DemandShape(read))
+    each(shape_install(??, read), is)
+  },
+}
+
+// A whole read covers an outer one and a move, since it keys every type it
+// meets by its structure and reaches every variable in it. A move reaches as
+// far but keys coarser, and an outer read keys as fine but reaches less, so
+// neither covers the other. The dedup is also what ends the walk on a cycle.
+fn shape_covers(read, d) = match d {
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => false,
+  DemandShape(have) => match have {
+    WholeShape => true,
+    OuterShape => match read {
+      OuterShape => true,
+      WholeShape => false,
+      MovedShape => false,
+    },
+    MovedShape => match read {
+      MovedShape => true,
+      WholeShape => false,
+      OuterShape => false,
+    },
+  },
+}
+
+fn shape_push(read, ty) = match read {
+  WholeShape => each(shape_install(??, WholeShape), shape_whole_roots(ty)),
+  OuterShape => each(shape_install(??, OuterShape), shape_outer_roots(ty)),
+  MovedShape => each(shape_install(??, MovedShape), shape_whole_roots(ty)),
+}
+
+// A record row variable bound to more fields and what follows them.
+fn shape_push_row(read, fields, tail) = {
+  match read {
+    WholeShape => each(shape_install(??, WholeShape), flat_map(field_whole_roots, fields)),
+    MovedShape => each(shape_install(??, MovedShape), flat_map(field_whole_roots, fields)),
+    OuterShape => (),
+  }
+  match tail {
+    RowPlain | RowDeclared(_) => (),
+    RowContinues(v) => shape_install(graph_chase_handle(v), read),
+  }
+}
+
+// Every variable a whole read reaches: the free terminals of the type, read
+// through the bindings — a record's fields and the rest of its row, a
+// function's parameters and result.
+fn shape_whole_roots(t) = match t {
+  TVar(h) => match graph_chase(h) {
+    GNode(kind, _) => match kind {
+      NBound(bound) => shape_whole_roots(bound),
+      NFree(_) => [graph_chase_handle(h)],
+      NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => [],
+    },
+  },
+  TInt => [],
+  TFloat => [],
+  TUnit => [],
+  TByte => [],
+  TAddr(_) => [],
+  TList(e, _) => shape_whole_roots(e),
+  TTuple(es, _) => flat_map(shape_whole_roots, es),
+  TFun(ps, r, _, _) => flat_map(param_whole_roots, ps) ++ shape_whole_roots(r),
+  TName(_, args, _) => flat_map(shape_whole_roots, args),
+  TRecord(fs, _) => flat_map(field_whole_roots, fs),
+  TRecordOpen(fs, v, _) => match record_row_full(fs, v) {
+    (all, end) => flat_map(field_whole_roots, all) ++ row_end_roots(end),
+  },
+  TRefined(b, _) => shape_whole_roots(b),
+  TReprPin(_, b) => shape_whole_roots(b),
+  TCont(i, a, _, _, _) => shape_whole_roots(i) ++ shape_whole_roots(a),
+  TAlias(_, i) => shape_whole_roots(i),
+  TValue(_) => [],
+}
+
+fn param_whole_roots(p) = shape_whole_roots(param_ty(p))
+
+fn field_whole_roots(f) = match f {
+  (_, ft) => shape_whole_roots(ft),
+}
+
+// The variable an outer read reaches: the one the type is, or the rest of
+// the row a record holds. A list, a tuple or a closed record already has
+// its outer shape.
+fn shape_outer_roots(t) = match t {
+  TVar(h) => match graph_chase(h) {
+    GNode(kind, _) => match kind {
+      NBound(bound) => shape_outer_roots(bound),
+      NFree(_) => [graph_chase_handle(h)],
+      NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => [],
+    },
+  },
+  TRecordOpen(fs, v, _) => match record_row_full(fs, v) {
+    (_, end) => row_end_roots(end),
+  },
+  TAlias(_, i) => shape_outer_roots(i),
+  TRefined(b, _) => shape_outer_roots(b),
+  TInt => [],
+  TFloat => [],
+  TUnit => [],
+  TByte => [],
+  TAddr(_) => [],
+  TList(_, _) => [],
+  TTuple(_, _) => [],
+  TFun(_, _, _, _) => [],
+  TName(_, _, _) => [],
+  TRecord(_, _) => [],
+  TReprPin(_, _) => [],
+  TCont(_, _, _, _, _) => [],
+  TValue(_) => [],
+}
+
+fn row_end_roots(end) = match end {
+  RowContinues(t) => [graph_chase_handle(t)],
+  RowPlain | RowDeclared(_) => [],
+}
+
+// The spill, a fold's demand on a type cell. A comparison or a hash folds
+// its operand's whole structure, and over a type that recurs through a
+// field the fold does not reach last, the work each level leaves pending
+// lives in memory (fold_spill, types.mn), so the frame that folds it pays
+// `Alloc` wherever the type is known at the site. Over a variable the
+// charge waits in a row cell of its own, which the frame's row carries and
+// the variable's demand names (DemandSpill), and the one writer decides it
+// from the type the variable is bound to: one that can spill binds the
+// cell to `Alloc`, judged there by every gate the cell carries; one that
+// cannot leaves it free, for the declaration's exit to drop; one holding
+// variables hands the demand on.
+// A signature variable takes its row into the signature, so each
+// instantiation pays in a row of its own, and a function value's row carries
+// the cell its body's folds wait in, so the gate on a callback refuses a
+// lambda whose parameter turns out to be a tree.
+// A fold over a type still free where it stands is decided where its
+// frame's judgment ends (`spills_decided`), when the frame has learned all
+// it will; where no frame is open, a module value's init, it waits in a row
+// at once.
+fn fold_spill_charge(handle, operand, span) = match fold_spill(TVar(operand)) {
+  SpillNever => (),
+  SpillAlways => inf_add_row_at(handle, construction_row()),
+  SpillOpen(vars) => if inf_note_spill(handle, operand) {
+    ()
+  } else {
+    inf_add_row_at(handle, mk_ef_open([], spill_wait(vars, span)))
+  },
+}
+
+// The frame's undecided folds, decided where its judgment ends: a type that
+// can spill charges the frame, one that cannot charges nothing, and the
+// variables still free wait in one row the frame carries — unless the frame
+// already pays all a spill can come to cost, when they owe nothing more.
+fn spills_decided(raw, spills, span) = {
+  let decided = map(spill_verdict, spills)
+  let always = filter(spill_charges, decided)
+  let opens = flat_map(spill_waits, decided)
+  each({ (site, _) => graph_row_note(site, construction_row()) }, always)
+  let charged = if len(always) == 0 { raw } else { union_row(raw, construction_row()) }
+  match opens {
+    [] => charged,
+    [_, ..._] => if pays_construction(charged) {
+      charged
+    } else {
+      let edge = mk_ef_open([], spill_wait(flat_map({ (_, vars) => vars }, opens), span))
+      each({ (site, _) => graph_row_note(site, edge) }, opens)
+      union_row(charged, edge)
+    },
+  }
+}
+
+// The frame's references back into binding groups still being judged,
+// decided where its judgment ends. A declaration's own calls of itself are
+// bounded when every such call hands one of its parameters a part of the
+// value it matched (`recursion_bounded`), and then they charge nothing; every
+// other reference
+// may never return, so it charges Diverge where it stands and into the
+// frame's row.
+fn reentries_decided(raw, reentries, decl) = match reentries {
+  [] => raw,
+  [_, ..._] => {
+    let bounded = match decl {
+      Some(d) => reentries |> filter(is_self_call(decl, ??)) |> map(reentry_node) |> recursion_bounded(d),
+      None => false,
+    }
+    match filter(reentry_open(decl, bounded, ??), reentries) {
+      [] => raw,
+      [first, ..._] => {
+        diverge_noted(first)
+        union_row(raw, diverge_only_row)
+      },
+    }
+  },
+}
+
+// A declaration's own call of itself, written as a plain call whose
+// arguments a measure can read (`plain_self_call`).
+fn is_self_call(decl, r: Reentry) = match decl {
+  Some(d) => r.decl == d && match r.use {
+    RefCalled => plain_self_call(d, reentry_node(r)),
+    RefStaged | RefValued => false,
+  },
+  None => false,
+}
+
+fn reentry_open(decl, bounded, r: Reentry) = !(bounded && is_self_call(decl, r))
+
+// Where a reference's charge is noted: the call it is the callee of, or the
+// reference itself where it is handed on as a value or a stage.
+fn reentry_node(r: Reentry) = match r.use {
+  RefCalled => match graph_parent_of(r.site) {
+    Some(call) => call,
+    None => r.site,
+  },
+  RefStaged | RefValued => r.site,
+}
+
+// The site where the frame's Diverge enters, which the Why walk names: the
+// first open reference, noted once. The frame's row carries the charge, so
+// one site per frame is the whole fact, and a group judged in more than one
+// round reaches the site each round, so a note already there is left as it
+// is.
+fn diverge_noted(r: Reentry) = {
+  let node = reentry_node(r)
+  let already = match graph_rows_at(node) {
+    None => false,
+    Some(row) => row_names_diverge(row),
+  }
+  if already { () } else { graph_row_note(node, diverge_only_row) }
+}
+
+fn pays_construction(row) = match (row, construction_row()) {
+  (EfRow(names, _, _), EfRow(cap, _, _)) => all({ n => any({ m => m == n }, names) }, cap),
+}
+
+fn spill_verdict(spill) = match spill {
+  (site, operand) => (site, fold_spill(TVar(operand))),
+}
+
+fn spill_charges(decided) = match decided {
+  (_, verdict) => match verdict {
+    SpillAlways => true,
+    SpillNever | SpillOpen(_) => false,
+  },
+}
+
+fn spill_waits(decided) = match decided {
+  (site, verdict) => match verdict {
+    SpillOpen(vars) => [(site, vars)],
+    SpillNever | SpillAlways => [],
+  },
+}
+
+// The row free variables' folds wait in: one a variable already waits in,
+// since a second fold over it owes what the first owes, or one minted here.
+fn spill_wait(vars, span) = {
+  let row = match vars |> flat_map(spill_rows_free) {
+    [] => spill_row(Located(span, Inferred("a fold's pending work")), span),
+    [held, ..._] => held,
+  }
+  each(spill_install(??, row, span), vars)
+  // A variable a scope holds is decided outside this frame, and its row with it.
+  each(held_mark(??, row), flat_map(held_by, vars))
+  row
+}
+
+fn spill_rows_free(cell) = spill_rows_held([cell])
+
+// The row a fold's pending work waits in: free until the type it reads is
+// known, and capped at `Alloc`, all it can come to hold, so a
+// reader of a row carrying it knows how little it performs before it is
+// decided.
+fn spill_row(reason, span) = {
+  let row = mint_row(reason)
+  gate_install(row, mk_gate(construction_row(), reason), span)
+  row
+}
+
+// A spill reaching a cell lands on its root: a free root carries it, a bound
+// one decides it by what it is bound to, and the copies instantiation minted
+// from the cell while it was a root are reached through the instance column.
+fn spill_install(cell, row, span) = {
+  let r = graph_chase_handle(cell)
+  match graph_chase(r) {
+    GNode(kind, _) => match kind {
+      NBound(ty) => {
+        spill_push(row, ty, span)
+        spill_reach(r, row, span)
+      },
+      NRecordRowBound(fields, tail) => {
+        spill_push_row(row, fields, tail, span)
+        spill_reach(r, row, span)
+      },
+      NFree(_) | NRowFree(_) => spill_mark(r, row, span),
+      NRowBound(_) | NErrorHole(_) => (),
+    },
+  }
+  if r == cell { () } else { spill_reach(cell, row, span) }
+}
+
+fn spill_mark(r, row, span) = if spill_held(row, r) {
+  ()
+} else {
+  graph_demand_add(r, DemandSpill(row))
+  each(spill_install(??, row, span), graph_instances_of(r))
+}
+
+// A bound cell's instances, reached once: the cell keeps the spill as the
+// visit, since an instance can alias back to the cell it was copied from.
+fn spill_reach(cell, row, span) = match graph_instances_of(cell) {
+  [] => (),
+  is => if spill_held(row, cell) {
+    ()
+  } else {
+    graph_demand_add(cell, DemandSpill(row))
+    each(spill_install(??, row, span), is)
+  },
+}
+
+fn spill_held(row, cell) =
+  flat_map(demand_spill, graph_demands_of(cell)) |> any({ h => graph_chase_handle(h) == graph_chase_handle(row) })
+
+// A type entering a spilling cell decides its row: a type that can spill
+// charges it, a type that cannot leaves it free, and a type holding
+// variables hands the spill to each.
+fn spill_push(row, ty, span) = match fold_spill(ty) {
+  SpillNever => (),
+  SpillAlways => spill_charge(row, span),
+  SpillOpen(vars) => each(spill_install(??, row, span), vars),
+}
+
+// A record row variable bound to more fields and what follows them: each
+// field is a part the fold reads, and the rest of the row holds the spill.
+fn spill_push_row(row, fields, tail, span) = {
+  each({ (_, ft) => spill_push(row, ft, span) }, fields)
+  match tail {
+    RowPlain | RowDeclared(_) => (),
+    RowContinues(v) => spill_install(v, row, span),
+  }
+}
+
+fn spill_charge(row, span) = {
+  let r = graph_chase_handle(row)
+  if row_var_is_free(r) {
+    graph_bind_row(
+      r,
+      construction_row(),
+      Located(span, Inferred("a fold over a type that nests keeps its pending work in memory"))
+    )
+  } else {
+    ()
+  }
+}
+
+// The pairs of records that wait for a variable (`RowCopy`).
+fn copies_waiting(cell) = flat_map(demand_copy, graph_demands_of(cell))
+
+fn demand_copy(d) = match d {
+  DemandCopy(c) => [c],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => [],
+}
+
+// A variable carries the relation of two records once. The same two are met
+// again wherever a function's copy of a relation is unified with the rows it was
+// copied from, and inside a large group of functions that happens at every use.
+fn row_copy_carry(end, c: RowCopy) = {
+  let r = graph_chase_handle(end)
+  if any(same_copy(c, ??), copies_waiting(r)) { () } else { graph_demand_add(r, DemandCopy(c)) }
+}
+
+fn same_copy(a: RowCopy, b: RowCopy) =
+  a.left == b.left && chase_deep(a.base) == chase_deep(b.base) && chase_deep(a.made) == chase_deep(b.made)
+
+fn field_name(f) = match f {
+  (n, _) => n,
+}
+
+fn field_named_in(names, f) = match f {
+  (n, _) => any({ m => m == n }, names),
+}
+
+fn row_lacks(t) = flat_map(demand_lacks, graph_demands_of(graph_chase_handle(t)))
+
+fn row_lacks_install(t, names) = {
+  let r = graph_chase_handle(t)
+  let lacked = row_lacks(r)
+  let more = filter({ n => !any({ m => m == n }, lacked) }, names)
+  if len(more) == 0 { () } else { graph_demand_add(r, DemandLacks(more)) }
+}
+
+fn row_lacks_refuse(held, t, span: ValidSpan, reason) = {
+  let names = show_list(map(field_name, held), { n => "`{n}`" }, ", ")
+  let why = Inferred("a row that lacks {names}, since a field in front of it holds the name")
+  type_mismatch(
+    TRecord(held, place_none),
+    mk_record_open([], t, place_none),
+    span,
+    Unified(reason, why)
+  )
+}
+
+// The free rows the spills the cells carry wait in, each once.
+fn spill_rows_held(cells) =
+  cells |> flat_map({ c => flat_map(demand_spill, graph_demands_of(graph_chase_handle(c))) }) |> map(graph_chase_handle) |> filter(row_var_is_free) |> unique
+
+// The mapping probe — a direct walk, no per-leaf filter materialization
+// (the filter allocated a hits list at every TVar leaf of every
+// instantiation; the walk allocates nothing).
+fn find_mapping(mapping, id) = find_mapping_from(mapping, id, 0, len(mapping))
+
+fn find_mapping_from(mapping, id, i, n) = if i >= n {
+  -1
+} else {
+  match list_index(mapping, i) {
+    (old, fresh) => if old == id { fresh } else { find_mapping_from(mapping, id, i + 1, n) },
+  }
+}
+
+// Building a value (a tuple, list or record literal, or a constructor with a
+// payload) allocates its record and fills its fields, so the judgment
+// charges `Alloc`. Filling a record nothing else holds yet is part of
+// making it: no memory that existed before is written, so the build is
+// neither `MemoryWrite` nor `Memory`. A nullary constructor and a constant
+// tuple's read are words the code already holds, and charge nothing.
+fn construction_row() = alloc_only_row

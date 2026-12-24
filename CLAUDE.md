@@ -484,7 +484,8 @@ The hooks and gates enforce these rules. They are not suggestions.
   side indexes, workarounds, decoration and leftovers from history on sight
   (`mentl query src/main.mn unreachable`, `census`, `mentl verify`).
 - **A source file holds one subject, and no two files import each other.**
-  `mentl query src/main.mn groups` says how a long file comes apart, `mentl
+  `mentl query src/main.mn groups` says how a long file comes apart, `"needs
+  in MODULE"` lists what each declaration of a file needs of that file, `mentl
   move` makes the cut and writes the import lines, and `cycles` lists the
   files that import each other. The board counts the files longer than 1,500
   lines and the import lines between files that import each other, and
@@ -769,6 +770,15 @@ Each rule here was paid for by a stop or a wrong answer.
   line stating the right verdict (PLAN §11.B, P13). Until P13 lands, its
   program goes into PLAN §7 whole: programs kept only in a build
   container or a sandbox were lost three times.
+- A file's subjects are read from what its declarations need, never from
+  the order of its text. On 2026-12-24 a plan for the judgment's file named
+  44 subjects by their place in the text, and 43 of them needed each other
+  in a ring. `mentl query src/main.mn "needs in MODULE"` gave the plan that
+  held.
+- Try a replacement at one place before making it at every place. On
+  2026-12-24 all 64 hand-written ownership markers of one file were taken
+  out at once. 15 of them carried a decision, which `mentl doc FILE` showed
+  by printing other heads, and each was put back by hand.
 
 ## Conventions
 

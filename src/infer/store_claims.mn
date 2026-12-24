@@ -1,0 +1,544 @@
+// store_claims.mn — what a store claim says, and how two are joined
+//
+// A function's claim says what memory its answer can be, what it holds, and
+// what it stores into its parameters. This file holds the joins of those
+// answers and the claims of the list primitives.
+import canon
+
+import graph
+
+import infer/channel
+
+import types
+
+import verify
+
+// How old the memory is that a store writes.
+//
+// A store into memory older than an open arena is noted in the arena's journal,
+// with the way its value is moved out when the arena ends. Where the value's type
+// is a variable that way is known only in a copy of the function made for the type
+// (`MovedShape`), and a copy for every type at every store would make a program
+// many times larger. So a store asks for one only where its target can be older
+// than an arena open at the store, which the graph says along the target's edges:
+//   - a target the scope allocated — `alloc`, a literal, a call whose result
+//     is fresh — owes nothing;
+//   - a declared function's PARAMETER is its callers' question: the function
+//     publishes the parameter as stored into, with the cells a move demands
+//     (types.mn `StoreClaim`), and each call asks it of its argument;
+//   - a handler's STATE is its installs' question: an install whose body can
+//     open an arena demands every cell the arms store into the state;
+//   - anything else — a capture, a module value, a part of another value, an
+//     op's result, a closure's parameter — and any target older than an arena
+//     the scope opened around the store, demands at the store.
+// The barrier itself stands wherever an arena lives and is sound whatever
+// this answers: a store whose type the emission cannot see journals opaque,
+// and its arena keeps its region. So a wrong answer here costs a kept region
+// or a twin, never a wrong program.
+//
+// The same targets answer what a store CHANGES, and
+// there a wrong answer is a false proof, so that reading asks of every store:
+// the list substrate's, a raw Memory store's, and each argument a callee
+// writes.
+// A capture is a binder the closure did not bind — a let or a parameter of a
+// frame around it, a nested fn declared there: memory older than the
+// closure's frame, whose age the frame holding the closure reads at its own
+// binder, so the closure's claim names the binder.
+// A target older than the scope carries the arena depth it was bound at: a
+// let bound at depth `d` predates the arenas opened since, and memory the
+// scope never bound (a parameter read past an arena, a module value, a part
+// of another value) predates them all (0). Memory a handler's state reaches
+// (`TgChain`), an op's answer that a provider's arm resumes from a state
+// field, is older than every frame, and the install chain and the journal
+// root it; it too carries the depth it was bound at, 0 where unknown.
+// A literal in the module's static data (`TgStatic`, the literal's node) is
+// older than every extent, and nothing stores into it.
+// A parameter's memory (`TgParam`) carries how far into the parameter a
+// store reaches: the parameter's own memory, or memory its parts reach, such
+// as a list the parameter holds as an element. Both are as old as the
+// parameter, and the frame's claim names the parameter and, for the second,
+// says it is written through its parts (`StoreClaim.parts`), so a caller
+// reads its argument's parts there.
+// The answer of a call into a member of the group being judged (`TgAnswer`,
+// the call's node) and a part of that answer (`TgAnswerPart`) are read when
+// the group ends, when every member has said what it answers.
+// Memory the view's extent allocated (`TgFresh(n)`) carries the allocation
+// node handle `n` (`0` for anonymous fresh memory): a store into it changes
+// nothing that existed before the extent and needs no barrier, and a part of
+// it reads what `alloc_contents` recorded for `n` (or older memory when `n`
+// is `0`).
+type StoreTarget
+  = TgParam(Int, WriteReach)
+  | TgState(Int)
+  | TgCapture(Int)
+  | TgOlder(Int)
+  | TgChain(Int)
+  | TgAnswer(Int)
+  | TgAnswerPart(Int)
+  | TgStatic(Int)
+  | TgFresh(Int)
+
+// Combine depth-1 holds (`shallow`) with transitively-expanded holds (`deep`):
+// only when depth 1 is purely fresh (`ReturnsFresh`) do we promote using
+// `deep` (which stays `ReturnsFresh` if depth 2+ widened to older, or promotes
+// fresh parts to `DeepFresh` when all deeper allocations are tracked). When
+// depth 1 already names a parameter or literal, keep `shallow` so depth-2
+// elements of a returned buffer never contaminate depth-1 tuple/record parts;
+// any `ShallowFresh` part still widens depth 2+ to older via `TgFresh(0)`.
+fn combine_holds(shallow, deep) = match shallow {
+  ReturnsFresh | ReturnsDeepFresh => match deep {
+    ReturnsOlder => ReturnsFresh,
+    ReturnsFresh | ReturnsDeepFresh => ReturnsDeepFresh,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => promote_deep(deep),
+    ReturnsMix(_, _, _) | ReturnsStatic(_) => promote_deep(deep),
+  },
+  ReturnsParams(_, _) | ReturnsPartOf(_, _) => shallow,
+  ReturnsMix(_, _, _) | ReturnsStatic(_) => shallow,
+  ReturnsOlder => shallow,
+}
+
+fn promote_fresh(f: Freshness) = match f {
+  NoFresh => NoFresh,
+  ShallowFresh | DeepFresh => DeepFresh,
+}
+
+fn promote_deep(r: Returns) = match r {
+  ReturnsFresh | ReturnsDeepFresh => ReturnsDeepFresh,
+  ReturnsParams(ps, f) => ReturnsParams(ps, promote_fresh(f)),
+  ReturnsPartOf(ps, f) => ReturnsPartOf(ps, promote_fresh(f)),
+  ReturnsMix(ws, ps, f) => ReturnsMix(ws, ps, promote_fresh(f)),
+  ReturnsStatic(_) | ReturnsOlder => r,
+}
+
+fn join_fresh(a: Freshness, b: Freshness) = match a {
+  NoFresh => b,
+  ShallowFresh => ShallowFresh,
+  DeepFresh => match b {
+    NoFresh | DeepFresh => DeepFresh,
+    ShallowFresh => ShallowFresh,
+  },
+}
+
+fn same_claim(a, b) = match a {
+  ReturnsFresh => match b {
+    ReturnsFresh => true,
+    ReturnsDeepFresh | ReturnsOlder => false,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => false,
+    ReturnsMix(_, _, _) | ReturnsStatic(_) => false,
+  },
+  ReturnsDeepFresh => match b {
+    ReturnsDeepFresh => true,
+    ReturnsFresh | ReturnsOlder => false,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => false,
+    ReturnsMix(_, _, _) | ReturnsStatic(_) => false,
+  },
+  ReturnsOlder => match b {
+    ReturnsOlder => true,
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => false,
+    ReturnsMix(_, _, _) | ReturnsStatic(_) => false,
+  },
+  ReturnsParams(xs, fx) => match b {
+    ReturnsParams(ys, fy) => fx == fy && same_handles(xs, ys),
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsPartOf(_, _) | ReturnsMix(_, _, _) => false,
+    ReturnsStatic(_) | ReturnsOlder => false,
+  },
+  ReturnsPartOf(xs, fx) => match b {
+    ReturnsPartOf(ys, fy) => fx == fy && same_handles(xs, ys),
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsParams(_, _) | ReturnsMix(_, _, _) => false,
+    ReturnsStatic(_) | ReturnsOlder => false,
+  },
+  ReturnsMix(wx, px, fx) => match b {
+    ReturnsMix(wy, py, fy) => fx == fy && same_handles(wx, wy) && same_handles(px, py),
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => false,
+    ReturnsStatic(_) | ReturnsOlder => false,
+  },
+  ReturnsStatic(xs) => match b {
+    ReturnsStatic(ys) => same_handles(xs, ys),
+    ReturnsFresh | ReturnsDeepFresh => false,
+    ReturnsParams(_, _) | ReturnsPartOf(_, _) => false,
+    ReturnsMix(_, _, _) | ReturnsOlder => false,
+  },
+}
+
+fn same_handles(xs, ys) = len(xs) == len(ys) && all(index_in(ys, ??), xs)
+
+fn index_in(ys, x) = any(handle_is(x, ??), ys)
+
+// What a result may be, joined target by target from no memory at all: the
+// parameters it hands back, by position, each once, whole, or a part of them
+// where any target reaches through a parameter's parts, and whether memory
+// fresh at the call is among them too; the literals in the static data it
+// may be, each once, or memory fresh at the call; else older memory. A
+// result that may be a literal or a parameter is older, as is one that may
+// be anything else older than the call.
+fn returns_of(targets, params) =
+  targets |> fold(no_memory, returns_join(params, ??, ??)) |> returns_settled
+
+// The empty list of positions, shared by every claim that names none. It
+// stands above `no_memory`, which reads it: a module value is initialized in
+// the order written.
+let no_positions: [Int] = []
+
+// The empty list of parameter puts, shared by every claim that stores nothing
+// into its parameters.
+let no_puts: [(Int, WriteReach, Returns)] = []
+
+// Shared opaque `AllocContents` value, so marking an allocation opaque
+// allocates nothing of its own.
+let opaque_contents = ContentsOf(no_positions, no_positions, NoFresh, true)
+
+// No memory at all: no parameter and never fresh. One value, shared by every
+// claim of a function that answers a word, so such a claim keeps nothing of
+// its own in the graph.
+let no_memory = ReturnsParams(no_positions, NoFresh)
+
+fn returns_join(params, acc, t) = match t {
+  TgFresh(_) => returns_with_fresh(acc, ShallowFresh),
+  TgParam(b, reach) => returns_with_param(acc, handle_position(params, b), reach),
+  TgStatic(n) => returns_with_static(acc, n),
+  TgState(_) | TgCapture(_) => ReturnsOlder,
+  TgOlder(_) | TgChain(_) => ReturnsOlder,
+  TgAnswer(_) | TgAnswerPart(_) => ReturnsOlder,
+}
+
+fn returns_with_fresh(acc, f: Freshness) = match acc {
+  ReturnsParams(xs, fa) => ReturnsParams(xs, join_fresh(fa, f)),
+  ReturnsPartOf(xs, fa) => ReturnsPartOf(xs, join_fresh(fa, f)),
+  ReturnsMix(ws, ps, fa) => ReturnsMix(ws, ps, join_fresh(fa, f)),
+  ReturnsFresh => ReturnsFresh,
+  ReturnsDeepFresh => match f {
+    NoFresh | DeepFresh => ReturnsDeepFresh,
+    ShallowFresh => ReturnsFresh,
+  },
+  ReturnsStatic(_) | ReturnsOlder => acc,
+}
+
+// A parameter joined in by its position: a position the claim cannot name
+// is older memory. Whole and part positions stay distinct (`ReturnsMix`) so a
+// function holding both a whole element parameter and a spine parameter's
+// elements (such as `push`) loses neither precision nor soundness.
+fn returns_with_param(acc, p, reach) = if p < 0 {
+  ReturnsOlder
+} else {
+  match acc {
+    ReturnsParams(xs, fresh) => match reach {
+      ReachValue => ReturnsParams(add_index(xs, p), fresh),
+      ReachParts => if len(xs) == 0 { ReturnsPartOf([p], fresh) } else { ReturnsMix(xs, [p], fresh) },
+    },
+    ReturnsPartOf(xs, fresh) => match reach {
+      ReachValue => if len(xs) == 0 { ReturnsParams([p], fresh) } else { ReturnsMix([p], xs, fresh) },
+      ReachParts => ReturnsPartOf(add_index(xs, p), fresh),
+    },
+    ReturnsMix(ws, ps, fresh) => match reach {
+      ReachValue => ReturnsMix(add_index(ws, p), ps, fresh),
+      ReachParts => ReturnsMix(ws, add_index(ps, p), fresh),
+    },
+    ReturnsFresh => returns_with_param(ReturnsParams([], ShallowFresh), p, reach),
+    ReturnsDeepFresh => returns_with_param(ReturnsParams([], DeepFresh), p, reach),
+    ReturnsStatic(_) | ReturnsOlder => ReturnsOlder,
+  }
+}
+
+// A literal joined in: a result that may be a parameter and a literal is
+// older memory.
+fn returns_with_static(acc, n) = match acc {
+  ReturnsParams(xs, _) => if len(xs) == 0 { ReturnsStatic([n]) } else { ReturnsOlder },
+  ReturnsStatic(ns) => ReturnsStatic(add_index(ns, n)),
+  ReturnsFresh | ReturnsDeepFresh => ReturnsStatic([n]),
+  ReturnsPartOf(_, _) | ReturnsMix(_, _, _) => ReturnsOlder,
+  ReturnsOlder => ReturnsOlder,
+}
+
+// Join two settled `Returns` summaries directly (used when merging parameter
+// puts across statements and deferred calls).
+fn returns_join_r(a, b) = match a {
+  ReturnsOlder => ReturnsOlder,
+  ReturnsFresh => returns_with_fresh(b, ShallowFresh) |> returns_settled,
+  ReturnsDeepFresh => returns_with_fresh(b, DeepFresh) |> returns_settled,
+  ReturnsParams(ws, fa) => if len(ws) == 0 && !fresh_is_any(fa) {
+    b
+  } else {
+    returns_join_params(b, ws, [], fa) |> returns_settled
+  },
+  ReturnsPartOf(ps, fa) => returns_join_params(b, [], ps, fa) |> returns_settled,
+  ReturnsMix(ws, ps, fa) => returns_join_params(b, ws, ps, fa) |> returns_settled,
+  ReturnsStatic(ns) => match b {
+    ReturnsOlder => ReturnsOlder,
+    ReturnsFresh | ReturnsDeepFresh => a,
+    ReturnsStatic(ms) => ReturnsStatic(union_indices(ns, ms)),
+    ReturnsParams(ws, _) => if len(ws) == 0 { a } else { ReturnsOlder },
+    ReturnsPartOf(_, _) | ReturnsMix(_, _, _) => ReturnsOlder,
+  },
+}
+
+fn returns_join_params(b, ws: [Int], ps: [Int], fa: Freshness) = match b {
+  ReturnsOlder => ReturnsOlder,
+  ReturnsFresh => returns_of_parts(ws, ps, join_fresh(fa, ShallowFresh)),
+  ReturnsDeepFresh => returns_of_parts(ws, ps, join_fresh(fa, DeepFresh)),
+  ReturnsParams(wb, fb) => returns_of_parts(union_indices(ws, wb), ps, join_fresh(fa, fb)),
+  ReturnsPartOf(pb, fb) => returns_of_parts(ws, union_indices(ps, pb), join_fresh(fa, fb)),
+  ReturnsMix(wb, pb, fb) => returns_of_parts(union_indices(ws, wb), union_indices(ps, pb), join_fresh(fa, fb)),
+  ReturnsStatic(_) => ReturnsOlder,
+}
+
+fn returns_of_parts(ws: [Int], ps: [Int], fresh: Freshness) = if len(ws) == 0 && len(ps) == 0 {
+  fresh_only_returns(fresh)
+} else if len(ps) == 0 {
+  ReturnsParams(ws, fresh)
+} else if len(ws) == 0 {
+  ReturnsPartOf(ps, fresh)
+} else {
+  ReturnsMix(ws, ps, fresh)
+}
+
+fn fresh_only_returns(f: Freshness) = match f {
+  NoFresh => no_memory,
+  ShallowFresh => ReturnsFresh,
+  DeepFresh => ReturnsDeepFresh,
+}
+
+fn union_indices(xs: [Int], ys: [Int]) = match ys {
+  [] => xs,
+  [y, ...more] => union_indices(add_index(xs, y), more),
+}
+
+// Convert scope-local parameter put entries `(binder, reach, targets)` into
+// claim-level `(param_pos, reach, Returns)` entries, merging entries for the
+// same `(param_pos, reach)`.
+fn puts_of(entries, params) = puts_of_walk(entries, params, no_puts)
+
+fn puts_of_walk(entries, params, acc) = match entries {
+  [] => acc,
+  [(b, reach, ts), ...more] => {
+    let p = handle_position(params, b)
+    if p < 0 {
+      puts_of_walk(more, params, acc)
+    } else {
+      let r = returns_of(ts, params)
+      if same_claim(r, no_memory) {
+        puts_of_walk(more, params, acc)
+      } else {
+        puts_of_walk(more, params, merge_put(acc, p, reach, r))
+      }
+    }
+  },
+}
+
+fn merge_put(puts, p: Int, reach: WriteReach, r: Returns) =
+  if same_claim(r, no_memory) { puts } else { merge_put_walk(puts, p, reach, r, false, []) }
+
+fn merge_put_walk(puts, p: Int, reach: WriteReach, r: Returns, found: Bool, acc) = match puts {
+  [] => if found { acc } else { acc ++ [(p, reach, r)] },
+  [(q, qr, qret), ...more] => if q == p && qr == reach {
+    merge_put_walk(more, p, reach, r, true, acc ++ [(q, qr, returns_join_r(qret, r))])
+  } else {
+    merge_put_walk(more, p, reach, r, found, acc ++ [(q, qr, qret)])
+  },
+}
+
+fn same_puts(a, b) = len(a) == len(b) && puts_subset(a, b)
+
+fn puts_subset(a, b) = match a {
+  [] => true,
+  [(p, reach, r), ...more] => puts_has_same(b, p, reach, r) && puts_subset(more, b),
+}
+
+fn puts_has_same(b, p: Int, reach: WriteReach, r: Returns) = match b {
+  [] => false,
+  [(q, qr, qret), ...more] => if q == p && qr == reach { same_claim(r, qret) } else { puts_has_same(more, p, reach, r) },
+}
+
+// Substrate sequence primitives operate at the erased Addr/Int word altitude
+// internally, so project their typed holds and puts from `seq_face`
+// (src/canon.mn) where `seq_face` gives their parametric signature over the element type.
+fn seq_face_of_decl(decl) = if at_module_level(decl) {
+  match graph_node_body(decl) {
+    NStmt(FnStmt(name, _, _, _, _)) => {
+      let key = if name == list_rest_cut() { list_rest_callee() } else { name }
+      seq_face(key, face_element())
+    },
+    NExpr(_) | NStmt(_) => None,
+    NPat(_) | NHole(_) => None,
+    NModule(_) | NLink(_) => None,
+    NTypeAnn(_) | NName(_) => None,
+    NRow(_) | NParam(_) => None,
+  }
+} else {
+  None
+}
+
+fn is_face_list_of_element(t) = match t {
+  TList(e, _) => is_face_element(e),
+  TInt | TFloat => false,
+  TUnit | TByte => false,
+  TAddr(_) | TTuple(_, _) => false,
+  TFun(_, _, _, _) | TVar(_) => false,
+  TName(_, _, _) | TRecord(_, _) => false,
+  TRecordOpen(_, _, _) | TRefined(_, _) => false,
+  TReprPin(_, _) | TCont(_, _, _, _, _) => false,
+  TAlias(_, _) | TValue(_) => false,
+}
+
+fn is_face_string(t) = match t {
+  TAlias(name, _) => name == "String",
+  TInt | TFloat => false,
+  TUnit | TByte => false,
+  TAddr(_) | TList(_, _) => false,
+  TTuple(_, _) | TFun(_, _, _, _) => false,
+  TVar(_) | TName(_, _, _) => false,
+  TRecord(_, _) | TRecordOpen(_, _, _) => false,
+  TRefined(_, _) | TReprPin(_, _) => false,
+  TCont(_, _, _, _, _) | TValue(_) => false,
+}
+
+fn face_slots_split(entries, ws: [Int], ps: [Int]) = match entries {
+  [] => (ws, ps),
+  [(i, t), ...more] => if is_face_element(t) {
+    face_slots_split(more, ws ++ [i], ps)
+  } else if is_face_list_of_element(t) {
+    face_slots_split(more, ws, ps ++ [i])
+  } else {
+    face_slots_split(more, ws, ps)
+  },
+}
+
+fn seq_face_returns(decl, fallback) = match seq_face_of_decl(decl) {
+  Some((ptys, ret)) => if is_face_element(ret) {
+    match face_slots_split(enumerate(ptys), [], []) {
+      (ws, ps) => returns_of_parts(ws, ps, NoFresh) |> returns_settled,
+    }
+  } else {
+    fallback
+  },
+  None => fallback,
+}
+
+fn seq_face_holds(decl, fallback) = match seq_face_of_decl(decl) {
+  Some((ptys, ret)) => if is_face_list_of_element(ret) {
+    match face_slots_split(enumerate(ptys), [], []) {
+      (ws, ps) => returns_of_parts(ws, ps, NoFresh) |> returns_settled,
+    }
+  } else if is_face_string(ret) {
+    no_memory
+  } else {
+    fallback
+  },
+  None => fallback,
+}
+
+fn seq_face_puts(decl, mutated, fallback) = match seq_face_of_decl(decl) {
+  Some((ptys, ret)) => if is_face_list_of_element(ret) {
+    match face_slots_split(enumerate(ptys), [], []) {
+      (ws, _) => if len(ws) == 0 || len(mutated) == 0 {
+        no_puts
+      } else {
+        face_puts_for(mutated, returns_settled(ReturnsParams(ws, NoFresh)), no_puts)
+      },
+    }
+  } else if is_face_string(ret) {
+    no_puts
+  } else {
+    fallback
+  },
+  None => fallback,
+}
+
+fn face_puts_for(mutated: [Int], val_r: Returns, acc) = match mutated {
+  [] => acc,
+  [m, ...more] => face_puts_for(more, val_r, merge_put(acc, m, ReachValue, val_r)),
+}
+
+// A join that named fresh memory and no parameter says the result is fresh.
+// One that named neither says the result is no memory at all, a word or a
+// record of words: no parameters, and never fresh. The commonest answers
+// after that name the first or the second parameter alone, whole or a part
+// of it, fresh or not, and each is one shared value, as `no_memory` is, so a
+// function that hands back one of its first two arguments or an element of
+// one keeps nothing of its own in the graph.
+fn returns_settled(r) = match r {
+  ReturnsParams(xs, fresh) => if len(xs) == 0 { fresh_only_returns(fresh) } else { lone_answer(xs, ReachValue, fresh, r) },
+  ReturnsPartOf(xs, fresh) => lone_answer(xs, ReachParts, fresh, r),
+  ReturnsMix(ws, ps, fresh) => if len(ws) == 0 {
+    lone_answer(ps, ReachParts, fresh, ReturnsPartOf(ps, fresh))
+  } else if len(ps) == 0 {
+    if len(ws) == 0 {
+      fresh_only_returns(fresh)
+    } else {
+      lone_answer(ws, ReachValue, fresh, ReturnsParams(ws, fresh))
+    }
+  } else {
+    r
+  },
+  ReturnsFresh | ReturnsDeepFresh => r,
+  ReturnsStatic(_) | ReturnsOlder => r,
+}
+
+fn lone_answer(xs, reach, fresh: Freshness, r) = if len(xs) != 1 {
+  r
+} else if index_in(xs, 0) {
+  lone_at(lone_0, reach, fresh)
+} else if index_in(xs, 1) {
+  lone_at(lone_1, reach, fresh)
+} else if index_in(xs, 2) {
+  lone_at(lone_2, reach, fresh)
+} else if index_in(xs, 3) {
+  lone_at(lone_3, reach, fresh)
+} else {
+  r
+}
+
+// The six answers that name one parameter: whole or part, with none, shallow,
+// or deep freshness.
+type LoneAnswers = LoneAnswers(Returns, Returns, Returns, Returns, Returns, Returns)
+
+fn lone_answers(p) = {
+  let at = [p]
+  LoneAnswers(
+    ReturnsParams(at, NoFresh),
+    ReturnsParams(at, ShallowFresh),
+    ReturnsParams(at, DeepFresh),
+    ReturnsPartOf(at, NoFresh),
+    ReturnsPartOf(at, ShallowFresh),
+    ReturnsPartOf(at, DeepFresh)
+  )
+}
+
+fn lone_at(answers, reach, fresh: Freshness) = match answers {
+  LoneAnswers(w_none, w_shallow, w_deep, p_none, p_shallow, p_deep) => match reach {
+    ReachValue => match fresh {
+      NoFresh => w_none,
+      ShallowFresh => w_shallow,
+      DeepFresh => w_deep,
+    },
+    ReachParts => match fresh {
+      NoFresh => p_none,
+      ShallowFresh => p_shallow,
+      DeepFresh => p_deep,
+    },
+  },
+}
+
+let lone_0 = lone_answers(0)
+
+let lone_1 = lone_answers(1)
+
+let lone_2 = lone_answers(2)
+
+let lone_3 = lone_answers(3)
+
+fn add_index(acc, i) = if index_in(acc, i) { acc } else { acc ++ [i] }
+
+fn handle_position(params, b) = match find(pair_at_handle(b, ??), enumerate(params)) {
+  Some(pair) => match pair {
+    (i, _) => i,
+  },
+  None => -1,
+}
+
+fn pair_at_handle(b, pair) = match pair {
+  (_, h) => h == b,
+}
