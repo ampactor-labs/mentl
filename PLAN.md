@@ -3144,29 +3144,36 @@ them because it is a wrong proof in plain code.
   update of an `R` that writes only fields of `R`, and then each value it
   writes is claimed of the type `R` gives the field. Every other record is
   plain, and a plain record is refused where an `R` is wanted.
-  - Who closed a record's row is kept at the row's end: `RowClosed(Option(Ty))`
-    and `RowEndClosed(Option(Ty))` (src/types.mn), `None` for a plain record
-    and the declared type otherwise. The judgment's own unification carries it
-    with the fields (§4㉞), and two closed rows meet only where one type closed
-    both, or none did.
-  - Which declared type a record has is asked of its whole field list and that
-    end, in one function: the type that closed the row, where the names are
-    exactly the names it declares. So SYNTAX's `extend`, handed a declared
-    record, hands back a plain one.
-  - The relation between an update and its base holds what the update wrote:
-    `DemandCopy(base, made, left)`, both sides as types, and for each name left
-    out of the copy the value written in its place and the uses it was handed
-    through. A pattern's rest is the same relation with nothing written, and it
-    gets a row of its own, where today it shares the row of the record it was
-    taken from. What is made is an `R` exactly when the base is one, every name
-    left out is written back, and `R` declares each. A type's own parameter is
-    fresh in what is made, so `{...box, value: "x"}` over a `Box(Int)` is a
-    `Box(String)`.
-  - The claims wait in the frame that is being judged and are raised before it
-    closes: on the value the update wrote, or, where that value is a parameter,
-    on the argument a use handed for it. So `inv(with_den(r, 0))` is refused,
-    and in `fn go(r: R, d) = inv(with_den(r, d))` the parameter `d` learns
-    `Positive`.
+  - Who closed a record's row is kept at the row's end: `RowClosed(Option(Int))`
+    and `RowEndClosed(Option(Int))` (src/types.mn), the node that declares the
+    type whose value closed it, and `None` for a plain record. The judgment's
+    own unification carries it with the fields (§4㉞), and two closed rows meet
+    only where one declaration closed both, or none did.
+  - What a record is, is asked of its whole field list and that end, in one
+    function (`record_is`, src/types.mn). It answers the declared type, applied
+    to what the fields hold, where every field is a name of that type and has
+    the type stated for it. It answers "plain" where one differs. While neither
+    is known it answers the variables that it waits for, so the order in which
+    a call's arguments are judged decides nothing. SYNTAX's `extend`, handed a
+    declared record, hands back a plain one.
+  - The relation between an update and its base is `DemandCopy(base, made,
+    left)`: both sides as types, and each name left out of the copy with the
+    node an update wrote in its place. A pattern's rest is the same relation
+    with nothing written, and it gets a row of its own, where today it shares
+    the row of the record it was taken from. The variables that either side
+    waits for hold the relation, and binding one asks it again. What is made is
+    an `R` exactly when the base is one, every name left out is written back,
+    and `R` declares each. A type's own parameter is fresh in what is made, so
+    `{...box, value: "x"}` over a `Box(Int)` is a `Box(String)`.
+  - Each value written then owes what `R` states for its field, through the one
+    function that a record literal's fields go through: a parameter of a
+    function still being judged learns it, and any other value is claimed where
+    it was written. The judgment follows no value through a call. The verifier
+    does that for every claim (`or_handed`, src/verify.mn), so `inv(with_den(r,
+    5))` is proven by its calls, and `inv(with_den(r, 0))` leaves the claim open
+    at `d`, as `fn mk(n) = R{den: n - 1, n: 1}` does on pin 704, until T1c
+    refuses such a build. In `fn go(r: R, d) = {...r, den: d}` the parameter
+    `d` learns `Positive`, so `go(r, 0)` is refused at the call.
   - A type's argument is asked of a declared record's fields as it is asked of
     a constructor's (`value_parts`, src/infer.mn).
   - One function says what known fields and the row behind them make, in place
