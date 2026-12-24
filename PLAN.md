@@ -30,8 +30,9 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `1b8a407ad2ff` (pin 707, F17b: the judgment is 36 files, each one
-  subject, where it was one file of 21,556 lines), on wasmtime 36.0.17.
+- The pin is `9ae8118d5e27` (pin 708, F17c: a program whose files import
+  each other is refused, and no two files of the compiler do), on wasmtime
+  36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -53,10 +54,10 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: a program whose files import each other is
-  refused, and the compiler's own last pair of such files ends (F17c). Then a
-  project becomes one graph (§4㊵): a file is a module with a scope of its own,
-  and every command reads the graph a file stands in (F5a to F5c). Then the
+- What is being built now: a project becomes one graph (§4㊵). A program
+  whose files import each other is refused since pin 708. Next a file becomes
+  a module with a scope of its own, and every command reads the graph a file
+  stands in (F5a to F5c). Then the
   compiler's other long files are cut up by subject with `mentl move`, which
   anyone can use on their own program (15 are left, F17d to F17f), and what a
   declared type states of a field becomes a fact of every value of the type
@@ -1103,7 +1104,7 @@ import line is an edge.
   then those of the modules it imports, then the prelude's (§11.4).
 - The edges form no ring. Files that import each other are one file written
   as two, and a program that holds such files is refused (Morgan, 2026-12-24;
-  F17c). So the modules have an order: each can be judged after the modules it
+  built the same day, pin 708). So the modules have an order: each can be judged after the modules it
   imports, kept by what it publishes, and judged beside its neighbours on
   another core (§11.8).
 - A file with `main` is a root, and an executable is what its root reaches. A
@@ -1312,6 +1313,7 @@ bootstrapping from scratch is kept at tag `first-light`.
 **The wheel's modules** (`src/`): `graph` (the graph: the versioned columns,
 union-find, the forking handlers) · `types` (the metaschema: `Ty`, `Reason`,
 `NodeBody`, `DiagKind`, the compiler's effects) · `effects` (the row algebra)
+· `render` (a type, a row, a reason and a report as a person reads them)
 · `lexer`, `parser` (the text boundary) · `infer` and the 35 files under
 `infer/` (the judgment, the one writer) · `env` (the scope) · `intern` · `own`
 (ownership grades) · `verify` (refinements, the value walk, obligations) ·
@@ -1326,7 +1328,8 @@ each answer written at its `??`) · `rename` (a rename, one write at a
 declaration) · `move` (a declaration moved to another file) · `rewrite` (an
 edit judged again before it is written, shared by the two) · `order` (the walk
 that puts what is needed before what needs it) · `groups` (which declarations
-of a file belong together) · `board` (the standing bounds) · `sections` (the map that reads
+of a file belong together, and what one file uses of another) · `rings` (files
+that import each other) · `board` (the standing bounds) · `sections` (the map that reads
 the documents by part) · `cli`, `main` (the verbs) · `session` (one process
 holds one program and answers every command from it) · `lsp`, `mcp`
 (transports) · `canon`. The runtime library is `lib/`, which never imports
@@ -3000,7 +3003,7 @@ the landing that closes it.
 mentl land [--quick | --board]      # the landing pass: this tree's compiler judged cheapest first, stopping at the first failure — format, verify, march, every test directory beside the frontier gate, the page — every verdict kept by the bytes it judged, pinned once; --quick = where the tree stands; --board = the same board on the pinned boot
 mentl verify [path]                 # the standing bounds on the medium's own source (src/board.mn), read off one judged graph; a rise refuses
 mentl check [path]                  # every module of the link judged, no emit; no path: the project
-mentl query <entry> <question>      # type NAME · effects NAME · ownership NAME · why NAME [Effect] · flow NAME · claim NAME · where NAME · refs of NAME · provider of OP · writes of FIELD · reads of FIELD · variants TYPE · census [<shape>] · text NEEDLE · prose NEEDLE · owed <dir> · written-back · traps · decls · modules · imports · performs · env · heads · ghosts · cost · smt · reports · verification · unresolved · unreferenced · unreachable · orphan-claims · cycles · groups [N] · needs in MODULE; `<question> in MODULE` narrows a site question to one module
+mentl query <entry> <question>      # type NAME · effects NAME · ownership NAME · why NAME [Effect] · flow NAME · claim NAME · where NAME · refs of NAME · provider of OP · writes of FIELD · reads of FIELD · variants TYPE · census [<shape>] · text NEEDLE · prose NEEDLE · owed <dir> · written-back · traps · decls · modules · imports · performs · env · heads · ghosts · cost · smt · reports · verification · unresolved · unreferenced · unreachable · orphan-claims · cycles · groups [N] · needs in MODULE · needs of OTHER in MODULE; `<question> in MODULE` narrows a site question to one module
 mentl move <file>:<line>[-<line>][,…] <module>   # the declarations on those lines moved to another file, with what only they need; the import lines follow, and a move that would make two files import each other is refused with the names that cross
 mentl why <file> <fn> [<Effect>]    # the declaration's reason, then where each effect of its row enters
 mentl where <file> <name>           # a declaration's head, row, widths and address
@@ -3185,9 +3188,9 @@ its title outside it.
 no other order. Each reads only facts that earlier landings carry. A false
 proof that a real program reaches goes first, and nothing moves ahead
 because it arrives sooner. A program that gets past a check is a failing
-test of the mechanism that owns it, and no landing of its own (§4㉞). Three
-entries are written as complete boxes: F17c, K7b and P8. The others say what
-is measured, and what must be measured before their box is exact.
+test of the mechanism that owns it, and no landing of its own (§4㉞). Two
+entries are written as complete boxes: K7b and P8. The others say what is
+measured, and what must be measured before their box is exact.
 
 #### Stage 1 · How Mentl is written
 
@@ -3196,66 +3199,8 @@ most of the compiler's source, and the formatter does the writing. So they
 stand before the landings that edit the same lines by hand. F17 stands before
 them because every landing after it reads and edits files that hold one subject
 each. On 2026-12-24 Morgan asked that a project be thought of as one graph
-(§4㊵) and said yes to refusing files that import each other, so F17c and F5a to
-F5c stand first: they decide what a file is.
+(§4㊵), so F5a to F5c stand first: they decide what a file is.
 
-- F17c. A program whose files import each other is refused, and the compiler's
-  own last pair of such files ends.
-  - What a person sees. `mentl check` refuses a program in which files import
-    each other. It says so once for each ring, at one import line, and names
-    every import line of the ring with the names that cross it. `mentl query
-    FILE "needs of B in A"` lists each declaration of file A that uses file B,
-    with the names it uses there. That is the list a ring is ended by.
-  - Fails today. Three rings stand in the repository's 1,795 files, and every
-    program that holds one builds (pin 707): `src/types` with `src/effects`,
-    `lib/dsp/processors` with `lib/dsp/signal`, and the two files of
-    tests/frontier/ring-demo. The board counts the first alone, since it reads
-    the compiler's own program. A script of the session's found the other two
-    by reading every file's import lines, which is the search §4㊵ rules out.
-    From this landing on, the refusal finds them.
-  - The law. It is F17's: files that import each other are one file written as
-    two. It becomes a rule of the language because a project's files are then a
-    graph with an order (§4㊵).
-  - What it reads. The program's modules and the file each import line leads
-    to (`module_of(mh).imports`, shown by `mentl query FILE imports`). The
-    groups among them (`scc_groups`, src/order.mn, shown by `mentl query FILE
-    cycles`). The references and the mentions in comments between two files'
-    statements (`led_to` and `graph_comment_refs_of`, shown by `mentl query
-    FILE "refs of NAME in MODULE"`).
-  - The code. A new file, src/rings.mn, holds the subject. `rings_among(files,
-    reached)` answers the rings among some files. `rings_settle()` reports each
-    ring of the program held, at an import statement, so an edit that ends the
-    ring takes the report with it; the judgment of a whole program calls it
-    where it settles (`program_settled`, src/infer.mn). The ring's words stand
-    there too. src/groups.mn gains `uses_between(a, b)`, every use one file
-    makes of another, and the answer to `needs of B in A`. src/types.mn gains
-    `EImportCycle([String], [String], Span)`: the ring's files, and its import
-    lines as they are said. `mentl move` asks `rings_among` of the files a move
-    would leave, where it has a ring finder of its own today (`file_rings`,
-    src/move.mn).
-  - Edge cases. A file that imports itself is a ring of one. A ring of three or
-    more files is one report. Files that import each other along several lines
-    are one report that names each line. An import line of a ring that brings
-    nothing is said as such, since deleting it ends the ring. A ring in the
-    library is refused in every program that reaches it.
-  - What it leaves alone. The files that the prelude imports use the prelude's
-    own words with no import line. No import line says that today, so no ring
-    is read there (F5a). The `cycles` question and the board's count of ring
-    lines stand at 0 for one landing, since the commit gate lets a bound leave
-    only once its ceiling is 0. F5a deletes both, because the refusal carries
-    their fact.
-  - The cuts. The new question says what crosses. Not yet measured: how much of
-    `types` prints types and reports through `effects`, and what `processors`
-    and `signal` use of each other. Each ring ends by moving one side's uses,
-    with what needs them, into a file that imports both (`mentl move`).
-  - What pays for the code. `file_rings` leaves src/move.mn for the shared
-    finder. The count of places that can trap is measured on the candidate
-    before the pass.
-  - Proves it. tests/frontier/ring-demo becomes a program that is refused with
-    E_ImportCycle. Fixtures beside it hold a ring of three, a file that imports
-    itself and a line that brings nothing, and a transcript keeps their words.
-    The compiler compiles itself with the refusal in it. The course and both
-    scores build with the library's ring ended. `mentl land`.
 - F5a. A module is a scope (§4㊵, §11.4). A name written in a file resolves
   through that file's own declarations, then those of the files it imports,
   then the prelude's, and never through the newest declaration of the name in
@@ -3282,7 +3227,9 @@ F5c stand first: they decide what a file is.
     one unit with it. What the name lookup costs when it reads the file of
     each declaration it meets.
   - Its landing deletes the `cycles` question and the board's count of ring
-    lines (F17c).
+    lines, which stands at 0: the refusal of files that import each other
+    carries their fact, and the commit gate lets a bound leave only once its
+    ceiling is 0.
 - F5b. A declared type and a declared effect are known by their declaration.
   A type's value holds the letters of its name today (`TName`, `EffName`), so
   two files cannot declare one type name, and a rename that reaches a name
@@ -3305,9 +3252,10 @@ F5c stand first: they decide what a file is.
   roots costs, as tests/micros is. What only one program decides is still
   settled one root at a time, and F5d (Stage 6) judges every root in one
   graph.
-- F17. A source file holds one subject. Pin 707 serves what makes the cuts:
-  `mentl move`, the questions `cycles`, `groups` and `needs in MODULE`, and the
-  board's two counts (CLAUDE.md, "Mentl builds Mentl", has the rule and the
+- F17. A source file holds one subject. The pin serves what makes the cuts:
+  `mentl move`, the questions `groups`, `needs in MODULE` and `needs of B in
+  A`, the refusal of files that import each other, and the board's count of
+  long files (CLAUDE.md, "Mentl builds Mentl", has the rule and the
   reasons). The judgment is parted: `src/infer.mn` held 21,556 lines and holds
   251, and 35 files under `src/infer/` hold the rest, each with its subject at
   its head. What is left is to part the other long files.
@@ -3317,14 +3265,15 @@ F5c stand first: they decide what a file is.
     cut is right only where the part that leaves never needs the file it left.
     The verb refuses any other cut and names what crosses.
   - Measured. `mentl query src/main.mn "census long-file"` lists 16 files longer
-    than 1,500 lines on pin 707, from `format` and `pipeline` at 1,865 to
-    `backends/wasm` at 9,593. `mentl query src/main.mn cycles` lists one pair
-    that imports each other, `types` and `effects`. Three files hold one walk
+    than 1,500 lines on pin 708, from `pipeline` at 1,867 to `backends/wasm` at
+    9,595. No two files import each other: the pair of `types` and `effects`
+    ended when the 85 declarations that print types and reports left `types`
+    for src/render.mn, and `types` holds 6,496 lines. Three files hold one walk
     longer than the limit, which no cut shortens: `infer/walk` at 2,568 lines,
     whose walk over expressions is one group of 46 declarations in 2,080
     lines, and, asked of pin 705's source, `lower` (56 in 1,816) and
     `backends/wasm` (40 in 1,629). The parser's longest group is 1,443 lines.
-    `mentl` stands at 1,477 lines: the cuts gave it 12 more import lines, and a
+    `mentl` stands at 1,479 lines: the cuts gave it 13 more import lines, and a
     29-line comment about code deleted long ago left it.
   - What a person sees. Each long file is parted into files named for their
     subjects, each with a head comment that says what it holds. The count of
@@ -3332,7 +3281,7 @@ F5c stand first: they decide what a file is.
     src/board.mn falls with each landing from F17d on. The judgment's cut left
     it at 16, since `infer/walk` took the place of `infer`. A drawn-line
     comment that marks a subject inside a long file leaves with the cut: 14
-    left with the judgment's, and the board holds 188.
+    left with the judgment's, and the board holds 187.
   - How a cut is planned. A file's subjects are not ranges of its text. Of 44
     subjects read off the judgment's text in its order, 43 needed each other in
     a ring. `mentl query src/main.mn "needs in MODULE"` lists, for each
@@ -3348,7 +3297,17 @@ F5c stand first: they decide what a file is.
     a time, each judging the whole compiler again. So F17d first lets `mentl
     move` take a whole plan, several destinations judged once, and answer a plan
     that cannot stand with the declarations that must stand elsewhere. Not yet
-    known: the form a person writes a plan in.
+    known: the form a person writes a plan in. Two defects of the verb, found
+    on 2026-12-24, are F17d's as well. Text moved to a file that ends in a
+    comment no declaration follows takes that comment for its own, and the
+    refusal names a place far from it. With `low.mn` holding `fn one() = 1`
+    and, below it, such a comment, and `main.mn` holding `import low`, a
+    function `two` on its fourth line under a comment that cites `one`, and
+    `fn main() = one() + two() - 3`, `mentl move main.mn:4 low` answers
+    "nothing written — the comment on main:3:1 cites the declaration at
+    low:1:1, and would cite nothing the program declares in the moved text"
+    (pins 707 and 708). And a refusal names a comment's place one node late:
+    the first parameter, where the function stands.
   - How a cut is made. The subjects are moved lowest first, so that what moves
     needs nothing that stays. A refusal names what crosses, and tells a call
     from a citation. A comment cannot cite a declaration of a file that
@@ -3359,7 +3318,7 @@ F5c stand first: they decide what a file is.
     `ref` is taken out where `mentl doc FILE` prints the same heads without it.
     Of the judgment's 64, 49 went and 15 carry a decision. tools/drift-audit.sh
     refuses a file's rise only where the count over all of src/ rises too, so a
-    marker that moves is read as a move. The long files left hold 350 of the
+    marker that moves is read as a move. The long files left hold 348 of the
     402 `ref` and 26 of the 27 `own`.
   - How a cut is proved. The verb compares every reference, and every mention
     in a comment, before and after, and writes nothing where one would reach
@@ -3383,8 +3342,8 @@ F5c stand first: they decide what a file is.
   - A cut adds no code to the wheel, so it adds no place that can trap, no walk
     by an index and no list of names. The verb's plan is new code, and F17d's
     box says what pays for it.
-  - Three landings after F17c, each a pin, since a function's name in the
-    module holds its file's. F17d builds the plan into the verb and parts
+  - Three landings, each a pin, since a function's name in the module holds
+    its file's. F17d builds the plan into the verb and parts
     `verify`, `types`, `effects` and `graph`. F17e parts `lower`,
     `backends/wasm`, `derive` and `asm`. F17f parts `parser`, `format`, `query`,
     `synth_proposer`, `pipeline`, `space`, `main` and `mentl`. Each receipt
@@ -4790,7 +4749,7 @@ and the wheel's open obligations fall with each piece.
 `Hβ.modules.compatibility-is-computed`,
 `Hβ.modules.a-package-carries-its-judgment`). The files of a project are the
 nodes of one graph and its import lines the edges, with no ring among them
-(§4㊵; §11.B, F17c and F5a to F5d). A name resolves through its
+(§4㊵; §11.B, F5a to F5d). A name resolves through its
 module's own declarations, its direct imports' and the prelude's, never
 through the newest entry of one flat environment. So a user's `count`
 beside lib/lists is legal, a library's own reference never rebinds to a
@@ -4821,10 +4780,9 @@ declarations form groups (`mentl query FILE groups` lists them, `mentl move`
 makes the cut, and §11.B's F17 parts the compiler's own files), and
 the prefix that a group's names share becomes the module's name. A banner that
 a comment draws by hand names the group below it, so it leaves with the split
-and never before. In src/types.mn the first split is the part that prints
-types and reports: it reads a row through the row algebra (src/effects.mn),
-which reads the types, so the two modules import each other until that part is
-a module above both. The page's collapsed "reports in linked modules" section
+and never before. The first split of src/types.mn was the part that prints
+types and reports (src/render.mn): it reads a row through the row algebra
+(src/effects.mn), which reads the types, so it stands above both. The page's collapsed "reports in linked modules" section
 is deleted, since a library judged clean at its own boundary produces
 nothing in a user's link.
 Handlers are package management, so there is no package manager. An

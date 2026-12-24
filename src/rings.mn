@@ -1,0 +1,116 @@
+// rings.mn — files that import each other
+//
+// Two files that import each other are one file written as two, and so are
+// three or more whose import lines lead round in a ring. A program that holds
+// such files is refused. The walk over the program's import lines stops where a
+// ring closes and says which files it met there (src/driver.mn), and each ring
+// is told here once: at one import line, with every import line of the ring
+// and the names that cross it. `mentl move` asks which rings the files a move
+// would leave hold (`rings_among`).
+import graph
+
+import groups
+
+import order
+
+import strings
+
+import types
+
+// The rings among some files, each as its files in the order of `files`.
+// `reached` answers the files that a file's import lines lead to. A file whose
+// own import line leads to it is a ring of one.
+fn rings_among(files, reached) = {
+  let at = enumerate(files) |> fold(handle_set(len(files)), file_placed)
+  let leads = files |> map({ f => reached(f) |> flat_map(place_among(at, ??)) })
+  scc_groups(leads, []) |> filter(rings_round(leads, ??)) |> map({ ring => ring |> sort |> flat_map(file_at(files, ??)) })
+}
+
+fn file_placed(at, placed) = match placed {
+  (i, f) => placed_at(i, at, f),
+}
+
+fn file_at(files, i) = match drop(i, files) {
+  [f, ..._] => [f],
+  [] => [],
+}
+
+fn rings_round(leads, group) = len(group) > 1 || any(leads_itself(leads, ??), group)
+
+fn leads_itself(leads, i) = drop(i, leads) |> take(1) |> any({ mine => handles_contain(mine, i) })
+
+// One import line of a ring: its statement, the file it stands in, the name it
+// writes and the file of the ring that it leads to.
+type RingImport = {at: Int, from: Int, name: String, to: Int}
+
+fn ring_imports(files) = files |> flat_map(imports_into(files, ??))
+
+fn imports_into(files, f) = decls_of(module_of(f)) |> flat_map(import_into(files, f, ??))
+
+fn import_into(files, f, s) = import_name(s) |> flat_map(name_into(files, f, s, ??))
+
+fn name_into(files, f, s, name: String) =
+  files |> filter(import_reaches(f, name, ??)) |> map({ b => RingImport{at: s, from: f, name, to: b} })
+
+// Whether the import line of a file that writes `name` reaches the file `b`.
+fn import_reaches(f, name: String, b) =
+  any({ (written, reached) => written == name && reached == Some(b) }, module_of(f).imports)
+
+fn file_path(f) = module_of(f).path
+
+// A ring the walk met, as what its files are known by, refused once. The report
+// stands at the first import line of the ring's first file by name, so it reads
+// the same whichever file the walk came in by, and an edit that ends the ring
+// reads that statement again and takes the report with it.
+fn ring_told(keys) = ring_refused(keys |> flat_map({ key => option_list(link_module_at(key)) }))
+
+fn ring_refused(ring) = {
+  let files = ring |> sort_by(file_path)
+  let lines = ring_imports(files)
+  lines |> take(1) |> each(ring_reported(files, lines, ??))
+}
+
+fn ring_reported(files, lines, first: RingImport) = report_at(
+  first.at,
+  EImportCycle(
+    map(file_path, files),
+    map(ring_import_said(len(files), ??), lines),
+    graph_span_of(first.at)
+  )
+)
+
+// One import line of a ring as it is said. A file that imports itself is said
+// by the line's place alone.
+fn ring_import_said(among: Int, line: RingImport) = if among == 1 {
+  site_address(line.at)
+} else {
+  "{file_path(line.from)} imports {file_path(line.to)}{crossing_said(uses_between(line.from, line.to))} ({site_address(line.at)})"
+}
+
+// What crosses an import line, in words: the names the file uses, those that
+// only a comment of it cites, or that it uses nothing.
+fn crossing_said(c: Crossing) = if len(c.called) > 0 {
+  " for {names_ticked(6, c.called)}{also_cited(c.cited)}"
+} else if len(c.cited) > 0 {
+  ", where only a comment cites {names_ticked(6, c.cited)}"
+} else {
+  " and uses nothing of it"
+}
+
+fn also_cited(cited) =
+  if len(cited) == 0 { "" } else { ", and a comment cites {names_ticked(6, cited)}" }
+
+// Some names in backquotes, the first `most` of them, with how many more there
+// are.
+fn names_ticked(most: Int, names) =
+  "{names |> take(most) |> map({ name => "`{name}`" }) |> join(", ")}{more_said(len(names) - most)}"
+
+fn more_said(n) = if n > 0 { " and {int_to_str(n)} more" } else { "" }
+
+// The import lines between files of the program that import each other, each at
+// its place.
+fn module_cycles() =
+  rings_among(link_modules(), imports_reached) |> flat_map(ring_imports) |> map(import_site)
+
+fn import_site(line: RingImport) =
+  (file_path(line.from), graph_span_of(line.at), Some("`{line.name}` leads back to this file"))

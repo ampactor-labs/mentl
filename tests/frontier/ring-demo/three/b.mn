@@ -1,0 +1,3 @@
+import c
+
+fn second(n) = third(n) + 1

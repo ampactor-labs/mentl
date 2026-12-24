@@ -3,9 +3,9 @@
 // Some things lead to others: a statement to the declarations it uses, a file to
 // the files it imports. Those that lead to each other form a group, and the
 // groups have an order in which each comes after every group it leads to. The
-// judgment reads that order to judge a declaration after what it uses. The two
-// questions about how a file comes apart and which files import each other read
-// it too (src/groups.mn).
+// judgment reads that order to judge a declaration after what it uses. How a
+// file comes apart (src/groups.mn) and which files import each other
+// (src/rings.mn) are read off it too.
 //
 // The groups of some things that lead to each other, each after every group it
 // leads to. `leads_all` holds, for each thing, the places among them of those it

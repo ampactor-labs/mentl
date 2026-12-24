@@ -208,8 +208,9 @@ fn board_bounds() = [
   // it. A new subject is a new file.
   Bound({ceiling: 16, question: QCensus(CsLongFile)}),
   // The import lines between files that import each other (`mentl query
-  // src/main.mn cycles`). Two such files are one file written as two.
-  Bound({ceiling: 2, question: QCycles}),
+  // src/main.mn cycles`). A program that holds such files is refused, so this
+  // count is 0 wherever the compiler builds.
+  Bound({ceiling: 0, question: QCycles}),
   // The cells the parser made and the judgment never bound (`mentl query
   // src/main.mn ghosts`).
   Bound({ceiling: 0, question: QGhosts}),
@@ -235,7 +236,7 @@ fn board_bounds() = [
   // The words of the compiler that first built this one.
   Bound({ceiling: 45, question: QCensus(CsProseClass(PcArchaeology))}),
   // A drawn line. `mentl fmt` is to remove them (PLAN §11.5).
-  Bound({ceiling: 188, question: QCensus(CsProseClass(PcBanner))}),
+  Bound({ceiling: 187, question: QCensus(CsProseClass(PcBanner))}),
   // A marker that keeps the drift check from reading the line below it. One leaves
   // when the check reads the shape of the code where it reads its text today.
   Bound({ceiling: 73, question: QCensus(CsProseClass(PcSilencer))}),

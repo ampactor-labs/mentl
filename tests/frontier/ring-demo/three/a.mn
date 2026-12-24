@@ -1,0 +1,5 @@
+import b
+
+fn first(n) = second(n) + 1
+
+fn main() = first(0)

@@ -29,6 +29,8 @@ import infer/store_targets
 
 import order
 
+import render
+
 import types
 
 import verify

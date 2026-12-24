@@ -44,6 +44,8 @@ import imap
 
 import io
 
+import render
+
 import strings
 
 // The empty version, which every verb-entry install starts from: every

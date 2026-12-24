@@ -70,6 +70,8 @@ import query
 
 import rename
 
+import render
+
 import sections
 
 import session

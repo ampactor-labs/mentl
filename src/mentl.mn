@@ -48,6 +48,8 @@ import lexer
 
 import query
 
+import render
+
 import verify
 
 // Mentl-owned ADTs (the Annotation a suggestion carries lives in types.mn,

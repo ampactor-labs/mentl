@@ -81,6 +81,8 @@ import persist
 
 import query
 
+import render
+
 import synth_proposer
 
 import types
@@ -1851,7 +1853,7 @@ fn build_question(verb, arg, raw, scope: String) = match verb {
     }
   },
   QVCycles => QCycles,
-  QVNeeds => QNeeds,
+  QVNeeds => if arg == "" { QNeeds } else { QNeedsOf(arg) },
   QVUnknownVerb => QUnknown(raw),
 }
 

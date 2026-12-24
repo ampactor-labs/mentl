@@ -194,10 +194,14 @@ fn of_one_module(a, b) = graph_module_of(a) == graph_module_of(b)
 fn lit_run_end(s, i, n) =
   if i < n && is_alnum(byte_at(s, i)) { lit_run_end(s, i + 1, n) } else { i }
 
-// SURFACE vocabulary that is not an env name: the repr words (SYNTAX
-// §repr pins) and `self`, the refinement's own binder (SYNTAX §Refinement).
+// The words of the language that no declaration holds: the types that are
+// built in, the widths a number can be pinned to, and `self`, which a
+// refinement calls the value it is about.
 fn is_surface_word(name) =
-  name == "self" || name == "_" || name == "i32" || name == "i64" || name == "f32" || name == "f64" || name == "v128"
+  name == "self" || name == "_" || is_built_in_type(name) || name == "i32" || name == "i64" || name == "f32" || name == "f64" || name == "v128"
+
+fn is_built_in_type(name) =
+  name == "Int" || name == "Float" || name == "String" || name == "Byte" || name == "Addr"
 
 // The name a comment's node is known by: the declaration it is, or the
 // top-level declaration that holds it, as for a comment inside a function's

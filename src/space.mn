@@ -56,6 +56,8 @@ import pipeline
 
 import query
 
+import render
+
 import strings
 
 import synth_proposer
@@ -1363,19 +1365,20 @@ fn diag_lead(d, msg: String) = match d {
   | EResumeWorldMismatch(_, _, _) | EUnknownArgLabel(_, _) | EZeroDelayFeedback(_)
   | EInitPerformsOwnOp(_, _, _, _) | EHandlerInexhaustive(_, _, _, _) | EResumeOfNever(_, _, _)
   | EComputedDelayDepth(_) | ERestOutsideDestructure(_) | ERowAliasCycle(_, _)
-  | EModuleValueCycle(_, _) | EDeclaredRowContradiction(_, _) | EMalformedNumericLiteral(_, _, _)
-  | ERowAliasNegation(_, _) | ERecordFieldExtra(_, _, _) | ERecordFieldMissing(_, _, _)
-  | EPatternInexhaustive(_, _) | ECatchAllOverSum(_, _, _) | EPatternAlternationBindingMismatch(_, _)
-  | EIfMissingElse(_) | TOverDeclared(_, _, _, _) | TRowInventory(_, _, _, _) | TWordSlotBox(_, _, _)
-  | TPolyRecursionSignature(_, _) | TOwnUnconsumed(_, _) | TOwnAcrossReplay(_, _)
-  | EUseAfterMove(_, _) | EVerifyUnencodable(_) | VPending(_, _) | EOwnershipViolation(_, _)
-  | ERegionEscape(_, _) | EMissingModule(_, _, _) | EFootprintExceeded(_, _, _, _, _)
-  | EHandlerStateShadowsOp(_, _, _) | EFnShadowsOp(_, _, _) | EOpShadowsPrimitive(_, _, _)
-  | EOpShadowsOp(_, _, _, _) | EDuplicateFnName(_, _) | EDuplicateTypeName(_, _)
-  | EDuplicateBinder(_, _, _) | EEmittedNameCollision(_, _) | EUnresolvedType(_, _, _)
-  | EThreadedBranchEffect(_, _, _) | EDerivativeUnreachable(_, _) | EEnvNameUngrounded(_)
-  | EUnresolvedHole(_, _) | EFieldOffsetUnprovable(_, _) | EShapeUnprovable(_, _)
-  | EInstantiationDepth(_, _) | EArithOnAggregate(_, _, _) | EHandlerChainShape(_, _) => if diag_applies_itself(d) { "a step the medium can take: {msg}" } else { msg },
+  | EModuleValueCycle(_, _) | EImportCycle(_, _, _) | EDeclaredRowContradiction(_, _)
+  | EMalformedNumericLiteral(_, _, _) | ERowAliasNegation(_, _) | ERecordFieldExtra(_, _, _)
+  | ERecordFieldMissing(_, _, _) | EPatternInexhaustive(_, _) | ECatchAllOverSum(_, _, _)
+  | EPatternAlternationBindingMismatch(_, _) | EIfMissingElse(_) | TOverDeclared(_, _, _, _)
+  | TRowInventory(_, _, _, _) | TWordSlotBox(_, _, _) | TPolyRecursionSignature(_, _)
+  | TOwnUnconsumed(_, _) | TOwnAcrossReplay(_, _) | EUseAfterMove(_, _) | EVerifyUnencodable(_)
+  | VPending(_, _) | EOwnershipViolation(_, _) | ERegionEscape(_, _) | EMissingModule(_, _, _)
+  | EFootprintExceeded(_, _, _, _, _) | EHandlerStateShadowsOp(_, _, _) | EFnShadowsOp(_, _, _)
+  | EOpShadowsPrimitive(_, _, _) | EOpShadowsOp(_, _, _, _) | EDuplicateFnName(_, _)
+  | EDuplicateTypeName(_, _) | EDuplicateBinder(_, _, _) | EEmittedNameCollision(_, _)
+  | EUnresolvedType(_, _, _) | EThreadedBranchEffect(_, _, _) | EDerivativeUnreachable(_, _)
+  | EEnvNameUngrounded(_) | EUnresolvedHole(_, _) | EFieldOffsetUnprovable(_, _)
+  | EShapeUnprovable(_, _) | EInstantiationDepth(_, _) | EArithOnAggregate(_, _, _)
+  | EHandlerChainShape(_, _) => if diag_applies_itself(d) { "a step the medium can take: {msg}" } else { msg },
 }
 
 // A diagnostic on the wire carries its own lead — the sentence the page

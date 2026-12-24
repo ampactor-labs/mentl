@@ -19,6 +19,8 @@ import infer/installs
 
 import infer/instances
 
+import render
+
 import types
 
 fn root_settle(stmts) = {

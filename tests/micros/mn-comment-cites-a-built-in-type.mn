@@ -1,0 +1,6 @@
+// transcript
+// `Int` and `Float` are types the language has built in, so a comment may cite
+// them, as it may cite `String`, `Byte` and `Addr`. No file declares them.
+fn half(n) = n / 2
+
+fn main() = half(8) - 4

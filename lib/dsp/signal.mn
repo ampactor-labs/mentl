@@ -31,8 +31,6 @@
 // The per-bin analysis stays the windowed DFT for a different reason:
 // single-pole sections are too gentle to localise a band (measured on the
 // comodulogram grid, below).
-import dsp/processors
-
 import dsp/cfc
 
 import math

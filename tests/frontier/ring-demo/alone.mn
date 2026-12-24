@@ -1,0 +1,3 @@
+import alone
+
+fn main() = 0

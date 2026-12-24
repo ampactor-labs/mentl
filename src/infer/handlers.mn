@@ -25,6 +25,8 @@ import infer/unify
 
 import parser
 
+import render
+
 import types
 
 // An arm naming no op the link declares is refused at the arm, and its result

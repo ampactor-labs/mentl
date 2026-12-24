@@ -2848,6 +2848,41 @@ repository-relative spelling (`lib/lists`) names a module only where the
 program's own folder has the repository's layout; the library's own name for
 that module is `lists`.
 
+### Imports form no ring
+
+Two files whose import lines lead to each other are one file written as two,
+and so are three or more whose lines lead round in a ring. A program that
+holds such files is refused. tests/frontier/ring-demo/a.mn holds `even` and
+imports `b`:
+
+```
+import b
+
+fn even(n) = if n == 0 { true } else { odd(n - 1) }
+
+fn main() = if even(4) { 0 } else { 1 }
+```
+
+and b.mn beside it holds `import a` and `fn odd(n) = if n == 0 { false } else
+{ even(n - 1) }`. `mentl check tests/frontier/ring-demo/a.mn` answers:
+
+```
+infer: E_ImportCycle error: `b` and `tests/frontier/ring-demo/a` import each other: b imports tests/frontier/ring-demo/a for `even` (b:1:1); tests/frontier/ring-demo/a imports b for `odd` (tests/frontier/ring-demo/a:1:1). Files that import each other are one file written as two. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE "needs of B in A"` lists every use at b:1:1-1:9
+```
+
+The refusal is said once for each ring, at the first import line of the
+ring's first file by name. It names every import line between the ring's
+files with what crosses it: the names the file uses there, a name that only a
+comment cites, or that the line brings nothing, in which case deleting the
+line ends the ring. A file that imports itself is told to delete the line
+(tests/frontier/rings.transcript). A ring ends where what one file uses of
+another moves into a file that both import, which `mentl move` does, or where
+the files become one. `mentl query FILE "needs of B in A"` lists each
+declaration of file A that uses file B, with the names it uses.
+
+Since no ring stands, a program's files have an order in which each comes
+after the files it imports (`PLAN.md` §4㊵).
+
 ### Selective import
 
 ```
@@ -2911,7 +2946,7 @@ fn lowpass_filter(samples: [Sample]) -> [Sample] with !Alloc =
 - **Pure prose, attached to the graph.** Contiguous `//` lines join into one String, and a blank `//` line is a paragraph break. The comment attaches to the declaration that immediately follows it (`fn`/`type`/`effect`/`handler`/`let`), or, when there is none, to the enclosing block or the file's `Module` handle. A comment at a declaration boundary is never dropped: a run of comments at the end of the file, with no declaration after it, attaches to a unit carrier that renders as that prose alone. An interior comment (inside a `{ }` body) attaches to the most specific node that follows it: the next statement, the final expression, or the block's own unit node when nothing follows. A trailing comment on the same line attaches backward to the node whose line it shares. Being on the same line is a structural fact: the comment token comes before any newline, which the parser detects with one token of lookahead. Interior and trailing comments are graph content in the same weave that the declaration comment fills, they are checked by the same backtick gate, and the address surface renders the first line of the attached prose as the `Lede:` facet. A match arm's pattern is a node, so a comment above an arm, or trailing its `=>`, attaches to the pattern, and `mentl fmt` writes it above the arm. **Attachment is by span, so an anonymous node can hold a comment like any other node.** A comment above a lambda inside an argument list attaches to the lambda: its `Lede:` appears at the lambda's address, and its backticked parameters resolve through the enclosing declaration's binders. A lambda's span is its whole extent, from head through body, so `mentl <file:line>` on the lambda's line reaches it. The address rule and the weave's rule answer the same question, and both read the same fact, the span. Comments inside other expressions (inside parentheses or match-arm headers) attach by the same span rule (`Hβ.parser.expr-interior-comment-attach` names what the gate has not measured there).
 - **No comment stands inside an operator chain.** A comment between two stages of a `|>`, between two branches of a `><`, or among the stages of a `<|` is refused where it stands (`P_CommentInChain`, tests/micros/mn-comment-in-chain-refuses.mn). A stage's intent belongs on its own declaration, whose first line the caret shows wherever the stage is used, and a comment about the chain as a whole goes above its statement. Layout is a projection (§«Layout is projection, never contract»), so a chain carries no prose the formatter would have to place. A `~>` chain of installs and a `<~` take comments as statements do.
 - **How much of a comment is shown is a projection.** The gradient reads the comment's relevance at the cursor (the same gradient that drives every projection) and selects the one-line lede or the full body. The author does not pick an audience with a `//`-vs-`///` split. The author writes prose, and the cursor determines what is shown. The first sentence is the lede.
-- **Stored verbatim, rendered for each target.** The substrate stores the raw String, and render handlers decide how it is presented: HTML `<code>` for `` `backticks` ``, terminal ANSI, markdown fence. `` `backticks` `` cross-reference identifiers; the author writes the reference, the handler resolves it — **in the comment's own module's reach**: a declaration of its own module, of a module it imports or of the prelude, a binder of the commented node, a keyword or surface word, or a word a string literal of a module it reaches writes (the WAT and WASI vocabulary the emitter's literals write resolves in the emitter, and nowhere the emitter is not imported). A resolved reference is a mention edge to what it names — a binder's as much as a declaration's — so a rename rewrites the mention along it. A name the whole link carries but the module never imports is no edge the module can draw, so it does not resolve: `W_CommentRefUnresolved`. The author then points the reference at something that resolves, or writes the word as plain prose.
+- **Stored verbatim, rendered for each target.** The substrate stores the raw String, and render handlers decide how it is presented: HTML `<code>` for `` `backticks` ``, terminal ANSI, markdown fence. `` `backticks` `` cross-reference identifiers; the author writes the reference, the handler resolves it — **in the comment's own module's reach**: a declaration of its own module, of a module it imports or of the prelude, a binder of the commented node, a keyword, a type the language has built in (`Int`, `Float`, `String`, `Byte`, `Addr`; tests/micros/mn-comment-cites-a-built-in-type.mn) or another surface word, or a word a string literal of a module it reaches writes (the WAT and WASI vocabulary the emitter's literals write resolves in the emitter, and nowhere the emitter is not imported). A resolved reference is a mention edge to what it names — a binder's as much as a declaration's — so a rename rewrites the mention along it. A name the whole link carries but the module never imports is no edge the module can draw, so it does not resolve: `W_CommentRefUnresolved`. The author then points the reference at something that resolves, or writes the word as plain prose.
 - **Code blocks compile through the same pipeline.** Mentl source inside a comment is Mentl source, and the compiler checks it. There is no separate doc-test category.
 
 ### What a comment TRENDS TO
@@ -3830,6 +3865,7 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 | `E_DerivativeUnreachable` | a `d(v)` under a derivative reading whose argument's tangent was lost: into an aggregate, across a multi-shot perform, off a line ticked by forward code or a line a closure record owns, or through another `d`. The class also covers a mint, an install or a state write under the reading that would store a lost tangent into a record, and a reading whose seed is not a Float variable in scope (§`~>`). The message names the loss site | `Unspecified` | keep the value out of the aggregate until it is asked for, or seed the reading at a Float variable |
 | `E_EnvNameUngrounded` | a required environment read (`env`, lib/environ.mn) whose name is not a literal at the read. The program's requirement on its host could not be stated before it runs, so its launch gate could not check it (§«Configuration — the environment is an effect») | `MaybeIncorrect` | write the variable's name at the read, or ask `env_opt` and decide what an absent value means |
 | `E_MissingVariable`   | name not in scope                             | `MaybeIncorrect`     | check spelling; check imports                  |
+| `E_ImportCycle`       | files whose import lines lead to each other, or a file that imports itself (§«Imports form no ring»). It is reported once for each ring, at the first import line of the ring's first file by name, and names every import line between the ring's files with what crosses it (tests/frontier/rings.transcript) | `MaybeIncorrect` | move what one file uses of another into a file that both import (`mentl move`), delete a line that brings nothing, or join the files |
 | `E_MissingImport`     | a name resolves only because the whole link carries it: it is declared at module level in a module that the referencing module never imports, directly or transitively (the prelude's closure is always in scope, because the driver links it into every compile). The message names both modules | `MaybeIncorrect` | add `import <declaring module>` to the referencing module |
 | `E_UnknownArgLabel`   | a labeled arg names no declared parameter     | `MaybeIncorrect`     | check the label against the parameter names    |
 | `E_TypeMismatch`      | unification failed. The message carries the Reason the unification was asked with, beyond the diagnostic's own span (`Int vs [Byte] — ~> pipe → at 15:13-15:27: inferred from the arm bail of handler h`). Three shapes belong to this class, each with its own Reason. A pipe into a stage with no hole (`x \|> f(a, b)` over two parameters) and a pipe into a stage with two holes, neither marked (`x \|> g(a)` over three), are each refused where the stage meets the pipe's one-parameter function. A `++` whose operands' element types do not unify (`[1] ++ [true]`) has a Reason naming the `++` (tests/micros/mn-pipe-into-complete-refuses.mn, mn-pipe-hole-ambiguous-refuses.mn, mn-concat-type-mismatch-refuses.mn) | `Unspecified`        | adjust types; widen / narrow; leave a stage one hole, marking it `??` where it is not the last field |

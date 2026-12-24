@@ -1,0 +1,5 @@
+import b
+
+fn start() = 3
+
+fn main() = down(start()) - 2

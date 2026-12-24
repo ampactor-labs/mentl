@@ -8,13 +8,21 @@
 // are equal, so the rules of scope are never worked out a second time here.
 import driver
 
+import env
+
 import fs
 
 import graph
 
 import groups
 
+import intern
+
+import own
+
 import pipeline
+
+import render
 
 import types
 
@@ -95,16 +103,21 @@ fn place_of(at, h) = match place_among(at, h) {
 // the judged program has them by file. `how` is the word for what was done, as
 // the answer says it. Answers None where the program reports no error and draws
 // every edge it drew, and otherwise why nothing may be written.
-fn judged_again(entry: String, files, before, how: String) = {
+fn judged_again(entry: String, files, before, how: String) =
+  judged_anew(entry, files, before, warnings_said(), how)
+
+// `said` is what the program's warnings say before the change, read where the
+// program is still the one held.
+fn judged_anew(entry: String, files, before, said, how: String) = {
   each(write_kept, files)
-  rewritten_verdict(entry, before, how)
+  rewritten_verdict(entry, before, said, how)
 } ~> files_kept ~> memory_files ~> infer_context
 
 fn write_kept(f) = match f {
   (path, text) => fs_write_file(path, text),
 }
 
-fn rewritten_verdict(entry: String, before, how: String) = match driver_link_scoped(entry, Unheard) {
+fn rewritten_verdict(entry: String, before, said, how: String) = match driver_link_scoped(entry, Unheard) {
   None => Some("the {how} program does not load"),
   Some(_) => {
     let errors = diag_errors()
@@ -112,9 +125,25 @@ fn rewritten_verdict(entry: String, before, how: String) = match driver_link_sco
       Some("the {how} program would report {int_to_str(errors)} error(s):\n{str_concat_all(standing_errors())}")
     } else {
       let stmts = stmts_by_file(link_modules())
-      first_moved(before, edges_over(stmts), stmts, how)
+      match first_moved(before, edges_over(stmts), stmts, how) {
+        Some(why) => Some("{why}{warned_anew(said, how)}"),
+        None => None,
+      }
     }
   },
+}
+
+// What each of the program's warnings says, without its place, which a change
+// to the text moves.
+fn warnings_said() =
+  program_reports() |> filter(report_warns) |> map({ (diag, _) => diag_message(diag) })
+
+// The warnings the program judged again gives that the program did not, each
+// on its line. A comment whose citation the change loses is named here, with
+// the word it cites.
+fn warned_anew(said, how: String) = match program_reports() |> filter(report_warns) |> filter({ (diag, _) => !any({ s => s == diag_message(diag) }, said) }) |> map(banked_line) {
+  [] => "",
+  lines => ". The {how} program would also say:\n{str_concat_all(lines)}",
 }
 
 // The first edge the program judged again draws that the program did not, said

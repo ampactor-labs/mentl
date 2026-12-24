@@ -507,49 +507,6 @@ fn row_tail_closed(t) with Pure = match t {
   EtOpen(_) | EtAll => false,
 }
 
-fn mk_record_open(ref fields, v, pl) = TRecordOpen(field_canonicalize(fields), v, pl)
-
-fn field_canonicalize(ref fields) = {
-  let n = len(fields)
-  field_canonicalize_loop(fields, 0, n, [])
-}
-
-fn field_canonicalize_loop(ref fields, i, n, own acc) = if i >= n {
-  acc
-} else {
-  match list_index(fields, i) {
-    (name, ty) => field_canonicalize_loop(fields, i + 1, n, field_insert(acc, name, ty)),
-  }
-}
-
-// Insert (name, ty) into sorted-by-name list; if name already present,
-// replace (last write wins).
-fn field_insert(ref sorted, ref name: String, ref ty) = {
-  let n = len(sorted)
-  let pos = field_find_pos(sorted, name, 0, n)
-  if pos < n {
-    match list_index(sorted, pos) {
-      (existing_name, _) => if existing_name == name {
-        // Replace at pos.
-        let buf = make_list(n)
-        let copied = list_copy_into(sorted, buf, 0, n)
-        list_set(copied, pos, (name, ty))
-      } else {
-        // Insert at pos.
-        let buf = make_list(n + 1)
-        let prefix = list_copy_into(sorted, buf, 0, pos)
-        let with_ins = list_set(prefix, pos, (name, ty))
-        field_copy_suffix_shifted(sorted, with_ins, pos, pos, n)
-      },
-    }
-  } else {
-    // Append.
-    let buf = make_list(n + 1)
-    let copied = list_copy_into(sorted, buf, 0, n)
-    list_set(copied, n, (name, ty))
-  }
-}
-
 // Field-NAME equality with the String proof pinned at the boundary. The
 // bare `==` on two tuple-destructured names carries no type proof through
 // the seed's weak inference, so it emitted POINTER-eq — decl-pass-interned
@@ -558,26 +515,6 @@ fn field_insert(ref sorted, ref name: String, ref ty) = {
 // One home for the compare; every record-field walk routes through it.
 // Dissolves with band D (== reads the operand proof at the eq-fold).
 fn field_name_eq(a: String, b: String) with Pure = a == b
-
-fn field_find_pos(ref sorted, ref name, i, n) = if i >= n {
-  n
-} else {
-  match list_index(sorted, i) {
-    (existing_name, _) => if str_lt(existing_name, name) { field_find_pos(sorted, name, i + 1, n) } else { i },
-  }
-}
-
-fn field_copy_suffix_shifted(ref src, own dst, src_idx, dst_idx, n) = if src_idx >= n {
-  dst
-} else {
-  field_copy_suffix_shifted(
-    src,
-    list_set(dst, dst_idx + 1, list_index(src, src_idx)),
-    src_idx + 1,
-    dst_idx + 1,
-    n
-  )
-}
 
 // ─── the triple algebra — fieldwise, canonical, no rewrite passes ──
 //

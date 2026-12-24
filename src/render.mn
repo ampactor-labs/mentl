@@ -1,0 +1,968 @@
+// render.mn — a type, a row, a reason and a report as a person reads them
+//
+// What the compiler says about a program is written out here: a type and a row
+// as SYNTAX writes them (`[T]`, `{x: Int}`, `f64`, `!E`), the reason for a fact,
+// and the words of a report. Every place that shows a type prints it through
+// `render_ty`: the formatter's page, `mentl where`, `mentl doc`, the caret, the
+// page's View, hover and every report.
+//
+// A rendering asks its context three things and writes nothing into the graph
+// (`TypeRender`): the name of a free variable, whether a row is shown as the
+// judgment proved it or as its author wrote it, and how a refinement's
+// predicate is spelled. `var_names` answers the first by naming each free
+// variable the first time the rendering meets it, so one rendering names its
+// variables one way.
+//
+// The file stands above the row algebra (src/effects.mn), since a row is printed
+// as what it amounts to when it is read, and above the words the compiler's
+// modules share (src/types.mn).
+import effects
+
+import types
+
+// A roster on one line, under the arm's binder when it bound one — the form a
+// refusal names it in.
+fn roster_inline(roster) = match roster {
+  Roster(binder, ctors) => {
+    let alternation = ctors |> map(roster_ctor_text) |> join(" | ")
+    match (binder, ctors) {
+      (Some(name), [_]) => "{name} @ {alternation}",
+      (Some(name), _) => "{name} @ ({alternation})",
+      (None, _) => alternation,
+    }
+  },
+}
+
+// What a report says, on one line: the part of the compiler that made it, its
+// class, whether it refuses the program, its words, and where it stands. A line
+// and a column name no file by themselves, so the module stands before them.
+fn report_text(report) with !Mutate = match report {
+  (diag, mh) => "{diag_source(diag)}: {diag_code(diag)} {diag_kind(diag)}: {diag_message(diag)} at {module_name_of_handle(mh)}:{show_span(diag_span(diag))}",
+}
+
+fn banked_line(report) = "{report_text(report)}\n"
+
+// The rendered message — operands read LIVE from the constructor, never a
+// String copied at the call site. This is the Carried-Truth win: the fact
+// is structured; the prose is its projection.
+fn cycle_path_text(path) = match path {
+  [] => "",
+  [a] => a,
+  [a, ...rest] => "{a} -> {cycle_path_text(rest)}",
+}
+
+// What a ring of files is told: its files, each import line of it with what
+// crosses there, and how a ring ends. One file alone imports itself.
+fn import_ring_text(files, lines) = match files {
+  [alone] => "`{alone}` imports itself at {join(", ", lines)}. Delete the line",
+  several => "{ticked_and(several)} import each other: {join("; ", lines)}. Files that import each other are one file written as {count_word(len(several))}. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE \"needs of B in A\"` lists every use",
+}
+
+fn count_word(n) = if n == 2 { "two" } else { "several" }
+
+// Some names in backquotes, the last behind `and`.
+fn ticked_and(names) = match names |> map({ name => "`{name}`" }) |> reverse {
+  [last_one, before, ...first] => "{[before] ++ first |> reverse |> join(", ")} and {last_one}",
+  few => join("", few),
+}
+
+fn diag_message(d) with !Mutate = match d {
+  PExpectedToken(note, _) => "expected token: {note}",
+  PCommentInChain(_) => "a comment inside an operator chain: move it above the statement, or make the stage a named function and comment its declaration, which the caret shows at every use",
+  PUnclosedConstruct(detail, _) => detail,
+  PUnexpectedToken(detail, _) => detail,
+  ERedundantBraces(_) => "redundant braces around a non-block body",
+  EDuplicateImport(path, _) => "`import {path}` again: the edge is already drawn, so this line draws nothing — `mentl fmt` lifts it",
+  // drift-audit: ignore — diagnostic message prose, not Mentl syntax
+  ELambdaFence(_) => "`|params|` lambda fence — use `(params) => body`",
+  // drift-audit: ignore — diagnostic message prose
+  ERedundantFnOnLambda(_) => "`fn` is reserved for named declarations — remove it for a lambda",
+  // drift-audit: ignore — diagnostic message prose
+  ELambdaAsOrOr(_) => "`||` is logical or — use `() => expr` for a zero-arg lambda",
+  EOrphanHandlerAttach(_) => "`~>` with no preceding chain",
+  ENotAKeyword(kw, _) => "`{kw}` is not a Mentl keyword — use the verb form",
+  EEffArgNotLiteral(_) => "parameterized-effect argument must be a literal",
+  EInternalInvariant(note, _) => "internal invariant: {note}",
+  WRedundantWhere(_) => "`where true` is a vacuous predicate — drop it",
+  WCommentRefUnresolved(owner, name, _) => "comment on `{owner}` references `{name}`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks",
+  ETypeMismatch(a, b, reason, _) => "{render_ty(a)} vs {render_ty(b)} — {reason_line(reason)}" ~> var_names,
+  ETypeArityMismatch(a, b, _) => "type list arity mismatch: {int_to_str(a)} vs {int_to_str(b)}",
+  EConstructorArity(name, declared, got, _) => "constructor {name} takes {int_to_str(declared)} fields; the pattern binds {int_to_str(got)}",
+  EHandlerArmArity(name, declared, got, _) => "op {name} declares {int_to_str(declared)} params; the arm binds {int_to_str(got)}",
+  EFnArityMismatch(a, b, _) => "function arity mismatch: {int_to_str(a)} param(s) vs {int_to_str(b)} param(s)",
+  EOccursCheck(h, ty, _) => "infinite type: {render_var(h)} occurs in {render_ty(ty)}" ~> var_names,
+  EMissingVariable(what, _) => what,
+  EMissingImport(name, rm, dm, _) => "`{name}` resolves only because the whole link carries it: it is declared in `{dm}`, which `{rm}` never imports — on its own, `{rm}` would not compile. Add `import {dm}` to `{rm}`",
+  ENotARecordType(name, _) => "{name} is not a record type",
+  EResumeOutsideArm(_) => "`resume` outside a handler arm",
+  EResumeWorldMismatch(da, db, _) => "resume cardinality mismatch: {show_discipline(da)} vs {show_discipline(db)}",
+  EUnknownArgLabel(detail, _) => detail,
+  EZeroDelayFeedback(_) => "`<~ delay(0)` closes a cycle with no delay — the prior would be the value being computed. Raise the delay to at least 1",
+  EInitPerformsOwnOp(hname, ename, why, _) => "handler {hname} performs {ename} while building itself — in a state init, a config default or an install's argument, each of which runs before the install exists — and {hname} is the one handler that answers {ename}, so nothing can absorb it. Move the perform into an arm, or compute the value from a handler installed around this one; {show_reason(why)}",
+  EResumeOfNever(hname, op, _) => "handler {hname} resumes {op}, which is declared `-> !`: the op never returns to its performer, and each perform meets a result type of its own, so no value can be handed back to all of them. End the arm with the value the install answers, or declare the op's result type if it does return",
+  EHandlerInexhaustive(hname, en, missing, _) => "handler {hname} answers no {join(", ", missing)} of {en} — an install absorbs every op of the effects its arms answer, so a perform of the missing op would reach nothing and read garbage evidence. Add the arm; an arm that performs its own op forwards it to the enclosing handler (`op(…) => resume(op(…))`), and the ops this handler answers can be declared as their own effect",
+  EComputedDelayDepth(_) => "the delay depth must be a literal — a feedback line is a fixed set of slots, and a depth read at runtime would silently get one. Write the depth, or hold the history yourself",
+  ERestOutsideDestructure(_) => "`...` rest element outside a destructuring parameter — rest lives in patterns (`([h, ...t]) =>`, `let [h, ...t] =`), and `++` joins lists in expressions",
+  ERowAliasCycle(nm, _) => "row alias `{nm}` expands through itself — a row is a finite signed set; name the effects directly",
+  EModuleValueCycle(path, _) => "module value cycle: {cycle_path_text(path)} — each initializer runs before main, so no value can read itself through another initializer",
+  EImportCycle(files, lines, _) => import_ring_text(files, lines),
+  EDeclaredRowContradiction(nm, _) => "the clause asserts `{nm}` AND `!{nm}` — one row cannot both permit and forbid a name; drop one side",
+  EMalformedNumericLiteral(text, why, _) => "`{text}` {why}",
+  ERowAliasNegation(nm, _) => "`!{nm}` negates a row alias whose row is not positive-closed — the shorthand is sound only over plain unions; name the forbidden effects directly",
+  // drift-audit: ignore — diagnostic message string, not a control keyword
+  ERecordFieldExtra(field, tn, _) => "record literal has unknown field '{field}' for type {tn}",
+  // drift-audit: ignore — diagnostic message string, not a control keyword
+  ERecordFieldMissing(field, tn, _) => "record literal missing field '{field}' for type {tn}",
+  EPatternInexhaustive(witness, _) => "match misses `{witness}` — write its arm",
+  ECatchAllOverSum(roster, _, _) => "the catch-all stands for `{roster_inline(roster)}` — a constructor declared later would join it unread; write the roster (`mentl tighten` writes it)",
+  EPatternAlternationBindingMismatch(detail, _) => detail,
+  EIfMissingElse(_) => "`if` without `else` requires a unit body",
+  TOverDeclared(declared, used, name, _) => "'{name}' names {render_row(bare_names_row(declared))} in its clause, but its body performs only {render_row(used)}. A clause states decisions (a negation, an instance pin, a claim or Pure), so a bare name decides nothing; `mentl tighten` removes it" ~> var_names,
+  TRowInventory(declared, used, name, _) => "'{name}' names {render_row(bare_names_row(declared))} in its clause, which the compiler already infers from its body ({render_row(used)}). A clause states decisions (a negation, an instance pin, a claim or Pure), so a bare name decides nothing; `mentl tighten` removes it" ~> var_names,
+  TWordSlotBox(what, unit, _) => "{what} is boxed into a fresh cell in `{unit}`, whose row does not say `Alloc`, because the slot it crosses holds one word. The cost is the compiler's, until a slot takes its value's width",
+  TPolyRecursionSignature(name, _) => "the infinite type runs through '{name}''s own parameter or return — if '{name}' calls itself at a different type (polymorphic recursion), a FULL signature on '{name}' (every parameter and the return annotated) buys the poly self-call",
+  TOwnUnconsumed(name, _) => "'{name}' is declared own but never consumed on this path — an owned resource with no finalization; `mentl tighten` releases the marker to the inferred grade",
+  TOwnAcrossReplay(msg, _) => msg,
+  EUseAfterMove(msg, _) => msg,
+  EEffectMismatch(declared, inferred, why, _) => effect_breach(declared, inferred, why) ~> var_names,
+  EPurityViolated(row, _) => "expected Pure but found effects: {show_effrow(row)}",
+  EFootprintExceeded(claimed, need, heap_base, parts, _) => "main claims a footprint of {int_to_str(claimed)} bytes, but its start already needs {int_to_str(need)} bytes: the heap starts at byte {int_to_str(heap_base)}, above the static data, and `_start` allocates {int_to_str(need - heap_base)} bytes more before main runs ({join("; ", map(start_part_text, parts))}). Raise the claim to {int_to_str(need)} bytes or more{if any(holds_journal, parts) { ", or open no arena" } else { "" }}.",
+  ERefinementRejected(pred, _, why) => "refinement predicate proven false at compile time: {show_predicate(pred)}{label_entry(why)}",
+  // drift-audit: ignore — diagnostic message string
+  EVerifyUnencodable(_) => "refinement predicate operand cannot be encoded for the solver — obligation accrued as pending",
+  VPending(count, _) => "{int_to_str(count)} verification obligations pending",
+  EOwnershipViolation(detail, _) => detail,
+  ERegionEscape(detail, _) => detail,
+  EMissingModule(name, searched, _) => "module source not found: {name} (searched {searched})",
+  EHandlerStateShadowsOp(hname, field, _) => "handler '{hname}' state field '{field}' names an op of the handled effect — a state read and an op call become indistinguishable in the arm bodies; rename the field",
+  EFnShadowsOp(name, ename, _) => "`fn {name}` collides with an op of effect `{ename}` that this program links — so this declaration is not a second definition, it is an unreachable one: every call to `{name}` performs the op, and the body is judged against the op's signature. Rename the function",
+  EOpShadowsPrimitive(name, ename, _) => "effect `{ename}` declares an op `{name}`, the name of a primitive every program speaks. The env holds one entry per name, so the op would REPLACE the primitive: every call to `{name}`, the library's own among them, would perform the op. Rename this op",
+  EOpShadowsOp(name, prior, now, _) => "effect `{now}` declares an op `{name}` that effect `{prior}` already declares, and this program links both. The env holds one entry per name, so the second declaration REPLACES the first rather than joining it: every existing call to `{name}` is now judged against `{now}`'s signature, and the errors surface wherever those calls are — inside the library, at spans your program never wrote. Rename this op",
+  EDuplicateFnName(name, _) => "a second `fn {name}` in one namespace — the first declaration already binds it; rename one",
+  EDuplicateTypeName(name, _) => "a second `type {name}` in one namespace — the declarations would merge and their constructor sets share tag ids; rename one",
+  EDuplicateBinder(name, first, _) => "`{name}` is bound twice in one scope — first at {show_span(first)}, so a use could reach either, and a parameter list holds one field per name; rename one",
+  EEmittedNameCollision(symbol, _) => "two different functions both emit as `{symbol}` — the dedup keeps the first, so every call meaning the second would reach the first instead. This is the compiler's own naming, not your program: report it",
+  EUnresolvedType(h, epoch, _) => "handle {int_to_str(h)} @epoch={int_to_str(epoch)}",
+  EEffectUnhandled(ename, proposal, why, _) => match negating_decl_on_path(ename, why) {
+    Some(name) => "nothing handles {ename} either: it reaches the top of the program through `{name}`, whose error above names the path. {proposal}",
+    None => "nothing handles {ename}. {show_reason(why)}. Nothing would answer {ename}'s operations when the program runs, so the program is not built. {proposal}",
+  },
+  EThreadedBranchEffect(ename, why, _) => "effect {ename} is performed inside a threaded branch and {why} — two spawned instances would race, or reach a handler this site cannot see. Install a stateless handler for {ename} at the fanout's own frame, or install the handler inside the branch",
+  EEnvNameUngrounded(_) => "`env` is a required read, and its name here is computed: the program's demand on its host cannot be stated before it runs, so nothing could check it at launch. Write the variable's name at the read — `env(\"PORT\")` — or ask `env_opt` and decide what an absent value means",
+  EDerivativeUnreachable(why, _) => "{why}. The program is not built, since the reading would answer zero here and zero is not the slope",
+  EUnresolvedHole(h, _) => hole_text(h),
+  EFieldOffsetUnprovable(why, _) => "{why} — the receiver's row never closed where this is emitted, so there is no slot to read; close the row: annotate the receiver at its Intent Boundary, or give the call site a shape its specialization can key on",
+  EShapeUnprovable(why, _) => "{why} — the operand's type is still a variable where this is emitted, so nothing proves the shape the read needs, and reading it as a word is a lie for anything but a word; prove the operand: give the call site a shape its specialization can key on, or name the type at its Intent Boundary",
+  EInstantiationDepth(why, _) => why,
+  EArithOnAggregate(asked, ty, s) => "`{binop_to_str(asked.op)}` on {show_type(ty)}{number_asked_at(asked, s)} — arithmetic on an address, or on a product, sum, sequence, function, continuation or unit, has no meaning: the operands are addresses, and the result would be arithmetic on where the values live, never on the values. A number is a word (Int, Float, Byte); give this operand one, read the field you meant, or move an address with addr_at",
+  EHandlerChainShape(why, _) => why,
+}
+
+// Where a number was asked for, when that is not where the refusal stands.
+fn number_asked_at(asked: NumericGate, refused) =
+  if asked.span == refused { "" } else { ", demanded at {show_span(asked.span)}" }
+
+// The two kinds of variable a type can hold free: one that stands for a type,
+// and one that stands for a row.
+type VarSort = SortType | SortRow
+
+// Which row a function type shows: what inference proved (presents,
+// negations and the open tails, named) or what an author wrote (presents and
+// negations; a parse-minted tail IS the authored absence of a clause).
+type RowFace = FaceInferred | FaceAuthored
+
+effect TypeRender {
+  ty_var_name(Int, VarSort) -> String
+  ty_row_face() -> RowFace
+  ty_pred(Predicate) -> String
+}
+
+// The developer's eye. A type variable takes the name it was declared with
+// (`a` in `fn map(f: a -> b, …)`) when no other variable holds it, else the
+// first free letter; a row variable takes e, then e1, e2 and on — the two
+// alphabets disjoint, so `spawn(f: () -> a with e)` reads which is which.
+handler var_names with taken = [] {
+  ty_var_name(h, sort) => match var_name_of(taken, h) {
+    Some(n) => resume(n),
+    None => {
+      let n = fresh_var_name(taken, h, sort)
+      resume(n) with taken = push(taken, (h, n))
+    },
+  },
+  ty_row_face() => resume(FaceInferred),
+  ty_pred(p) => resume(show_predicate(p)),
+}
+
+fn var_name_of(taken, h) = match find({ (v, _) => v == h }, taken) {
+  Some((_, n)) => Some(n),
+  None => None,
+}
+
+fn name_is_taken(taken, n: String) = any({ (_, t) => t == n }, taken)
+
+fn fresh_var_name(taken, h, sort) = match sort {
+  SortType => match declared_var_name(h) {
+    Some(d) => if name_is_taken(taken, d) { first_type_letter(taken, 0) } else { d },
+    None => first_type_letter(taken, 0),
+  },
+  SortRow => match declared_var_name(h) {
+    Some(d) => if name_is_taken(taken, d) { first_row_name(taken, 0) } else { d },
+    None => first_row_name(taken, 0),
+  },
+}
+
+fn is_named_var(h) = match declared_var_name(graph_chase_handle(h)) {
+  Some(_) => true,
+  None => false,
+}
+
+// a, b, c, d, f, … z, then t26 onward — never `e`, the row alphabet's.
+fn first_type_letter(taken, i) = {
+  let n = if i < 26 { str_slice("abcdefghijklmnopqrstuvwxyz", i, i + 1) } else { "t{int_to_str(i)}" }
+  if n == "e" || name_is_taken(taken, n) { first_type_letter(taken, i + 1) } else { n }
+}
+
+fn first_row_name(taken, i) = {
+  let n = if i == 0 { "e" } else { "e{int_to_str(i)}" }
+  if name_is_taken(taken, n) { first_row_name(taken, i + 1) } else { n }
+}
+
+// The formatter's face: the page holds only what an author wrote, so a free
+// variable has a surface name there only when an author named it (`with e`,
+// `...r`) — any other that reaches a page renders as its forensic handle,
+// loud in fmt's own re-parse, never silently absorbed.
+handler authored_names(pred_render) {
+  ty_var_name(h, _) => resume(match declared_var_name(h) {
+    Some(n) => n,
+    None => show_handle_forensic(h),
+  }),
+  ty_row_face() => resume(FaceAuthored),
+  ty_pred(p) => resume(pred_render(p)),
+}
+
+// A type for the developer's eye, its free variables named in its own
+// extent. A message that shows several types renders the whole message under
+// ONE install (`ETypeMismatch`'s), so a variable they share reads as one
+// name.
+fn show_type(ref ty) with !Mutate = render_ty_top(ty) ~> var_names
+
+// Every render chases TVars through graph_chase; no cached display. Same
+// discipline as lowering: live observer, never mirror.
+fn render_ty(ty) with !Mutate = match ty {
+  TInt => "Int",
+  TFloat => "Float",
+  TUnit => "()",
+  TByte => "Byte",
+  TAddr(_) => "Addr",
+  TList(elem, _) => "[{render_ty(elem)}]",
+  TTuple(elems, _) => "({show_list(elems, render_ty, ", ")})",
+  TFun(params, ret, row, _) => "({show_list(params, render_fn_param, ", ")}) -> {render_ty(ret)}{render_row_suffix(row)}",
+  // A name an author wrote renders as written; any other variable through
+  // its binding.
+  TVar(id) => match graph_node_body(id) {
+    NTypeAnn(written) => render_ty(written),
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => render_var(id),
+  },
+  TName(name, args, _) => if len(args) == 0 { name } else { "{name}({show_list(args, render_ty, ", ")})" },
+  TRecord(fields, _) => "\{{show_list(fields_by_name(fields), render_field, ", ")}\}",
+  TRecordOpen(fields, v, _) => render_open_record(fields, v),
+  TRefined(base, pred) => if pred_is_provision(pred) {
+    // What a body hands a function is the function's provision, never a
+    // contract on its type a developer would write: the type is its base.
+    render_ty(base)
+  } else {
+    "{render_ty(base)} where {ty_pred(pred)}"
+  },
+  TCont(input, answer, disc, world, _) => "Cont({render_ty(input)} {show_discipline(disc)} {render_ty(answer)}{render_row_suffix(world)})",
+  // RN.1 — show the alias name (intent), not the resolved type
+  TAlias(name, _) => name,
+  // A pin whose base is the width's own bare atom renders bare (`f32` —
+  // the atom mints exactly this pair); any other pairing renders the
+  // `repr` suffix.
+  TReprPin(r, base) => match (r, base) {
+    (RF64, TFloat) => "f64",
+    (RF32, TFloat) => "f32",
+    (RI64, TInt) => "i64",
+    (RV128, TInt) => "v128",
+    _ => "{render_ty(base)} repr {repr_wat(r)}",
+  },
+  // an instance's value renders as its author writes it in a row
+  TValue(a) => render_eff_arg(a),
+}
+
+// A record's fields in the order SYNTAX sorts them at parse, by name — a row
+// a unification assembled holds them in the order it met them, and the page
+// a developer reads is the order every parse of it gives back.
+fn fields_by_name(fields) =
+  fields |> map({ (n, _) => n }) |> sort |> unique |> flat_map({ n => filter({ (m, _) => m == n }, fields) })
+
+fn pred_is_provision(pred) = match pred {
+  PProvides(_) => true,
+  PWithSelf(_, inner) => pred_is_provision(inner),
+  PTrue => false,
+  PCompare(_, _, _) => false,
+  PAnd(_, _) => false,
+  POr(_, _) => false,
+  PNot(_) => false,
+  PBoolNode(_) => false,
+  PPatternMatch(_, _) => false,
+  PTotalDiv(_, _, _) => false,
+  PInBounds(_, _) | PSliceBounds(_, _, _) => false,
+}
+
+// A function type's parameter is its type alone, since a type position
+// carries no names (`f: (a) -> b`).
+fn render_fn_param(p) with !Mutate = render_ty(param_ty(p))
+
+// A type the eye is shown whole: when it is a function, it reads as the
+// signature it is — each parameter with its name and ownership grade, as a
+// head writes it, its grade before its name; the types inside it
+// stay types.
+fn render_ty_top(ty) with !Mutate = match ty {
+  TFun(params, ret, row, _) => "({show_list(params, render_tparam, ", ")}){render_ret(ret)}{render_row_suffix(row)}",
+  TVar(h) => match graph_chase(h) {
+    GNode(NBound(b), _) => render_ty_top(b),
+    GNode(_, _) => render_ty(ty),
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => render_ty(ty),
+}
+
+fn render_field(field: (String, Ty)) with !Mutate = match field {
+  (name, ty) => "{name}: {render_ty(ty)}",
+}
+
+// A variable: its binding when bound, the context's name when free.
+fn render_var(h) with !Mutate = match graph_chase(h) {
+  GNode(NBound(ty), _) => render_ty(ty),
+  GNode(NRowBound(row), _) => render_row(row),
+  GNode(NRecordRowBound(fields, tail), _) => render_record_row_residual(fields, tail),
+  GNode(NFree(_), _) => ty_var_name(graph_chase_handle(h), SortType),
+  GNode(NRowFree(_), _) => ty_var_name(graph_chase_handle(h), SortRow),
+  GNode(NErrorHole(reason), _) => "!hole[{show_reason(reason)}]",
+}
+
+// An open record: its known fields, then the rest, `...e` for the row variable
+// that still stands for it. The authored face names the rest only where its
+// author did (`...r`). Once its row is closed, a record is written as the type
+// it is.
+fn render_open_record(fields, v) with !Mutate = match record_row_full(fields, v) {
+  (all, RowContinues(rest)) => "\{{show_list(all, render_field, ", ")}{rest_lead(all)}...{rest_name(rest)}\}",
+  (all, end) => match record_is(all, end) {
+    IsDeclared(declared) => render_ty(declared),
+    IsPlain | IsUndecided(_) => render_ty(TRecord(field_canonicalize(all), place_none)),
+  },
+}
+
+fn rest_name(v) with !Mutate = match ty_row_face() {
+  FaceInferred => ty_var_name(graph_chase_handle(v), SortRow),
+  FaceAuthored => authored_rest_name(v),
+}
+
+fn authored_rest_name(v) = match declared_var_name(graph_chase_handle(v)) {
+  Some(r) => r,
+  None => "",
+}
+
+fn rest_lead(fields) = if len(fields) == 0 { "" } else { ", " }
+
+// What a row variable came to hold: the fields it stood for, and `...` where
+// more may follow. `{}` says that nothing does.
+fn render_record_row_residual(fields, tail) with !Mutate = match tail {
+  RowPlain | RowDeclared(_) => render_ty(TRecord(fields, place_none)),
+  RowContinues(v) => render_open_record(fields, v),
+}
+
+fn show_record_row_residual(fields, tail) with !Mutate =
+  render_record_row_residual(fields, tail) ~> var_names
+
+// The FORENSIC projection — a free handle as its raw identity and allocation
+// epoch, "unresolved at epoch e". Never a developer-facing name: the
+// developer's eye asks `var_names`; this is what a page that should never
+// hold a variable shows when one reaches it anyway.
+fn show_handle_forensic(h) with !Mutate = match graph_chase(h) {
+  GNode(NRowFree(epoch), _) => "r{int_to_str(h)}@e{int_to_str(epoch)}",
+  GNode(NFree(epoch), _) => "t{int_to_str(h)}@e{int_to_str(epoch)}",
+  GNode(_, _) => show_handle(h),
+}
+
+// show_handle — the live-chase projection. Resolved handles show the
+// bound type; free handles show the raw handle with allocation epoch
+// so query can surface "unresolved at epoch e"; error holes show the
+// failure reason inline.
+fn show_handle(h) with !Mutate = {
+  let node = graph_chase(h)
+  match node {
+    GNode(NBound(ty), _) => show_type(ty),
+    GNode(NRowBound(row), _) => show_effrow(row),
+    GNode(NRecordRowBound(fields, tail), _) => show_record_row_residual(fields, tail),
+    GNode(NFree(epoch), _) => "t{int_to_str(h)}@e{int_to_str(epoch)}",
+    GNode(NRowFree(epoch), _) => "r{int_to_str(h)}@e{int_to_str(epoch)}",
+    GNode(NErrorHole(reason), _) => "!hole[{show_reason(reason)}]",
+  }
+}
+
+// A parameter in a head, as SYNTAX writes one: its ownership marker before
+// the name — the authored one, else the grade the inference resolved, which
+// is a fact of the parameter as much as its type is — the name, its type. A
+// parameter with no name an author wrote — an op's or a constructor's bare
+// type (`_`, the positional `_0`, `_1` its scheme carries), or one a desugar
+// minted — renders as its type alone, never as `_:`.
+fn render_tparam(tp) with !Mutate = {
+  let marker = match param_authored(tp) {
+    Unmarked => ownership_marker(param_resolved(tp)),
+    authored @ (Own | Ref) => ownership_marker(authored),
+  }
+  if param_is_unnamed(param_name(tp)) {
+    "{marker}{render_ty(param_ty(tp))}"
+  } else {
+    "{marker}{param_name(tp)}: {render_ty(param_ty(tp))}"
+  }
+}
+
+// A declaration's head for the developer's eye — the one head every
+// projection that shows a signature renders (the where and doc verbs, an
+// op's line):
+// `name(p: T, …) -> R with row`, a unit result omitted as a declaration
+// omits it, the row the inference proved.
+fn render_head(name: String, params, ret, row) with !Mutate =
+  "{name}({show_list(params, render_tparam, ", ")}){render_ret(ret)}{render_row_suffix(row)}"
+
+// A function-typed result is parenthesized: a `with` after it would bind the
+// returned function's row, never the head's (SYNTAX §«Function
+// declarations»: greedy, parenthesize for the outer clause).
+fn render_ret(ret) with !Mutate = match chase_ret(ret) {
+  TUnit => "",
+  TFun(_, _, _, _) => " -> ({render_ty(ret)})",
+  TInt | TFloat | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => " -> {render_ty(ret)}",
+}
+
+fn show_head(name: String, params, ret, row) with !Mutate =
+  render_head(name, params, ret, row) ~> var_names
+
+fn show_discipline(d) with Pure = match d {
+  OneShot => "OneShot",
+  MultiShot => "MultiShot",
+  Abandon => "Abandon",
+  Stops => "Stops",
+}
+
+// A function's row after its type: nothing when it performs nothing, else
+// `with` and the row — under the authored face only what an author wrote.
+fn render_row_suffix(row) with !Mutate = match ty_row_face() {
+  FaceAuthored => match row {
+    EfRow(p, a, t) => {
+      let head = if len(p) == 0 && len(a) == 0 { [] } else { [render_row_head(p, a)] }
+      let written = match t {
+        EtOpen(vs) => flat_map(render_authored_edge, vs),
+        EtClosed | EtAll => [],
+      }
+      if len(head) == 0 && len(written) == 0 { "" } else { " with {join(" + ", head ++ written)}" }
+    },
+  },
+  FaceInferred => match resolve_row(row) {
+    EfRow([], [], EtClosed) => "",
+    // Every effect may cross: the row states no constraint, and no
+    // clause spells that — a type with no `with` is unconstrained.
+    EfRow([], [], EtAll) => "",
+    EfRow(_, _, _) => " with {render_row(row)}",
+  },
+}
+
+// An edge in the row's own algebra: the cell alone, or `(e - E - F)` when a
+// `~>` on its path subtracts — the difference SYNTAX already spells, so the
+// projection names which computation each absorption covered.
+fn render_row_edge(e: RowEdge) with !Mutate = if len(e.mask) == 0 {
+  render_var(e.cell)
+} else {
+  "({render_var(e.cell)} - {show_list(e.mask, render_eff_name, " - ")})"
+}
+
+fn render_row_head(p, a) with !Mutate = {
+  let parts = show_list(p, render_eff_name, " + ")
+  let negs = show_list(a, (n) => "!{render_eff_name(n)}", " + ")
+  let joiner = if len(p) > 0 && len(a) > 0 { " + " } else { "" }
+  "{parts}{joiner}{negs}"
+}
+
+// An open edge as an author wrote it: a function type's row as its terms, a
+// row variable by its name. The parse's own open tail — the absence of a
+// clause — has neither and renders nothing.
+fn render_authored_edge(e: RowEdge) with !Mutate = match graph_node_body(e.cell) {
+  NRow(terms) => [render_written_row(terms)],
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NParam(_) => if is_named_var(e.cell) { [render_row_edge(e)] } else { [] },
+}
+
+// A row as its author wrote it — a declaration's clause, a named row, a
+// function type's: the first term bare, each later one led by the connective
+// its author joined it with, a negation as `!`, a group in its parentheses.
+fn render_written_row(terms) with !Mutate = match terms {
+  [] => "",
+  [(term, negated, _), ...rest] => "{render_written_term(term, negated)}{rest |> map(render_joined_term) |> join("")}",
+}
+
+fn render_joined_term(entry) with !Mutate = match entry {
+  (term, negated, conn) => {
+    let glyph = match conn {
+      EcUnion => " + ",
+      EcDiff => " - ",
+      EcInter => " & ",
+    }
+    "{glyph}{render_written_term(term, negated)}"
+  },
+}
+
+fn render_written_term(term, negated) with !Mutate = {
+  let bang = if negated { "!" } else { "" }
+  match term {
+    RtEff(name, node) => "{bang}{render_eff_name(term_spelled(name, node))}",
+    RtGroup(ts) => "{bang}({render_written_row(ts)})",
+  }
+}
+
+// The triple, as SYNTAX writes a row: presents joined with `+`, the absent
+// set as `!X` terms, each open tail by its name; an empty closed row is
+// Pure. A negation stands for "anything but", so `!E` is the whole of an
+// EtAll row and no Any is ever spelled. The row is read whole first, so a tail
+// that has since been bound says its effects among the others, less what the
+// installs on its way absorb.   // drift-audit: ignore — human-facing rendering string for diagnostics/show; not an effect-keyed lookup; tracked by Hβ.perf.name-is-handle; effect-rendering normalization
+fn render_row(row) with !Mutate = match resolve_row(row) {
+  EfRow(p, a, t) => {
+    let head = render_row_head(p, a)
+    match t {
+      // drift-audit: ignore — the renderer WRITES the surface word for the empty row (SYNTAX: Pure is the identity's spelling); no dispatch reads it
+      EtClosed => if len(p) == 0 && len(a) == 0 { "Pure" } else { head },
+      // reading = p ∪ (ALL ∖ a): with a negation it IS `!E`'s reading;
+      // with none, every effect, which no clause spells but `!Pure`.
+      EtAll => if len(p) == 0 && len(a) == 0 { "!Pure" } else { head },
+      // every edge renders (the set is the tail); the empty set
+      // reads as closed — ef_make canonicalizes it away, and the voice
+      // stays total over it regardless (display-totality).
+      EtOpen(vs) => if len(vs) == 0 {
+        if len(p) == 0 && len(a) == 0 { "Pure" } else { head }
+      } else {
+        let tails = show_list(edges_said_once(vs), render_row_edge, " + ")
+        if len(p) == 0 && len(a) == 0 { tails } else { "{head} + {tails}" }
+      },
+    }
+  },
+}
+
+// Two edges that chase to one free cell through the same mask say the same
+// thing, so a row says it once: the tail is keyed by cell, and a row can
+// hold both (`partition`'s two calls of `filter` each reach its predicate's
+// row through a cell of its own).
+fn edges_said_once(vs) = fold([], edge_said_once, vs)
+
+fn edge_said_once(acc, e: RowEdge) =
+  if any(same_said_edge(e, ??), acc) { acc } else { push(acc, e) }
+
+fn same_said_edge(e: RowEdge, x: RowEdge) =
+  graph_chase_handle(x.cell) == graph_chase_handle(e.cell) && x.mask == e.mask
+
+fn show_effrow(row) with !Mutate = render_row(row) ~> var_names
+
+// What a refinement states about a type's inhabitants, said to a person. The
+// open-bounded arms name the side that IS bounded rather than inventing an
+// infinity symbol for the side that is not, and TOP says the truth the
+// unbounded-domain residue names (`Hβ.synth.unbounded-domain-asks`): nothing
+// here narrows the position, which is why the medium is asking at all.
+fn show_domain(d) = match d {
+  DRange(lo, hi) => match (lo, hi) {
+    (Some(l), Some(h)) => "the type admits {int_to_str(l)} through {int_to_str(h)}",
+    (Some(l), None) => "the type admits {int_to_str(l)} and up",
+    (None, Some(h)) => "the type admits up to {int_to_str(h)}",
+    (None, None) => "nothing here bounds the value — a refinement would",
+  },
+  DFinite(vs) => "the type admits exactly {int_to_str(len(vs))} value(s)",
+  DUndecided => "the predicate is past the decidable fragment, so the type's bound is unread",
+}
+
+// The tie's one line: the proposition the developer never stated, spoken in
+// the vocabulary of whatever separates the survivors. Never "one more
+// constraint collapses it" — that sentence was the same words at every tie,
+// which is a placeholder wearing a teaching voice.
+fn show_divergence(d) with !Mutate = match d {
+  DivRow(a, b) => "these differ in what they may DO — {render_row(a)} against {render_row(b)}: which capability does this position carry?" ~> var_names,
+  DivType(a, b, r) => "these differ in TYPE — {render_ty(a)} against {render_ty(b)}: which type does this position hold? (the cell that moves: {show_reason(r)})" ~> var_names,
+  DivTypeOpen => "which type does this position hold?",
+  DivName => "every survivor denotes the same value — the question is which name carries the intent",
+  DivValue(values, dom) => "the survivors differ in VALUE — {join(" or ", map(show_lit_value, values))} — and {show_domain(dom)}: which one does this position mean?",
+  DivVariants(names) => "the survivors are the type's own values — {join(" or ", names)}: which one does this position mean?",
+  DivHeld(names, values) => "the survivors are values in scope here — {held_names_text(names)}{beside_values(values)}: which one does this position mean?",
+  DivShape => "the survivors differ in SHAPE — what structure does this position hold?",
+  DivBehavior => "these are different computations of the same type — an example of the result, or a refinement on it, decides which one this position means",
+}
+
+// The held values a tie names, in rank order: each when there are three or
+// fewer, else the three ranked highest and a count of the rest.
+fn held_names_text(names) = if len(names) <= 3 {
+  join(" or ", names)
+} else {
+  "{join(", ", take(3, names))} and {len(names) - 3} more"
+}
+
+// The literals that fit beside the held values, or nothing when none does.
+fn beside_values(values) =
+  if len(values) == 0 { "" } else { " — or a literal, {join(" or ", map(show_lit_value, values))}" }
+
+fn show_eff_name(name) with !Mutate = render_eff_name(name) ~> var_names
+
+fn render_eff_name(name) with !Mutate = match name {
+  ENamed(h) => intern_name_of(h),
+  EParameterized(h, args) => "{intern_name_of(h)}({show_list(args, render_eff_arg, ", ")})",
+  // drift-audit: ignore — variant→surface-label render, not a name key
+  // DISPLAY-TOTALITY, not a data-drop. The mentl voice must be TOTAL — it can
+  // never crash while REPORTING a diagnostic (a renderer that traps mid-report
+  // is the worst failure). A malformed name-slot (a non-EffName the seed's
+  // incomplete inference minted into a FAILED-type's row — E_OccursCheck — that
+  // reaches only STDERR, never the WAT) is SHOWN honestly here, never hidden:
+  // Carried-Truth governs DATA carrying truth; this is DISPLAY, which must
+  // render every input. The mint is the seed catching up — peer
+  // Hβ.infer.effect-row-no-null-name shrinks the census (§7 shadow) toward 0;
+  // this is the voice's total floor, on the m3-produced (productive-under-error)
+  // half of first-light, orthogonal to the m3==m4 fixpoint (WAT-only).
+  EPure => "Pure",
+  // drift-audit: ignore — display-totality floor; honest placeholder, not data classification
+  _ => "«invalid-effect»",
+}
+
+fn render_eff_arg(arg) with !Mutate = match arg {
+  EAInt(n) => int_to_str(n),
+  EAFloat(f) => float_to_str(f),
+  EAString(s) => "\"{s}\"",
+  // The instance's payload IS a type the renderer already speaks — the
+  // old opaque marker hid the exact instance the diagnostic exists to
+  // teach (!Cast vs Cast(<type>) named the class live, 2026-07-24).
+  EAType(t) => render_ty(t),
+  // The operand node's own source spelling — the row render is the
+  // developer's surface, and the debug form broke fmt's render→re-parse
+  // fixpoint the day an EANode instance reached a with-clause (measured
+  // 2026-08-08: `Sample(rate)` rendered `Sample(<operand #N>)`, which
+  // the canonical render's own re-parse refused). A shape beyond a bare
+  // name keeps the honest placeholder (display totality).
+  EANode(h) => match graph_node_body(h) {
+    NExpr(VarRef(name)) => name,
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => "<operand #{int_to_str(h)}>",
+  },
+  // The bare spelling holds the fmt fixpoint: the render
+  // re-parses to EANode and re-resolves to the same folded form.
+  EAEffect(h) => intern_name_of(h),
+  EACon(h) => intern_name_of(h),
+  // a variable renders as a type variable does: its value once bound, else
+  // the name the render gives it
+  EAVar(h) => render_ty(TVar(h)),
+}
+
+// One hop of a Reason chain in a developer's words, never its subtree: the
+// caret's Why prints each hop with it and walks the hops beneath, and the
+// emit's comment at a function boundary prints the head. `show_reason` below
+// is the other projection, the whole chain on one line.
+fn reason_phrase(reason) with !Mutate = match reason {
+  Declared(name) => "declared {name}",
+  Inferred(s) => s,
+  Fresh(_) => "a fresh type variable",
+  OpConstraint(op, _, _) => "the operator {op}",
+  VarLookup(name, _) => "{name} flows in here",
+  FnReturn(name, _) => "returned from {name}",
+  FnParam(name, i, _) => "parameter {int_to_str(i + 1)} of {name}",
+  MatchBranch(_, _) => "a match's branches",
+  ListElement(_) => "a list element",
+  IfBranch(_) => "an if's branches",
+  LetBinding(name, _) => "let {name}",
+  Unified(_, _) => "two provenances unified",
+  Instantiation(name, _) => "an instance of {name}",
+  Placeholder(_) => "authored here",
+  MissingVar(name) => "{name} is unresolved",
+  Refinement(_, _) => "a refinement",
+  Located(_, inner) => reason_phrase(inner),
+  InferredCallReturn(name, _) => "the call to {name}",
+  InferredPipeResult(v, _) => "through {v}",
+  DefaultReason(name, _) => "{name} defaulted",
+  Accepted(text, proof, _) => "accepted `{text}` — proposed: {show_reason(proof)}",
+  EffectEnters(eff, _, _) => "{eff} enters here",
+  LabelEnters(label, _, _) => "{label} enters here",
+  ChainInstall(r, _) => "the handler chain {chain_spelling(r)}, installed here",
+  StateBinding(field, hname) => "state {field} of {hname}",
+}
+
+// The chain an install names, read through the edge its authored reference
+// draws.
+fn chain_spelling(r) = match graph_ref_decl(r) {
+  Some(d) => match decl_spelling(d) {
+    Some(s) => s,
+    None => install_name(r),
+  },
+  None => install_name(r),
+}
+
+// The path below a declaration or a hop: the next hop, the operation the
+// path ends at, or the one sentence a site with no further hop says.
+fn enters_path(caller: String, next) with !Mutate = match next {
+  EffectEnters(_, site, deeper) => match graph_node_body(site) {
+    NStmt(EffectDeclStmt(ename, _, _)) => op_terminal(ename, site, deeper),
+    body @ (
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+      | NRow(_) | NParam(_)
+    ) => enters_hop(caller, site, body, deeper),
+  },
+  Inferred(what) => what,
+  Declared(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
+  | Accepted(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => show_reason(next),
+}
+
+// One hop: who calls or installs what at the site, then the rest of the path
+// from what it reached. A hop whose construct charges the effect by itself,
+// such as building a list, says so and ends the path.
+fn enters_hop(caller: String, site, body, next) with !Mutate = match next {
+  Inferred(what) => "at {site_address(site)}, {what}",
+  Declared(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
+  | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
+  | StateBinding(_, _) => "{caller} {site_phrase(body)} at {site_address(site)} → {enters_path(site_callee(body), next)}",
+}
+
+// Where the path ends: the operation that performs the effect, and where the
+// effect that declares the operation stands.
+fn op_terminal(ename: String, site, next) with !Mutate = match next {
+  Declared(op) => "`{op}` is an operation of {ename}, declared at {site_address(site)}",
+  Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
+  | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
+  | StateBinding(_, _) => "{show_reason(next)}, an operation of {ename} declared at {site_address(site)}",
+}
+
+// A refused effect claim in words: the clause, the effect it does not allow,
+// and the path that effect takes from the declaration to the operation that
+// performs it. A refusal where a function the declaration calls comes from,
+// the call that passes it or the construction that stores it in a field the
+// declaration reads, names the effects that function uses.
+fn effect_breach(declared, inferred, why) = {
+  let clause = "`with {render_row(declared)}`"
+  match unlocated(why) {
+    EffectEnters(eff, site, next) => match graph_node_body(site) {
+      NStmt(FnStmt(name, _, _, _, _)) => {
+        // The effect as the body uses it, with its instance, so a pin's
+        // conflict reads as the two instances.
+        let used = used_instance(inferred, eff)
+        "{name} is declared {clause}, which does not allow {used}, and {name} uses {used}: {enters_path(name, next)}"
+      },
+      // A path from a module value's initializer is held to main's clause,
+      // the one clause an initializer runs under.
+      NStmt(LetStmt(_, _, _)) => {
+        let used = used_instance(inferred, eff)
+        "main is declared {clause}, which does not allow {used}, and a module value, computed before main runs, uses {used}: {enters_path("its initializer", next)}"
+      },
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+      | NRow(_) | NParam(_) => "the declaration says {clause}, which does not allow {eff}: {show_reason(EffectEnters(eff, site, next))}",
+    },
+    Declared(name) => "{name} is declared {clause}, and a function {name} calls comes from here and uses {row_breach(declared, inferred)}, which that clause does not allow",
+    Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+    | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+    | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+    | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
+    | Accepted(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => "the declaration says {clause}, and the code here uses {row_breach(declared, inferred)}, which that clause does not allow: {show_reason(why)}",
+  }
+}
+
+// One part of what a program's start allocates, as the refusal says it.
+fn start_part_text(part) = match part {
+  (kind, bytes) => "{start_part_words(kind)}, {int_to_str(bytes)} bytes",
+}
+
+// Whether a part is the arenas' journal, which a program that opens no arena
+// does not allocate.
+fn holds_journal(part) = match part {
+  (ArenaJournal, _) | (ArenaJournalFloor, _) => true,
+  (DispatchMemo, _) | (FoldStackHome, _) | (PerformArgs, _) | (SpawnedValues, _) | (LineRings, _)
+  | (MainParams, _) => false,
+}
+
+fn start_part_words(kind) = match kind {
+  DispatchMemo => "the dispatch memo",
+  FoldStackHome => "the fold stack's home",
+  ArenaJournal => "the arenas' journal",
+  ArenaJournalFloor => "the arenas' journal at the least an arena can keep",
+  PerformArgs => "the area a perform's arguments cross in",
+  SpawnedValues => "the module values a spawned instance reads",
+  LineRings => "the rings of the `<~` lines top-level functions own",
+  MainParams => "the empty lists main's parameters start as",
+}
+
+// The bare names a clause wrote, the ones that decide nothing: its present
+// entries with no instance, as a row of their own.
+fn bare_names_row(declared) = match declared {
+  EfRow(p, _, _) => EfRow(filter(names_bare, p), [], EtClosed),
+}
+
+fn names_bare(e) = match e {
+  ENamed(_) => true,
+  EParameterized(_, _) | EPure => false,
+}
+
+// How the body uses an effect the refusal names: the inferred row's entry of
+// that name with its instance (`Sample(44100)`), else the bare name.
+fn used_instance(inferred, eff: String) = match inferred {
+  EfRow(present, _, _) => match find(names_effect(intern_str(eff), ??), present) {
+    Some(e) => show_eff_name(e),
+    None => eff,
+  },
+}
+
+fn names_effect(h, e) = match e {
+  ENamed(n) => n == h,
+  EParameterized(n, _) => n == h,
+  EPure => false,
+}
+
+// The first declaration on an effect's path whose own clause negates the
+// effect: that declaration's refusal already names the path, so a report
+// about the same path at the program's root points to it.
+fn negating_decl_on_path(ename: String, reason) = match reason {
+  EffectEnters(_, site, next) => match decl_negating(ename, called_decl(site)) {
+    Some(name) => Some(name),
+    None => negating_decl_on_path(ename, next),
+  },
+  Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
+  | Accepted(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => None,
+}
+
+fn decl_negating(ename: String, decl) = match decl {
+  Some(dh) => match graph_node_body(dh) {
+    NStmt(FnStmt(name, _, _, clause, _)) => if any(term_negates(ename, ??), clause) { Some(name) } else { None },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => None,
+  },
+  None => None,
+}
+
+fn term_negates(ename: String, term) = match term {
+  (RtEff(name, _), negated, _) => negated && show_eff_name(name) == ename,
+  (RtGroup(_), _, _) => false,
+}
+
+// A reason with the address its diagnostic already carries taken off.
+fn unlocated(reason) with Pure = match reason {
+  Located(_, inner) => unlocated(inner),
+  Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => reason,
+}
+
+// The effects a row uses that a declared clause does not allow: each name
+// the clause negates and, under a closed clause, each name it does not list.
+fn row_breach(declared, inferred) = match declared {
+  EfRow(allowed, negated, tail) => match inferred {
+    EfRow(used, _, _) => match filter(breaches_clause(allowed, negated, tail, ??), used) {
+      [] => render_row(inferred),
+      names => show_list(names, show_eff_name, " + "),
+    },
+  },
+}
+
+fn breaches_clause(allowed, negated, tail, name) =
+  names_hold(negated, name) || closed_tail(tail) && !names_hold(allowed, name)
+
+// Whether a clause's list names an effect, compared as written.
+fn names_hold(names, name) = any(same_eff_name(name, ??), names)
+
+fn same_eff_name(a, b) = a == b
+
+fn closed_tail(tail) with Pure = match tail {
+  EtClosed => true,
+  EtOpen(_) | EtAll => false,
+}
+
+// What an effect enters at a declaration's head: the chain beneath it, or
+// the one sentence a chain with no site has to say.
+fn enters_tail(next) with !Mutate = match next {
+  Inferred(what) => what,
+  Declared(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
+  | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
+  | StateBinding(_, _) => show_reason(next),
+}
+
+// A refused claim of information flow says where the label enters it.
+fn label_entry(why) with !Mutate = match why {
+  LabelEnters(_, _, _) => " — {show_reason(why)}",
+  Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
+  | Accepted(_, _, _) | EffectEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => "",
+}
+
+fn show_reason(ref reason) with !Mutate = match reason {
+  Declared(name) => "declared as {name}",
+  Inferred(ctx) => "inferred from {ctx}",
+  Fresh(id) => "fresh {show_handle(id)}",
+  OpConstraint(op, l, r) => "operator {op} constrains {show_reason(l)} with {show_reason(r)}",
+  VarLookup(name, inner) => "lookup {name} → {show_reason(inner)}",
+  // drift-audit: ignore — "return of" is a Reason rendering string, not a control keyword
+  FnReturn(name, inner) => "return of {name} → {show_reason(inner)}",
+  FnParam(name, idx, _) => "parameter {int_to_str(idx + 1)} of {name}",
+  MatchBranch(a, b) => "match branch: {show_reason(a)} ~ {show_reason(b)}",
+  ListElement(inner) => "list element: {show_reason(inner)}",
+  IfBranch(inner) => "if branch: {show_reason(inner)}",
+  LetBinding(name, inner) => "let {name} = {show_reason(inner)}",
+  Unified(a, b) => "{show_reason(a)} unified with {show_reason(b)}",
+  Instantiation(name, inner) => "instantiate {name} → {show_reason(inner)}",
+  Placeholder(span) => "placeholder at {show_span(span)}",
+  MissingVar(name) => "unbound variable: {name}",
+  Refinement(p, q) => "refinement: {show_predicate(p)} ∧ {show_predicate(q)}",
+  Located(span, inner) => "at {show_span(span)}: {show_reason(inner)}",
+  // RX.2 — high-intent structured variants
+  InferredCallReturn(callee, inner) => "call to '{callee}' → {show_reason(inner)}",
+  InferredPipeResult(verb, inner) => "{verb} pipe → {show_reason(inner)}",
+  DefaultReason(pname, span) => "{pname} defaulted at {show_span(span)}",
+  Accepted(text, proof, inner) => "accepted `{text}` — {show_reason(proof)} → {show_reason(inner)}",
+  // The chain in words, read off the site node: the declaration the effect
+  // enters says it uses the effect, each hop says who calls or installs what
+  // and where, and the chain ends at the operation that performs the effect,
+  // or at a construct that charges it by itself.
+  EffectEnters(eff, site, next) => match graph_node_body(site) {
+    NStmt(FnStmt(name, _, _, _, _)) => "{name} uses {eff}: {enters_path(name, next)}",
+    NStmt(LetStmt(_, _, _)) => "a module value, computed before main runs, uses {eff}: {enters_path("its initializer", next)}",
+    NStmt(EffectDeclStmt(ename, _, _)) => op_terminal(ename, site, next),
+    body @ (
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+      | NRow(_) | NParam(_)
+    ) => enters_hop("the code", site, body, next),
+  },
+  LabelEnters(label, site, next) => "{label} enters at {site_address(site)} through {enters_tail(next)}",
+  ChainInstall(r, n) => "installed through the handler chain '{chain_spelling(r)}', {int_to_str(n)} member(s)",
+  StateBinding(field, hname) => "state {field} of {hname}",
+}
+
+// A diagnostic's reason on the diagnostic's own line: the outer address is
+// the span the diagnostic already carries, so it is dropped, and what
+// remains is the chain the unify was asked with, so `Int vs List(Byte)` at
+// an install says which arm answered the second.
+fn reason_line(reason) with !Mutate = match reason {
+  Located(_, inner) => show_reason(inner),
+  Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => show_reason(reason),
+}

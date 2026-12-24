@@ -42,7 +42,7 @@ held authored_ref_max "$(grep -roE '[(,] *ref [a-z_]' src/ | wc -l)" "authored r
 quoted=$(comm -12 \
   <({ grep -hoE '^fn [a-z_][A-Za-z0-9_]*' lib/*.mn | sed 's/^fn //'
       grep -hoE '^type [A-Z][A-Za-z0-9_]*|^  = [A-Z][A-Za-z0-9_]*|^  \| [A-Z][A-Za-z0-9_]*' lib/*.mn | sed -E 's/^(type|  = |  \| )//'; } | sort -u) \
-  <(grep -hoE '"[A-Za-z_][A-Za-z0-9_]*"' src/lower.mn src/backends/wasm.mn src/backends/folds.mn src/parser.mn src/infer.mn src/infer/*.mn src/pipeline.mn src/types.mn src/canon.mn | tr -d '"' | sort -u) | wc -l)
+  <(grep -hoE '"[A-Za-z_][A-Za-z0-9_]*"' src/lower.mn src/backends/wasm.mn src/backends/folds.mn src/parser.mn src/infer.mn src/infer/*.mn src/pipeline.mn src/types.mn src/render.mn src/canon.mn | tr -d '"' | sort -u) | wc -l)
 say "· $quoted name(s) of lib/ that the compiler's source quotes"
 [ "$quoted" = "$(ceiling desugar_vocabulary)" ] || red "desugar_vocabulary moved from $(ceiling desugar_vocabulary) to $quoted: read which name came or went, and move the number in the same commit"
 

@@ -19,7 +19,11 @@ import effects
 
 import graph
 
+import imap
+
 import io
+
+import render
 
 // A claim decided, and the places its reading went through whose content is
 // not the claim's own code to change: a declaration the judgment had not

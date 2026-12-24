@@ -1,0 +1,4 @@
+import a
+
+// One less than it is handed, which `start` gives a first value for.
+fn down(n) = n - 1

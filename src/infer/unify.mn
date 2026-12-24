@@ -19,6 +19,8 @@ import infer/rows
 
 import infer/schemes
 
+import render
+
 import types
 
 import verify

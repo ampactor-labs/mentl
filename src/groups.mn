@@ -5,8 +5,9 @@
 // groups of a file have an order in which each comes after every group it needs.
 // A file cut along that order comes apart into parts that need only the parts
 // before them, so no part needs the file it was cut from. `mentl query FILE
-// groups` lists those parts for every file that is too long, and `mentl query
-// FILE cycles` lists the files that import each other.
+// groups` lists those parts for every file that is too long. What one file uses
+// of another stands here too: `mentl query FILE "needs of B in A"` lists it, and
+// a ring of files is said by it (src/rings.mn).
 import graph
 
 import arena
@@ -304,46 +305,73 @@ fn piece_name(p: Piece) = match p.passage.stmts |> flat_map(stmt_names) {
   [] => [],
 }
 
-// The import lines between files of the program that import each other, each at
-// its place.
-fn module_cycles() = {
-  let mods = link_modules()
-  let at = enumerate(mods) |> fold(handle_set(len(mods)), module_placed)
-  scc_groups(map(module_leads(at, ??), mods), []) |> filter({ ring => len(ring) > 1 }) |> flat_map(ring_lines(mods, ??))
-}
-
-fn ring_lines(mods, ring) = {
-  let files = ring |> sort |> flat_map(ring_file(mods, ??))
-  files |> flat_map(lines_within(files, ??))
-}
-
-fn lines_within(files, f) = decls_of(module_of(f)) |> flat_map(line_within(files, f, ??))
-
-fn line_within(files, f, s) = import_name(s) |> flat_map(name_within(files, f, s, ??))
-
-fn name_within(files, f, s, name: String) = if any(import_reaches(f, name, ??), files) {
-  [(module_of(f).path, graph_span_of(s), Some("`{name}` leads back to this file"))]
-} else {
-  []
-}
-
-// Whether the import line of a file that writes `name` reaches the file `b`.
-fn import_reaches(f, name: String, b) =
-  any({ (written, reached) => written == name && reached == Some(b) }, module_of(f).imports)
-
 // The files longer than `most` lines, each at its extent.
 fn long_files(most: Int) = link_modules() |> filter(longer_than(most, ??)) |> map(file_site)
 
 fn file_site(mh) =
   (module_of(mh).path, graph_span_of(mh), Some("{count_lines(module_of(mh).text)} lines"))
 
-fn module_placed(at, placed) = match placed {
-  (i, mh) => wmap_add(at, mh, i),
+// The file a node stands in. A comment at the top of a file hangs on the file's
+// own node.
+fn home_of(u) = if is_module(u) { u } else { graph_module_of(u) }
+
+fn stmt_uses_within(s) = led_to(s) |> map(used_by(s, ??))
+
+fn used_by(u, t) = (u, t)
+
+fn stmt_mentions(t) = mentioners(t) |> map(used_by(??, t))
+
+// The nodes whose comment cites what a statement declares.
+fn mentioners(t) = decl_links_of(t) |> flat_map(link_mentions)
+
+fn link_mentions(link) = match link {
+  (_, d) => graph_comment_refs_of(d),
 }
 
-fn module_leads(at, mh) = imports_reached(mh) |> flat_map(place_among(at, ??))
+// What one file uses of another, by name: the declarations of the second that
+// the first refers to, and those that only a comment of the first cites.
+type Crossing = {called: [String], cited: [String]}
 
-fn ring_file(mods, i) = match drop(i, mods) {
-  [mh, ..._] => [mh],
-  [] => [],
+fn uses_between(a, b) = {
+  let called =
+    module_stmts(a) |> flat_map(led_to) |> filter({ t => home_of(t) == b }) |> flat_map(first_name) |> unique
+  Crossing{
+    called,
+    cited: module_stmts(b) |> filter(cited_from(a, ??)) |> flat_map(first_name) |> filter({ name => !named_in(called, name) }),
+  }
 }
+
+fn first_name(t) = stmt_names(t) |> take(1)
+
+fn named_in(names, name: String) = any({ n => n == name }, names)
+
+fn cited_from(a, t) = mentioners(t) |> any({ u => home_of(u) == a })
+
+// What each declaration of one file uses of another file: a line for the two
+// files, and one for each declaration of the first that uses the second, with
+// its lines and the names it uses there. A name that only a comment cites
+// stands behind `cites:`. It is the list a person ends a ring by.
+fn file_uses_said(a, b) = {
+  let cited = module_stmts(b) |> filter(cited_from(a, ??))
+  let rows = pieces_of(a) |> flat_map(piece_uses_said(b, cited, ??))
+  [
+    "{module_of(a).path} uses {module_of(b).path} in {len(rows)} declaration(s), each with its lines and the names it uses there"
+  ] ++ rows
+}
+
+fn piece_uses_said(b, cited, p: Piece) = {
+  let called =
+    p.passage.stmts |> flat_map(led_to) |> filter({ t => home_of(t) == b }) |> flat_map(first_name) |> unique
+  let cites =
+    cited |> filter(cited_under(p, ??)) |> flat_map(first_name) |> filter({ name => !named_in(called, name) })
+  let names = called ++ if len(cites) > 0 { ["cites:"] ++ cites } else { [] }
+  if len(names) == 0 {
+    []
+  } else {
+    ["  {piece_plain(p)} {p.passage.first}-{p.passage.last}: {join(" ", names)}"]
+  }
+}
+
+// Whether a comment inside a piece cites what the statement `t` declares.
+fn cited_under(p: Piece, t) =
+  mentioners(t) |> flat_map({ u => option_list(enclosing_decl(u)) }) |> any({ s => handles_contain(p.passage.stmts, s) })

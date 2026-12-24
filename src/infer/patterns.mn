@@ -5,8 +5,6 @@
 // way.
 import canon
 
-import effects
-
 import graph
 
 import infer/calls

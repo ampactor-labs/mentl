@@ -55,6 +55,8 @@ import parser
 
 import query
 
+import render
+
 import verify
 
 // ─── ProposerKind — which proposer in the chain emitted a candidate ─

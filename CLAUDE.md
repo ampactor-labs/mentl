@@ -485,11 +485,12 @@ The hooks and gates enforce these rules. They are not suggestions.
   (`mentl query src/main.mn unreachable`, `census`, `mentl verify`).
 - **A source file holds one subject, and no two files import each other.**
   `mentl query src/main.mn groups` says how a long file comes apart, `"needs
-  in MODULE"` lists what each declaration of a file needs of that file, `mentl
-  move` makes the cut and writes the import lines, and `cycles` lists the
-  files that import each other. The board counts the files longer than 1,500
-  lines and the import lines between files that import each other, and
-  neither count may rise. Code for a new subject goes into a new file, whose
+  in MODULE"` lists what each declaration of a file needs of that file, and
+  `mentl move` makes the cut and writes the import lines. A program whose files
+  import each other is refused (`E_ImportCycle`, in any program and not only
+  the compiler's), and `"needs of B in A"` lists what one file uses of
+  another. The board counts the files longer than 1,500 lines, and the count
+  may not rise. Code for a new subject goes into a new file, whose
   head comment says what the file holds. Morgan asked for this on 2026-12-24.
   No study gives a right length, and every guide says to cut a file by
   subject. Over 660 runs, cleaner code took an agent 7 to 8% fewer tokens and
@@ -779,6 +780,20 @@ Each rule here was paid for by a stop or a wrong answer.
   2026-12-24 all 64 hand-written ownership markers of one file were taken
   out at once. 15 of them carried a decision, which `mentl doc FILE` showed
   by printing other heads, and each was put back by hand.
+- A check that compares two lists place by place names the first place that
+  differs, and the cause can stand far from it. On 2026-12-24 `mentl move`
+  refused a cut by naming a comment in the verifier and a library function.
+  The cause was a comment at the end of the file the text moved to, which no
+  declaration followed: the moved text took it for its own, and every place
+  behind it shifted by one. Where a refusal names a place the change cannot
+  have touched, look for what moved every place behind it. The verb now lists
+  each warning the moved program would newly give, with the word it is about.
+- Before a function is called inside an arena, ask `mentl query src/main.mn
+  "claim of NAME"`. A function that stores through a stage, as the ring
+  finder's did, makes the arena one the judgment cannot prove clean, and the
+  board's count of such arenas may not rise. The walk over import lines
+  already met each ring, so reading the ring there cost nothing and moved no
+  count.
 
 ## Conventions
 

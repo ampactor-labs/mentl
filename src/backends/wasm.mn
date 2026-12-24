@@ -55,6 +55,8 @@ import parser
 
 import query
 
+import render
+
 import strings
 
 import verify

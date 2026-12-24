@@ -33,6 +33,10 @@ import parser
 
 import persist
 
+import render
+
+import rings
+
 import strings
 
 import verify
@@ -146,7 +150,21 @@ type ModuleEntry = {
 // The program a name leads to: the module named, its layer, the prelude, whose
 // words every module speaks without an import line, and every module the two
 // reach, each after the modules it imports.
-type ProgramWalk = {entries: [ModuleEntry], entry: String, layer: Layer, prelude: Option(String)}
+type ProgramWalk = {
+  entries: [ModuleEntry],
+  entry: String,
+  layer: Layer,
+  prelude: Option(String),
+  rings: [[String]],
+}
+
+// What a walk holds on its way: the modules visited so far, each after the
+// modules it imports; what every module met is known by; the modules whose
+// import lines are being visited, the newest last; and each ring met, as what
+// its files are known by.
+type Walk = {entries: [ModuleEntry], open: [String], rings: [[String]], seen: [String]}
+
+fn walk_start() = Walk{entries: [], open: [], rings: [], seen: []}
 
 // The walk from the module a person named, and from a program on standard input.
 fn program_walked(name: String, resolved) =
@@ -159,63 +177,86 @@ fn text_walked(text) = walk_from(visit_text(text, ??), User)
 // given back when it ends.
 fn walk_from(visit, layer) = match prelude_visited() {
   (walk, prelude) => match visit(walk) {
-    ((entries, _), entry) => ProgramWalk{entries: list_to_flat(entries), entry, layer, prelude},
+    (done, entry) => walk_ended(done, entry, layer, prelude),
   },
 } ~> arena
 
+fn walk_ended(done: Walk, entry: String, layer, prelude) =
+  ProgramWalk{entries: list_to_flat(done.entries), entry, layer, prelude, rings: done.rings}
+
 // A program on standard input, visited as a file is: the modules its import lines
 // name first, then the text itself, a module named `<stdin>`.
-fn visit_text(text, walk) = match visit_imports(names_imported(text), Some((User, "")), walk) {
-  ((entries, seen), imports) => {
+fn visit_text(text, walk: Walk) = match visit_imports(names_imported(text), Some((User, "")), walk) {
+  (after, imports) => {
     let itself =
       ModuleEntry{found: NewText(text), imports, key: "<stdin>", layer: User, name: "<stdin>"}
-    ((push(entries, itself), seen), "<stdin>")
+    (walk_with(after, itself), "<stdin>")
   },
 }
+
+fn walk_with(walk: Walk, entry: ModuleEntry) = {...walk, entries: push(walk.entries, entry)}
 
 // Every walk starts from the prelude, so its words stand before any module
 // that speaks them. Where no library can be reached there is none, and a
 // program that uses nothing from it still builds.
 fn prelude_visited() = match driver_resolve("prelude", module_roots()) {
-  None => (([], []), None),
-  found @ Some(_) => match visit_module("prelude", found, None, ([], [])) {
+  None => (walk_start(), None),
+  found @ Some(_) => match visit_module("prelude", found, None, walk_start()) {
     (walk, key) => (walk, Some(key)),
   },
 }
 
 // One module visited: the modules it imports first, then itself. A module is
 // known by its file, so two spellings of one file are one module and are
-// visited once. `walk` is the modules visited so far and the set of what they
-// are known by, a module whose imports are being visited among them, which is
-// where an import cycle stops. Answers the walk, and what this module is known
-// by.
-fn visit_module(name: String, resolved, importer, walk) with !Diagnostic = match walk {
-  (entries, seen) => {
-    let key = resolved_key(name, resolved)
-    if set_contains(seen, key) {
-      (walk, key)
-    } else {
-      let seen_now = set_insert(seen, key)
-      match resolved {
-        None => {
-          let searched = join(", ", candidate_paths(module_candidates(name, import_roots(importer))))
-          let entry =
+// visited once. A module met again while its own import lines are being visited
+// closes a ring, which the walk notes and does not follow. Answers the walk,
+// and what this module is known by.
+fn visit_module(name: String, resolved, importer, walk: Walk) with !Diagnostic = {
+  let key = resolved_key(name, resolved)
+  if set_contains(walk.seen, key) {
+    (ring_met(walk, key), key)
+  } else {
+    let met = {...walk, seen: set_insert(walk.seen, key)}
+    match resolved {
+      None => {
+        let searched = join(", ", candidate_paths(module_candidates(name, import_roots(importer))))
+        (
+          walk_with(
+            met,
             ModuleEntry{found: NoFile(searched), imports: [], key, layer: importer_layer(importer), name}
-          ((push(entries, entry), seen_now), key)
+          ),
+          key
+        )
+      },
+      Some((layer, root, path)) => match module_found(path) {
+        (found, names) => match visit_imports(
+          names,
+          Some((layer, own_root(layer, root, path))),
+          {...met, open: push(met.open, key)}
+        ) {
+          (after, imports) => (walk_with({...after, open: met.open}, ModuleEntry{found, imports, key, layer, name}), key),
         },
-        Some((layer, root, path)) => match module_found(path) {
-          (found, names) => match visit_imports(names, Some((layer, own_root(layer, root, path))), (entries, seen_now)) {
-            ((after, seen_after), imports) => ((push(after, ModuleEntry{found, imports, key, layer, name}), seen_after), key),
-          },
-        },
-      }
+      },
     }
-  },
+  }
+}
+
+// The ring a module closes when it is met again: the modules whose import lines
+// are being visited, from that module on. A module met again after its visit
+// ended closes none.
+fn ring_met(walk: Walk, key: String) = match ring_path(walk.open, key) {
+  [] => walk,
+  ring => {...walk, rings: push(walk.rings, ring)},
+}
+
+fn ring_path(open, key: String) = match open {
+  [] => [],
+  [k, ...later] => if k == key { open } else { ring_path(later, key) },
 }
 
 // A module's import lines visited in order. Answers the walk, and each name
 // with what it led to.
-fn visit_imports(names, importer, walk) with !Diagnostic =
+fn visit_imports(names, importer, walk: Walk) with !Diagnostic =
   fold((walk, []), visit_import(importer, ??, ??), names)
 
 fn visit_import(importer, acc, name: String) = match acc {
@@ -414,7 +455,9 @@ fn program_edited(walk: ProgramWalk) = {
   diag_scope(ScopeNone)
   diag_forget([module_left(link)])
   walk.entries |> each(missing_reported)
-  edit_judged(walk)
+  let judged = edit_judged(walk)
+  walk.rings |> each(ring_told)
+  judged
 }
 
 fn missing_reported(entry: ModuleEntry) = match entry.found {

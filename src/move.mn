@@ -11,17 +11,19 @@
 // declaration (src/rewrite.mn).
 import driver
 
+import effects
+
 import fs
 
 import graph
 
 import groups
 
-import order
-
 import pipeline
 
 import rewrite
+
+import rings
 
 import strings
 
@@ -182,10 +184,6 @@ fn used_elsewhere(mh, pieces: [Piece], q) =
 
 fn stands_outside(mh, u) = home_of(u) != mh
 
-// The file a node stands in. A comment at the top of a file hangs on the file's
-// own node.
-fn home_of(u) = if is_module(u) { u } else { graph_module_of(u) }
-
 // The file a node stands in once the move is made.
 fn home_after(mv: Moving, u) = match enclosing_decl(u) {
   Some(s) => if marked(mv.left, s) { mv.to } else { home_of(u) },
@@ -208,16 +206,6 @@ fn uses_within(touched) = {
   let held = fold(handle_set(len(touched) + 1), mark_handle, touched)
   let refs = touched |> flat_map(module_stmts) |> flat_map(stmt_uses_within)
   refs ++ (link_program() |> flat_map(stmt_mentions) |> filter(owner_marked(held, ??)))
-}
-
-fn stmt_uses_within(s) = led_to(s) |> map(used_by(s, ??))
-
-fn used_by(u, t) = (u, t)
-
-fn stmt_mentions(t) = decl_links_of(t) |> flat_map(link_mentions) |> map(used_by(??, t))
-
-fn link_mentions(link) = match link {
-  (_, d) => graph_comment_refs_of(d),
 }
 
 fn owner_marked(held, use) = match use {
@@ -267,28 +255,12 @@ fn lines_after(mv: Moving, needs: Needs, touched, f) = if handles_contain(touche
   imports_reached(f)
 }
 
-// The files that would import each other after the move and do not today, each
-// ring as its files.
-fn rings_made(mv: Moving, needs: Needs, touched) = {
-  let files = link_modules() ++ if is_some(mv.made) { [mv.to] } else { [] }
-  let at = enumerate(files) |> fold(handle_set(len(files)), file_placed)
-  let before = file_rings(files, map(file_leads(at, imported(mv, ??), ??), files))
-  file_rings(files, map(file_leads(at, lines_after(mv, needs, touched, ??), ??), files)) |> filter({ ring => !any({ old => old == ring }, before) })
-}
-
-fn file_placed(at, placed) = match placed {
-  (i, f) => placed_at(i, at, f),
-}
-
-fn file_leads(at, reached, f) = reached(f) |> flat_map(place_among(at, ??))
-
-fn file_rings(files, leads) =
-  scc_groups(leads, []) |> filter({ ring => len(ring) > 1 }) |> map({ ring => ring |> sort |> flat_map(file_at(files, ??)) })
-
-fn file_at(files, i) = match drop(i, files) {
-  [f, ..._] => [f],
-  [] => [],
-}
+// The files that would import each other after the move, each ring as its
+// files. The program a move reads holds no ring, since it reports no error.
+fn rings_made(mv: Moving, needs: Needs, touched) = rings_among(
+  link_modules() ++ if is_some(mv.made) { [mv.to] } else { [] },
+  lines_after(mv, needs, touched, ??)
+)
 
 fn file_named(mv: Moving, f) = match mv.made {
   Some(path) => if f == mv.to { path } else { module_of(f).file },
@@ -304,29 +276,38 @@ fn ring_refusal(mv: Moving, uses, ring) = {
   let cited = back |> filter({ name => !string_in_list(called, name) })
   let from = file_named(mv, mv.from)
   if len(ring) != 2 || len(back) == 0 {
-    "these files would come to import each other: {ring |> map(file_named(mv, ??)) |> join(", ")}"
+    "these files would come to import each other: {ring |> map(file_named(mv, ??)) |> join(", ")}. {ring |> flat_map(needs_said(mv, uses, ring, ??)) |> join("; ")}"
   } else if len(called) == 0 {
-    "a comment that moves cites {names_ticked(cited)}, which {from} would keep, and {from} needs what moves. Say it in plain words: no file can cite a declaration of a file that imports it"
+    "a comment that moves cites {names_ticked(40, cited)}, which {from} would keep, and {from} needs what moves. Say it in plain words: no file can cite a declaration of a file that imports it"
   } else {
-    "{file_named(mv, mv.to)} would need {names_ticked(called)} of {from}, and {from} needs what moves. Name them too, or move them first{cited_too(cited)}"
+    "{file_named(mv, mv.to)} would need {names_ticked(40, called)} of {from}, and {from} needs what moves. Name them too, or move them first{cited_too(cited)}"
   }
 }
 
 // The names of what the file left behind would keep and the text that moves
 // uses, among some uses.
-fn names_kept(mv: Moving, uses) =
-  uses |> filter({ (u, t) => home_after(mv, u) == mv.to && home_after(mv, t) == mv.from }) |> flat_map({ (_, t) => stmt_names(t) |> take(1) }) |> unique
+fn names_kept(mv: Moving, uses) = names_across(mv, uses, mv.to, mv.from)
 
-fn names_ticked(names) =
-  "{names |> take(40) |> map({ name => "`{name}`" }) |> join(", ")}{more_said(len(names) - 40)}"
+// The names of what one file would hold after the move and another would use,
+// among some uses.
+fn names_across(mv: Moving, uses, a, b) =
+  uses |> filter({ (u, t) => home_after(mv, u) == a && home_after(mv, t) == b }) |> flat_map({ (_, t) => stmt_names(t) |> take(1) }) |> unique
+
+// What one file of a ring would use of each other file of it, as far as the
+// files the move touches say.
+fn needs_said(mv: Moving, uses, ring, a) =
+  ring |> filter({ b => b != a }) |> flat_map(need_said(mv, uses, a, ??))
+
+fn need_said(mv: Moving, uses, a, b) = match names_across(mv, uses, a, b) {
+  [] => [],
+  names => ["{file_named(mv, a)} would use {names_ticked(12, names)} of {file_named(mv, b)}"],
+}
 
 fn cited_too(cited) = if len(cited) == 0 {
   ""
 } else {
-  ". A comment that moves also cites {names_ticked(cited)}: say those in plain words"
+  ". A comment that moves also cites {names_ticked(40, cited)}: say those in plain words"
 }
-
-fn more_said(n) = if n > 0 { " and {int_to_str(n)} more" } else { "" }
 
 fn move_planned(named: String, mv: Moving) = {
   let touched = files_touched(mv)

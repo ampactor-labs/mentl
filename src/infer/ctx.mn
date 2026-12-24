@@ -115,11 +115,10 @@ effect InferCtx {
   // were installed before the copy was minted and are copied at the mint.
   inf_open_decl(Int)
   inf_decl_entry() -> Int
-  // Does module `from` import module `to`, transitively? Read off the
-  // module DAG's reachability table, built once per judgment from the
-  // graph's own import edges (F0b): does `from` import `to` transitively,
-  // or is `to` in the prelude's closure, which the driver links into every
-  // compile unasked.
+  // Whether the first module reaches the second: its import lines lead there,
+  // directly or through other modules, or the second is one of the modules the
+  // prelude imports, whose words every module speaks. It is read off a table
+  // built once for each judgment from the import edges the graph holds.
   inf_module_reaches(Int, Int) -> Bool
   // The instance's state as a value: a fork installs an instance seeded with
   // the state of the instance below it, so the frames and marks its option

@@ -49,6 +49,10 @@ import lexer
 
 import parser
 
+import render
+
+import rings
+
 import verify
 
 // The structural census (Hβ.query.structural-census — PLAN §11 Phase 0.3):
@@ -367,6 +371,9 @@ type Question
   // "needs in MODULE" — what each declaration of one file needs of that file
   // (`file_needs_said`)
   | QNeeds
+  // "needs of OTHER in MODULE" — what each declaration of one file uses of
+  // another file (`file_uses_said`)
+  | QNeedsOf(String)
   // "QUESTION in MODULE" — a site facet's answer kept to one module's sites:
   // the link answers every module it judged, and a developer asking about the
   // module they are writing reads that module's sites alone
@@ -652,9 +659,18 @@ fn query_answer(q) = match q {
     Some(mh) => QRWhere(file_needs_said(mh), []),
     None => QRError("no module `{m}` in the link"),
   },
+  QNeedsOf(_) => QRError("ask it of one file: `needs of OTHER in MODULE`"),
+  QIn(QNeedsOf(other), m) => match (module_named(m), module_named(other)) {
+    (Some(a), Some(b)) => QRWhere(file_uses_said(a, b), []),
+    (None, _) => QRError("no module `{m}` in the link"),
+    (Some(_), None) => QRError("no module `{other}` in the link"),
+  },
   QIn(inner, m) => query_answer(inner) |> sites_in(m),
   QUnknown(raw) => QRError("unknown query: {raw}"),
 }
+
+// The module of the program held that a name is known by.
+fn module_named(name: String) = find({ mh => module_of(mh).path == name }, link_modules())
 
 // Where an `in` keeps the sites of an answer: a module of the link, by its
 // name, or one top-level declaration of it, written `module.name`, by its
