@@ -1340,6 +1340,28 @@ the landing that closes it.
   over `type Job = {cmd: Trusted, n: Int}` and `fn run_job(j: Job) =
   exec(j.cmd)`, `run_job({...Job{cmd: "ls", n: 1}, cmd: read_cmd()})` checks
   clean and hands `exec` the untrusted string (§11.B, T5).
+- What a function asks of a part of its argument is not asked where the function
+  is handed to another one. The whole program, on pin 704 (2026-12-24):
+
+  ```
+  type Positive = Int where 0 < self
+
+  fn den_inv(r: {den: Positive}) with !Trap = 100 / r.den
+
+  fn main() = [{den: 0}] |> map(den_inv) |> sum
+  ```
+
+  It checks clean, and `mentl run` stops with "integer divide by zero" (exit
+  134). `den_inv({den: 0})` is refused. What `map` hands its stage is compared
+  with what the stage's parameter states of the whole value and of no part of
+  it (`provision_verdict`, src/infer.mn; §11.3,
+  `Hβ.verify.higher-order-refinement`).
+- A function written into a field by a function that names no record type is
+  never asked what it demands. With `type Loose = {f: (Int) -> Int, n: Int}`,
+  `fn part(d: Positive) = 100 / d`, `fn run(o: Loose) = o.f(0)` and `fn with_f(o,
+  g) = {...o, f: g}`, `run(with_f(Loose{f: { x => x }, n: 1}, part))` checks clean
+  on pin 704 and divides by zero (2026-12-24). The literal `Loose{f: part, n: 1}`
+  leaves a claim open at `part` (§11.B, T5).
 - What a declared record's type is applied to is never asked of its field. The
   whole program, on pin 704 (2026-12-23):
 
@@ -3156,24 +3178,35 @@ them because it is a wrong proof in plain code.
     is known it answers the variables that it waits for, so the order in which
     a call's arguments are judged decides nothing. SYNTAX's `extend`, handed a
     declared record, hands back a plain one.
-  - The relation between an update and its base is `DemandCopy(base, made,
-    left)`: both sides as types, and each name left out of the copy with the
-    node an update wrote in its place. A pattern's rest is the same relation
-    with nothing written, and it gets a row of its own, where today it shares
-    the row of the record it was taken from. The variables that either side
-    waits for hold the relation, and binding one asks it again. What is made is
-    an `R` exactly when the base is one, every name left out is written back,
-    and `R` declares each. A type's own parameter is fresh in what is made, so
-    `{...box, value: "x"}` over a `Box(Int)` is a `Box(String)`.
+  - The relation between an update and its base is `DemandCopy(RowCopy)`
+    (src/types.mn): the two records as types, each name left out of the copy
+    with the node an update wrote in its place, and the use of a function that
+    this copy of the relation was taken for. A pattern's rest is the same
+    relation with nothing written, and it gets a row of its own, where today it
+    shares the row of the record it was taken from. The variables that either
+    side waits for hold the relation, and binding one asks it again. What is
+    made is an `R` exactly when the base is one, every name left out is written
+    back, and `R` declares each. A type's own parameter is fresh in what is
+    made, so `{...box, value: "x"}` over a `Box(Int)` is a `Box(String)`.
   - Each value written then owes what `R` states for its field, through the one
     function that a record literal's fields go through: a parameter of a
-    function still being judged learns it, and any other value is claimed where
-    it was written. The judgment follows no value through a call. The verifier
-    does that for every claim (`or_handed`, src/verify.mn), so `inv(with_den(r,
-    5))` is proven by its calls, and `inv(with_den(r, 0))` leaves the claim open
-    at `d`, as `fn mk(n) = R{den: n - 1, n: 1}` does on pin 704, until T1c
-    refuses such a build. In `fn go(r: R, d) = {...r, den: d}` the parameter
-    `d` learns `Positive`, so `go(r, 0)` is refused at the call.
+    function still being judged learns it, and any other value is claimed. In
+    `fn go(r: R, d) = {...r, den: d}` the parameter `d` learns `Positive`, so
+    `go(r, 0)` is refused at the call. Where a use of a general function decides
+    what its update made, the claim is said at that use. The judgment follows no
+    value through a call. The verifier does that for every claim (`or_handed`,
+    src/verify.mn), and it asks a claim said at a use of that use's own argument
+    first. So `inv(with_den(r, 5))` is proven, also beside a use that writes 0
+    into a plain record, and `inv(with_den(r, 0))` leaves the claim open at that
+    call, as `fn mk(n) = R{den: n - 1, n: 1}` leaves one on pin 704, until T1c
+    refuses such a build.
+  - A claim stands where it was said: its verdict is written under that node, and
+    the module it is printed with is that node's. Today it is written under the
+    node of the value it is about, and two things go wrong on pin 704. With `fn
+    apply_n(f, n) = f(n - 1)` and `fn main() = apply_n(inv, 3)`, a session goes on
+    printing the pending claim after `inv` is edited to a function that asks
+    nothing, where a fresh compiler prints none. And with `apply_n` in a module
+    `a` of one line, called at line 7 of `p`, the claim is printed at `a:7:13`.
   - A type's argument is asked of a declared record's fields as it is asked of
     a constructor's (`value_parts`, src/infer.mn).
   - One function says what known fields and the row behind them make, in place
