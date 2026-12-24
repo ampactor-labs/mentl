@@ -3281,11 +3281,11 @@ every landing after it reads and edits files that hold one subject each.
   - `mentl query FILE groups` lists each declaration that code outside its file
     uses, beside what only it leads to: how many declarations and how many lines.
     A group that few names lead into is a file waiting to be cut out.
-  - `mentl move FILE:L:C MODULE` puts a declaration and what only it leads to into
-    a module of its own. The text moves as it stands, comments with it, and the
-    import lines of every file follow. As a rename does, it judges the program
-    again before it writes, and it writes nothing where a reference would reach
-    another declaration.
+  - A new verb, `move FILE:L:C MODULE`, puts a declaration and what only it leads
+    to into a module of its own. The text moves as it stands, comments with it,
+    and the import lines of every file follow. As a rename does, it judges the
+    program again before it writes, and it writes nothing where a reference would
+    reach another declaration.
   - The board holds the longest file, by a limit that only falls. A new subject
     is a new file.
   - Then the five longest files are cut up with it. Proved by the march: the
