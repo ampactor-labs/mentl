@@ -53,11 +53,14 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: the compiler's long files are cut up by subject
-  with `mentl move`, which anyone can use on their own program. The judgment
-  is done, and 15 files are left (F17c to F17e). Then what a declared type
-  states of a field is a fact of every value of the type (T5b).
-  Three changes to how Mentl is written follow. `match` leaves (R9), the five
+- What is being built now: a program whose files import each other is
+  refused, and the compiler's own last pair of such files ends (F17c). Then a
+  project becomes one graph (§4㊵): a file is a module with a scope of its own,
+  and every command reads the graph a file stands in (F5a to F5c). Then the
+  compiler's other long files are cut up by subject with `mentl move`, which
+  anyone can use on their own program (15 are left, F17d to F17f), and what a
+  declared type states of a field becomes a fact of every value of the type
+  (T5b). Three changes to how Mentl is written follow. `match` leaves (R9), the five
   operators share one level (R10), and one default arm replaces the long lists
   of names (R11). Then come the memory landings K7b and K7c, and numbers that
   never wrap (F15).
@@ -1087,6 +1090,38 @@ SYNTAX calls that and `match s { Dot => 0, Line(n) => n }` one graph, so one
 of the two spellings is the redundant form. The arm list is already how a
 function literal is written, and `|>` is already how a value flows into a
 function. A match of one arm is a `let`, as SYNTAX already says (R9).
+
+**㊵ A project is one graph, and no command searches files for what the graph
+holds** (Morgan, 2026-12-24, after the builder wrote that a rename "must
+search the folders for every program that uses the file": he called that the
+thinking of "a legacy database", where the medium is "a new and novel OLAP /
+graph". The form is the builder's, and he reverses it by saying so; not
+built). A project is the folder a command runs in or a session opens. Each of
+its files is a module, which is one node of the project's graph, and each
+import line is an edge.
+- A module is a scope. A name resolves through the module's own declarations,
+  then those of the modules it imports, then the prelude's (§11.4).
+- The edges form no ring. Files that import each other are one file written
+  as two, and a program that holds such files is refused (Morgan, 2026-12-24;
+  F17c). So the modules have an order: each can be judged after the modules it
+  imports, kept by what it publishes, and judged beside its neighbours on
+  another core (§11.8).
+- A file with `main` is a root, and an executable is what its root reaches. A
+  project may hold many roots.
+- Every command that names a file or a place reads the graph that file stands
+  in. A rename is one write at a declaration, and every reference in the
+  project reads the new name through its edge. `mentl run FILE:L:C` runs the
+  roots that reach the `??`. Which files use a file is the edges that lead to
+  its node, a read like any other.
+- What holds of a declaration whoever calls it stands on its face (⑧). What
+  holds of one program alone is settled at that program's root: what its calls
+  hand a parameter, and which handlers can answer an operation.
+- The graph is kept between commands as an image (④, §11.6), so a command at
+  a terminal opens it and judges what changed.
+A question about the whole project is then a read of facts the judgment wrote
+once, each a column at the node it is about. Pin 707 falls short in each
+command that names a file (§7, "What a person meets"). F5a to F5c build it,
+and F5d judges a project's roots in one graph, after K4 and the face.
 
 Decisions about method are written in CLAUDE.md and not here: the work runs
 as boxes, a change that measures wrong is fixed forward, a cost ceiling
@@ -2736,22 +2771,30 @@ the landing that closes it.
   a` brings 63. `let len = 4` brings 126 there and none at its own line, since
   only a second function is refused where it stands (2026-12-23, pin 702;
   §11.4).
-- A rename or a move asked at a terminal can break a program that is not the
-  project's own. It is judged in the program a session holds, or else in the
-  one `main.mn` heads in the folder the command runs in, where that program
-  imports the file, or else in the one the file itself heads. With `b.mn`
-  holding `fn twice(n) = n * 2`, and `a.mn` holding `import b` and `fn main() =
-  twice(4)`, `mentl rename b.mn:1:4 double` answers "rename: 1 name(s) written
-  in 1 file(s); the program draws every edge it drew" and exits 0, and `mentl
-  check a.mn` then says "E_MissingVariable error: twice at a:3:13-3:18" (pin
-  706, 2026-12-24). With `a.mn` named `main.mn` the same command writes both
-  files. No fixture holds that, since a transcript runs at the repository's
-  root, where a battery's copy has no `main.mn` (§11.B, P3). For the same
-  reason a move of declarations that nothing in the program uses, to a file of
-  their own, is refused: no file would import the new one, so what moved could
-  not be judged again (tests/frontier/move.transcript). A project is one
-  graph once a module is a scope, and every use is then an edge the edit reads
-  (§11.4).
+- A command that names a file reads the program that file heads, where it
+  should read the graph the file stands in (§4㊵). Three commands show it.
+  - A rename. With `b.mn` holding `fn twice(n) = n * 2`, and `a.mn` holding
+    `import b` and `fn main() = twice(4)`, `mentl rename b.mn:1:4 double`
+    answers "rename: 1 name(s) written in 1 file(s); the program draws every
+    edge it drew" and exits 0, and `mentl check a.mn` then says
+    "E_MissingVariable error: twice at a:3:13-3:18" (pin 706, 2026-12-24).
+    With `a.mn` named `main.mn` the same command writes both files, since an
+    edit asked at a terminal looks for one file of that name in the folder it
+    runs in (`program_of`, src/driver.mn). That is one case written out where
+    the rule is missing.
+  - A run. With `rule.mn` holding `fn up(n: Int) -> Int = n + 1`, `fn twice(n:
+    Int) -> Int = n * 2` and, on its fifth line, `fn shown(n: Int) -> Int = n
+    |> ??`, and `main.mn` importing it and printing `shown(41)`, `mentl run
+    rule.mn:5:32` prints `?? = up`, `exit 0`, `?? = twice`, `exit 0`, and
+    nothing a program wrote. It ran `rule.mn` as a program of its own, which
+    has no `main` (pin 707, 2026-12-24). A session that holds `main.mn` builds
+    both answers for the same place.
+  - A move of declarations that nothing in the program uses, to a file of
+    their own, is refused: no file would import the new one, so what moved
+    could not be judged again (tests/frontier/move.transcript).
+  No fixture holds the first, since a transcript runs at the repository's
+  root, where a battery's copy has no `main.mn` (§11.B, P3). F5c closes all
+  three.
 - A handler cannot be declared inside a function body. In `fn under(run)
   = { handler asking { ask() => run(() => resume(1)) }`, then `ask() + 1
   ~> asking }`, the parser reads `handler` as a name and stops at the
@@ -3142,9 +3185,9 @@ its title outside it.
 no other order. Each reads only facts that earlier landings carry. A false
 proof that a real program reaches goes first, and nothing moves ahead
 because it arrives sooner. A program that gets past a check is a failing
-test of the mechanism that owns it, and no landing of its own (§4㉞). Two
-entries are written as complete boxes: K7b and P8. The others say what is
-measured, and what must be measured before their box is exact.
+test of the mechanism that owns it, and no landing of its own (§4㉞). Three
+entries are written as complete boxes: F17c, K7b and P8. The others say what
+is measured, and what must be measured before their box is exact.
 
 #### Stage 1 · How Mentl is written
 
@@ -3152,8 +3195,116 @@ Morgan asked on 2026-12-23 for the best order of the work. R9 to R11 rewrite
 most of the compiler's source, and the formatter does the writing. So they
 stand before the landings that edit the same lines by hand. F17 stands before
 them because every landing after it reads and edits files that hold one subject
-each.
+each. On 2026-12-24 Morgan asked that a project be thought of as one graph
+(§4㊵) and said yes to refusing files that import each other, so F17c and F5a to
+F5c stand first: they decide what a file is.
 
+- F17c. A program whose files import each other is refused, and the compiler's
+  own last pair of such files ends.
+  - What a person sees. `mentl check` refuses a program in which files import
+    each other. It says so once for each ring, at one import line, and names
+    every import line of the ring with the names that cross it. `mentl query
+    FILE "needs of B in A"` lists each declaration of file A that uses file B,
+    with the names it uses there. That is the list a ring is ended by.
+  - Fails today. Three rings stand in the repository's 1,795 files, and every
+    program that holds one builds (pin 707): `src/types` with `src/effects`,
+    `lib/dsp/processors` with `lib/dsp/signal`, and the two files of
+    tests/frontier/ring-demo. The board counts the first alone, since it reads
+    the compiler's own program. A script of the session's found the other two
+    by reading every file's import lines, which is the search §4㊵ rules out.
+    From this landing on, the refusal finds them.
+  - The law. It is F17's: files that import each other are one file written as
+    two. It becomes a rule of the language because a project's files are then a
+    graph with an order (§4㊵).
+  - What it reads. The program's modules and the file each import line leads
+    to (`module_of(mh).imports`, shown by `mentl query FILE imports`). The
+    groups among them (`scc_groups`, src/order.mn, shown by `mentl query FILE
+    cycles`). The references and the mentions in comments between two files'
+    statements (`led_to` and `graph_comment_refs_of`, shown by `mentl query
+    FILE "refs of NAME in MODULE"`).
+  - The code. A new file, src/rings.mn, holds the subject. `rings_among(files,
+    reached)` answers the rings among some files. `rings_settle()` reports each
+    ring of the program held, at an import statement, so an edit that ends the
+    ring takes the report with it; the judgment of a whole program calls it
+    where it settles (`program_settled`, src/infer.mn). The ring's words stand
+    there too. src/groups.mn gains `uses_between(a, b)`, every use one file
+    makes of another, and the answer to `needs of B in A`. src/types.mn gains
+    `EImportCycle([String], [String], Span)`: the ring's files, and its import
+    lines as they are said. `mentl move` asks `rings_among` of the files a move
+    would leave, where it has a ring finder of its own today (`file_rings`,
+    src/move.mn).
+  - Edge cases. A file that imports itself is a ring of one. A ring of three or
+    more files is one report. Files that import each other along several lines
+    are one report that names each line. An import line of a ring that brings
+    nothing is said as such, since deleting it ends the ring. A ring in the
+    library is refused in every program that reaches it.
+  - What it leaves alone. The files that the prelude imports use the prelude's
+    own words with no import line. No import line says that today, so no ring
+    is read there (F5a). The `cycles` question and the board's count of ring
+    lines stand at 0 for one landing, since the commit gate lets a bound leave
+    only once its ceiling is 0. F5a deletes both, because the refusal carries
+    their fact.
+  - The cuts. The new question says what crosses. Not yet measured: how much of
+    `types` prints types and reports through `effects`, and what `processors`
+    and `signal` use of each other. Each ring ends by moving one side's uses,
+    with what needs them, into a file that imports both (`mentl move`).
+  - What pays for the code. `file_rings` leaves src/move.mn for the shared
+    finder. The count of places that can trap is measured on the candidate
+    before the pass.
+  - Proves it. tests/frontier/ring-demo becomes a program that is refused with
+    E_ImportCycle. Fixtures beside it hold a ring of three, a file that imports
+    itself and a line that brings nothing, and a transcript keeps their words.
+    The compiler compiles itself with the refusal in it. The course and both
+    scores build with the library's ring ended. `mentl land`.
+- F5a. A module is a scope (§4㊵, §11.4). A name written in a file resolves
+  through that file's own declarations, then those of the files it imports,
+  then the prelude's, and never through the newest declaration of the name in
+  the whole program. So two files of one program may each declare `main`,
+  `count` or `len`. A name that two imported files both declare is refused
+  where it is used, with both declarations named (`E_ImportNameCollision`),
+  and a selective import settles it. A declared type's name and a declared
+  effect's name stay one for the whole program until F5b.
+  - Fails today (pin 702; §7, "What a person meets"). `fn rest(a, b) = a` in a
+    program brings 2 errors at library lines beside its own, `fn len(a, b) = a`
+    brings 63, and `let len = 4` brings 126 there and none at its own line. A
+    program's `fn count` beside the library's is refused across the whole
+    program (tests/micros/mn-link-name-collision-refuses.mn).
+  - What it reads. The file a declaration stands in (`graph_module_of`), the
+    files a file imports (`module_of(mh).imports`), the files whose words every
+    file speaks (`ambient_closure`), and every declaration of a name
+    (`env_declarations`, src/env.mn). A compiled function is already named by
+    its file, `$rule.shown`, so two files' functions of one name do not meet in
+    the module.
+  - Not yet known. How many references in the repository reach a file that
+    their own file does not import, since a file sees everything its imports
+    import today; the medium writes those import lines (`mentl tighten`), and a
+    census shape counts them first. Whether the files the prelude imports are
+    one unit with it. What the name lookup costs when it reads the file of
+    each declaration it meets.
+  - Its landing deletes the `cycles` question and the board's count of ring
+    lines (F17c).
+- F5b. A declared type and a declared effect are known by their declaration.
+  A type's value holds the letters of its name today (`TName`, `EffName`), so
+  two files cannot declare one type name, and a rename that reaches a name
+  written inside a type is refused (SYNTAX, "A rename is one write at the
+  declaration"). The value holds the declaration's node instead, and every
+  printing reads the name there. Not yet measured: the places that build or
+  take apart a `TName` or an `EffName` (`mentl query src/main.mn "refs of
+  TName"`), and the places that spell an effect in a text
+  (`Hβ.modules.vocabulary-held-by-declaration`).
+- F5c. A command reads the graph its file stands in (§4㊵). The link's walk
+  takes every file of the project's folder as a start (`walk_from`,
+  src/driver.mn), so the context holds each file as a module with its import
+  edges, read once. `mentl rename` and `mentl move` are judged in every module
+  that can see the declaration. `mentl run FILE:L:C` and `mentl compile
+  FILE:L:C` take the roots that reach the `??`. `mentl check` and `mentl
+  teach` with no path read the project of the folder they run in. `program_of`
+  and its one file name leave src/driver.mn. §7's three programs are its
+  failing tests. Not yet known: how the folder's graph is kept between two
+  commands at a terminal (the image, §11.6), and what a folder of a thousand
+  roots costs, as tests/micros is. What only one program decides is still
+  settled one root at a time, and F5d (Stage 6) judges every root in one
+  graph.
 - F17. A source file holds one subject. Pin 707 serves what makes the cuts:
   `mentl move`, the questions `cycles`, `groups` and `needs in MODULE`, and the
   board's two counts (CLAUDE.md, "Mentl builds Mentl", has the rule and the
@@ -3178,7 +3329,7 @@ each.
   - What a person sees. Each long file is parted into files named for their
     subjects, each with a head comment that says what it holds. The count of
     long files falls from 16 to the 3 that hold a walk, and its ceiling in
-    src/board.mn falls with each landing from F17c on. The judgment's cut left
+    src/board.mn falls with each landing from F17d on. The judgment's cut left
     it at 16, since `infer/walk` took the place of `infer`. A drawn-line
     comment that marks a subject inside a long file leaves with the cut: 14
     left with the judgment's, and the board holds 188.
@@ -3194,7 +3345,7 @@ each.
     update of a declared record claims its fields inside unification.
   - The plan is the next verb gap. The session made it with a script of its
     own, over the compiler's answer, and then moved 35 subjects one command at
-    a time, each judging the whole compiler again. So F17c first lets `mentl
+    a time, each judging the whole compiler again. So F17d first lets `mentl
     move` take a whole plan, several destinations judged once, and answer a plan
     that cannot stand with the declarations that must stand elsewhere. Not yet
     known: the form a person writes a plan in.
@@ -3218,11 +3369,6 @@ each.
     the source before the cuts (30,104,079 bytes). The two compilers' own
     modules cannot be compared as text, since a function's table index, the
     addresses of its strings and the lines it names all move.
-  - The pair ends here. The part of `types` that prints types and reports reads
-    rows through `effects`, which reads the types. That part, with what needs
-    it, moves to a file above both, and the board's count of import lines
-    between files that import each other falls from 2 to 0. Not yet measured:
-    how much of `types` goes with it.
   - What moves with a cut. tools/verify.sh names the source files where it
     looks for quoted library names. PLAN and SYNTAX name a function beside its
     file, as in "(`enforce_row_gate`, src/infer/enters.mn)". Each is brought up
@@ -3235,12 +3381,12 @@ each.
     moved file and is not the project's own is not judged (§7, "What a person
     meets").
   - A cut adds no code to the wheel, so it adds no place that can trap, no walk
-    by an index and no list of names. The verb's plan is new code, and F17c's
+    by an index and no list of names. The verb's plan is new code, and F17d's
     box says what pays for it.
-  - Three landings, each a pin, since a function's name in the module holds its
-    file's. F17c builds the plan into the verb, parts `verify`, `types`,
-    `effects` and `graph`, and ends the pair. F17d parts `lower`,
-    `backends/wasm`, `derive` and `asm`. F17e parts `parser`, `format`, `query`,
+  - Three landings after F17c, each a pin, since a function's name in the
+    module holds its file's. F17d builds the plan into the verb and parts
+    `verify`, `types`, `effects` and `graph`. F17e parts `lower`,
+    `backends/wasm`, `derive` and `asm`. F17f parts `parser`, `format`, `query`,
     `synth_proposer`, `pipeline`, `space`, `main` and `mentl`. Each receipt
     carries `census long-file` and the board's banner count before and after.
 - T5b. What a declared type states of a field is a fact of every value of the
@@ -3948,7 +4094,14 @@ F11. A list's facts are stated once, where they are formed, so the
   src/infer/stages.mn), and a constructor, an operation, a parameter, a `let` or a
   field is paired with the list as a value (§7). The form reads the type of
   what stands there, judged once. Fixtures in tests/syntax, one for each.
-- F5. A module is a scope (§11.4's first part).
+- F5d. A project's roots are judged in one graph (§4㊵; F5a to F5c stand in
+  Stage 1). Each module is judged once, after the modules it imports, and
+  publishes its declarations' faces. What only one program decides is settled
+  at each root over that shared judgment: what its calls hand a parameter, and
+  which handlers can answer an operation. It reads K4, since today one
+  handler's arm sets an operation's cost for every program that holds the
+  handler (§7), and the face (K2, K5). A battery is then a project whose
+  fixtures are its roots, which is the form P10 reaches by forks.
 - R4. `main` is decided whole. The board counts 85 fixtures whose `main`
   takes a parameter of a type nothing decides and 7 whose result is a
   variable nothing decides (`battery_root_bounds`, src/board.mn). The
@@ -4635,7 +4788,9 @@ and the wheel's open obligations fall with each piece.
 `Hβ.effects.unperformed-effects-delete`, `Hβ.space.nothing-is-collapsed`,
 `Hβ.modules.capability-units-by-clusters`,
 `Hβ.modules.compatibility-is-computed`,
-`Hβ.modules.a-package-carries-its-judgment`). A name resolves through its
+`Hβ.modules.a-package-carries-its-judgment`). The files of a project are the
+nodes of one graph and its import lines the edges, with no ring among them
+(§4㊵; §11.B, F17c and F5a to F5d). A name resolves through its
 module's own declarations, its direct imports' and the prelude's, never
 through the newest entry of one flat environment. So a user's `count`
 beside lib/lists is legal, a library's own reference never rebinds to a
