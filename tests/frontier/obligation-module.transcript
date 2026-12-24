@@ -15,3 +15,9 @@ $ mentl tests/frontier/obligation-module-demo/helper.mn:3
        Trap enters `ratio`
        the operator /, at tests/frontier/obligation-module-demo/helper:3:18
   Uses: 0 of ratio
+$ mentl check tests/frontier/obligation-module-demo/uses.mn
+! verify: pending comparison 0 < self at tests/frontier/obligation-module-demo/uses:5:16-5:24
+! verify: pending comparison 0 < self at tests/frontier/obligation-module-demo/uses:7:13-7:30
+! verify: pending comparison 0 < self at tests/frontier/obligation-module-demo/uses:7:37-7:45
+! verify: V_Pending VerificationPending: 3 verification obligations pending at tests/frontier/obligation-module-demo/uses:5:16-5:24
+! verify: 2 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/obligation-module-demo/uses traps` lists each with its claim

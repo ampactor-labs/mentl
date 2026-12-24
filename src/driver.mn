@@ -1011,7 +1011,7 @@ fn stmts_reading(s) = {
 fn stmts_read_by(s) = decls_called(s) |> flat_map(owner_stmt)
 
 fn arm_readers(arm) =
-  option_list(handler_arm_op_decl(arm)) |> flat_map(graph_awaits_of) |> map({ claim => claim.node })
+  option_list(handler_arm_op_decl(arm)) |> flat_map(graph_awaits_of) |> map({ claim => claim.said_at })
 
 fn in_edge_owners(n) = graph_refs_of(n) ++ graph_comment_refs_of(n)
 

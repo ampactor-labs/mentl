@@ -839,12 +839,9 @@ fn refusal_note(rejected) = match rejected {
   (name, why) => NoteRefusal(name, why),
 }
 
-// One open obligation at its own site: the module it was raised in and
-// the span, the predicate rendered as `mentl check` renders it.
-fn obligation_note(claim: ClaimAt) = {
-  let m = graph_module_of(claim.node)
-  let span = graph_span_of(claim.said_at)
-  NoteObligation(obligation_text(m, span, claim.pred), module_name_of_handle(m), span)
+// One open obligation where it stands, worded as `mentl check` words it.
+fn obligation_note(claim) = match claim_place(claim) {
+  (module, span) => NoteObligation(obligation_text(claim), module, span),
 }
 
 // The Teach facet says what it found: the annotation to add, the question
@@ -1064,17 +1061,13 @@ fn ledger_of(v, caret_h) = {
 fn module_tightenings(target: String) =
   filter({ (_, _, _, _, dmod) => dmod == target }, tightenables())
 
-fn debt_fact(target: String, claim: ClaimAt) = {
-  let span = graph_span_of(claim.said_at)
-  let pred = claim.pred
-  LedgerObligation(
-    obligation_text(graph_module_of(claim.node), span, pred),
-    show_predicate(pred),
-    show_reason(claim.why),
-    target,
-    span
-  )
-}
+fn debt_fact(target: String, claim: ClaimAt) = LedgerObligation(
+  obligation_text(claim),
+  show_predicate(claim.pred),
+  show_reason(claim.why),
+  target,
+  graph_span_of(claim.said_at)
+)
 
 fn tighten_fact(entry) = match entry {
   (declared, used, name, tspan, _) => LedgerTighten(name, tighten_line(name, declared, used), tspan),

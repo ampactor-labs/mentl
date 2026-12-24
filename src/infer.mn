@@ -110,6 +110,10 @@ effect InferCtx {
   // A reference back into a binding group still being judged, decided where
   // the frame's judgment ends (`reentries_decided`).
   inf_note_reentry(Reentry)
+  // Whether a parameter belongs to a frame still open. Once its function's
+  // judgment has ended, its callers read what it was published as, so it can no
+  // longer learn a precondition.
+  inf_param_open(Int) -> Bool
   // A frame that owns no record of its own: a fanout branch's thunk, and a
   // literal a verb applies in place. A feedback line's tick charges the
   // nearest frame that does (`inf_add_row_owner`), since the line is the
@@ -194,6 +198,7 @@ fn ctx_root() =
 handler infer_ctx(seed: CtxSeed) with stack = seed.stack, arm_stack = seed.arm_stack, install_marks = seed.install_marks, mint_ceiling = seed.mint_ceiling, decl_entry = seed.decl_entry, reach = seed.reach, kept = seed.kept {
   inf_seed() => resume(CtxSeed{arm_stack, decl_entry, install_marks, kept, mint_ceiling, reach, stack}),
   inf_adopt(s) => resume() with stack = s.stack, arm_stack = s.arm_stack, install_marks = s.install_marks, mint_ceiling = s.mint_ceiling, decl_entry = s.decl_entry, reach = s.reach, kept = s.kept,
+  inf_param_open(p) => resume(any({ frame => any({ q => q == p }, frame.params) }, stack)),
   inf_module_reaches(from, to) => {
     let table = if len(reach) == 0 { module_reach_table() } else { reach }
     resume(reach_table_has(table, from, to)) with reach = table
@@ -3169,19 +3174,13 @@ fn param_list_alpha_eq(ps1, ps2, m, i) = if i >= len(ps1) {
   }
 }
 
-// Two flattened rows: equal fields, and ends that agree — both closed, or
-// both free and paired by the renaming.
-fn row_ends_alpha_eq(fs1, e1, fs2, e2, m) = match e1 {
-  RowEndClosed => match e2 {
-    RowEndClosed => field_list_alpha_eq(fs1, fs2, m, 0),
-    RowEndFree(_) => (false, m),
+// Two flattened rows: equal fields, and ends that agree: both closed by one
+// type or by none, or both free and paired by the renaming.
+fn row_ends_alpha_eq(fs1, e1, fs2, e2, m) = match (e1, e2) {
+  (RowContinues(r1), RowContinues(r2)) => match alpha_pairs_ok(m, r1, r2) {
+    (ok, m1) => if ok { field_list_alpha_eq(fs1, fs2, m1, 0) } else { (false, m1) },
   },
-  RowEndFree(r1) => match e2 {
-    RowEndFree(r2) => match alpha_pairs_ok(m, r1, r2) {
-      (ok, m1) => if ok { field_list_alpha_eq(fs1, fs2, m1, 0) } else { (false, m1) },
-    },
-    RowEndClosed => (false, m),
-  },
+  (_, _) => if e1 == e2 { field_list_alpha_eq(fs1, fs2, m, 0) } else { (false, m) },
 }
 
 fn field_list_alpha_eq(fs1, fs2, m, i) = if len(fs1) != len(fs2) {
@@ -3677,15 +3676,24 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
   // 852184886f52a848, S6). The claim reads the body's own edges, so it
   // needs nothing the return unify below adds.
   claim_authored_return(ret_ann, body_node, name, span)
+  // The body's type meets the return's, which an annotation fixed before the body
+  // was judged, so a body that disagrees is refused here. It meets it inside the
+  // frame, because the return's type can decide that a record an update made is a
+  // value of a declared type. A parameter that the update wrote then learns what
+  // the type states for its field, before the parameter's guard settles.
+  unify(body_node, ret_handle, span, FnReturn(name, Inferred("body")))
   settle_own_guards(params, row_handle)
+  // A return no annotation states is handed to a caller this body cannot see
+  // (`hand_on_value`), which its parameters learn while they still can. An
+  // authored one was crossed by its claim above.
+  match pinned_ret {
+    TVar(_) => hand_on_value(body_node),
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (),
+  }
   report_unconsumed(consume_exit_fn())
   let declared_effs = exit_frame_of(Some(handle))
-  // Unify body's type with the declared return.
-  // The `-> RetTy` annotation is PINNED BEFORE the body (the assumed-
-  // signature slot value above), so this unify runs the body against the
-  // bound cell — a disagreeing body surfaces E_TypeMismatch through that
-  // one edge.
-  unify(body_node, ret_handle, span, FnReturn(name, Inferred("body")))
   // H4: every fn return is an escape boundary — and a TRANSFER. The body
   // value tagged with THIS fn's region re-tags into the parent's (the
   // caller owns it now — Hβ.own.region-return-transfer); an outer-region
@@ -3708,15 +3716,6 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
   // REMOVED here (Stage 1b): a syntactic escape check that fired on
   // use-count-plus-bare-return with no hazard model — 356 false alarms, min and
   // every fold accumulator among them. The region tracker covers the real hazard.
-  // A return no annotation states is handed to a caller this body
-  // cannot see (`hand_on_value`); an authored one is crossed by its
-  // claim above.
-  match pinned_ret {
-    TVar(_) => hand_on_value(body_node),
-    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (),
-  }
   let inferred_params = infer_ownership(resolved_params, map(param_pat, params), body_node)
   graph_bind(
     handle,
@@ -4947,38 +4946,40 @@ fn infer_expr(ref handle) = {
       tag_alloc_join(handle, record_field_handles(fields))
     },
     NExpr(RecordUpdateExpr(base, overrides)) => {
-      // {...base, f: v} — a new record: the fields it writes, then a copy of
-      // the base past them. The base MUST be record-shaped — the same
-      // open-record constraint field access erects, so `{...5, f: v}` is a
-      // type error at the spread, never a zero-field fabrication — and the
-      // copy is the base's row without the written names (`rows_copy`): a
-      // field the base holds under a written name is replaced, whatever its
-      // type, and every other field is kept, including those not known
-      // where the update is judged.
+      // {...base, f: v} is a new record: the fields it writes, then a copy of
+      // the base past them. The base must be a record, as the receiver of a
+      // field read must, so `{...5, f: v}` is refused at the spread. A field
+      // the base holds under a written name is replaced, and every other field
+      // is kept, including those not known where the update is judged. Whether
+      // the new record is a value of a declared type follows from the base and
+      // the names written (`copy_ends`).
       infer_expr(base)
-      let written = build_record_field_types(overrides)
-      let names = map(field_name, written)
-      let base_row = graph_fresh_row(Inferred("the row an update copies"))
+      let copied = mk_record_open([], graph_fresh_row(Inferred("the row an update copies")), place_none)
       let expected_h = mint(Inferred("record update base"))
-      graph_bind(
-        expected_h,
-        mk_record_open([], base_row, place_none),
-        Located(span, Inferred("expected record"))
-      )
+      graph_bind(expected_h, copied, Located(span, Inferred("expected record")))
       unify(base, expected_h, span, Inferred("record spread base"))
-      let copy = graph_fresh_row(Inferred("the copy past an update's fields"))
       // The copy reads each field of the base by name, and lays out the
       // record it builds by the fields the copy holds.
       shape_demand(base, OuterShape)
       infer_record_field_values(overrides)
       inf_add_row_at(handle, construction_row())
-      graph_bind(
-        handle,
-        mk_record_open(written, copy, place_none),
-        Located(span, Inferred("record update"))
+      let made = mk_record_open(
+        build_record_field_types(overrides),
+        graph_fresh_row(Inferred("the copy past an update's fields")),
+        place_none
       )
+      graph_bind(handle, made, Located(span, Inferred("record update")))
       shape_demand(handle, OuterShape)
-      rows_relate(base_row, copy, names, span, Inferred("record update"))
+      rows_relate(
+        RowCopy{
+          base: copied,
+          left: map({ (name, v) => LeftOut{name, value: Some(v)} }, overrides),
+          made,
+          used_at: None,
+        },
+        span,
+        Inferred("record update")
+      )
       tag_alloc_join(handle, record_field_handles(overrides))
     },
     NExpr(NamedRecordExpr(head, fields)) => {
@@ -4994,7 +4995,7 @@ fn infer_expr(ref handle) = {
           Some(entry) => match entry {
             (scheme, _, kind) => match kind {
               RecordSchemeKind(stated) => {
-                let (made, declared) = record_at_use(scheme, stated)
+                let (made, declared) = record_at_use(scheme, stated, head)
                 check_nominal_record_fields(declared, fields, type_name, span)
                 graph_bind(head, made, Located(head_span, Inferred("the record type '{type_name}'")))
                 graph_bind(handle, made, Located(span, Inferred("nominal record literal")))
@@ -5075,7 +5076,7 @@ fn infer_expr(ref handle) = {
           match graph_ref_decl(nh) {
             Some(field) => match graph_published(field) {
               Some((scheme, reason, _)) => {
-                let fty = instantiate(scheme)
+                let fty = instantiate(scheme, nh)
                 graph_bind(nh, fty, Located(graph_span_of(nh), VarLookup(state_field_name(upd), reason)))
                 unify(uh, nh, span, Inferred("resume state update carries the state field's type"))
                 // The commit stores into the install's record: its claim is
@@ -5403,8 +5404,11 @@ fn judge_reference(name: String, handle, span: ValidSpan, use, scheme, reason, k
   // measured as `xs |> len` unifying List against Int while emitting
   // correctly, the 3.3 false-diagnostic drift). The row stays the callee's
   // own declared row.
-  let ty =
-    if reaches_substrate(handle) { seq_face_ty(name, scheme, use) } else { instantiate(scheme) }
+  let ty = if reaches_substrate(handle) {
+    seq_face_ty(name, scheme, use, handle)
+  } else {
+    instantiate(scheme, handle)
+  }
   graph_bind(handle, ty, Located(span, VarLookup(name, reason)))
   // Carry parameter ownership from the declaration into Consume. No
   // recovery lookup: SchemeKind names the binding's construction origin.
@@ -5428,11 +5432,11 @@ fn judge_reference(name: String, handle, span: ValidSpan, use, scheme, reason, k
 
 // A callee's fold is charged by its call (`infer_seq_op`), so only a face
 // held or staged carries the fold's cost in its row.
-fn seq_face_ty(name: String, scheme, use) = {
+fn seq_face_ty(name: String, scheme, use, at) = {
   let elem = TVar(mint(Inferred("sequence element")))
   match seq_op_sig(name, elem) {
     Some(sig) => match sig {
-      (ptys, ret) => match instantiate(scheme) {
+      (ptys, ret) => match instantiate(scheme, at) {
         TFun(_, _, crow, pl) => TFun(
           build_ctor_params(ptys, 0),
           ret,
@@ -5451,7 +5455,7 @@ fn seq_face_ty(name: String, scheme, use) = {
       },
     },
     // the two tables enumerate the same names; productive if they diverge
-    None => instantiate(scheme),
+    None => instantiate(scheme, at),
   }
 }
 
@@ -5935,8 +5939,8 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
 // A record's type where it is used and its fields there, the type's own
 // parameters fresh for the use. So under `type Box = {value: a}` the literal
 // `Box{value: 1}` is a `Box(Int)` beside a `Box(String)`.
-fn record_at_use(scheme, declared) = {
-  let made = instantiate(scheme)
+fn record_at_use(scheme, declared, at) = {
+  let made = instantiate(scheme, at)
   let args = type_params_of(Frozen([], made))
   (
     made,
@@ -5946,7 +5950,7 @@ fn record_at_use(scheme, declared) = {
 
 // The function a record's name is where it is applied to a record, or takes
 // one apart: from a record of the declared fields to the declared type.
-fn record_ctor_type(scheme, declared) = match record_at_use(scheme, declared) {
+fn record_ctor_type(scheme, declared, at) = match record_at_use(scheme, declared, at) {
   (made, fields) => TFun(build_ctor_params([TRecord(fields, place_none)], 0), made, mk_ef_pure(), place_none),
 }
 
@@ -5955,7 +5959,7 @@ fn record_ctor_type(scheme, declared) = match record_at_use(scheme, declared) {
 fn record_ctor_arrow_view(func, cname: String, span: ValidSpan) = match callee_binding(func) {
   Some((scheme, reason, RecordSchemeKind(declared))) => {
     let vh = mint(Inferred("record-ctor arrow view of '{cname}'"))
-    graph_bind(vh, record_ctor_type(scheme, declared), Located(span, VarLookup(cname, reason)))
+    graph_bind(vh, record_ctor_type(scheme, declared, func), Located(span, VarLookup(cname, reason)))
     Some(vh)
   },
   None | Some(_) => None,
@@ -6869,8 +6873,8 @@ fn infer_lambda(params, body_node, handle, span: ValidSpan, binder, site) = {
       infer_expr(body_node)
     },
   }
-  exit_frame()
   hand_on_value(body_node)
+  exit_frame()
   let published = match binder {
     BoundByCallers => published_params(declared, params, "lambda", span),
     BoundByTheCycle => declared,
@@ -8835,7 +8839,7 @@ fn infer_fanout_seq(xs, stage, handle, span: ValidSpan) = {
     Some(decl) => match graph_published(decl) {
       Some((scheme, _, _)) => graph_bind(
         fh,
-        instantiate(scheme),
+        instantiate(scheme, handle),
         Located(span, InferredPipeResult("><", Inferred("map's instance at the sequence fanout")))
       ),
       None => graph_bind_hole(fh, Located(span, MissingVar("map"))),
@@ -9122,11 +9126,14 @@ fn unify_roots(ra, rb, sa, sb, span: ValidSpan, reason) = match sa {
   },
 }
 
-// The demands the vanishing root carries ride to the surviving root
-// (demands_ride) before the alias is drawn.
+// One variable comes to be another. What was asked of it is asked of the other
+// first (`demands_ride`). Each pair of records that waited for it is related
+// again once the two are one.
 fn alias_free(free, other, span: ValidSpan, reason) = {
+  let copies = copies_waiting(free)
   demands_ride(free, other, span)
   graph_bind(free, TVar(other), Located(span, reason))
+  copies |> each(rows_relate(??, span, reason))
 }
 
 // A variable no one has bound becomes the row it meets, unless something
@@ -9140,7 +9147,7 @@ fn free_meets_row(free, row, span: ValidSpan, reason) = if any(demand_wants_type
 fn demand_wants_type(d) = match d {
   DemandNumber(_) => true,
   DemandShape(_) => true,
-  DemandCopy(_, _, _) => false,
+  DemandCopy(_) => false,
   DemandLacks(_) => false,
   DemandSpill(_) => false,
   DemandHeld(_) => false,
@@ -9266,9 +9273,12 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
                 | TAlias(_, _) | TValue(_) => (),
               }
               // The same writer's demand half: every demand the cell carries
-              // judges or reads the type entering it (demands_push).
+              // judges or reads the type entering it (demands_push), and the
+              // records that waited for it are related again.
+              let copies = copies_waiting(root)
               demands_push(graph_demands_of(root), b, span)
               graph_bind(root, b, Located(span, reason))
+              copies |> each(rows_relate(??, span, reason))
             },
           }
         },
@@ -9322,28 +9332,21 @@ fn unify_types(ref a, ref b, span: ValidSpan, reason) = {
         },
         // A record of a declared type has the fields its declaration states,
         // so `p.age` reads one, and a parameter typed `{name: String, ...}`
-        // takes one. Its type stays the declared one: only the fields and the
-        // rest that were asked for are decided. A closed record, `{name:
-        // String}`, is another type and is refused.
-        TRecordOpen(fb, vb, _) => match declared_record(na, aa) {
-          Some(declared) => unify_record_open_against_closed(declared, fb, vb, span, reason),
-          None => type_mismatch(a, b, span, reason),
-        },
+        // takes one. A closed record, `{name: String}`, is another type and is
+        // refused.
+        TRecordOpen(_, _, _) => unify_records(a, b, span, reason),
         TVar(_) => unify_types(b, a, span, reason),
         TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
         | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
-      TRecord(fa, _) => match b {
-        TRecord(fb, _) => unify_record_fields_closed(fa, fb, span, reason),
-        TRecordOpen(fb, vb, _) => unify_record_open_against_closed(fa, fb, vb, span, reason),
+      TRecord(_, _) => match b {
+        TRecord(_, _) | TRecordOpen(_, _, _) => unify_records(a, b, span, reason),
         TVar(_) => unify_types(b, a, span, reason),
         TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
         | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
-      TRecordOpen(fa, va, _) => match b {
-        TRecord(fb, _) => unify_record_open_against_closed(fb, fa, va, span, reason),
-        TRecordOpen(fb, vb, _) => unify_two_open_records(fa, va, fb, vb, span, reason),
-        TName(_, _, _) => unify_types(b, a, span, reason),
+      TRecordOpen(_, _, _) => match b {
+        TRecord(_, _) | TRecordOpen(_, _, _) | TName(_, _, _) => unify_records(a, b, span, reason),
         TVar(_) => unify_types(b, a, span, reason),
         TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
         | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
@@ -9519,179 +9522,66 @@ fn unify_type_lists(as_list, bs_list, span: ValidSpan, reason) = if len(as_list)
   unify_type_lists(drop_last(as_list), drop_last(bs_list), span, reason)
 }
 
-// Both field lists arrive sorted by name (parser invariant + smart
-// constructor `mk_record_open`). Closed×closed: pointwise field
-// equality (length match + name match + type unify). Closed×open:
-// the closed record must include every open-side field; remaining
-// fields bind the open's row variable. Open×open: intersect known
-// fields; bind one variable to the residual relative to the other.
-fn unify_record_fields_closed(fa, fb, span: ValidSpan, reason) = if len(fa) != len(fb) {
-  type_mismatch(TRecord(fa, place_none), TRecord(fb, place_none), span, reason)
-} else {
-  unify_record_fields_loop(fa, fb, 0, len(fa), span, reason)
-}
-
-fn unify_record_fields_loop(fa, fb, i, n, span: ValidSpan, reason) = if i >= n {
-  ()
-} else {
-  match list_index(fa, i) {
-    (na, ta) => match list_index(fb, i) {
-      (nb, tb) => if field_name_eq(na, nb) {
-        unify_types(ta, tb, span, reason)
-        unify_record_fields_loop(fa, fb, i + 1, n, span, reason)
+// TWO RECORDS MEET, however each type is written. Both are read to the ends of
+// their rows, and a field that both know is one field, so its types unify. A
+// closed row refuses a field it does not have, which is what makes a name
+// outside it provably absent. A row still free learns the fields only the other
+// knew, and then ends as the other does. Only the free variable at the end of a
+// row is ever written, so nothing already known of a record is overwritten.
+//
+// Making two fields one can settle what a record related to one of the two waited
+// for (`RowCopy`), which writes at the end of a row. Where an end has moved so, the
+// two records are met again from what they are by then.
+fn unify_records(a, b, span: ValidSpan, reason) = match (record_spelled(a), record_spelled(b)) {
+  (Some((fa, ea)), Some((fb, eb))) => {
+    let extra_a = record_fields_diff(fa, fb)
+    let extra_b = record_fields_diff(fb, fa)
+    if takes_fields(ea, extra_b) && takes_fields(eb, extra_a) {
+      unify_record_fields_loop_shared(fa, fb, intersect_record_fields(fa, fb), span, reason)
+      if ends_at(a, ea) && ends_at(b, eb) {
+        match (ea, eb) {
+          (RowContinues(ta), RowContinues(tb)) => rows_meet(a, extra_b, ta, b, extra_a, tb, span, reason),
+          (RowContinues(ta), _) => record_row_write(ta, extra_b, eb, span, reason),
+          (_, RowContinues(tb)) => record_row_write(tb, extra_a, ea, span, reason),
+          (_, _) => if ea == eb { () } else { type_mismatch(a, b, span, reason) },
+        }
       } else {
-        type_mismatch(TRecord(fa, place_none), TRecord(fb, place_none), span, reason)
-      },
-    },
-  }
-}
-
-// AN OPEN ROW MEETS A CLOSED RECORD. The open row is read to its end: every
-// field its chain has learned must be a field of the record (their types
-// unify), and the rest — the chain's free terminal — is exactly what the
-// record has left. Only the terminal is written. Writing the row's HEAD
-// instead, as this did until 2026-09-28, overwrote whatever residual the
-// head already carried, so a second call site's record replaced the first's
-// in the same cell.
-fn unify_record_open_against_closed(closed_fields, open_fields, open_var, span: ValidSpan, reason) = match record_row_full(open_fields, open_var) {
-  (known, end) => {
-    unify_record_open_subset(known, closed_fields, span, reason)
-    let residual = record_fields_diff(closed_fields, known)
-    match end {
-      // PROVEN. The other side is closed, so its fields are the whole set
-      // and the rest is exactly what remains — nothing further can arrive.
-      RowEndFree(t) => record_row_write(t, residual, RowClosed, span, reason),
-      // Both ends closed: one record, so one field set.
-      RowEndClosed => if len(residual) == 0 {
-        ()
-      } else {
-        type_mismatch(TRecord(closed_fields, place_none), TRecord(known, place_none), span, reason)
-      },
+        unify_records(a, b, span, reason)
+      }
+    } else {
+      type_mismatch(a, b, span, reason)
     }
   },
+  (_, _) => type_mismatch(a, b, span, reason),
 }
 
-fn unify_record_open_subset(needed, available, span: ValidSpan, reason) = if len(needed) == 0 {
-  ()
-} else {
-  match last(needed) {
-    (n, t) => {
-      let pos = find_record_field_pos(available, n)
-      if pos < 0 {
-        type_mismatch(TRecord(needed, place_none), TRecord(available, place_none), span, reason)
-      } else {
-        match list_index(available, pos) {
-          (_, t2) => {
-            unify_types(t, t2, span, reason)
-            unify_record_open_subset(drop_last(needed), available, span, reason)
-          },
-        }
-      }
-    },
-  }
+fn ends_at(ty, end) = match record_spelled(ty) {
+  Some((_, now)) => now == end,
+  None => false,
 }
 
-// TWO OPEN ROWS MEET, and a record row variable is a union-find citizen like
-// any type variable: both rows are read to their ends, the fields both know
-// unify (a field access's demand is CHECKED against what the graph proved,
-// never written over it), and each side's free rest learns the fields only
-// the other knew. A closed end refuses a field it does not have — a
-// residual proven whole makes a name outside it provably absent (`{a: 1, b:
-// 2}` destructured once let `rest.aa` read b's slot). Only free terminals
-// are written, so no fact already in a chain is ever overwritten.
-fn unify_two_open_records(fa, va, fb, vb, span: ValidSpan, reason) = match record_row_full(fa, va) {
-  (ka, ea) => match record_row_full(fb, vb) {
-    (kb, eb) => {
-      unify_record_fields_loop_shared(ka, kb, intersect_record_fields(ka, kb), span, reason)
-      let extra_a = record_fields_diff(ka, kb)
-      let extra_b = record_fields_diff(kb, ka)
-      match ea {
-        RowEndClosed => match eb {
-          RowEndClosed => if len(extra_a) == 0 && len(extra_b) == 0 {
-            ()
-          } else {
-            type_mismatch(TRecord(ka, place_none), TRecord(kb, place_none), span, reason)
-          },
-          RowEndFree(tb) => row_end_closes(tb, extra_a, extra_b, ka, kb, span, reason),
-        },
-        RowEndFree(ta) => match eb {
-          RowEndClosed => row_end_closes(ta, extra_b, extra_a, kb, ka, span, reason),
-          RowEndFree(tb) => rows_meet(ta, extra_b, tb, extra_a, ka, kb, span, reason),
-        },
-      }
-    },
-  },
+fn takes_fields(end, fields) = match end {
+  RowContinues(_) => true,
+  RowPlain | RowDeclared(_) => len(fields) == 0,
 }
 
-// A free rest meeting a closed record: it is exactly what the record has and
-// the open side lacks — and the open side may not know anything the record
-// does not.
-fn row_end_closes(t, rest, stray, closed, open, span: ValidSpan, reason) = if len(stray) == 0 {
-  record_row_write(t, rest, RowClosed, span, reason)
-} else {
-  type_mismatch(TRecord(closed, place_none), TRecord(open, place_none), span, reason)
-}
-
-// Two free rests. The same rest with different known fields is one record
-// disagreeing with itself. Different rests with the same fields ARE one
-// row, so one aliases the other. Otherwise each rest is what the other side
-// knew plus whatever neither has seen, and that unseen part is ONE row
-// variable both continue at: a later closing through either side reaches
-// the other, and it is a variable, so generalization quantifies it and every
-// caller closes its own. The rows these once met as, the union written as
-// the whole row with nothing standing for the rest, was the defect
-// `Hβ.infer.record-row-vars-are-not-unioned` named: no variable to
-// generalize, so every caller of a helper reading two fields shared one
-// residual and the last caller's record set every caller's offsets.
-fn rows_meet(ta, extra_b, tb, extra_a, ka, kb, span: ValidSpan, reason) = if ta == tb {
-  if len(extra_a) == 0 && len(extra_b) == 0 {
-    ()
-  } else {
-    type_mismatch(TRecord(ka, place_none), TRecord(kb, place_none), span, reason)
-  }
+// Two rows still free. One variable behind different fields is a record that
+// disagrees with itself. Two variables behind the same fields are one row, so one
+// comes to be the other. Otherwise each row is what the other side knew and then
+// what neither has seen, which is one variable that both go on at, so whatever
+// closes one closes the other. The first write can move the second record's end,
+// since an update relates the rows of two records, so the two are read again.
+fn rows_meet(a, extra_b, ta, b, extra_a, tb, span: ValidSpan, reason) = if ta == tb {
+  if len(extra_a) == 0 && len(extra_b) == 0 { () } else { type_mismatch(a, b, span, reason) }
 } else if len(extra_a) == 0 && len(extra_b) == 0 {
-  demands_ride(tb, ta, span)
-  graph_bind(tb, TVar(ta), Located(span, reason))
+  alias_free(tb, ta, span, reason)
 } else if len(extra_b) == 0 {
   record_row_write(tb, extra_a, RowContinues(ta), span, reason)
 } else if len(extra_a) == 0 {
   record_row_write(ta, extra_b, RowContinues(tb), span, reason)
 } else {
-  let unseen = graph_fresh_row(Located(span, reason))
-  record_row_write(ta, extra_b, RowContinues(unseen), span, reason)
-  row_learns_past(tb, extra_a, unseen, span, reason)
-}
-
-// A write the first one may have moved: the first write's row can be the
-// base or the copy of an update this row is the other side of, so this row
-// is read to its end again — a field it learned meanwhile is one field with
-// the written one — and what remains is written there, the row continuing at
-// the rest both sides share.
-fn row_learns_past(t, fields, next, span: ValidSpan, reason) = match record_row_full([], t) {
-  (known, end) => {
-    unify_record_fields_loop_shared(fields, known, intersect_record_fields(fields, known), span, reason)
-    let fresh = record_fields_diff(fields, known)
-    match end {
-      RowEndFree(e) => {
-        let re = graph_chase_handle(e)
-        let rn = graph_chase_handle(next)
-        if len(fresh) > 0 {
-          let behind = if re == rn { graph_fresh_row(Located(span, reason)) } else { rn }
-          record_row_write(re, fresh, RowContinues(behind), span, reason)
-        } else if re == rn {
-          ()
-        } else {
-          demands_ride(re, rn, span)
-          graph_bind(re, TVar(rn), Located(span, reason))
-        }
-      },
-      RowEndClosed => if len(fresh) == 0 {
-        ()
-      } else {
-        type_mismatch(TRecord(fields, place_none), TRecord(known, place_none), span, reason)
-      },
-    }
-  },
+  record_row_write(ta, extra_b, RowContinues(graph_fresh_row(Located(span, reason))), span, reason)
+  unify_records(a, b, span, reason)
 }
 
 fn unify_record_fields_loop_shared(fa, fb, names, span: ValidSpan, reason) = if len(names) == 0 {
@@ -9802,17 +9692,7 @@ fn check_nominal_record_loop(declared, provided, type_name, span: ValidSpan, i, 
         let expect_h = mint(Inferred("record field type"))
         graph_bind(expect_h, dt, Located(span, Inferred("declared field type")))
         unify(pv, expect_h, span, OpConstraint("record field", Inferred("declared"), Inferred("provided")))
-        // A declared field type is a STATED position, claimed as a
-        // constructor's argument is: a refined value claims its
-        // refinement, a function crossing in pays what it demands beyond
-        // what the field type provides, and an unannotated parameter
-        // placed there learns the contract. The unify alone met the
-        // shapes, so `R{den: 0}` under `type R = {den: Positive}`
-        // compiled clean, and `Ops{f: inv}` under `{f: (Int) -> Int}`,
-        // built behind `fn mk()`, let `mk().f(0)` divide by zero under
-        // `!Trap` (pin 852184886f52a848, S6).
-        learn_precondition(pv, dt)
-        claim_refinement(dt, pv, pv)
+        field_owes(dt, pv, pv)
         check_nominal_record_loop(declared, provided, type_name, span, i + 1, j + 1, ni, nj)
       } else if str_lt(dn, pn) {
         report(ERecordFieldMissing(dn, type_name, span))
@@ -9926,7 +9806,7 @@ fn numeric_gates_of(cell) = flat_map(demand_number, graph_demands_of(cell))
 
 fn demand_number(d) = match d {
   DemandNumber(g) => [g],
-  DemandShape(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => [],
+  DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => [],
 }
 
 fn numeric_demand(lh, op, span: ValidSpan) = {
@@ -10045,22 +9925,16 @@ fn demands_ride(ra, rb, span: ValidSpan) = {
 }
 
 // A row variable's demands reaching a row already bound: what it lacks is
-// judged against the fields the row holds and carried to its free end, and
-// an update's relation is kept in step from there.
+// judged against the fields the row holds and carried to its free end.
 fn rows_reach(ds, rb, span: ValidSpan) = match record_row_full([], rb) {
   (fields, end) => {
     let lacks = flat_map(demand_lacks, ds)
     let held = filter(field_named_in(lacks, ??), fields)
     if len(held) > 0 { row_lacks_refuse(held, rb, span, Inferred("a row variable's alias")) }
-    let copies = flat_map(demand_copy, ds)
     match end {
-      RowEndFree(t) => {
-        row_lacks_install(t, lacks)
-        each(row_copy_carry(t, ??), copies)
-      },
-      RowEndClosed => (),
+      RowContinues(t) => row_lacks_install(t, lacks),
+      RowPlain | RowDeclared(_) => (),
     }
-    each(rows_in_step(??, span, Inferred("a row variable's alias")), copies)
   },
 }
 
@@ -10091,7 +9965,7 @@ fn held_push_row(scope, row) = held_push(scope, TFun([], TUnit, row, place_none)
 
 fn demand_held(d) = match d {
   DemandHeld(scope) => [scope],
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) => [],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) => [],
 }
 
 // Whether a scope outside a declaration holds a cell, so that the
@@ -10107,28 +9981,30 @@ fn inside(h, outer) = h == outer || match graph_parent_of(h) {
 fn demands_install(ds: [TypeDemand], cell, span: ValidSpan) =
   each(demand_install(cell, ??, span), ds)
 
+// Two related records carry their relation to what they wait for themselves, once
+// the alias is drawn (`alias_free`).
 fn demand_install(cell, d, span: ValidSpan) = match d {
   DemandNumber(g) => numeric_gate_install(cell, g, span),
   DemandShape(read) => shape_install(cell, read),
   DemandLacks(_) => graph_demand_add(cell, d),
-  DemandCopy(_, _, _) => row_copy_carry(cell, d),
+  DemandCopy(_) => (),
   DemandSpill(row) => spill_install(cell, row, span),
   DemandHeld(scope) => held_mark(scope, cell),
 }
 
 fn demand_shape(d) = match d {
   DemandShape(read) => [read],
-  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => [],
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => [],
 }
 
 fn demand_lacks(d) = match d {
   DemandLacks(names) => names,
-  DemandNumber(_) | DemandShape(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => [],
+  DemandNumber(_) | DemandShape(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => [],
 }
 
 fn demand_spill(d) = match d {
   DemandSpill(row) => [row],
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandHeld(_) => [],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandHeld(_) => [],
 }
 
 // Instantiation's copy: the fresh var carries every demand its root does
@@ -10144,26 +10020,27 @@ fn demands_copy(ds: [TypeDemand], fresh) = match ds {
   [d, ...rest] => {
     match d {
       DemandNumber(_) | DemandShape(_) | DemandLacks(_) => graph_demand_add(fresh, d),
-      DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => (),
+      DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => (),
     }
     demands_copy(rest, fresh)
   },
 }
 
-// An update's relation, copied with its two rows on their copies. The
-// relation names the two whole rows, and by the time a scheme is taken they
-// agree on every field either knows, so the instance relates what is still
-// unknown: each row's free end, read through the mapping — whole only once
-// every quantified cell has been minted. An end the scheme did not quantify,
-// or a row already closed, stays the cell it is.
-fn relations_copy(mapping) = each(relation_copy(mapping, ??), mapping)
+// A relation between two records, and a spill, copied for one use of a function.
+// Each names other cells beside the one that carries it, so both are written
+// through the mapping, once every quantified cell has its copy. The two records
+// are then the use's own, and what they come to owe is owed there.
+fn relations_copy(mapping, at) = each(relation_copy(mapping, at, ??), mapping)
 
-fn relation_copy(mapping, pair) = match pair {
-  (root, fresh) => each(relation_copy_one(mapping, fresh, ??), graph_demands_of(root)),
+fn relation_copy(mapping, at, pair) = match pair {
+  (root, fresh) => each(relation_copy_one(mapping, at, fresh, ??), graph_demands_of(root)),
 }
 
-fn relation_copy_one(mapping, fresh, d) = match d {
-  DemandCopy(base, copy, names) => row_copy_carry(fresh, DemandCopy(mapped_end(mapping, base), mapped_end(mapping, copy), names)),
+fn relation_copy_one(mapping, at, fresh, d) = match d {
+  DemandCopy(c) => row_copy_carry(
+    fresh,
+    {...c, base: subst_ty(c.base, mapping), made: subst_ty(c.made, mapping), used_at: Some(at)}
+  ),
   // The instance's spill lands in the instance's copy of the row, which the
   // instantiated signature's row carries to the caller that took it; a row
   // the scheme did not quantify was paid by the declaration's own row.
@@ -10171,17 +10048,6 @@ fn relation_copy_one(mapping, fresh, d) = match d {
     m => if m >= 0 { spill_install(fresh, m, span_zero()) } else { () },
   },
   DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandHeld(_) => (),
-}
-
-fn mapped_end(mapping, h) = match record_row_full([], h) {
-  (_, end) => match end {
-    RowEndFree(t) => {
-      let r = graph_chase_handle(t)
-      let m = find_mapping(mapping, r)
-      if m >= 0 { m } else { r }
-    },
-    RowEndClosed => h,
-  },
 }
 
 // ─── The shape read — a structural read's demand on a type cell ───────
@@ -10256,7 +10122,7 @@ fn shape_reach(cell, read) = match graph_instances_of(cell) {
 // far but keys coarser, and an outer read keys as fine but reaches less, so
 // neither covers the other. The dedup is also what ends the walk on a cycle.
 fn shape_covers(read, d) = match d {
-  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => false,
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => false,
   DemandShape(have) => match have {
     WholeShape => true,
     OuterShape => match read {
@@ -10286,7 +10152,7 @@ fn shape_push_row(read, fields, tail) = {
     OuterShape => (),
   }
   match tail {
-    RowClosed => (),
+    RowPlain | RowDeclared(_) => (),
     RowContinues(v) => shape_install(graph_chase_handle(v), read),
   }
 }
@@ -10360,8 +10226,8 @@ fn shape_outer_roots(t) = match t {
 }
 
 fn row_end_roots(end) = match end {
-  RowEndFree(t) => [graph_chase_handle(t)],
-  RowEndClosed => [],
+  RowContinues(t) => [graph_chase_handle(t)],
+  RowPlain | RowDeclared(_) => [],
 }
 
 // The spill, a fold's demand on a type cell. A comparison or a hash folds
@@ -10580,7 +10446,7 @@ fn spill_push(row, ty, span) = match fold_spill(ty) {
 fn spill_push_row(row, fields, tail, span) = {
   each({ (_, ft) => spill_push(row, ft, span) }, fields)
   match tail {
-    RowClosed => (),
+    RowPlain | RowDeclared(_) => (),
     RowContinues(v) => spill_install(v, row, span),
   }
 }
@@ -10605,9 +10471,9 @@ fn spill_charge(row, span) = {
 // in front of it — a bound rest, a rest named twice in a signature — since
 // every other view holds those fields in front and cannot learn them again;
 // so the row past the written fields lacks them, and everything this row
-// lacked, exactly when this row lacked anything. Every update relation this
-// row's free end carried rides to the next, and the other side of each
-// learns what this row learned.
+// lacked, exactly when this row lacked anything. Each pair of records that
+// waited for this row is related again, so the other one learns what this one
+// has learned.
 fn record_row_write(t, fields, tail, span: ValidSpan, reason) = {
   let ds = graph_demands_of(t)
   let lacks = flat_map(demand_lacks, ds)
@@ -10615,70 +10481,44 @@ fn record_row_write(t, fields, tail, span: ValidSpan, reason) = {
   if len(held) > 0 {
     row_lacks_refuse(held, t, span, reason)
   } else {
-    let copies = flat_map(demand_copy, ds)
+    let copies = copies_waiting(t)
     each(shape_push_row(??, fields, tail), flat_map(demand_shape, ds))
     each(spill_push_row(??, fields, tail, span), flat_map(demand_spill, ds))
     graph_bind_record_row(t, fields, tail, Located(span, reason))
     each(held_push(??, TRecordOpen([], t, place_none)), flat_map(demand_held, ds))
     match tail {
-      RowContinues(next) => {
-        if len(lacks) > 0 { row_lacks_install(next, lacks ++ map(field_name, fields)) }
-        each(row_copy_carry(next, ??), copies)
-      },
-      RowClosed => (),
+      RowContinues(next) => if len(lacks) > 0 { row_lacks_install(next, lacks ++ map(field_name, fields)) },
+      RowPlain | RowDeclared(_) => (),
     }
-    each(rows_in_step(??, span, reason), copies)
+    copies |> each(rows_relate(??, span, reason))
   }
 }
 
+// The pairs of records that wait for a variable (`RowCopy`).
+fn copies_waiting(cell) = flat_map(demand_copy, graph_demands_of(cell))
+
 fn demand_copy(d) = match d {
-  DemandCopy(_, _, _) => [d],
+  DemandCopy(c) => [c],
   DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => [],
 }
 
-// A row's free end carries a relation once. Two spellings of one relation —
-// the ends chased to their roots and the written names equal — are one
-// entry, however many instantiations and aliases brought the second: an
-// instance's copy of a relation rides back onto the group's own rows when
-// the instance unifies with them, and compared by its raw handles it
-// multiplied there, thousands deep on a forty-function group.
-fn row_copy_carry(end, d) = {
+// A variable carries the relation of two records once. The same two are met
+// again wherever a function's copy of a relation is unified with the rows it was
+// copied from, and inside a large group of functions that happens at every use.
+fn row_copy_carry(end, c: RowCopy) = {
   let r = graph_chase_handle(end)
-  let canon = relation_canonical(d)
-  if any(relation_same(canon, ??), graph_demands_of(r)) { () } else { graph_demand_add(r, canon) }
+  if any(same_copy(c, ??), copies_waiting(r)) { () } else { graph_demand_add(r, DemandCopy(c)) }
 }
 
-fn relation_canonical(d) = match d {
-  DemandCopy(base, copy, names) => DemandCopy(graph_chase_handle(base), graph_chase_handle(copy), names),
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => d,
-}
+fn same_copy(a: RowCopy, b: RowCopy) =
+  a.left == b.left && chase_deep(a.base) == chase_deep(b.base) && chase_deep(a.made) == chase_deep(b.made)
 
-fn relation_same(a, b) = match a {
-  DemandCopy(ab, ac, an) => match b {
-    DemandCopy(bb, bc, bn) => graph_chase_handle(ab) == graph_chase_handle(bb) && graph_chase_handle(ac) == graph_chase_handle(bc) && an == bn,
-    DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => false,
-  },
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => a == b,
-}
-
-fn rows_in_step(d, span: ValidSpan, reason) = match d {
-  DemandCopy(base, copy, names) => rows_copy(base, copy, names, span, reason),
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => (),
-}
-
-// An update's relation drawn: carried by the free end of both rows, then the
-// two brought into step.
-fn rows_relate(base, copy, names, span: ValidSpan, reason) = {
-  let d = DemandCopy(base, copy, names)
-  each(row_copy_carry(??, d), row_free_ends(base) ++ row_free_ends(copy))
-  rows_copy(base, copy, names, span, reason)
-}
-
-fn row_free_ends(h) = match record_row_full([], h) {
-  (_, end) => match end {
-    RowEndFree(t) => [t],
-    RowEndClosed => [],
-  },
+// Relates a record and the one made from it. Every variable that one of the two
+// still waits for carries the relation, and each of the two is given what the
+// other knows.
+fn rows_relate(c: RowCopy, span: ValidSpan, reason) = {
+  open_at(c.base) ++ open_at(c.made) |> each(row_copy_carry(??, c))
+  rows_copy(c, span, reason)
 }
 
 fn field_name(f) = match f {
@@ -10698,30 +10538,28 @@ fn row_lacks_install(t, names) = {
   if len(more) == 0 { () } else { graph_demand_add(r, DemandLacks(more)) }
 }
 
-// THE COPY AN UPDATE MAKES, kept in step with the base it copies: every field
-// the base holds outside the written names is a field of the copy, at the
-// same type, and every field of the copy is the base's. Both whole rows are
-// read to their ends; a field both know is one field, and a field only one
-// side knows is written into the other — whose free end carries the
-// relation, so that write brings the two into step again — and once the two
-// agree on every name either knows, what lies past them is settled.
-fn rows_copy(base, copy, names, span: ValidSpan, reason) = match record_row_full([], base) {
-  (kb, eb) => match record_row_full([], copy) {
-    (kc, ec) => {
-      unify_record_fields_loop_shared(kb, kc, intersect_record_fields(kb, kc), span, reason)
-      let to_copy = record_fields_diff(filter({ f => !field_named_in(names, f) }, kb), kc)
-      let to_base = record_fields_diff(kc, kb)
-      if len(to_copy) > 0 {
-        row_learns(ec, to_copy, kc, span, reason)
-      } else if len(to_base) > 0 {
-        row_learns(eb, to_base, kb, span, reason)
-      } else {
-        // The base's free end lacks every field in front of it, so a
-        // written name the base holds is settled; the rest stay open.
-        rows_copy_rest(eb, ec, filter({ n => !any({ f => field_name(f) == n }, kb) }, names), span, reason)
-      }
-    },
-  },
+// Gives each of two related records what the other has learned. A field that both
+// hold past the names left out is one field, so its types are unified. That can
+// settle a variable the two waited for, which relates them again, so both are read
+// afresh for the fields that only one of them holds. Once neither holds more than
+// the other, what is open is how each row ends.
+fn rows_copy(c: RowCopy, span: ValidSpan, reason) = {
+  let of_base = fields_past(c.base, c.left)
+  let of_made = fields_past(c.made, c.left)
+  unify_record_fields_loop_shared(
+    of_base,
+    of_made,
+    intersect_record_fields(of_base, of_made),
+    span,
+    reason
+  )
+  let kept = fields_past(c.base, c.left)
+  let shown = fields_past(c.made, c.left)
+  match (record_fields_diff(kept, shown), record_fields_diff(shown, kept)) {
+    ([], []) => copy_ends(c, span, reason),
+    ([], more) => row_learns(c.base, more, span, reason),
+    (more, _) => row_learns(c.made, more, span, reason),
+  }
 }
 
 fn row_lacks_refuse(held, t, span: ValidSpan, reason) = {
@@ -10735,43 +10573,127 @@ fn row_lacks_refuse(held, t, span: ValidSpan, reason) = {
   )
 }
 
-// One side learns fields the other holds, written at its free end with a
-// fresh rest behind them; a closed end holds no more, so the two disagree.
-fn row_learns(end, fields, have, span: ValidSpan, reason) = match end {
-  RowEndFree(t) => record_row_write(t, fields, RowContinues(graph_fresh_row(Located(span, reason))), span, reason),
-  RowEndClosed => type_mismatch(TRecord(fields, place_none), TRecord(have, place_none), span, reason),
+// A record learns fields that the one related to it holds. They are written where
+// the rest of its row stands open, with a rest of their own behind them. A closed
+// row holds no more fields, so there the two disagree.
+fn row_learns(ty, fields, span: ValidSpan, reason) = match record_spelled(ty) {
+  Some((_, RowContinues(t))) => record_row_write(t, fields, RowContinues(graph_fresh_row(Located(span, reason))), span, reason),
+  Some((_, RowPlain | RowDeclared(_))) => type_mismatch(TRecord(fields, place_none), ty, span, reason),
+  None => (),
 }
 
-// The two rows agree on every name either knows, so only what lies past them
-// is open. Past a closed base the copy closes. Past a closed copy the base
-// may hold only the written names, which the relation its end carries keeps
-// checking. Past two free ends the relation stays on both — until the base
-// lacks every written name, when the copy IS the base's rest and the two
-// ends are one row.
-fn rows_copy_rest(eb, ec, names, span: ValidSpan, reason) = match eb {
-  RowEndClosed => match ec {
-    RowEndClosed => (),
-    RowEndFree(c) => record_row_write(c, [], RowClosed, span, reason),
-  },
-  RowEndFree(b) => {
-    let lacked = row_lacks(b)
-    let open = filter({ n => !any({ m => m == n }, lacked) }, names)
-    match ec {
-      RowEndClosed => if len(open) == 0 { record_row_write(b, [], RowClosed, span, reason) } else { () },
-      RowEndFree(c) => {
-        let rb = graph_chase_handle(b)
-        let rc = graph_chase_handle(c)
-        if rb == rc {
-          row_lacks_install(rb, open)
-        } else if len(open) == 0 {
-          demands_ride(rc, rb, span)
-          graph_bind(rc, TVar(rb), Located(span, reason))
+// How the rows of two related records end, once both hold the same fields past the
+// names left out. What was made is a value of a declared type exactly when the
+// record it was made from is one, an update wrote every name that was left out,
+// and the type has each of those names. Then each value written owes what the type
+// states of its field. Anything else that is made is a plain record. A row that a
+// declared type closed says which of the two it is only once its fields are known,
+// and nothing is settled before that.
+fn copy_ends(c: RowCopy, span: ValidSpan, reason) = match (record_spelled(c.base), record_spelled(c.made)) {
+  (Some((fb, eb)), Some((fm, em))) => {
+    let back = all(is_rewritten(fb, ??), c.left)
+    match (eb, em) {
+      // One row behind both holds none of the names left out that the first record
+      // does not show in front of it. Two rows are one where the names left out
+      // stand in front of both.
+      (RowContinues(b), RowContinues(m)) => if b == m {
+        row_lacks_install(b, map({ out => out.name }, c.left) |> filter({ name => !states_name(fb, name) }))
+      } else if back {
+        alias_free(m, b, span, reason)
+      } else {
+        ()
+      },
+      (RowContinues(b), _) => match record_is(fm, em) {
+        IsDeclared(_) => if all(can_be_rewritten(row_lacks(b), ??), c.left) {
+          takes_on(c.base, em, span, reason)
         } else {
-          ()
-        }
+          // The first record is a plain one then. Closing its row asks the two again,
+          // and that one time says that they disagree.
+          record_row_write(b, [], RowPlain, span, reason)
+        },
+        IsPlain => if back { record_row_write(b, [], RowPlain, span, reason) } else { () },
+        IsUndecided(_) => (),
+      },
+      (_, _) => match (record_is(fb, eb), back) {
+        (IsUndecided(_), true) => (),
+        (IsDeclared(_), true) => match em {
+          // What was made holds every field already, so only the end of its row is
+          // missing. Writing it relates the two again, and its fields are met there.
+          RowContinues(m) => record_row_write(m, [], eb, span, reason),
+          RowPlain | RowDeclared(_) => {
+            takes_on(c.made, eb, span, reason)
+            written_owe(c)
+          },
+        },
+        (_, _) => stays_plain(c.made, span, reason),
       },
     }
   },
+  (_, _) => (),
+}
+
+// Whether an update wrote a name that the record it copies, not known whole yet,
+// can hold. The rest that a pattern leaves of a record holds none of the names
+// the pattern took.
+fn can_be_rewritten(lacked, out: LeftOut) =
+  is_some(out.value) && !any({ name => name == out.name }, lacked)
+
+// A record comes to be a value of the declared type that closed another record's
+// row, applied to whatever its own fields hold.
+fn takes_on(ty, end, span: ValidSpan, reason) = match end {
+  RowDeclared(decl) => match graph_published(decl) {
+    Some((scheme, _, _)) => becomes_value_of(ty, end, instantiate(scheme, decl), span, reason),
+    None => (),
+  },
+  RowPlain | RowContinues(_) => (),
+}
+
+// Each field that the record holds meets the one the type states, and a row still
+// open learns the others and ends with the type. A row that ended otherwise is
+// another record's.
+fn becomes_value_of(ty, end, declared, span: ValidSpan, reason) = match (record_row_of(ty), record_row_of(fold_resolve(declared))) {
+  (Some((known, _)), Some((stated, _))) => {
+    unify_record_fields_loop_shared(known, stated, intersect_record_fields(known, stated), span, reason)
+    match record_row_of(ty) {
+      Some((held, RowContinues(t))) => record_row_write(t, record_fields_diff(stated, held), end, span, reason),
+      Some((_, now)) => if now == end { () } else { type_mismatch(ty, declared, span, reason) },
+      None => (),
+    }
+  },
+  (_, _) => (),
+}
+
+// A record that is a value of no declared type: its row ends there, and one that
+// already is such a value is refused.
+fn stays_plain(ty, span: ValidSpan, reason) = match record_spelled(ty) {
+  Some((_, RowContinues(t))) => record_row_write(t, [], RowPlain, span, reason),
+  Some((fields, end)) => match record_is(fields, end) {
+    IsDeclared(_) => type_mismatch(record_ty(fields, RowPlain, place_none), ty, span, reason),
+    IsPlain | IsUndecided(_) => (),
+  },
+  None => (),
+}
+
+// Each value that an update wrote owes what the declared type of the record it
+// made states of its field.
+fn written_owe(c: RowCopy) = match record_spelled(fold_resolve(c.made)) {
+  Some((stated, _)) => c.left |> each(written_owes(stated, c.used_at, ??)),
+  None => (),
+}
+
+fn written_owes(stated, used_at, out: LeftOut) = match (find({ (name, _) => name == out.name }, stated), out.value) {
+  (Some((_, ty)), Some(v)) => field_owes(ty, v, unwrap_or(used_at, v)),
+  (_, _) => (),
+}
+
+// What a declared type states of a field, asked of the value written there. A
+// parameter of a function still being judged learns it, so each call of the
+// function owes it. The claim is said where the value is written, or at the use of
+// a general function that decided which type the record is of.
+fn field_owes(stated, v, said_at) = {
+  learn_precondition(v, stated)
+  claim_refinement(stated, v, said_at)
+  ()
 }
 
 // How old the memory is that a store writes.
@@ -15070,7 +14992,7 @@ fn rest_cuts(at, charged) = match vocabulary_decl(list_rest_callee()) {
 
 // A declaration's published row, charged where a construct's cost lands.
 fn charge_published(charged, d) = match graph_published(d) {
-  Some((scheme, _, _)) => match instantiate(scheme) {
+  Some((scheme, _, _)) => match instantiate(scheme, charged) {
     TFun(_, _, row, _) => inf_add_row_at(charged, row),
     TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
     | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
@@ -15179,10 +15101,10 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
       Some(entry) => match entry {
         (scheme, reason, kind) => {
           let ty = match kind {
-            RecordSchemeKind(declared) => record_ctor_type(scheme, declared),
+            RecordSchemeKind(declared) => record_ctor_type(scheme, declared, handle),
             FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
             | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
-            | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => instantiate(scheme),
+            | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => instantiate(scheme, handle),
           }
           match ty {
             TFun(params, ret_ty, _row, _) => {
@@ -15207,21 +15129,33 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
     // via infer_pat's recursion.
     let row_h = graph_fresh_row(Inferred("record pattern row"))
     let field_specs = build_pat_record_field_specs(flds, span)
-    // A bound rest reads the row without the named fields in front of it,
-    // so the row lacks them, or the rest could learn one and the record
-    // hold it twice.
-    if rest_names_a_binder(rest) { row_lacks_install(row_h, map(field_name, field_specs)) }
     let pat_ty = mk_record_open(field_specs, row_h, place_none)
     constrain_scrutinee(pat, handle, pat_ty, span, Inferred("record pattern"))
     // The pattern places each field by the receiver's whole field set.
     shape_demand(handle, OuterShape)
     infer_pat_record_subs(flds, field_specs, handle, span)
     match rest {
-      // The rest is the record of the REMAINING fields — the SAME residual
-      // row the open pattern carries, as a record with no named fields of
-      // its own: when the scrutinee resolves, the row does, and the rest's
-      // type IS that record (SYNTAX §"Pattern syntax for records").
-      Some(r) => {
+      // A bound rest is a record built here, of the fields that the pattern does
+      // not name, so its row lacks the names in front of it. It is related to
+      // the record it was taken from as an update's record is to its base, and
+      // is never a value of a declared type.
+      Some(r) => if rest_names_a_binder(rest) {
+        let past = graph_fresh_row(Inferred("record pattern rest"))
+        row_lacks_install(past, map(field_name, field_specs))
+        let taken = mk_record_open([], past, place_none)
+        infer_pat_part(r, taken, part_of(handle, PartRest), Inferred("record pattern rest"), span)
+        rows_relate(
+          RowCopy{
+            base: pat_ty,
+            left: map({ (name, _) => LeftOut{name, value: None} }, field_specs),
+            made: taken,
+            used_at: None,
+          },
+          span,
+          Inferred("record pattern rest")
+        )
+        inf_add_row_at(handle, construction_row())
+      } else {
         infer_pat_part(
           r,
           mk_record_open([], row_h, place_none),
@@ -15229,8 +15163,6 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
           Inferred("record pattern rest"),
           span
         )
-        // a bound rest's fields are copied into a record built here
-        if rest_names_a_binder(rest) { inf_add_row_at(handle, construction_row()) }
       },
       None => (),
     }
@@ -15425,12 +15357,12 @@ fn part_of(whole, step) = PartFact({declared: None, step, whole})
 // while they are still the latest env entries.
 fn infer_pat_alt_branch(b, handle, span: ValidSpan) = {
   infer_pat(b, handle, span)
-  map((n) => (n, alt_binder_ty(n, span)), pat_binder_names(b))
+  map((n) => (n, alt_binder_ty(n, b, span)), pat_binder_names(b))
 }
 
-fn alt_binder_ty(ref n, span: ValidSpan) = match env_lookup(n) {
+fn alt_binder_ty(ref n, branch, span: ValidSpan) = match env_lookup(n) {
   Some(entry) => match entry {
-    (scheme, _, _) => instantiate(scheme),
+    (scheme, _, _) => instantiate(scheme, branch),
   },
   None => {
     // pat_binders said n binds, the walk did not extend it — the
@@ -16046,7 +15978,7 @@ fn infer_one_handler_arm(arm: {args: [Node], body: Node, op: Node}, result_h, in
     Some(d) => {
       graph_ref_link(arm.op, d)
       match graph_published(d) {
-        Some((scheme, _, _)) => match instantiate(scheme) {
+        Some((scheme, _, _)) => match instantiate(scheme, arm.op) {
           TFun(params, ret_ty, op_row, _) => {
             // The op's instantiated payload (Iterate(a) ⇒ a) IS this
             // handler's P, so the arm param binds the var `~>` unifies with
@@ -16378,10 +16310,10 @@ fn generalize_signature(handle) = {
 
 // What each use of a declaration takes a copy of: the variables its
 // signature leaves open, less those a scope around the declaration holds
-// (`held_outside`), which every use shares. With each comes every row an
-// update relates to one of them: the relation is copied with the scheme, so
-// its two ends are copied together, or a copy's end would still name the
-// declaration's own cell and every caller would write into it. A row the
+// (`held_outside`), which every use shares. With each comes every variable of a
+// record related to one of them (`RowCopy`): the relation is copied with the
+// scheme, so all that it names is copied together, or the copy would still name
+// the declaration's own cells and every caller would write into them. A row the
 // signature never reaches can still carry the signature's two ends together:
 // `{...{...r, a: 1}, b: 2}` relates the parameter's row to the result's
 // through the inner update's.
@@ -16394,7 +16326,7 @@ fn generalize_signature(handle) = {
 fn generalize_pair(decl, handle) = match generalize_signature(handle) {
   (open, ty) => {
     let qs = own_cells(decl, open)
-    let related = if any(row_carries_copy, qs) { own_cells(decl, rows_related_closure(qs)) } else { qs }
+    let related = if any(waits_for_copy, qs) { own_cells(decl, rows_related_closure(qs)) } else { qs }
     match spill_rows_held(qs) |> filter(row_carried_by(ty, ??)) {
       [] => (related, ty),
       held => (related ++ filter({ r => !any({ q => q == r }, related) }, held), ty),
@@ -16415,16 +16347,10 @@ fn row_carried_by(ty, r) = match ty {
 fn spill_rows_held(cells) =
   cells |> flat_map({ c => flat_map(demand_spill, graph_demands_of(graph_chase_handle(c))) }) |> map(graph_chase_handle) |> filter(row_var_is_free) |> unique
 
-fn row_carries_copy(q) =
-  is_row_handle(q) && any(is_copy_demand, graph_demands_of(graph_chase_handle(q)))
+fn waits_for_copy(q) = len(copies_waiting(graph_chase_handle(q))) > 0
 
-fn is_copy_demand(d) = match d {
-  DemandCopy(_, _, _) => true,
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => false,
-}
-
-// The closure is walked level by level. Each row is taken once, in the order
-// it is found, so the walk costs the relations it follows.
+// The closure is walked level by level. Each variable is taken once, in the
+// order it is found, so the walk costs the relations it follows.
 fn rows_related_closure(qs) = {
   let met = handle_set(256)
   let named = qs |> filter(first_met(met, ??))
@@ -16436,12 +16362,10 @@ fn rows_closure_levels(met, acc, level) = match level |> flat_map(row_relatives)
   fresh => rows_closure_levels(met, acc ++ fresh, fresh),
 }
 
-fn row_relatives(q) = flat_map(demand_relative, graph_demands_of(graph_chase_handle(q)))
+fn row_relatives(q) = flat_map(copy_relatives, copies_waiting(graph_chase_handle(q)))
 
-fn demand_relative(d) = match d {
-  DemandCopy(base, copy, _) => filter(row_var_is_free, row_free_ends(base) ++ row_free_ends(copy)),
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => [],
-}
+// The variables that stand open in two related records.
+fn copy_relatives(c: RowCopy) = free_in_ty(chase_deep(c.base)) ++ free_in_ty(chase_deep(c.made))
 
 fn generalize(decl, handle) = match generalize_pair(decl, handle) {
   (qs, ty) => Frozen(qs, ty),
@@ -16702,10 +16626,7 @@ fn chase_deep_build(ty, d) = if d > 200 {
     // field it read and lost the rest, and a field of the wrong arity was
     // never refused (tests/micros/mn-record-chain-crosses-call.mn).
     TRecordOpen(fields, v, pl) => match record_row_full(fields, v) {
-      (all, end) => match end {
-        RowEndFree(t) => mk_record_open(chase_fields(all, d + 1), t, pl),
-        RowEndClosed => TRecord(field_canonicalize(chase_fields(all, d + 1)), pl),
-      },
+      (all, end) => record_ty(chase_fields(all, d + 1), end, pl),
     },
     TRefined(base, pred) => TRefined(chase_deep_at(base, d + 1), pred),
     TCont(input, answer, disc, world, pl) => TCont(
@@ -16850,8 +16771,8 @@ fn free_in_record_row(v) = match record_row_full([], v) {
 }
 
 fn free_record_rest(end) = match end {
-  RowEndFree(t) => if row_var_is_free(t) { [t] } else { [] },
-  RowEndClosed => [],
+  RowContinues(t) => if row_var_is_free(t) { [t] } else { [] },
+  RowPlain | RowDeclared(_) => [],
 }
 
 fn free_in_list(tys) = tys |> map(free_in_ty) |> flatten
@@ -16977,27 +16898,19 @@ fn row_var_is_free(v) = match graph_chase(v) {
   GNode(_, _) => false,
 }
 
-// Instantiation — one function, two handlers.
-// inference handler: `mint(r) => resume(perform graph_fresh_ty(r))`
-// query handler:     `mint(r) => resume(next_display_id(r))`
-// Same function; different semantics via handler swap.
-// CONDEMNED FORM (the resolved design D1/D5): terminal instantiation
-// mints fresh cells for the decl's parameter cells and draws one
-// one-way CORRESPONDENCE EDGE per pair — teaching then propagates
-// decl→site as joins, and the clone-the-type walk deletes.
-fn instantiate(scheme) = match scheme {
+// The type of a declaration at one use of it, the node `at`: each variable that the
+// declaration leaves open is a fresh one there, which carries what was asked of
+// the declaration's own.
+fn instantiate(scheme, at) = match scheme {
   Frozen(qs, ty) => if len(qs) == 0 {
     ty
   } else {
     let mapping = build_inst_mapping(qs)
-    relations_copy(mapping)
+    relations_copy(mapping, at)
     subst_ty(ty, mapping)
   },
-  // A judgment-published decl: the quantifier is a projection the caller
-  // runs — generalize's split rule reads the LIVE cell at this moment of
-  // consumption (never a stored materialization), and the clone rides the
-  // mapped spine as before.
-  Live(h) => instantiate(generalize(h, h)),
+  // A declaration still being judged states its type by its own cell, read here.
+  Live(h) => instantiate(generalize(h, h), at),
 }
 
 // A quantified var's domain is carried in the graph — NRowFree means a row
@@ -17243,12 +17156,9 @@ fn subst_ty_build(ty, mapping) = match ty {
   // its own record into ONE residual and the last caller's shape set every
   // caller's offsets (tests/micros/mn-row-two-fields-two-shapes.mn). The
   // instance is the chain flattened, each field substituted, the rest a
-  // fresh variable of this use or the proven end.
+  // fresh variable of this use or the end that closed the row.
   TRecordOpen(fields, v, pl) => match subst_row_walk(fields, v, mapping) {
-    (all, end) => match end {
-      RowEndFree(t) => mk_record_open(subst_fields(all, mapping), t, pl),
-      RowEndClosed => TRecord(field_canonicalize(subst_fields(all, mapping)), pl),
-    },
+    (all, end) => record_ty(subst_fields(all, mapping), end, pl),
   },
   TRefined(base, pred) => TRefined(subst_ty(base, mapping), pred),
   TCont(input, answer, disc, world, pl) => TCont(
@@ -17279,22 +17189,21 @@ fn subst_row_walk(fields, v, mapping) = {
   let r = graph_chase_handle(v)
   let fresh = find_mapping(mapping, r)
   if fresh >= 0 {
-    (fields, RowEndFree(fresh))
+    (fields, RowContinues(fresh))
   } else {
     match graph_chase(r) {
       GNode(kind, _) => match kind {
-        NRecordRowBound(residual, RowClosed) => (fields ++ residual, RowEndClosed),
         NRecordRowBound(residual, RowContinues(next)) => subst_row_walk(fields ++ residual, next, mapping),
+        NRecordRowBound(residual, end @ (RowPlain | RowDeclared(_))) => (fields ++ residual, end),
         NBound(t) => match t {
           TRecordOpen(more, next, _) => subst_row_walk(fields ++ more, next, mapping),
-          TRecord(more, _) => (fields ++ more, RowEndClosed),
+          TRecord(more, _) => (fields ++ more, RowPlain),
+          // The row stands at the node of the type that closed it.
+          TName(_, _, _) => (fields, RowDeclared(r)),
           TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-          | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (fields, RowEndFree(r)),
+          | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (fields, RowContinues(r)),
         },
-        NFree(_) => (fields, RowEndFree(r)),
-        NRowFree(_) => (fields, RowEndFree(r)),
-        NErrorHole(_) => (fields, RowEndFree(r)),
-        NRowBound(_) => (fields, RowEndFree(r)),
+        NFree(_) | NRowFree(_) | NErrorHole(_) | NRowBound(_) => (fields, RowContinues(r)),
       },
     }
   }
@@ -17310,7 +17219,7 @@ fn subst_row_chain_changes(v, mapping) = {
   } else {
     match graph_chase(r) {
       GNode(kind, _) => match kind {
-        NRecordRowBound(residual, RowClosed) => subst_fields_changes(residual, mapping, 0, len(residual)),
+        NRecordRowBound(residual, RowPlain | RowDeclared(_)) => subst_fields_changes(residual, mapping, 0, len(residual)),
         NRecordRowBound(residual, RowContinues(next)) => subst_fields_changes(residual, mapping, 0, len(residual)) || subst_row_chain_changes(next, mapping),
         NBound(t) => match t {
           TRecordOpen(more, next, _) => subst_fields_changes(more, mapping, 0, len(more)) || subst_row_chain_changes(next, mapping),
@@ -18016,16 +17925,10 @@ fn owes_more(param_h, f, owes) =
 // `f(40)`, which answers 0 (verify.mn's `holds_where_it_stands`).
 fn learn_precondition(ah, contract) = if ty_carries_refinement(contract) && !is_provision(contract) && !ty_names_a_label(contract) && !holds_where_it_stands(contract, ah) {
   match flow_param(ah) {
-    Some(b) => match graph_binder_of(b) {
-      Some(fact) => match fact {
-        ParamFact(f) => match f.pre {
-          Unstated => graph_binder_note(b, ParamFact({guard: f.guard, owes: f.owes, pre: Learned(contract)})),
-          Stated(_) => (),
-          Learned(_) => (),
-          Unrefined => (),
-        },
-        PartFact(_) => (),
-        StateFact(_) => (),
+    Some(b) => match open_param(b) {
+      Some(f) => match f.pre {
+        Unstated => graph_binder_note(b, ParamFact({...f, pre: Learned(contract)})),
+        Stated(_) | Learned(_) | Unrefined => (),
       },
       None => (),
     },
@@ -18033,6 +17936,14 @@ fn learn_precondition(ah, contract) = if ty_carries_refinement(contract) && !is_
   }
 } else {
   ()
+}
+
+// What a parameter holds while its function is being judged. Once the function
+// has closed, its callers read what it was published as, so a parameter of it
+// learns nothing more: a contract learned later would bind none of them.
+fn open_param(b) = match graph_binder_of(b) {
+  Some(ParamFact(f)) => if inf_param_open(b) { Some(f) } else { None },
+  Some(PartFact(_)) | Some(StateFact(_)) | None => None,
 }
 
 // A FUNCTION-typed parameter learns its contract from how the body applies
@@ -18073,7 +17984,7 @@ fn fn_at(t, path) = match t {
   },
   TAlias(_, inner) => fn_at(inner, path),
   TRecordOpen(fs, v, pl) => match record_seen(fs, v, class_scrub) {
-    (all, end) => fn_at_stated(record_of(all, end, pl), path),
+    (all, end) => fn_at_stated(record_ty(all, end, pl), path),
   },
   TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
   | TName(_, _, _) | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
@@ -18105,11 +18016,6 @@ fn record_seen(fs, v, read) = match record_row_full([], v) {
 
 fn read_field(read, f) = match f {
   (n, t) => (n, read(t)),
-}
-
-fn record_of(fields, end, pl) = match end {
-  RowEndClosed => TRecord(fields, pl),
-  RowEndFree(e) => TRecordOpen(fields, e, pl),
 }
 
 // A type read through its cell: a variable bound to a type is that type
@@ -18181,7 +18087,7 @@ fn fn_at_path(t, path, part, read) = match path {
     },
     TRecord(fs, pl) => TRecord(fs |> map(fn_in_field(step, rest, part, read, ??)), pl),
     TRecordOpen(fs, v, pl) => match record_seen(fs, v, read) {
-      (all, end) => record_of(all |> map(fn_in_field(step, rest, part, read, ??)), end, pl),
+      (all, end) => record_ty(all |> map(fn_in_field(step, rest, part, read, ??)), end, pl),
     },
     TName(n, args, pl) => match step {
       PartTypeArg(k) => TName(n, args |> enumerate |> map(fn_in_slot(k, rest, part, read, ??)), pl),
@@ -18213,15 +18119,11 @@ fn note_learned(b, f, base, path, part) = graph_binder_note(
 // One learning at a path: `learn` reads the function the parameter holds
 // there — its positions, its result and its row — and answers what it
 // becomes, or nothing to learn.
-fn learn_fn_at(b, path, learn) = match graph_binder_of(b) {
-  Some(fact) => match fact {
-    ParamFact(f) => match f.pre {
-      Unstated => learn_over(b, f, TVar(b), path, learn),
-      Learned(c) => learn_over(b, f, c, path, learn),
-      Stated(_) | Unrefined => (),
-    },
-    PartFact(_) => (),
-    StateFact(_) => (),
+fn learn_fn_at(b, path, learn) = match open_param(b) {
+  Some(f) => match f.pre {
+    Unstated => learn_over(b, f, TVar(b), path, learn),
+    Learned(c) => learn_over(b, f, c, path, learn),
+    Stated(_) | Unrefined => (),
   },
   None => (),
 }
@@ -18705,16 +18607,16 @@ fn contract_parts(ty) = match ty {
 
 // A contract's parts that carry a refinement and hold no function — a part
 // holding one is a function part, whose crossing claims the refinements
-// inside it as it goes. A nominal contract's parts are its constructors'
-// fields at their declared types read at the contract's arguments, those
-// fields the arguments reach: a field with a refinement of its own is claimed
-// where the constructor is applied.
+// inside it as it goes. A nominal contract's parts are the fields of its
+// constructors, or of its record, at their declared types read at the
+// contract's arguments, those fields the arguments reach: a field with a
+// refinement of its own is claimed where the value is built.
 fn value_parts(ty) = match ty {
   TList(e, _) => refined_parts([(PartElem, e)]),
   TTuple(es, _) => refined_parts(es |> enumerate |> map(index_step_of)),
   TRecord(fs, _) => refined_parts(fs |> map(field_step)),
   TRecordOpen(fs, _, _) => refined_parts(fs |> map(field_step)),
-  TName(n, args, _) => refined_parts(zip(declared_variants(n, []), declared_variants(n, args)) |> flat_map(argument_fields)),
+  TName(n, args, _) => refined_parts(fields_reached(n, args)),
   TAlias(_, inner) => value_parts(inner),
   TRefined(base, _) => value_parts(base),
   TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TReprPin(_, _)
@@ -18726,6 +18628,11 @@ fn refined_parts(parts) = parts |> filter(part_is_refined)
 fn part_is_refined(part) = match part {
   (_, t) => ty_carries_refinement(t) && !contract_holds_fn(t),
 }
+
+// The fields that a declared type's arguments reach, of its constructors or of
+// its record.
+fn fields_reached(n: String, args) =
+  (zip(declared_variants(n, []), declared_variants(n, args)) |> flat_map(argument_fields)) ++ record_fields_reached(n, args)
 
 // A constructor's fields its type's arguments reach: those whose declared
 // type the arguments changed, each at its grounded type.
@@ -18741,6 +18648,12 @@ fn argument_field(cname: String, slot) = match slot {
   (i, pair) => match pair {
     (d, g) => if d == g { [] } else { [(PartCtor(cname, i), g)] },
   },
+}
+
+// A declared record's fields its type's arguments reach, each at its grounded type.
+fn record_fields_reached(n: String, args) = match (declared_record(n, []), declared_record(n, args)) {
+  (Some(declared), Some(grounded)) => zip(declared, grounded) |> flat_map({ ((name, d), (_, g)) => if d == g { [] } else { [(PartField(name), g)] } }),
+  (_, _) => [],
 }
 
 fn index_step_of(slot) = match slot {

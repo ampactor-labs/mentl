@@ -1,0 +1,23 @@
+// expect: 12
+// The function an arm becomes is named by its handler and its operation, and
+// neither name runs into the other: `a_b` answering `c` and `a` answering `b_c`
+// are two functions. If both came out as `a_b_c`, this correct program would be
+// refused with E_EmittedNameCollision, since a module holds one function of each
+// name.
+effect First {
+  c() -> Int
+}
+
+effect Second {
+  b_c() -> Int
+}
+
+handler a_b {
+  c() => resume(1),
+}
+
+handler a {
+  b_c() => resume(2),
+}
+
+fn main() = (c() ~> a_b) * 10 + (b_c() ~> a)

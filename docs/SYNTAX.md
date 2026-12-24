@@ -1268,7 +1268,7 @@ fn greet(u: {name: String, ...}) -> String =
   "Hello, {u.name}"
 ```
 
-`...` is anonymous rest; `...r` binds the rest to a row variable `r`, lowercase by the case rule, and every `...r` of one signature is that one variable, so `fn sum_x(a: {x: Int, ...r}, b: {x: Int, ...r})` takes two records with one remainder:
+`...` is anonymous rest; `...r` binds the rest to a row variable `r`, lowercase by the case rule, and every `...r` of one signature is that one variable, so `fn sum_x(a: {x: Int, ...r}, b: {x: Int, ...r})` takes two records with one remainder. Both are then of one type, so it cannot be handed a declared record beside a plain one (§«Nominal record types»):
 ```
 fn extend(base: {name: String, ...r}, age: Int) -> {name: String, age: Int, ...r} =
   ...
@@ -1295,6 +1295,15 @@ A nominal record's declared field types are claimed where the record is
 built, as a constructor's arguments are: `R{den: 0}` under `type R = {den:
 Positive}` refuses at the `0`, and a function placed at a function-typed
 field crosses into it.
+
+**A record is a value of a declared type in two ways.** It is written with the
+type's name, or it is an update of such a value that writes only fields the type
+has (§«Record update»). Every other record is plain, and a plain record is
+refused where the declared type is wanted, even with the same fields. So a
+pattern's rest is plain, whatever record it was taken from
+(tests/micros/mn-record-rest-is-a-plain-record.mn), and so is what an update
+makes when it adds a field. A function that names no type hands back what it was
+handed: over `fn same(r) = r`, `same(p)` is a `Person` where `p` is one.
 
 **Brace-header slots close at `{`, so a record construction never extends a header.**
 Three grammar slots parse an expression whose own terminator is `{`: an `if`
@@ -1336,7 +1345,7 @@ let {name, ...rest} = morgan   // bind name; rest is a record of remaining field
 let {name: n, age: a} = morgan // bind to renamed locals
 ```
 
-`{name, ...rest}` binds `rest` to a fresh record of the remaining fields, each copied at its own width, and `rest`'s own field accesses read the residual's layout. `..._` keeps the pattern open without binding the rest, exactly as in list patterns. Binding a rest builds that record, so it charges `Alloc` in the frame the pattern stands in, and `with !Alloc` refuses it (`tests/micros/mn-record-rest-alloc.mn`).
+`{name, ...rest}` binds `rest` to a fresh record of the remaining fields, each copied at its own width, and `rest`'s own field accesses read the residual's layout. The rest of a declared record is a plain record. `..._` keeps the pattern open without binding the rest, exactly as in list patterns. Binding a rest builds that record, so it charges `Alloc` in the frame the pattern stands in, and `with !Alloc` refuses it (`tests/micros/mn-record-rest-alloc.mn`).
 
 **A record holds one field of each name**, so the rest has none of the fields the pattern names: the row behind them lacks their names, and `rest.name` is refused where it is written (`tests/micros/mn-record-rest-lacks-the-field.mn`). A rest named twice in a signature lacks every field written in front of it in either place.
 
@@ -1362,7 +1371,9 @@ let tagged = {...event, timestamp: now(), processed: true}
 
 `{...existing, field: new_value, ...}` creates a new record by copying `existing`'s fields and overwriting or adding the listed fields. The update is non-destructive: the original record is unchanged (ownership preserved).
 
-**An update keeps every field it does not write.** Its type is the written fields in front of a copy of the base past them: the copy is the base's row without the written names, a relation the two rows' free ends carry, so a field added to either row reaches the other, whichever is known first. A field the base holds under a written name stays with the base: the new record holds one field of that name, the written one, at the written value's type. Every other field of the base is kept, including those not known where the update is judged. So `fn with_b(r, b) = {...r, b}` hands back every field its caller passed in: over `{a: 1, b: 2, c: 3}` it overwrites `b`, over `{a: 4, c: 6, z: 1}` it adds one, and each record shape is built in its own copy of `with_b`, whose layout the emit reads under that copy (tests/micros/mn-record-update-keeps-the-row.mn, mn-record-update-shadows-the-field.mn, mn-record-update-in-a-stage.mn, mn-record-update-copies-the-base.mn). An update joins the record it copies, and a function threading a record through its own recursion by updates returns the shape it was handed: `if c { sc } else { {...sc, fb: 1} }` is one record, and so is `{...walk(sc, n - 1), fb: 1}` returned beside `sc` (mn-record-update-joins-its-base.mn, mn-record-update-through-recursion.mn).
+**An update keeps every field it does not write.** Its type is the written fields in front of a copy of the base past them: the copy is the base's row without the written names, a relation the two rows' free ends carry, so a field added to either row reaches the other, whichever is known first. A field the base holds under a written name stays with the base: the new record holds one field of that name, the written one, and in a plain record it has the written value's type. Every other field of the base is kept, including those not known where the update is judged. So `fn with_b(r, b) = {...r, b}` hands back every field its caller passed in: over `{a: 1, b: 2, c: 3}` it overwrites `b`, over `{a: 4, c: 6, z: 1}` it adds one, and each record shape is built in its own copy of `with_b`, whose layout the emit reads under that copy (tests/micros/mn-record-update-keeps-the-row.mn, mn-record-update-shadows-the-field.mn, mn-record-update-in-a-stage.mn, mn-record-update-copies-the-base.mn). An update joins the record it copies, and a function threading a record through its own recursion by updates returns the shape it was handed: `if c { sc } else { {...sc, fb: 1} }` is one record, and so is `{...walk(sc, n - 1), fb: 1}` returned beside `sc` (mn-record-update-joins-its-base.mn, mn-record-update-through-recursion.mn).
+
+**An update of a declared record is a value of the same type, where it writes only fields the type has.** Each value it writes owes what the type states of its field, as in `R{…}`. Over `type R = {den: Positive, n: Int}` and an `r` of that type, `{...r, den: 0}` is refused at the `0`, and `{...r, n: "x"}` is refused where it is written (tests/micros/mn-record-update-owes-its-field.mn, mn-record-update-takes-no-other-type.mn). A type's own parameter may change: `{...b, value: "x"}` over a `b: Box(Int)` is a `Box(String)`. An update that writes a field the type does not have makes a plain record. In a function that names no type, each use decides: `fn with_den(r, d) = {...r, den: d}` makes an `R` of an `R`, and there `d` owes what `R` states, at that use. What `d` can be is read over every call of the function, so one call that hands it a wrong value leaves the claim open at each such use (tests/micros/mn-record-update-by-a-general-function.mn, mn-record-update-by-a-general-function-open.mn).
 
 ---
 
@@ -1792,7 +1803,9 @@ satisfy `[Positive]`'s contract for every element, and a tuple must satisfy
 each position's contract. A nominal contract applies to its constructors'
 fields, read at the type's arguments: `Option(Positive)` requires
 `Positive` of `Some`'s field and nothing of `None`, and `Result(Positive,
-String)` nothing of `Err`'s. A part of a value built in code that the
+String)` nothing of `Err`'s. The fields of a declared record are read the same way:
+over `type Box = {at: Int, value: a}`, `Box(Positive)` requires it of `value`
+(tests/micros/mn-type-argument-asked-of-a-field.mn). A part of a value built in code that the
 analysis cannot inspect is read from the value. The part holds where every
 source states it at that part (a parameter's precondition, a declared
 return, a let's claim). Otherwise its contract is an open claim, and the row

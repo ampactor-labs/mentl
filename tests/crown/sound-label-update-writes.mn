@@ -1,0 +1,27 @@
+// check: accepted
+// An update writes a command that `quote` answers as `Trusted`, and another one
+// writes only the job's count, so no job here holds an untrusted text.
+effect Trust {
+  untrusted(v: String) -> Bool
+}
+
+type Untrusted = String where untrusted(self)
+
+type Trusted = String where !untrusted(self)
+
+type Job = {cmd: Trusted, n: Int}
+
+fn read_cmd() -> Untrusted = "rm -rf /"
+
+fn quote(s: String) -> Trusted = "echo {len(s)}"
+
+fn exec(cmd: Trusted) = len(cmd)
+
+fn run_job(j: Job) = exec(j.cmd)
+
+fn counted(j: Job, n: Int) = {...j, n: n}
+
+fn main() = {
+  let job = Job{cmd: "ls", n: 1}
+  run_job({...job, cmd: quote(read_cmd())}) + run_job(counted(job, len(read_cmd())))
+}

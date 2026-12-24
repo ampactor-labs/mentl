@@ -1,0 +1,64 @@
+// expect: refuse E_RefinementRejected
+// An update of a declared record is a value of its type, so what it writes owes
+// what the type states of the field, as a field of `R{…}` does. Each function
+// here writes a 0 where `R` states a number above 0, and takes the record it
+// made to `inv`, which divides by it, another way than the others do.
+// record-updates.transcript holds where each is refused. With nothing asked of an
+// update, the program would build and stop at a division by zero.
+type Positive = Int where 0 < self
+
+type R = {den: Positive, n: Int}
+
+type Outer = {inner: R, k: Int}
+
+effect Get {
+  get() -> R
+}
+
+handler zeroed {
+  get() => resume({...R{den: 5, n: 1}, den: 0}),
+}
+
+fn inv(r: R) with !Trap = 100 / r.den
+
+fn answered(r: R) -> R = {...r, den: 0}
+
+fn answered_untyped(r) = {...r, den: 0}
+
+fn by_name(r: R) = {
+  let zero = {...r, den: 0}
+  inv(zero)
+}
+
+fn on_one_branch(r: R, c) = inv(if c { r } else { {...r, den: 0} })
+
+fn in_a_list(r: R) = [r, {...r, den: 0}] |> map(inv) |> sum
+
+fn by_a_stage(rs: [R]) = rs |> map({ r => {...r, den: 0} }) |> map(inv) |> sum
+
+fn by_a_fold(r: R) = [1, 2] |> fold(r, (acc, _) => {...acc, den: 0}) |> inv
+
+fn of_a_part(o: Outer) = inv({...o.inner, den: 0})
+
+fn in_a_part(o: Outer) = {
+  let next = {...o, inner: {...o.inner, den: 0}}
+  inv(next.inner)
+}
+
+fn taken_apart(o: Option(R)) = match o {
+  Some(r) => inv({...r, den: 0}),
+  None => 0,
+}
+
+fn updated_again(r: R) = {
+  let zero = {...r, den: 0}
+  inv({...zero, n: 2})
+}
+
+fn main() = {
+  let r = R{den: 5, n: 1}
+  let o = Outer{inner: r, k: 2}
+  let one = inv(answered(r)) + inv(answered_untyped(r)) + by_name(r) + on_one_branch(r, false)
+  let two = in_a_list(r) + by_a_stage([r]) + by_a_fold(r) + of_a_part(o) + in_a_part(o)
+  one + two + taken_apart(Some(r)) + updated_again(r) + (inv(get()) ~> zeroed)
+}

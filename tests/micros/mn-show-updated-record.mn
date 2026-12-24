@@ -1,0 +1,24 @@
+// expect: 5
+// A record prints as the type it is. An update of an `R` that writes only fields
+// of `R` is one, whether the function that made it names the type or not, and so
+// is a whole that a pattern names. What a pattern leaves over, an update with a
+// field `R` does not have, and a rest put together again are plain records. The
+// answer counts the five that print so. What `bumped` makes of an `R` equals the
+// same `R` written out, so the two have to print alike.
+type R = {den: Int, n: Int}
+
+fn bumped(r) = {...r, n: 7}
+
+fn whole(r) = match r {
+  all @ {den: _, ..._} => all,
+}
+
+fn right(answer: String, want: String) = if answer == want { 1 } else { 0 }
+
+fn main() = {
+  let r = R{den: 5, n: 1}
+  let {n, ...rest} = r
+  let named = right("{bumped(r)}", "R\{den: 5, n: 7\}") + right("{whole(r)}", "R\{den: 5, n: 1\}")
+  let plain = right("{rest}", "\{den: 5\}") + right("{({...rest, n: 3})}", "\{den: 5, n: 3\}")
+  named + plain + right("{({...r, k: n})}", "\{den: 5, k: 1, n: 1\}")
+}

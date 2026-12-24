@@ -1,0 +1,12 @@
+type Positive = Int where 0 < self
+
+type R = {den: Positive, n: Int}
+
+fn inv(r: R) = 100 / r.den
+
+// A use of this function decides what it made, so a claim about what it writes
+// stands at the use and is said in the module that holds the use.
+fn with_den(r, d) = {...r, den: d}
+
+// What this function hands `f` is claimed where it is handed to one that asks.
+fn less_one(f, n) = f(n - 1)

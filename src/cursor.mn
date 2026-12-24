@@ -1152,13 +1152,21 @@ fn absorbed_step(path, acc, i) with !Mutate = match graph_node_body(list_index(p
   | NRow(_) | NParam(_) => acc,
 }
 
-// The claims still owed at the caret's node and at every node below it,
-// read down the node's own child edges (`owed_below`), WHOLE: the Reason is
-// the Why-walk's edge and the span the render's anchor. A claim is the
-// node's when it stands at the node or at one of its sub-expressions, so the
-// caret on a value a claim is made of shows it, and no other module's claim
-// on the same line numbers can be read as this one's. Lines were compared
-// once, so every node on a line answered the line's whole debt (measured on
-// boot 8b071ba3), and then the span a claim is said at, so a claim said at a
-// call was never its argument's.
-fn verify_pending_at(handle) with !Mutate = owed_below(handle)
+// The claims still owed at the caret's node: those said there or below it
+// (`owed_below`), and those said above it of its value or of a part of its value,
+// as a call says what it owes of an argument and a written type what it asks of
+// the value it stands beside.
+fn verify_pending_at(handle) with !Mutate =
+  owed_below(handle) ++ owed_above(handle, graph_parent_of(handle))
+
+fn owed_above(h, at) with !Mutate = match at {
+  Some(p) => ([p] ++ filter(is_written_type, node_children(p)) |> flat_map(graph_verdicts_of) |> flat_map(claim_kept(is_owed, ??)) |> filter(claims_about(h, ??))) ++ owed_above(h, graph_parent_of(p)),
+  None => [],
+}
+
+fn is_written_type(h) = match graph_node_body(h) {
+  NTypeAnn(_) => true,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => false,
+}
+
+fn claims_about(h, claim: ClaimAt) = inside(claim.node, h)

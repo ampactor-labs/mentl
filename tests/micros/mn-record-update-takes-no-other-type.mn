@@ -1,0 +1,16 @@
+// expect: refuse E_TypeMismatch
+// An update that writes only fields of an `R` is an `R`, so a text where `R`
+// states a number is refused where it is written, and through a general updater
+// at the use that made its record an `R`. Each is said once
+// (record-updates.transcript). A plain record takes a value of another type, and
+// `named({den: 5, n: 1})` stands. If an update of an `R` could make a plain record
+// that way, the mistake would be said only where an `R` is wanted later.
+type R = {den: Int, n: Int}
+
+fn named(r) = {...r, den: "five"}
+
+fn main() = {
+  let r = R{den: 5, n: 1}
+  let written = {...r, n: "one"}
+  written.den + named(r).n + len(named({den: 5, n: 1}).den)
+}

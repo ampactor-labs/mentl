@@ -1,0 +1,23 @@
+// check: refuse E_RefinementRejected
+// `with_cmd` names no record type, so the use that hands it a `Job` is where the
+// command it writes comes to be a job's. The refusal stands there and names the
+// call that the untrusted text entered by.
+effect Trust {
+  untrusted(v: String) -> Bool
+}
+
+type Untrusted = String where untrusted(self)
+
+type Trusted = String where !untrusted(self)
+
+type Job = {cmd: Trusted, n: Int}
+
+fn read_cmd() -> Untrusted = "rm -rf /"
+
+fn exec(cmd: Trusted) = len(cmd)
+
+fn run_job(j: Job) = exec(j.cmd)
+
+fn with_cmd(j, cmd) = {...j, cmd: cmd}
+
+fn main() = run_job(with_cmd(Job{cmd: "ls", n: 1}, read_cmd()))

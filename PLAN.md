@@ -30,9 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `9f78e758b462` (pin 704, F16: what a value is made of is read in
-  one place, so records compare, order, hash and print by every field), on
-  wasmtime 36.0.17.
+- The pin is `0c0f5da3cf93` (pin 705, T5: a record made from another one is
+  asked about every field its type limits), on wasmtime 36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -54,10 +53,9 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: a wrong proof is closed, by which a record made from
-  another one takes on a declared type with a field nobody asked about (T5).
-  Then the compiler's longest files are cut up by subject, by a verb that anyone
-  can use on their own program (F17).
+- What is being built now: the compiler's longest files are cut up by subject,
+  by a verb that anyone can use on their own program (F17). Then what a declared
+  type states of a field is a fact of every value of the type (T5b).
   Three changes to how Mentl is written follow. `match` leaves (R9), the five
   operators share one level (R10), and one default arm replaces the long lists
   of names (R11). Then come the memory landings K7b and K7c, and numbers that
@@ -1314,34 +1312,6 @@ it was last run on and what closes it. Where a program was not kept, the
 entry describes it well enough to write it again as the failing test of
 the landing that closes it.
 
-- A record made by an update takes on a declared type, and nothing asks what
-  its fields hold. The whole program, on pin 702 (2026-12-23):
-
-  ```
-  type Positive = Int where 0 < self
-
-  type R = {den: Positive, n: Int}
-
-  fn inv(r: R) with !Trap = 100 / r.den
-
-  fn zero(r: R) -> R = {...r, den: 0}
-
-  fn main() = inv(zero(R{den: 5, n: 1}))
-  ```
-
-  It checks clean, and `mentl run` stops with "integer divide by zero" (exit
-  134). The literal `R{den: 0, n: 1}` is refused at the `0`. An update's type
-  is an open record, and the judgment lets an open record stand for any `R`
-  that has its fields, with no claim about what they hold. Every way to an
-  open record loses the claim. An update is lost whether it is returned, named
-  by a `let`, made in a branch, kept in a list, a handler's state or a `fold`,
-  or handed straight to `inv`. A plain record gets through when it is updated,
-  when it is the rest of a pattern (`let {extra, ...rest} = {den: 0, extra: 1,
-  n: 2}` and then `inv(rest)`), and when it is handed through `fn same(r:
-  {den: Int, ...e}) -> {den: Int, ...e} = r`. A label is lost the same way:
-  over `type Job = {cmd: Trusted, n: Int}` and `fn run_job(j: Job) =
-  exec(j.cmd)`, `run_job({...Job{cmd: "ls", n: 1}, cmd: read_cmd()})` checks
-  clean and hands `exec` the untrusted string (§11.B, T5).
 - What a function asks of a part of its argument is not asked where the function
   is handed to another one. The whole program, on pin 704 (2026-12-24):
 
@@ -1358,51 +1328,31 @@ the landing that closes it.
   with what the stage's parameter states of the whole value and of no part of
   it (`provision_verdict`, src/infer.mn; §11.3,
   `Hβ.verify.higher-order-refinement`).
-- A function written into a field by a function that names no record type is
-  never asked what it demands. With `type Loose = {f: (Int) -> Int, n: Int}`,
-  `fn part(d: Positive) = 100 / d`, `fn run(o: Loose) = o.f(0)` and `fn with_f(o,
-  g) = {...o, f: g}`, `run(with_f(Loose{f: { x => x }, n: 1}, part))` checks clean
-  on pin 704 and divides by zero (2026-12-24). The literal `Loose{f: part, n: 1}`
-  leaves a claim open at `part` (§11.B, T5).
-- What a declared record's type is applied to is never asked of its field. The
-  whole program, on pin 704 (2026-12-23):
+- A function that another function stores is not always asked what it demands.
+  The whole program, on pins 704 and 705 (2026-12-24):
 
   ```
   type Positive = Int where 0 < self
 
-  type Box = {at: Int, value: a}
+  fn part(d: Positive) = 100 / d
 
-  fn at_value(b: Box(Positive)) with !Trap = 100 / b.value
+  fn inc(x: Int) -> Int = x + 1
 
-  fn main() = at_value(Box{at: 1, value: 0})
+  fn both(g, h) = [g, h]
+
+  fn use_it(o: [(Int) -> Int]) = o |> map({ f => f(0) }) |> sum
+
+  fn main() = use_it(both(part, inc))
   ```
 
   It checks clean, and `mentl run` stops with "integer divide by zero" (exit
-  134). Over a type of constructors the same argument is asked: `Some(0)`
-  handed to a parameter typed `Option(Positive)` is refused (§11.B, T5).
-- Two types can share the one function that compares, orders, hashes or prints
-  them. The whole program, on pins 701 to 704 (2026-12-24):
-
-  ```
-  import io
-
-  fn main() = {
-    let one = {a: [1, 2]} == {a: [1, 2]}
-    let two = {al: 5} == {al: 6}
-    print_string("{one} {two}\n")
-    0
-  }
-  ```
-
-  It checks clean and prints `True True`, where `True False` is right. Without
-  the line that compares the lists, the other comparison answers `False`. Such a
-  function is named by how its type is spelled, and a field's name runs into its
-  type, so `{a: [Int]}` and `{al: Int}` have one name. A copy of a generic
-  function is named the same way. With `type R = {p: Int}`, `type Ri = {q:
-  [Int]}`, `type A = {s: [Int]}`, `type Ai = {t: Int}` and `fn shown(a, b, c) =
-  "{a} {b} {c}"`, a program that calls `shown(R{p: 1}, 2, Ai{t: 3})` and
-  `shown(Ri{q: [4]}, A{s: [5]}, 6)` prints `Ri{q: []} A{s: []} 68264` for the
-  first call (§11.B, T5).
+  134). `use_it(both(inc, part))` leaves one claim open. What `both` answers is
+  read off its type, and the type keeps the demand of whichever function met the
+  other first. A record's field is the same: with `type Loose = {f: (Int) -> Int,
+  n: Int}`, `fn run(o: Loose) = o.f(0)` and `fn with_f(o, g) = {...o, f: g}`,
+  `run(with_f(Loose{f: { x => x }, n: 1}, part))` checks clean and divides by zero,
+  where the literal `Loose{f: part, n: 1}` leaves a claim open at `part` (§11.3,
+  `Hβ.verify.higher-order-refinement`).
 - An `Int` is 32 bits wide, and arithmetic that needs more wraps around with
   nothing said. The whole program, on pin 702 (2026-12-23):
 
@@ -1972,7 +1922,7 @@ the landing that closes it.
   `rest` and `last` of a list that may be empty; a cut (`slice`, `str_slice`)
   whose bounds nothing states; and `trim`, `parse_int` and `smap_get`, which
   read by an index that no guard proves (§11.B, T1c with R1b). `mentl query
-  src/main.mn "census silent-trap"` counts 602 places (pin 704), where pin
+  src/main.mn "census silent-trap"` counts 601 places (pin 705), where pin
   699 counted 958.
 - No census shape counts a list walk written by hand in place of a stage,
   nor a let-chain, so a landing can lower one of the board's counts by
@@ -2039,13 +1989,19 @@ the landing that closes it.
   under `!Trap` (pin 704, 2026-12-23): `inv(R{den: 5, n: 1})`; `100 /
   mk(1).den` over `fn mk(n: Int) -> R = R{den: 5, n: n}`; and `100 / k` under
   `Circle(k) =>` over `type Shape = Circle(Positive) | Dot` (§11.B, T5b).
-- Two correct programs over a declared record are refused with "R vs {den: Int,
-  n: Int}" (pin 704, 2026-12-23). One takes the record apart and hands the
-  rest to a function over a plain record: `fn h(q) = { let {n, ...rest} = q`,
-  then `g(rest) + n }` over `fn g(u: {den: Int}) = u.den`, called as `h(R{den:
-  5, n: 1})`, since the rest shares the row of the record it was taken from.
-  The other keeps an `R` as its handler's state and updates it in an arm, `with
-  s = {...s, den: d}` (§11.B, T5).
+- What a general function writes into a declared record is read over every call of
+  the function. With the same `R` and `fn with_den(r, d) = {...r, den: d}`,
+  `inv(with_den(R{den: 5, n: 1}, 4)) + with_den({den: 5, n: 1}, 0).n` leaves a claim
+  open at the first use, though the 0 goes into a plain record (pin 705,
+  2026-12-24). A use's own argument cannot decide it, since a function can call
+  itself: `fn walk(r, d, k) = if k == 0 { r } else { walk({...r, den: d}, d - 1, k -
+  1) }`, used once with an `R`, 3 and 5, writes 3, 2, 1, 0 and -1 (§11.3,
+  `Hβ.verify.parameter-is-what-its-calls-hand`).
+- What a handler's arm is handed is not read over the performs that hand it. Where
+  the state `s` of a handler holds an `R`, the arm `put(d) => resume() with s =
+  {...s, den: d}` leaves a claim open at `d`, though the program's one perform is
+  `put(4)`. With the operation declared as `put(d: Positive)` it is proven (pin 705,
+  2026-12-24; §11.3).
 - A guard an arm writes over its handler's own state is not read as a
   fact. Inside an arm, `if 0 <= at && at < len(bytes) { byte_at(bytes,
   at) }` over the state field `at` is left pending, and the same guard
@@ -2774,12 +2730,6 @@ the landing that closes it.
   a` brings 63. `let len = 4` brings 126 there and none at its own line, since
   only a second function is refused where it stands (2026-12-23, pin 702;
   §11.4).
-- A correct program is refused where two arms of handlers get one name in the
-  module the compiler writes. With `effect E1 { c() -> Int }`, `effect E2 {
-  b_c() -> Int }`, `handler a_b { c() => resume(1) }` and `handler a { b_c() =>
-  resume(2) }`, `fn main() = (c() ~> a_b) * 10 + (b_c() ~> a)` is told
-  E_EmittedNameCollision, since both arms are named `op_main.a_b_c`. The answer
-  is 12 (2026-12-24, pin 704; §11.B, T5).
 - A handler cannot be declared inside a function body. In `fn under(run)
   = { handler asking { ask() => run(() => resume(1)) }`, then `ask() + 1
   ~> asking }`, the parser reads `handler` as a name and stops at the
@@ -2819,26 +2769,14 @@ the landing that closes it.
   the list's elements are, and `nothing` is right: no element is ever read.
   `"{shown([])} {shown([1])}"` is refused the same way, and so is `shown(None)`
   over `match o { None => "nothing", Some(x) => "{x}" }` (§11.3).
-- A record of a declared type prints without its name where the code knows it by
-  its fields alone. The whole program, on pin 704 (2026-12-23):
-
-  ```
-  import io
-
-  type R = {den: Int, n: Int}
-
-  fn bumped(r) = {...r, n: 7}
-
-  fn main() = {
-    let made = bumped(R{den: 5, n: 1})
-    print_string("{made} {R{den: 5, n: 7}} {made == R{den: 5, n: 7}}\n")
-    0
-  }
-  ```
-
-  It prints `{den: 5, n: 7} R{den: 5, n: 7} True`. So does a value that a
-  pattern names, `whole @ {den: _}`, over a parameter with no type written
-  (§11.B, T5).
+- Where one signature names one `...r` behind different fields, whether a call may
+  hand one parameter a declared record and the other a plain one depends on their
+  order. With `type R = {den: Int, n: Int}` and `fn both_of(a: {den: Int, ...r}, b:
+  {k: Int, ...r}) = a.den + b.k`, `both_of(R{den: 5, n: 1}, {k: 4, n: 2})` is refused
+  with "R vs {den: Int, n: Int}". With the two parameters the other way round it
+  runs to 9 (pin 705, 2026-12-24). A call meets its last argument first, and the
+  row that a plain record has closed does not say behind which fields it did
+  (§11.3).
 - The refusal of `xs >< f` for a function that no `fn` declares does not
   say what to write. SYNTAX's rule is that a function held by a parameter
   is written as a literal, `xs >< { x => f(x) }`. Written bare, a
@@ -3188,81 +3126,10 @@ measured, and what must be measured before their box is exact.
 
 Morgan asked on 2026-12-23 for the best order of the work. R9 to R11 rewrite
 most of the compiler's source, and the formatter does the writing. So they
-stand before the landings that edit the same lines by hand. T5 stands before
-them because it is a wrong proof in plain code. F17 stands before them because
-every landing after it reads and edits files that hold one subject each.
+stand before the landings that edit the same lines by hand. F17 stands before
+them because every landing after it reads and edits files that hold one subject
+each.
 
-- T5. A record that takes on a declared type has every field asked. §7's first
-  two programs check clean and divide by zero.
-  The law: a record is an `R` when it is written `R{…}`, or when it is an
-  update of an `R` that writes only fields of `R`, and then each value it
-  writes is claimed of the type `R` gives the field. Every other record is
-  plain, and a plain record is refused where an `R` is wanted.
-  - Who closed a record's row is kept at the row's end: `RowClosed(Option(Int))`
-    and `RowEndClosed(Option(Int))` (src/types.mn), the node that declares the
-    type whose value closed it, and `None` for a plain record. The judgment's
-    own unification carries it with the fields (§4㉞), and two closed rows meet
-    only where one declaration closed both, or none did.
-  - What a record is, is asked of its whole field list and that end, in one
-    function (`record_is`, src/types.mn). It answers the declared type, applied
-    to what the fields hold, where every field is a name of that type and has
-    the type stated for it. It answers "plain" where one differs. While neither
-    is known it answers the variables that it waits for, so the order in which
-    a call's arguments are judged decides nothing. SYNTAX's `extend`, handed a
-    declared record, hands back a plain one.
-  - The relation between an update and its base is `DemandCopy(RowCopy)`
-    (src/types.mn): the two records as types, each name left out of the copy
-    with the node an update wrote in its place, and the use of a function that
-    this copy of the relation was taken for. A pattern's rest is the same
-    relation with nothing written, and it gets a row of its own, where today it
-    shares the row of the record it was taken from. The variables that either
-    side waits for hold the relation, and binding one asks it again. What is
-    made is an `R` exactly when the base is one, every name left out is written
-    back, and `R` declares each. A type's own parameter is fresh in what is
-    made, so `{...box, value: "x"}` over a `Box(Int)` is a `Box(String)`.
-  - Each value written then owes what `R` states for its field, through the one
-    function that a record literal's fields go through: a parameter of a
-    function still being judged learns it, and any other value is claimed. In
-    `fn go(r: R, d) = {...r, den: d}` the parameter `d` learns `Positive`, so
-    `go(r, 0)` is refused at the call. Where a use of a general function decides
-    what its update made, the claim is said at that use. The judgment follows no
-    value through a call. The verifier does that for every claim, over every
-    call of the function that wrote the value (`or_handed`, src/verify.mn). So
-    `inv(with_den(r, 5))` is proven where each call of `with_den` hands it a
-    number above 0. `inv(with_den(r, 0))` leaves the claim open at that call, as
-    `fn mk(n) = R{den: n - 1, n: 1}` leaves one on pin 704, until T1c refuses
-    such a build.
-  - A claim stands where it was said: its verdict is written under that node, and
-    the module it is printed with is that node's. Today it is written under the
-    node of the value it is about, and two things go wrong on pin 704. With `fn
-    apply_n(f, n) = f(n - 1)` and `fn main() = apply_n(inv, 3)`, a session goes on
-    printing the pending claim after `inv` is edited to a function that asks
-    nothing, where a fresh compiler prints none. And with `apply_n` in a module
-    `a` of one line, called at line 7 of `p`, the claim is printed at `a:7:13`.
-  - A type's argument is asked of a declared record's fields as it is asked of
-    a constructor's (`value_parts`, src/infer.mn).
-  - One function says what known fields and the row behind them make, in place
-    of three copies in src/infer.mn, one in src/graph.mn and one in
-    src/lower.mn. `list_eq`, `list_compare` and `list_hash`, at the end of
-    lib/lists.mn, leave: the compiler writes such walks itself, and only the
-    pin before the last one calls these.
-  - The name of a function that the compiler writes tells its type from every
-    other. Each name in a type's spelling (`sig_of`, src/types.mn), of a type or
-    of a field, ends with a mark that no name can hold. A copy of a generic
-    function is named by who closed the row it was made for as well as by the
-    fields, so a function that prints its argument is written once for an `R` and
-    once for a plain record with the same fields. A handler's arm is named by the
-    handler, the same mark and the operation.
-  - Left alone: a plain record at a structural contract, `{den: Positive, n:
-    Int}`, whose open claim still builds (T1c); two records typed with one
-    signature's `...e` behind the same fields, one declared and one plain,
-    which are refused; and a general updater that one call hands a number above
-    0 for an `R` and another hands 0 for a plain record, whose claim stays open.
-    What one use hands cannot decide it, since a function also calls itself:
-    `fn walk(r, d, k) = if k == 0 { r } else { walk({...r, den: d}, d - 1, k - 1)
-    }`, used once with an `R`, 3 and 5, writes 3, 2, 1, 0 and -1.
-  - Red today: each program §7 names for it, and each becomes a fixture beside
-    its sound twin.
 - F17. A source file holds one subject. Morgan asked on 2026-12-24 whether there
   are best practices for how long a file should be, and how that is managed now
   that agents write code. No study gives a number, and every guide says to cut a
@@ -3293,7 +3160,7 @@ every landing after it reads and edits files that hold one subject each.
     names of the files in the names of its functions.
 - T5b. What a declared type states of a field is a fact of every value of the
   type, records and constructors alike, since every way to make such a value
-  claims it once T5 has landed. §7 has the programs that are right and refused
+  claims it. §7 has the programs that are right and refused
   today; a stage's element and what `find` answers are two more. The fact is
   read off the value's type, so no walk computes it (§4㉞), and a more exact
   reading, such as the constant a literal holds, is still tried first. A
@@ -4619,7 +4486,10 @@ return tails. It is proven where the callee built the part in sight, and
 owed, naming the site, where it did not
 (`Hβ.verify.part-of-a-call-answer`). A refinement that a callback requires
 of the values a callee passes it is judged where the callee passes them
-(`Hβ.verify.higher-order-refinement`), with its stage face built. A state
+(`Hβ.verify.higher-order-refinement`), with its stage face built. So is what a
+function demands that another function stores: what a general function answers is
+read off its type, and unification keeps one of two demands (§7's `both(part,
+inc)`). A state
 write is read as the claim's own hypothesis, an inductive invariant
 (`Hβ.verify.state-reads-its-invariant`). A handler is a judgment unit: a
 claim an arm makes about its own state's parts is decided once every arm

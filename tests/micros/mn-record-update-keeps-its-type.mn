@@ -1,0 +1,39 @@
+// expect: 125
+// An update that writes only fields of a declared record is a value of that
+// record's type, so it stands wherever one does. A value written that the type
+// allows leaves no claim open (record-updates.transcript): `keep` writes what its
+// own test found above 0, and `renumbered` writes a field that the type says
+// nothing of, and calls itself. In `relabelled` the field that holds the type's
+// parameter takes another type, and the type goes with it. A field that the type
+// does not have makes a plain record, which `extra` takes. `with_ten` names no
+// type, and learns from `inv` that it updates an `R`.
+type Positive = Int where 0 < self
+
+type R = {den: Positive, n: Int}
+
+type Box = {at: Int, value: a}
+
+fn inv(r: R) with !Trap = 100 / r.den
+
+fn answered(r: R) -> R = {...r, den: 4}
+
+fn keep(r, d) = if d > 0 { {...r, den: d} } else { r }
+
+fn renumbered(r, k) = if k == 0 { r } else { renumbered({...r, n: r.n + 1}, k - 1) }
+
+fn relabelled(b: Box(Int)) -> Box(String) = {...b, value: "abc"}
+
+fn extra(u: {den: Int, extra: Int, n: Int}) = u.extra
+
+fn with_ten(o) = match o {
+  Some(r) => inv({...r, den: 10}),
+  None => 0,
+}
+
+fn main() = {
+  let r = R{den: 5, n: 1}
+  let folded = [1, 2] |> fold(r, (acc, x) => {...acc, n: x})
+  let sums = inv(answered(r)) + inv(keep(r, 0)) + inv(renumbered(r, 3)) + inv(folded)
+  let others = len(relabelled(Box{at: 2, value: 1}).value) + extra({...r, extra: 4})
+  sums + others + renumbered(r, 20).n + with_ten(Some(r)) + 2
+}

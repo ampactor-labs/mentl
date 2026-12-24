@@ -1,0 +1,22 @@
+// expect: refuse E_RefinementRejected
+// What a declared record's type is applied to is asked of the field that holds
+// it, as it is asked of a constructor's: in a `Box(Positive)` the value is above
+// 0, so a box that holds a 0 is refused where it is handed over, and so is
+// `Some(0)` as an `Option(Positive)`. The box that holds a 5 stands, and
+// record-updates.transcript names the other two alone. With nothing asked of the
+// field, `at_value(Box{at: 1, value: 0})` would divide by zero.
+type Positive = Int where 0 < self
+
+type Box = {at: Int, value: a}
+
+fn at_value(b: Box(Positive)) with !Trap = 100 / b.value
+
+fn at_some(o: Option(Positive)) with !Trap = match o {
+  Some(d) => 100 / d,
+  None => 0,
+}
+
+fn main() = {
+  let right = at_value(Box{at: 1, value: 5}) + at_some(Some(5))
+  right + at_value(Box{at: 1, value: 0}) + at_some(Some(0))
+}

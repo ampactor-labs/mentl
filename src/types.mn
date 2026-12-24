@@ -117,8 +117,9 @@ fn ref_is_constructor(r) = match graph_ref_decl(r) {
 // constructor's number. `ShCode` is a function or a continuation. `ShOpen` is
 // a variable that nothing has bound, by its root. A product holds the name of
 // the type that declares it, or "" where none does, then its fields in the
-// order they are laid out, a tuple's with "" for a name, and whether its row
-// is closed. A sum holds each constructor's number, its name and its fields.
+// order they are laid out, a tuple's with "" for a name, and the row variable
+// that the rest of it still is, or None where these are all its fields. A sum
+// holds each constructor's number, its name and its fields.
 type Shape
   = ShWord
   | ShTag([(Int, String)])
@@ -128,7 +129,7 @@ type Shape
   | ShFloat
   | ShText
   | ShSeq(Ty)
-  | ShProduct(String, [(String, Ty)], RowEnd)
+  | ShProduct(String, [(String, Ty)], Option(Int))
   | ShSum([(Int, String, [Ty])])
 
 fn shape_at(ty) = match fold_resolve(ty) {
@@ -138,11 +139,9 @@ fn shape_at(ty) = match fold_resolve(ty) {
   TFun(_, _, _, _) | TCont(_, _, _, _, _) => ShCode,
   TVar(h) => ShOpen(h),
   TList(elem, _) => if ty_is_byte(elem) { ShText } else { ShSeq(elem) },
-  TTuple(elems, _) => ShProduct("", map({ t => ("", t) }, elems), RowEndClosed),
-  TRecord(fields, _) => ShProduct("", fields, RowEndClosed),
-  TRecordOpen(fields, v, _) => match record_row_full(fields, v) {
-    (all, end) => ShProduct("", field_canonicalize(all), end),
-  },
+  TTuple(elems, _) => ShProduct("", map({ t => ("", t) }, elems), None),
+  TRecord(fields, _) => ShProduct("", fields, None),
+  TRecordOpen(fields, rest, _) => ShProduct("", fields, Some(rest)),
   TName(name, args, _) => declared_shape(name, args),
   TAlias(_, inner) | TRefined(inner, _) | TReprPin(_, inner) => shape_at(inner),
 }
@@ -160,7 +159,7 @@ fn declared_shape(name: String, args) = match declared_kind(name, args) {
   } else {
     ShSum(specs)
   },
-  Some(RecordSchemeKind(fields)) => ShProduct(name, fields, RowEndClosed),
+  Some(RecordSchemeKind(fields)) => ShProduct(name, fields, None),
   None | Some(_) => ShCode,
 }
 
@@ -622,9 +621,12 @@ fn fold_strip(ty) with Pure = match ty {
 // A type's name as a piece of a symbol, its aliases, refinements and pins read
 // through. The function that compares, orders, hashes or prints a type is
 // named by it, and so is a copy of a generic function made for the type. Two
-// types with one name must be walked alike, so an applied type's name holds
-// its arguments' names too, a byte is not named as an `Int` is, and neither is
-// an address.
+// types with one name are walked by one function, so every type has a name of
+// its own. An applied type's holds its arguments' names, a byte is not named as
+// an `Int` is, and neither is an address. What a program calls a type or a field
+// ends with a `.`, which no name holds, and so do the parts of a tuple or a
+// record, so nothing runs into what follows it: `{a: [Int]}` is `ra.li.`, and
+// `{al: Int}` is `ral.i.`. A type's own name says how many arguments follow.
 //
 // What a type variable is called depends on who asks. Where code is written, a
 // variable still free is a word (`var_as_word`). To an arena's exit it is a
@@ -649,21 +651,20 @@ fn sig_of(ty, named) = match fold_resolve(ty) {
   TAddr(_) => "a",
   TVar(h) => named(h),
   TList(elem, _) => "l{sig_of(elem, named)}",
-  TName(n, args, _) => if len(args) == 0 { "n{n}" } else { "n{n}{sig_list(args, named)}_" },
-  TTuple(elems, _) => "t{sig_list(elems, named)}_",
-  TRecord(fs, _) => "r{sig_fields(fs, named)}_",
-  // An open record is named by every field its row has learned, and by the
-  // variable its rest still is.
-  TRecordOpen(fs, v, _) => match record_row_full(fs, v) {
-    (all, RowEndClosed) => "r{sig_fields(field_canonicalize(all), named)}_",
-    (all, RowEndFree(rest)) => "r{sig_fields(field_canonicalize(all), named)}{named(rest)}_",
-  },
+  TName(n, args, _) => "n{n}.{sig_list(args, named)}",
+  TTuple(elems, _) => "t{sig_list(elems, named)}.",
+  TRecord(fs, _) => "r{sig_fields(fs, named)}.",
+  TRecordOpen(fs, rest, _) => row_sig(fs, rest, named),
   TFun(_, _, _, _) => "fn",
   TCont(_, _, _, _, _) => "k",
   // an instance's value names its copy: two rates are two copies
-  TValue(a) => "v{value_sig(a)}",
+  TValue(a) => "v{value_sig(a)}.",
   TAlias(_, inner) | TRefined(inner, _) | TReprPin(_, inner) => sig_of(inner, named),
 }
+
+// The name of known fields and what stands behind them: the variable that the
+// rest of the row still is, or the type that closed it.
+fn row_sig(fields, rest, named) = "p{sig_fields(fields, named)}.{sig_of(TVar(rest), named)}"
 
 // The value an instance dimension holds, as a name fragment: a scalar by its
 // digits, a string by its bytes in hex, so no spelling reaches a symbol's
@@ -687,40 +688,208 @@ fn byte_hex(acc, b) =
 
 fn sig_list(elems, named) = fold("", sig_elem(named, ??, ??), elems)
 
-fn sig_elem(named, acc: String, t) = "{acc}_{sig_of(t, named)}"
+fn sig_elem(named, acc: String, t) = "{acc}{sig_of(t, named)}"
 
 fn sig_fields(fields: [(String, Ty)], named) = fold("", sig_field(named, ??, ??), fields)
 
 fn sig_field(named, acc: String, field) = match field {
-  (name, ty) => "{acc}_{name}{sig_of(ty, named)}",
+  (name, ty) => "{acc}{name}.{sig_of(ty, named)}",
 }
 
 // A RECORD ROW READ TO ITS END: every field its chain has learned, and what
-// lies past them — nothing, proven, or the one free row variable the rest
-// still is. Unify writes the chain and every reader walks it here (the
-// offset, the twin key, the substitution, the free-variable collection, the
-// fold's parts), so no reader can stop one link short and call a partial
-// set the whole.
-type RowEnd = RowEndClosed | RowEndFree(Int)
-
+// lies past them, where a variable is one that is still free. Unification
+// writes the chain and every reader walks it here (a field's offset, the key of
+// a function's copy, the substitution, the free variables, the parts of a
+// value), so no reader can stop one link short and take a part of the set for
+// the whole.
 fn record_row_full(fields, v) = match graph_chase(v) {
   GNode(kind, _) => match kind {
-    NRecordRowBound(residual, RowClosed) => (fields ++ residual, RowEndClosed),
     NRecordRowBound(residual, RowContinues(next)) => record_row_full(fields ++ residual, next),
+    NRecordRowBound(residual, end @ (RowPlain | RowDeclared(_))) => (fields ++ residual, end),
     NBound(t) => match t {
       TRecordOpen(more, next, _) => record_row_full(fields ++ more, next),
-      TRecord(more, _) => (fields ++ more, RowEndClosed),
+      TRecord(more, _) => (fields ++ more, RowPlain),
+      // The node that declares a type is bound to the type, and a row that
+      // stands there ends there (`record_ty`).
+      TName(_, _, _) => (fields, RowDeclared(graph_chase_handle(v))),
       // A row cell bound to any other type is ill-sorted; its rest is not
       // known, and a reader that needs it floors.
       TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-      | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (fields, RowEndFree(graph_chase_handle(v))),
+      | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (fields, RowContinues(graph_chase_handle(v))),
     },
-    NFree(_) => (fields, RowEndFree(graph_chase_handle(v))),
-    NRowFree(_) => (fields, RowEndFree(graph_chase_handle(v))),
-    NErrorHole(_) => (fields, RowEndFree(graph_chase_handle(v))),
-    NRowBound(_) => (fields, RowEndFree(graph_chase_handle(v))),
+    NFree(_) | NRowFree(_) | NErrorHole(_) | NRowBound(_) => (fields, RowContinues(graph_chase_handle(v))),
   },
 }
+
+// The type of known fields and the end of the row behind them, which it keeps.
+// A row that a declared type closed stands at that type's node. Fields taken out
+// of a record are given a type this way too, so nothing here asks whether they
+// are all of it.
+fn record_ty(fields, end, pl) = match end {
+  RowPlain => TRecord(field_canonicalize(fields), pl),
+  RowDeclared(v) | RowContinues(v) => mk_record_open(fields, v, pl),
+}
+
+// Fields put back in front of the rest that a row stood for, whose type
+// `record_ty` wrote. A rest that is still a variable stays the row's.
+fn rest_behind(fields, rest, pl) = match rest {
+  TRecord(more, _) => TRecord(field_canonicalize(fields ++ more), pl),
+  TRecordOpen(more, v, _) => mk_record_open(fields ++ more, v, pl),
+  TVar(v) => mk_record_open(fields, v, pl),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => rest,
+}
+
+// The type of a whole record. One that nothing has decided yet stays open.
+fn record_read(fields, end, pl) = match record_is(fields, end) {
+  IsDeclared(declared) => declared,
+  IsPlain => TRecord(field_canonicalize(fields), pl),
+  IsUndecided(_) => record_ty(fields, end, pl),
+}
+
+// What a record is. It is a value of the declared type that closed its row where
+// it has the fields that type states, each of the type stated for it: that type,
+// applied to what the fields hold. A function can put fields in front of a row it
+// was handed, take some off, or give one another type, and what it then holds is
+// a plain record. Every parameter of a type stands in one of its fields, so the
+// fields say what each parameter is. While the row is open, or a field's type is
+// not known far enough to be the stated one or another, nothing is decided, and
+// the variables that it waits for are named.
+type RecordIs = IsDeclared(Ty) | IsPlain | IsUndecided([Int])
+
+fn record_is(fields, end) = match end {
+  RowDeclared(decl) => match graph_published(decl) {
+    Some((binding @ Frozen(_, made), _, RecordSchemeKind(stated))) => {
+      let params = type_params_of(binding)
+      let whole = TRecord(stated, place_none)
+      let held = TRecord(field_canonicalize(fields), place_none)
+      let args = flat_map(held_at(??, whole, held), params)
+      match one_type(if len(args) == len(params) { ground_ty(params, args, whole) } else { whole }, held) {
+        None => IsPlain,
+        Some([]) => IsDeclared(ground_ty(params, args, made)),
+        Some(waits) => IsUndecided(waits),
+      }
+    },
+    None | Some(_) => IsPlain,
+  },
+  RowPlain => IsPlain,
+  RowContinues(rest) => IsUndecided([rest]),
+}
+
+// What a type holds where a type of the same shape has the variable `param`, at
+// the first place it stands; nothing where no such place is known yet.
+fn held_at(param, stated, ty) = if fold_resolve(stated) == fold_resolve(param) {
+  [ty]
+} else {
+  zip(ty_parts(stated), ty_parts(ty)) |> flat_map({ (s, t) => held_at(param, s, t) }) |> take(1)
+}
+
+// Whether two types are one: the same constructor at every level. None where they
+// differ, and otherwise the variables that have to come to be what stands against
+// them, so an empty list says that the two are one type already.
+fn one_type(a, b) = match (fold_resolve(a), fold_resolve(b)) {
+  (TVar(x), TVar(y)) => Some(if x == y { [] } else { [x, y] }),
+  (one, other) => match open_at(one) ++ open_at(other) {
+    [] => if ty_head(one) == ty_head(other) {
+      zip(ty_parts(one), ty_parts(other)) |> map({ (p, q) => one_type(p, q) }) |> fold(Some([]), waits_together)
+    } else {
+      None
+    },
+    waits => Some(waits),
+  },
+}
+
+fn waits_together(a, b) = match (a, b) {
+  (Some(x), Some(y)) => Some(x ++ y),
+  (None, _) => None,
+  (_, None) => None,
+}
+
+// The variables that keep open what a type is at its own level: the variable that
+// it still is, or those that a record waits for before it says what it is.
+fn open_at(ty) = match ty {
+  TVar(v) => [v],
+  TRecordOpen(known, rest, _) => match record_row_full(known, rest) {
+    (fields, end) => match record_is(fields, end) {
+      IsUndecided(waits) => waits,
+      IsDeclared(_) | IsPlain => [],
+    },
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+  | TAlias(_, _) | TValue(_) => [],
+}
+
+// A type without its parts. A byte is a number.
+fn ty_head(ty) = match ty {
+  TName(name, _, _) => "n{name}",
+  TRecord(fields, _) | TRecordOpen(fields, _, _) => "r{show_list(fields, { (name, _) => name }, ".")}",
+  TTuple(elems, _) => "t{len(elems)}",
+  TFun(params, _, _, _) => "fn{len(params)}",
+  TList(_, _) => "l",
+  TInt | TByte => "i",
+  TFloat => "f",
+  TUnit => "u",
+  TAddr(_) => "a",
+  TCont(_, _, _, _, _) => "k",
+  TValue(arg) => "v{value_sig(arg)}",
+  TVar(h) => "x{h}",
+  TRefined(inner, _) | TReprPin(_, inner) | TAlias(_, inner) => ty_head(inner),
+}
+
+// The types a type is made of, in the order it states them, a record's by the
+// names of its fields. Not every part of a record still open is known, so it
+// answers none.
+fn ty_parts(ty) = match fold_resolve(ty) {
+  TList(elem, _) => [elem],
+  TTuple(elems, _) => elems,
+  TFun(params, ret, _, _) => map(param_ty, params) ++ [ret],
+  TName(_, args, _) => args,
+  TRecord(fields, _) => map({ (_, t) => t }, fields),
+  TCont(input, answer, _, _, _) => [input, answer],
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TRecordOpen(_, _, _) | TRefined(_, _)
+  | TReprPin(_, _) | TAlias(_, _) | TValue(_) => [],
+}
+
+// A record's fields and the end of its row, however its type is written: a
+// declared record's are the fields its declaration states.
+fn record_row_of(ty) = match ty {
+  TRecord(fields, _) => Some((fields, RowPlain)),
+  TRecordOpen(fields, v, _) => Some(record_row_full(fields, v)),
+  TName(name, args, _) => match (declared_record(name, args), env_resolve_declared(name)) {
+    (Some(fields), Some(decl)) => Some((fields, RowDeclared(decl))),
+    (_, _) => None,
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
+  | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => None,
+}
+
+// The same of a whole record, whose end then names a declared type only where the
+// record may be a value of it.
+fn record_spelled(ty) = match (ty, record_row_of(ty)) {
+  (TRecordOpen(_, _, _), Some((fields, end))) => match record_is(fields, end) {
+    IsPlain => Some((fields, RowPlain)),
+    IsDeclared(_) | IsUndecided(_) => Some((fields, end)),
+  },
+  (_, row) => row,
+}
+
+fn states_name(fields, name: String) = any({ (n, _) => n == name }, fields)
+
+// The fields that a record is known to hold, past the names that a copy of it
+// left out.
+fn fields_past(ty, left: [LeftOut]) = match record_spelled(ty) {
+  Some((fields, _)) => fields |> filter({ (name, _) => !any({ out => out.name == name }, left) }),
+  None => [],
+}
+
+// How the row of a record made from another one ends, whose fields and end
+// `record_spelled` read: as the first one's does, where an update wrote back
+// every name that the copy left out and each is a name of the first. Any other
+// copy is a plain record.
+fn copy_end(fields, end, left) = if all(is_rewritten(fields, ??), left) { end } else { RowPlain }
+
+fn is_rewritten(fields, out: LeftOut) = is_some(out.value) && states_name(fields, out.name)
 
 // A value is compared, ordered, hashed and printed by its parts, and its type
 // says how. The last field of a product or of a constructor is entered with
@@ -737,7 +906,10 @@ type FoldSpill = SpillNever | SpillAlways | SpillOpen([Int])
 
 // A type with its aliases, refinements and pins stripped and its bound
 // variables followed; a variable nothing binds is its root. `TVar(0)` stands
-// where the lowering knows no type, and there is no cell to follow.
+// where the lowering knows no type, and there is no cell to follow. A record
+// whose row was learned step by step is read as what it is, so an open record
+// that comes back holds every field known of it, in order, and stands at the
+// variable that the rest of it still is.
 fn fold_resolve(ty) = match fold_strip(ty) {
   TVar(h) => if h == 0 {
     TVar(0)
@@ -747,10 +919,13 @@ fn fold_resolve(ty) = match fold_strip(ty) {
       GNode(_, _) => TVar(graph_chase_handle(h)),
     }
   },
+  TRecordOpen(fields, v, pl) => match record_row_full(fields, v) {
+    (all, end) => record_read(all, end, pl),
+  },
   t @ (
     TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_)
+    | TName(_, _, _) | TRecord(_, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_)
   ) => t,
 }
 
@@ -758,8 +933,8 @@ fn fold_resolve(ty) = match fold_strip(ty) {
 // out once it closes, so none of its fields is known to be the last, and the
 // rest of the row is a part like the others.
 fn shape_parts(shape) = match shape {
-  ShProduct(_, fields, RowEndClosed) => tail_marked(map({ (_, t) => t }, fields)),
-  ShProduct(_, fields, RowEndFree(rest)) => map({ (_, t) => (t, false) }, fields) ++ [(TVar(rest), false)],
+  ShProduct(_, fields, None) => tail_marked(map({ (_, t) => t }, fields)),
+  ShProduct(_, fields, Some(rest)) => map({ (_, t) => (t, false) }, fields) ++ [(TVar(rest), false)],
   ShSum(specs) => flat_map({ (_, _, tys) => tail_marked(tys) }, specs),
   ShSeq(elem) => [(elem, false)],
   ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText => [],
@@ -1658,21 +1833,13 @@ type NodeKind
   // inference observed failure (Hazel marked hole)
   | NErrorHole(Reason)
 
-// WHAT LIES PAST A RESIDUAL'S FIELDS: nothing, proven — or the rest of the
-// record, which is a row variable like any other. There is no third answer.
-// A third one stood here until 2026-09-28, the ASSUMED tail, written when two
-// open rows met: the union of what each side knew, with nothing standing for
-// what neither had seen. Nothing to generalize meant nothing to instantiate,
-// so every caller of a helper that reads two fields shared ONE residual and
-// the last caller's record decided every caller's offsets —
-// `fn pick(u) = u.x * 10 + u.y` over `{x: 1, y: 2}` and `{a: 5, x: 3, y: 4}`
-// answered 54 for 46 (tests/micros/mn-row-two-fields-two-shapes.mn). The
-// unseen rest IS a variable; naming it is what lets each caller close it.
-type RecordRowTail
-  // proven: these fields and no more
-  = RowClosed
-  // the remainder is another row var's residual
-  | RowContinues(Int)
+// What lies past the fields of a row. Two of the three close it: nothing more
+// follows, and the end says who closed it, a plain record or a value of the
+// type that a node declares. Otherwise the rest is a row variable like any
+// other. A rest that no side has seen yet is a variable too, so each caller of
+// a function that reads two fields closes a rest of its own
+// (tests/micros/mn-row-two-fields-two-shapes.mn).
+type RecordRowTail = RowPlain | RowDeclared(Int) | RowContinues(Int)
 
 type GNode = GNode(NodeKind, Reason)
 
@@ -2415,12 +2582,15 @@ type ShapeRead = WholeShape | OuterShape | MovedShape
 // A row LACKS a name when a field of that name is in front of it: a record
 // holds one field of each name, so a row variable behind `a` never holds an
 // `a` of its own, and a write of one refuses — the rest of `{a, ...rest}`
-// has no `a` to read. An UPDATE copies its base past the names it writes,
-// so the row behind its written fields is the base's row without them: a
-// relation between the two whole rows — the base, the copy, the names the
-// copy leaves out — carried by the free end of each, so a field either one
-// learns reaches the other whichever is known first, and whatever the base
-// holds under a written name stays its own.
+// has no `a` to read.
+//
+// A COPY relates a record to one made from it (`RowCopy`). An update holds what
+// its base holds past the names it writes, and a pattern's rest holds what its
+// record holds past the names the pattern takes. Every variable that one of the
+// two records still waits for carries the demand, so a field that one of them
+// learns reaches the other, whichever is known first. It also decides whether
+// the record that was made is a value of a declared type, and what is then asked
+// of the values an update wrote (infer.mn, rows_copy).
 //
 // A spill is a fold's demand: a comparison or a hash over a type that
 // recurs through a field the fold does not reach last keeps the work each
@@ -2443,9 +2613,19 @@ type TypeDemand
   = DemandNumber(NumericGate)
   | DemandShape(ShapeRead)
   | DemandLacks([String])
-  | DemandCopy(Int, Int, [String])
+  | DemandCopy(RowCopy)
   | DemandSpill(Int)
   | DemandHeld(Int)
+
+// A record, the one made from it, and the names that the copy left out. Each use
+// of a function takes a copy of the function's relations, and `used_at` is then
+// the reference it was taken at. It is None where the update or the pattern
+// itself stands.
+type RowCopy = {base: Ty, left: [LeftOut], made: Ty, used_at: Option(Int)}
+
+// A name that the copy of a record leaves out: the node of the value that an
+// update wrote in its place, or None where a pattern took the field.
+type LeftOut = {name: String, value: Option(Int)}
 
 // Every graph node and every unification records a Reason. Mentl's
 // teach_why (spec 09) walks this DAG. Full provenance falls out.
@@ -4170,8 +4350,8 @@ effect GraphRead {
   // node, newest first. At a hole it is what the fill must satisfy; at a
   // let's value it is the annotation a reader of the binder may stand on.
   graph_claims_of(Int) -> [Ty]
-  // THE VERDICTS' read (PLAN §11.10): every claim decided at this node and
-  // what was decided of it, in the order the verdicts were written.
+  // Every claim said at this node and what was decided of it, in the order the
+  // verdicts were written.
   graph_verdicts_of(Int) -> [(ClaimAt, ClaimVerdict)]
   // The claims whose verdict was read through a place (`AwaitedBy`). An answer
   // for a hole is asked the claims noted there, an edit that calls a
@@ -4396,15 +4576,13 @@ effect GraphWrite {
   // noted by infer.mn's claim_refinement where the claim is raised. A column
   // of the version, so a restored judgment's claims go with it.
   graph_claim_note(Int, Ty)
-  // THE VERDICTS' write (PLAN §11.10): a claim and what the judgment or the
-  // settle decided of it, noted at the node the claim stands at, beside the
-  // contract `graph_claim_note` keeps there, in place of the verdict written
-  // earlier for the same claim. The column is the only record of a claim.
-  // The claim rides whole because a reader asks where it was said: a call's
-  // claims about its arguments are said at the call, and an argument's own
-  // claims are said where it stands. A column of the version, so a fork's
-  // verdicts go with it and a dropped fork leaves none behind.
-  graph_verdict_note(Int, (ClaimAt, ClaimVerdict))
+  // A claim and what the judgment or the settle decided of it, written at the
+  // node the claim was said at, in place of the verdict written before for the
+  // same claim. The column is the only record of a claim. A claim can be about a
+  // node of another declaration, so it is kept where it was said: what an edit
+  // takes away takes the claims it said with it, and leaves none behind. A column
+  // of the version, so a fork's verdicts go with it.
+  graph_verdict_note((ClaimAt, ClaimVerdict))
   // A claim entered once among the in-edges of a place its verdict was read
   // through. A column of the version, so a fork's edges go with it.
   graph_await_note(place: Int, claim: ClaimAt)
@@ -5638,21 +5816,19 @@ effect LowerScope {
   ls_judgment_note(Int, ([Int], Ty))
 }
 
-// One claim the judgment raised: the node it stands at, the node where it is
-// stated, what it claims and why it was raised. The node is the value a
-// refinement is claimed of, the operation a partial operation's claim
-// guards, the pattern a shape claim guards, or the function value a
-// crossing demand is made of. The module a claim was raised in is its
-// node's (`graph_module_of`), and its span is its stating node's
-// (`graph_span_of`), read where the claim is printed.
+// One claim the judgment raised: the node it is about, what it claims, the node
+// it was said at and why it was raised. The first is the value a refinement is
+// claimed of, the operation a partial operation's claim guards, the pattern a
+// shape claim guards, or the function value a crossing demand is made of. A claim
+// stands where it was said, whose module and span are read where it is printed.
 type ClaimAt = {node: Int, pred: Predicate, said_at: Int, why: Reason}
 
-// What the judgment or the settle decided of a claim, written at its node
-// (`graph_verdict_note`), the only record of the claim. Open: the verifier
-// cannot decide it. Unsettled: open, and its reading met code the judgment
-// had not reached, so the settle asks it again once the program is judged.
-// Handed: proven only through what this program's calls hand a parameter,
-// which another caller may not hand. Proven, or refused.
+// What the judgment or the settle decided of a claim (`graph_verdict_note`), the
+// only record of the claim. Open: the verifier cannot decide it. Unsettled:
+// open, and its reading met code the judgment had not reached, so the settle
+// asks it again once the program is judged. Handed: proven only through what
+// this program's calls hand a parameter, which another caller may not hand.
+// Proven, or refused.
 type ClaimVerdict = ClaimOpen | ClaimUnsettled | ClaimHanded | ClaimProven | ClaimRefused
 
 // Every VarRef performs consume(name, ownership, span), carrying authored
@@ -5981,13 +6157,16 @@ fn render_var(h) with !Mutate = match graph_chase(h) {
   GNode(NErrorHole(reason), _) => "!hole[{show_reason(reason)}]",
 }
 
-// An open record: its known fields, then the rest — `...e` for the row
-// variable that still stands for it, nothing past `...` when it was bound.
-// The authored face names the rest only where its author did (`...r`).
-fn render_open_record(fields, v) with !Mutate = match graph_chase(v) {
-  GNode(NRecordRowBound(more, tail), _) => render_record_row_residual(fields ++ more, tail),
-  GNode(NRowFree(_), _) => "\{{show_list(fields, render_field, ", ")}{rest_lead(fields)}...{rest_name(v)}\}",
-  GNode(_, _) => "\{{show_list(fields, render_field, ", ")}{rest_lead(fields)}...{authored_rest_name(v)}\}",
+// An open record: its known fields, then the rest, `...e` for the row variable
+// that still stands for it. The authored face names the rest only where its
+// author did (`...r`). Once its row is closed, a record is written as the type
+// it is.
+fn render_open_record(fields, v) with !Mutate = match record_row_full(fields, v) {
+  (all, RowContinues(rest)) => "\{{show_list(all, render_field, ", ")}{rest_lead(all)}...{rest_name(rest)}\}",
+  (all, end) => match record_is(all, end) {
+    IsDeclared(declared) => render_ty(declared),
+    IsPlain | IsUndecided(_) => render_ty(TRecord(field_canonicalize(all), place_none)),
+  },
 }
 
 fn rest_name(v) with !Mutate = match ty_row_face() {
@@ -6002,13 +6181,10 @@ fn authored_rest_name(v) = match declared_var_name(graph_chase_handle(v)) {
 
 fn rest_lead(fields) = if len(fields) == 0 { "" } else { ", " }
 
-// A residual bind, rendered with WHAT ITS WRITER KNEW. The fields alone
-// cannot say whether a remainder was proven or merely unseen, and reading
-// them as though they could is the wrong-slot class at the projection
-// layer — `{}` from a closed partner is a proof, `{...e}` from two partial
-// sets is a guess, and they used to print identically.
+// What a row variable came to hold: the fields it stood for, and `...` where
+// more may follow. `{}` says that nothing does.
 fn render_record_row_residual(fields, tail) with !Mutate = match tail {
-  RowClosed => render_ty(TRecord(fields, place_none)),
+  RowPlain | RowDeclared(_) => render_ty(TRecord(fields, place_none)),
   RowContinues(v) => render_open_record(fields, v),
 }
 

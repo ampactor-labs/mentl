@@ -1,5 +1,5 @@
 // verify.mn — the refinement obligations: each claim decided where the
-// fragment can decide it, and its verdict written at its node.
+// fragment can decide it, and its verdict written where the claim was said.
 //
 // A claim the fragment decides is proven or refused at its site
 // (`E_RefinementRejected`); a claim it cannot decide is written open, and the
@@ -37,17 +37,17 @@ fn decide_noting(predicate) = {
 // settle's, which decides every such claim once the program is judged, so it
 // is written open.
 fn left_open(claim: ClaimAt, met) = if any(unfinished, met) && !claim_names_label(claim) {
-  graph_verdict_note(claim.node, (claim, ClaimUnsettled))
+  graph_verdict_note((claim, ClaimUnsettled))
 } else {
   verdict_noted(claim, ClaimOpen, met)
 }
 
-// A verdict written at its claim's node, and the claim noted at each place the
-// verdict was read through. It stands until one of them changes: an answer
+// A claim's verdict written, and the claim noted at each place the verdict was
+// read through. It stands until one of them changes: an answer
 // fills a hole, an edit calls a declaration from a new place or no longer calls
 // it (`calls_reasked`), or an edit changes a handler of an operation.
 fn verdict_noted(claim: ClaimAt, verdict, met) = {
-  graph_verdict_note(claim.node, (claim, verdict))
+  graph_verdict_note((claim, verdict))
   met |> each(graph_await_note(??, claim))
 }
 
@@ -112,10 +112,14 @@ fn owed_claims() = claims_where(is_owed) |> in_text_order(claim_place) ~> arena
 
 fn face_debt() = claims_where(face_owes) |> in_text_order(claim_place) ~> arena
 
-// Where a claim stands: the module of the node it is about, and the span it was
-// said at.
+// Where a claim stands: the module and the span of the node it was said at.
 fn claim_place(claim: ClaimAt) =
-  (module_name_of_handle(graph_module_of(claim.node)), graph_span_of(claim.said_at))
+  (module_name_of_handle(graph_module_of(claim.said_at)), graph_span_of(claim.said_at))
+
+// A claim and where it stands, in one line.
+fn claim_text(claim: ClaimAt) = match claim_place(claim) {
+  (module, span) => "{show_predicate(claim.pred)} at {module}:{show_span(span)}",
+}
 
 // The claims still owed at a node and below it.
 fn owed_below(h) = verdicts_below(h) |> flat_map(claim_kept(is_owed, ??))
@@ -222,7 +226,7 @@ fn calls_reasked(claims, below) =
 // Every claim that stands where one of these does, at a node minted before
 // `below`, each once.
 fn claimed_below(below, claims) =
-  claims |> map({ claim => claim.node }) |> distinct_handles |> filter({ h => h < below }) |> flat_map(graph_verdicts_of)
+  claims |> map({ claim => claim.said_at }) |> distinct_handles |> filter({ h => h < below }) |> flat_map(graph_verdicts_of)
 
 fn reask_one(claim: ClaimAt) = reasked_noted(claim, reasked_apart(claim.pred))
 
@@ -231,7 +235,7 @@ fn reasked_noted(claim: ClaimAt, asked) = match asked {
     verdict_noted(claim, verdict, met)
     if verdict == ClaimRefused {
       report_at(
-        graph_module_of(claim.node),
+        graph_module_of(claim.said_at),
         ERefinementRejected(claim.pred, graph_span_of(claim.said_at), claim.why)
       )
     } else {
@@ -7217,28 +7221,26 @@ fn report_verify_debt(debt) = {
   // judgment entered last.
   match heard {
     [] => (),
-    [first, ..._] => report_at(graph_module_of(first.node), VPending(len(heard), graph_span_of(first.said_at))),
+    [first, ..._] => report_at(graph_module_of(first.said_at), VPending(len(heard), graph_span_of(first.said_at))),
   }
 }
 
-// The open obligations a scope hears: those whose node was born in a module
-// the scope hears. The pending summary counts this list, and the gate's
+// The open obligations a scope hears: those said in a module the scope hears.
+// The pending summary counts this list, and the gate's
 // verdict prints it.
 fn debt_heard(debt, ref scope) = filter(claim_heard(scope, ??), debt)
 
-fn claim_heard(scope, claim: ClaimAt) = debt_in_scope(graph_module_of(claim.node), scope)
+fn claim_heard(scope, claim: ClaimAt) = debt_in_scope(graph_module_of(claim.said_at), scope)
 
 fn debt_said(claim) = said(debt_text(claim))
 
 // One open obligation's line, as check and compile print it and the gate's
-// verdict carries it: the span is the developer's own coordinate.
-fn debt_text(claim: ClaimAt) =
-  "verify: {obligation_text(graph_module_of(claim.node), graph_span_of(claim.said_at), claim.pred)}\n"
+// verdict carries it.
+fn debt_text(claim) = "verify: {obligation_text(claim)}\n"
 
 // One open obligation said once: `mentl check`'s lines and the Verify facet
 // at a caret read the same sentence.
-fn obligation_text(modh, dspan, pred) =
-  "pending {classify_predicate(pred)} {show_predicate(pred)} at {module_name_of_handle(modh)}:{show_span(dspan)}"
+fn obligation_text(claim: ClaimAt) = "pending {classify_predicate(claim.pred)} {claim_text(claim)}"
 
 fn debt_in_scope(modh, ref scope) = match scope {
   ScopeAll => true,

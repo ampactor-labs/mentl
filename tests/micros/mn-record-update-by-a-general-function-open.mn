@@ -1,0 +1,28 @@
+// expect: 134
+// What a general updater writes into a declared record is owed at the use that
+// made the record one, and the value is read over every call of the function. One
+// call of `with_den` here hands a 0. `stage_den` is handed on as a stage with one
+// argument in place, so its calls are out of sight. `walk` counts its value down
+// past 0 by calling itself, and `swapped` hands the 0 in its other parameter's
+// place. None of the four claims is proven. The check prints each at its use
+// (record-updates.transcript), and the program builds, as every program with an
+// open claim does, and stops at a division.
+type Positive = Int where 0 < self
+
+type R = {den: Positive, n: Int}
+
+fn inv(r: R) = 100 / r.den
+
+fn with_den(r, d) = {...r, den: d}
+
+fn stage_den(r, d) = {...r, den: d}
+
+fn walk(r, d, k) = if k == 0 { r } else { walk({...r, den: d}, d - 1, k - 1) }
+
+fn swapped(r, a, b, k) = if k == 0 { r } else { swapped({...r, den: a}, b, a, k - 1) }
+
+fn main() = {
+  let r = R{den: 5, n: 1}
+  let staged = [r] |> map(stage_den(??, 0)) |> map(inv) |> sum
+  inv(walk(r, 3, 5)) + inv(swapped(r, 1, 0, 2)) + inv(with_den(r, 0)) + staged
+}

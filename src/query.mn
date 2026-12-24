@@ -4146,17 +4146,12 @@ fn trap_handed(acc, v) = match called_decl(v) {
 
 fn with_trap_claim(s) = (s, trap_claim(s))
 
-// The claim that guards a place, read at its node: each verdict written at
-// the place's own node or at one of its children and said at the place's
-// span. A call's claims about its arguments stand at the arguments and are
-// said at the call, and an argument's own claims are said where it stands,
-// so no other node's claim is read as this one's. Of several, the one that
-// says most about whether the program can stop there: a refusal, then an
+// The claim that guards a place, read off the claims said there. Of several, the
+// one that says most about whether the program can stop there: a refusal, then an
 // open claim, then one proven only through the calls, then one its operands
 // prove.
 fn trap_claim(s) = {
-  let said =
-    [s.node] ++ node_children(s.node) |> flat_map(graph_verdicts_of) |> filter(claim_said_here(s.node, ??))
+  let said = graph_verdicts_of(s.node)
   if any(verdict_is(ClaimRefused, ??), said) {
     TrapRefused
   } else if any(is_owed, said) {
@@ -4169,12 +4164,6 @@ fn trap_claim(s) = {
     TrapUnchecked
   }
 }
-
-fn claim_said_here(here, noted) = match noted {
-  (claim, _) => said_here(here, claim),
-}
-
-fn said_here(here, claim: ClaimAt) = claim.said_at == here
 
 // The places in the program that no claim guards, as census sites, each
 // with its path into the library where it has one.

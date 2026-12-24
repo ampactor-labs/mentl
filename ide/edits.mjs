@@ -125,6 +125,17 @@ fn two() = 2
 fn other() = ${n}
 `;
 const POS = 'type Positive = Int where 0 < self\n\nfn inv(n: Positive) = 100 / n\n\n';
+// A program whose own general function updates a record of a declared type.
+const UPDATE = (den, writes, uses) => `type Positive = Int where 0 < self
+
+type R = {den: ${den}, n: Int}
+
+fn part(r: R) = 100 / r.den
+
+fn with_it(r, d) = {...r, ${writes}: d}
+
+fn main() = ${uses}
+`;
 const THREAD = (arm) => `import threading
 
 effect Tally {
@@ -180,6 +191,18 @@ export const edits = {
   claimstate: ['effect Count {\n  tick() -> Int\n}\n\nhandler counter with n = 5 {\n  tick() => resume(n) with n = 6,\n}\n\nfn risky() = 100 / tick()\n\nfn main() = risky() ~> counter\n', 'effect Count {\n  tick() -> Int\n}\n\nhandler counter with n = 5 {\n  tick() => resume(n) with n = 0,\n}\n\nfn risky() = 100 / tick()\n\nfn main() = risky() ~> counter\n'],
   claimlist: ['fn first(xs) = xs[0]\n\nfn main() = first([4, 2])\n', 'fn first(xs) = xs[0]\n\nfn main() = first([])\n', 'fn first(xs) = xs[0]\n\nfn main() = first([4])\n'],
   claimfn: ['fn loose(n: Int) -> Int = 100 / n\n\nfn applied(f, n) = f(n)\n\nfn main() = applied(loose, 5)\n', 'fn loose(n: Int) -> Int = 100 / n\n\nfn applied(f, n) = f(n)\n\nfn main() = applied(loose, 0)\n'],
+  claimhanded: [`${POS}fn inc(n: Int) = n + 1\n\nfn less_one(f, n) = f(n - 1)\n\nfn main() = less_one(inv, 3)\n`, `${POS}fn inc(n: Int) = n + 1\n\nfn less_one(f, n) = f(n - 1)\n\nfn main() = less_one(inc, 3)\n`, `${POS}fn inc(n: Int) = n + 1\n\nfn less_one(f, n) = f(n - 1)\n\nfn main() = less_one(inv, 3)\n`],
+  claimupdate: [
+    UPDATE('Positive', 'den', 'part(with_it(R{den: 5, n: 1}, 4))'),
+    UPDATE('Positive', 'den', 'part(with_it(R{den: 5, n: 1}, 0))'),
+    UPDATE('Int', 'den', 'part(with_it(R{den: 5, n: 1}, 0))'),
+    UPDATE('Positive', 'den', 'part(with_it(R{den: 5, n: 1}, 0))'),
+    UPDATE('Positive', 'n', 'part(with_it(R{den: 5, n: 1}, 0))'),
+    UPDATE('Positive', 'den', 'part(with_it(R{den: 5, n: 1}, 0))'),
+    UPDATE('Positive', 'den', 'with_it({den: 5, n: 1}, 0).n'),
+    UPDATE('Positive', 'den', 'part({...R{den: 5, n: 1}, den: 0})'),
+    UPDATE('Positive', 'den', '3'),
+  ],
   claimtwofiles: [{ 'main.mn': 'import lib_a\n\nfn main() = loose(5)\n', 'lib_a.mn': 'fn loose(n: Int) -> Int = 100 / n\n' }, { 'main.mn': 'import lib_a\n\nfn main() = loose(0)\n', 'lib_a.mn': 'fn loose(n: Int) -> Int = 100 / n\n' }],
   negarm: [`${E}\nfn quiet() with !E = 5\n\nfn main() = quiet()\n`, `${E}\nfn quiet() with !E = op()\n\nfn main() = quiet() ~> one\n`, `${E}\nfn quiet() with !E = 5\n\nfn main() = quiet()\n`],
   generic: ['effect Keep {\n  put(a)\n  got() -> a\n}\n\nhandler kept with held = [] {\n  put(v) => resume() with held = held ++ [v],\n  got() => resume(last(held)),\n}\n\nfn fill() = put(3)\n\nfn main() = {\n  fill()\n  got()\n} ~> kept\n', 'effect Keep {\n  put(a)\n  got() -> a\n}\n\nhandler kept with held = [] {\n  put(v) => resume() with held = held ++ [v],\n  got() => resume(last(held)),\n}\n\nfn fill() = put("abc")\n\nfn main() = {\n  fill()\n  len(got())\n} ~> kept\n'],

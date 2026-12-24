@@ -563,7 +563,7 @@ fn text_mover(shape) = match shape {
 fn type_mover(grown, node) = match node {
   (name, ty) => match shape_at(ty) {
     ShTag(_) => [],
-    ShProduct(_, _, RowEndFree(_)) => [(name, ShCode)],
+    ShProduct(_, _, Some(_)) => [(name, ShCode)],
     shape @ (
       ShWord | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText | ShSeq(_) | ShProduct(_, _, _)
       | ShSum(_)

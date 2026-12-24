@@ -1160,17 +1160,13 @@ fn audit_report_lines(fn_name: String, row_str: String, beyond, finishes: Bool, 
   let pending_section = if len(pending) == 0 {
     ""
   } else {
-    "  not proven yet, {int_to_str(len(pending))} claim(s): {show_list(pending, pending_claim, "; ")}\n"
+    "  not proven yet, {int_to_str(len(pending))} claim(s): {show_list(pending, claim_text, "; ")}\n"
   }
   let tighten_section = tightens |> map({
     (declared, proven, _, _, _) => "  could say less: the clause says `with {show_effrow(declared)}` and the body proves `{show_effrow(proven)}`; `mentl tighten` writes the shorter clause\n",
   }) |> str_concat_all
   "{header}{severance_section}{refs_section}{verb_section}{iter_section}{anon_section}{drift_section}{pending_section}{tighten_section}"
 }
-
-// One claim the verifier could not prove, as the claim and where it stands.
-fn pending_claim(claim: ClaimAt) =
-  "{show_predicate(claim.pred)} at {module_name_of_handle(graph_module_of(claim.node))}:{show_span(graph_span_of(claim.said_at))}"
 
 // Query rendering — delegates to query.mn for Question parsing.
 // A census site speaks the developer's FILE and line, and both halves come
@@ -1205,20 +1201,15 @@ fn roster_line(row) = match row {
   (name, label, sites) => "\n  {name}  {int_to_str(len(sites))} {label}",
 }
 
-// One line per undischarged obligation: the predicate the graph holds,
-// at the developer's own coordinates — the debt facet's site list.
-// The seam walk is GONE: the span is already the developer's own coordinate
-// and the module is the claim's node's, so a line is two reads and a name,
-// with no containment scan over every node to place it.
-fn render_debt_lines(obligations) = obligations |> map(render_debt_line) |> str_concat_all
-
-fn render_debt_line(claim: ClaimAt) =
-  "\n  {show_predicate(claim.pred)} at {module_name_of_handle(graph_module_of(claim.node))}:{show_span(graph_span_of(claim.said_at))}"
+// One line for each claim that is still open.
+fn render_debt_lines(obligations) =
+  obligations |> map({ claim => "\n  {claim_text(claim)}" }) |> str_concat_all
 
 fn render_smt_lines(obligations) = obligations |> map(render_smt_line) |> str_concat_all
 
-fn render_smt_line(claim: ClaimAt) =
-  "\n; {module_name_of_handle(graph_module_of(claim.node))}:{show_span(graph_span_of(claim.said_at))}\n{predicate_to_smt_lib(claim.pred)}"
+fn render_smt_line(claim: ClaimAt) = match claim_place(claim) {
+  (module, span) => "\n; {module}:{show_span(span)}\n{predicate_to_smt_lib(claim.pred)}",
+}
 
 // The import edges rendered as a verdict per edge. DEAD means the imported
 // module brings no name this one references — measured off the refs column,

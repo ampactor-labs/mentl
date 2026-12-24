@@ -475,9 +475,8 @@ type LowExpr
   // Stage 4a: direct WASM-level op. A perform whose op_name is in
   // is_wasi_import_op (spawn_task, join_task, fd_write, path_open, the
   // atomics, …) bridges through this variant so emit produces the raw
-  // instruction sequence or `(call $<name>)` directly — bypassing the
-  // LPerform/$op_<name> handler-arm dispatch (which would require a
-  // wrapper fn). The import IS the bridge; no wrapper.
+  // instruction sequence or `(call $<name>)` directly, and no handler's arm
+  // stands between the perform and the import.
   //
   // handle, import name (no $ prefix), args
   | LWasiCall(Int, String, [LowExpr])
@@ -946,8 +945,8 @@ fn lower_named_call(handle, fh, name: String, r_args, lo_args) = if name == "to_
     // three operations: the meaning is always "walk innermost-out to
     // the node that DECLARES this op, run its arm against its record,
     // under its install world."
-    // A WASI import op bridges directly to the WASM-level import
-    // (no $op_<name> handler arm) — the import IS the bridge.
+    // An operation the host answers is a call of its import, and no
+    // handler's arm stands between.
     // addr (effect Cast) erases to its OPERAND: the word face IS
     // the address, so the emission is identity and no demand ever
     // reaches the executable gate — the row carries the whole
@@ -3651,35 +3650,25 @@ fn synthesize_branch_thunk(parent_handle, side_label: String, branch_node, bound
   Err(invariant) => InvalidScheduledBoundary(branch_node, invariant),
 }
 
-// An open record's fields in the order they are laid out, once its row is known
-// to its end, and None while the rest is still a variable. Where a field stands
-// depends on every field sorted before it, so nothing is answered from a part of
-// the set.
-fn open_record_full_fields(fields, v) = match record_row_full(fields, v) {
-  (all, end) => match end {
-    RowEndClosed => Some(sort_record_type_fields(all)),
-    RowEndFree(_) => None,
-  },
-}
-
 // A record's fields in the order they are laid out, once its row is known to
-// its end, and None while it is not. A variable, and the rest of an open row,
-// are read through `lookup_ty`, so the body of a generic function answers with
-// the record of the call its copy is written for: the rest is then the fields
-// that call's record holds past the ones the row has learned. A record that a
-// type declares answers with its declaration, read at the type's arguments.
+// its end, and None while it is not. Where a field stands depends on every field
+// sorted before it, so nothing is answered from a part of the set. A variable,
+// and the rest of an open row, are read through `lookup_ty`, so the body of a
+// generic function answers with the record of the call its copy is written for:
+// the rest is then the fields that call's record holds past the ones the row has
+// learned. A record that a type declares answers with its declaration, read at
+// the type's arguments.
 //
 // Only the head of the type is resolved, since every field a program reads
 // comes through here.
 fn record_full_fields(ty) = match fold_strip(slot_ty(ty)) {
   TRecord(fields, _) => Some(fields),
-  TRecordOpen(fields, v, _) => match record_row_full(fields, v) {
-    (all, RowEndClosed) => Some(sort_record_type_fields(all)),
-    (all, RowEndFree(rest)) => match lookup_ty(rest) {
-      TRecord(residual, _) => Some(sort_record_type_fields(all ++ residual)),
+  TRecordOpen(fields, v, pl) => match record_row_full(fields, v) {
+    (all, RowPlain | RowDeclared(_)) => Some(sort_record_type_fields(all)),
+    (all, RowContinues(rest)) => match lookup_ty(rest) {
+      more @ (TRecord(_, _) | TRecordOpen(_, _, _)) => record_full_fields(rest_behind(all, more, pl)),
       TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-      | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-      | TAlias(_, _) | TValue(_) => None,
+      | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => None,
     },
   },
   TName(name, args, _) => declared_record(name, args),
@@ -3886,10 +3875,9 @@ fn lower_stmt_body(s, handle, span) = match s {
   TypeDefStmt(_name, _variants) => LConst(handle, LInt(0)),
   EffectDeclStmt(_name, _params, _ops) => LConst(handle, LInt(0)),
   HandlerDeclStmt(_name, _ename, config, state, arms, _effs) => {
-    // Each arm becomes a wasm function, `op_<handler>_<op>` (`arm_fn_name`,
-    // read off this statement, the handler's declaration) — unique where
-    // many handlers answer one op, as the prelude's handlers all answer
-    // Iterate's `yield`. The config parameters and state fields are bound as
+    // Each arm becomes a function of its own, named by this declaration and the
+    // op it answers (`arm_fn_name`), since many handlers can answer one op. The
+    // config parameters and state fields are bound as
     // the arm's captures, so their references read the record's slots. The
     // arm-name groups that size the record's fence are read off the same
     // declaration an install reads, so the two agree in any module order.
@@ -4647,39 +4635,22 @@ fn lower_resume_oneshot(handle, val, state_updates) = if len(state_updates) == 0
   lower_resume_snapshot(handle, val, state_updates, fields)
 }
 
-// The OneShot commit's record home: the arm's own $__state ("" — the
-// byte-frozen pre-S1 form; a OneShot resume lowers in the arm frame where
-// $__state IS the install record).
+// A resume of a continuation that is kept as a record. The frame that performs the
+// op does not call the arm. It stops at the perform and makes a record `k` of what
+// it had left to do, and the install hands `k` to the arm. A resume calls `k` with
+// the value, and may do so any number of times, since nothing changes the record.
 //
-// ── MultiShot: the reified k (band B k1, continuation-reification codegen) ──
+// What was left to do may perform again, and the call then comes back with the
+// yield flag raised. Where the op is one of this handler's own, the function that
+// the install dispatches through (`redrive_fn_name`) runs the arm for it, and what
+// that arm answers is this resume's value. So under an arm that resumes with 1 and
+// with 2 and adds the answers, `pick() + pick() * 10` is 66. A flag still raised
+// after that belongs to a handler outside: it takes the rest of this arm with it
+// where its continuation is kept, and ends the arm where it is not
+// (`capture_frame`).
 //
-// A MultiShot perform never calls the arm — the PERFORMING FRAME yields: its
-// remainder-after-the-perform reifies as the continuation record k (handler =
-// state = closure = evidence = CONTINUATION, one shape), the install's driver
-// binds k to the arm, and resume(v) CALLS the record — N times, it is
-// immutable data. The prior producer (deleted here) reified the WRONG side:
-// k minted at the RESUME site from the arm's snapshot prologue — the arm
-// bound record POINTERS to a/b and nothing ever called them (the measured
-// invalid-exit). The capture/world recipe it carried lives on below, at the
-// correct side (the perform's frame).
-//
-// resume(v) in a MultiShot arm = call the k record through the W7 closure
-// convention (park k, push k as __state, push v, call_indirect fn_ptr@0).
-// The post-call flag check (band B M2b — the owned-op re-dispatch, the
-// twice-refuted correction of the bank's "driver re-entry" sketch, which
-// ABANDONED the outer arm): a raised flag means the remainder yielded
-// again mid-resume. An OWNED op re-enters this handler's own dispatch —
-// $op___redrive_<hname>, the install driver's dispatch factored to ONE home —
-// and the dispatched arm's return IS this resume's value (the deep-handler
-// equation handle(E[perform]) = arm(k = λv. handle(E[v])), independently
-// re-derived: pick()+pick()*10 under twice = 66, never the abandonment's
-// 32). A FOREIGN op is still flagged after the redrive: the redrive is a
-// boundary of the arm's frame, so a live one takes the rest of the arm with
-// it and a dead one unwinds the arm (`capture_frame`). The SAME commit prefix
-// OneShot uses runs BEFORE the k-call: it binds the value, and with state
-// updates (band B M1.5, bank Ruling 4) snapshots them and COMMITS the slot
-// stores, and the k-call takes the bound val local (the ev8d race). One
-// prefix, two tails.
+// The value is computed, and the state is updated, before `k` is called, as at a
+// resume that returns on the stack (`resume_commit_prefix`).
 fn lower_resume_callk(handle, val, state_updates) = {
   let kr = "__kr_{int_to_str(handle)}"
   let kr2 = "__kr2_{int_to_str(handle)}"
@@ -6947,16 +6918,15 @@ fn spec_resolve_changes(t) = match t {
   TFun(ps, r, _, _) => spec_resolve_changes_params(ps, 0) || spec_resolve_changes(r),
   TName(_, args, _) => spec_resolve_changes_list(args, 0),
   TRecord(fs, _) => spec_resolve_changes_fields(fs, 0),
-  // The row var resolves like any other var — this arm read only the field
-  // TYPES, so a site whose ONLY change was the row closing reported
-  // "unchanged" and kept the open form. That is what left an INTERIOR site (a
-  // call inside another twin's body) reading the decl's unlearned row after
-  // the outer site had already been keyed on the proven set.
+  // A row is a variable like any other, so a record changes where its row closes
+  // though none of its fields does. A row that stands at the type that closed it
+  // is closed already.
   TRecordOpen(fs, v, _) => match lookup_ty(v) {
     TVar(h2) => h2 != v || spec_resolve_changes_fields(fs, 0),
+    TName(_, _, _) => spec_resolve_changes_fields(fs, 0),
     TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => true,
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => true,
   },
   TRefined(b, _) => spec_resolve_changes(b),
   TAlias(_, i) => spec_resolve_changes(i),
@@ -7019,21 +6989,16 @@ fn spec_resolve_build(t) = match t {
   TFun(ps, r, eff, pl) => TFun(map((p) => param_with_ty(p, spec_resolve(param_ty(p))), ps), spec_resolve(r), eff, pl),
   TName(n, args, pl) => TName(n, map(spec_resolve, args), pl),
   TRecord(fs, pl) => TRecord(map({ (n, ft) => (n, spec_resolve(ft)) }, fs), pl),
-  // The row read to its end, its rest through the same live channel as every
-  // other var: when the site closed it, the learned fields and the residual
-  // the site proved past them ARE the resolved receiver and the open form is
-  // gone. Anything else keeps the open form, every learned field resolved.
+  // The row is read to its end, and its rest as every other variable is: where
+  // the site closed it, the record is the fields it has learned and then those
+  // the site proved past them. A rest that stays a variable keeps the record
+  // open, every learned field resolved.
   TRecordOpen(fs, v, pl) => match record_row_full(fs, v) {
     (all, end) => {
       let learned = map({ (n, ft) => (n, spec_resolve(ft)) }, all)
       match end {
-        RowEndClosed => TRecord(field_canonicalize(learned), pl),
-        RowEndFree(t) => match lookup_ty(t) {
-          TRecord(residual, _) => TRecord(field_canonicalize(learned ++ residual), pl),
-          TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-          | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-          | TAlias(_, _) | TValue(_) => mk_record_open(learned, t, pl),
-        },
+        RowPlain | RowDeclared(_) => record_ty(learned, end, pl),
+        RowContinues(t) => rest_behind(learned, lookup_ty(t), pl),
       }
     },
   },
@@ -7077,43 +7042,27 @@ fn spec_pairs_walk(st0, it0, acc) = {
       | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
       | TAlias(_, _) | TValue(_) => acc,
     },
-    TName(_, args, _) => match fold_strip(it0) {
+    // A record of a declared type can reach the site as the fields of a row, so
+    // what it is a value of is read off them.
+    TName(_, args, _) => match fold_resolve(it0) {
       TName(_, iargs, _) => spec_pairs_walk_list(args, iargs, acc),
       TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
       | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
       | TAlias(_, _) | TValue(_) => acc,
     },
-    TRecord(fs, _) => match fold_strip(it0) {
-      TRecord(ifs, _) => spec_pairs_walk_fields(fs, ifs, acc),
-      TRecordOpen(ifs, iv, _) => match record_row_full(ifs, iv) {
-        (iall, _) => spec_pairs_walk_fields(fs, iall, acc),
-      },
-      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-      | TName(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => acc,
+    TRecord(fs, _) => match record_row_of(fold_strip(it0)) {
+      Some((ifs, _)) => spec_pairs_walk_fields(fs, ifs, acc),
+      None => acc,
     },
-    // The ROW's free REST is a quantified var like any other, and it keys the
-    // twin. Dropping it made every record shape share one body, so the offset
-    // came from the decl's own row instead of the call's proven set: two
-    // shapes through one open-row callee answered 10 and 6 where both are 6,
-    // silently. Both sides are read to their ends — the scheme's rest is the
-    // chain's terminal, never a link, and the site's record is whatever its
-    // chain spells — and the rest pairs only against a site whose row is
-    // closed, because only there is the remainder proven; an open site has
-    // nothing to key on and keeps the floor. What the terminal is paired
-    // WITH is the residual past the fields the chain learned before it —
-    // what unify writes at the instance's own terminal — never the site's
-    // whole record: a second type that shares the terminal starts its chain
-    // past a different set (a pattern's rest binder, `{| ρ}`, past the
-    // receiver's named fields) and spells `learned ++ residual` from its
-    // own start. Paired with the whole, `rest.b` read `b` at the RECEIVER's
-    // slot — 3 for 2 over `{a: 1, b: 2, c: 3}`, a virgin 0 for `rest.c` —
-    // while the rest record was built at the residual's layout (measured
-    // 2026-09-30, tests/micros/mn-record-rest-through-param.mn).
-    TRecordOpen(fs, v, _) => match record_row_full(fs, v) {
-      (sall, send) => match site_record_full(it0) {
-        Some(full) => spec_pairs_key_rest(send, record_fields_diff(full, sall), spec_pairs_walk_fields(sall, full, acc)),
-        None => spec_pairs_walk_fields(sall, site_record_known(it0), acc),
-      },
+    // The rest of a row is a variable like any other. Where a field stands depends
+    // on every field of its record, so a copy is made for the rest that a site
+    // proved, once the site's own row is closed. The rest is what lies past the
+    // fields that its own row has learned, and never the site's whole record: a
+    // second type can hold the same variable behind other fields, as the rest of a
+    // pattern does (tests/micros/mn-record-rest-through-param.mn).
+    TRecordOpen(fs, v, _) => match (record_row_full(fs, v), record_row_of(fold_strip(it0))) {
+      ((sfs, send), Some((ifs, iend))) => acc |> spec_pairs_walk_fields(sfs, ifs) |> spec_pairs_rest(send, record_fields_diff(ifs, sfs), iend),
+      (_, None) => acc,
     },
     TCont(i1, a1, _, _, _) => match fold_strip(it0) {
       TCont(i2, a2, _, _, _) => spec_pairs_walk(a1, a2, spec_pairs_walk(i1, i2, acc)),
@@ -7190,55 +7139,9 @@ fn instance_value_at(a) = match a {
   EANode(_) | EAType(_) => None,
 }
 
-// The site's record when its row is proven whole, read to its end.
-fn site_record_full(it0) = match fold_strip(it0) {
-  TRecord(ifs, _) => Some(ifs),
-  TRecordOpen(ifs, iv, _) => open_record_full_fields(ifs, iv),
-  TInt => None,
-  TFloat => None,
-  TUnit => None,
-  TByte => None,
-  TAddr(_) => None,
-  TList(_, _) => None,
-  TTuple(_, _) => None,
-  TFun(_, _, _, _) => None,
-  TVar(_) => None,
-  TName(_, _, _) => None,
-  TRefined(_, _) => None,
-  TReprPin(_, _) => None,
-  TCont(_, _, _, _, _) => None,
-  TAlias(_, _) => None,
-  TValue(_) => None,
-}
-
-// Every field the site's row has learned, whether or not its rest is known.
-fn site_record_known(it0) = match fold_strip(it0) {
-  TRecord(ifs, _) => ifs,
-  TRecordOpen(ifs, iv, _) => match record_row_full(ifs, iv) {
-    (iall, _) => iall,
-  },
-  TInt => [],
-  TFloat => [],
-  TUnit => [],
-  TByte => [],
-  TAddr(_) => [],
-  TList(_, _) => [],
-  TTuple(_, _) => [],
-  TFun(_, _, _, _) => [],
-  TVar(_) => [],
-  TName(_, _, _) => [],
-  TRefined(_, _) => [],
-  TReprPin(_, _) => [],
-  TCont(_, _, _, _, _) => [],
-  TAlias(_, _) => [],
-  TValue(_) => [],
-}
-
-// A scheme row's free rest keys the residual the site proved past it; a
-// closed scheme row is a monomorphic record with nothing to key.
-fn spec_pairs_key_rest(send, residual, acc) = match send {
-  RowEndFree(t) => spec_pairs_add(acc, t, TRecord(residual, place_none)),
-  RowEndClosed => acc,
+fn spec_pairs_rest(send, residual, iend, acc) = match (send, iend) {
+  (RowContinues(t), RowPlain | RowDeclared(_)) => spec_pairs_add(acc, t, record_ty(residual, iend, place_none)),
+  (_, _) => acc,
 }
 
 fn spec_pairs_walk_list(sts, its, acc) = if len(sts) == 0 || len(its) == 0 {
@@ -7316,18 +7219,17 @@ fn spec_mangle(name: String, enc: String) = "{name}$sp{enc}"
 fn spec_unmangle(sym: String, enc: String) =
   str_slice(sym, 0, byte_len(sym) - byte_len(spec_mangle("", enc)))
 
-// The symbols a handler's code is emitted under, each spelled in this one
-// place off the handler's declaration: an arm (the arm decl, the ev-slot
-// placement and the redrive liveness probe all read it here), the state
-// init the install calls (`lower_init_decl` — the `$` is no identifier's
-// character, so no declaration can share the name), and the redrive a held
-// resume calls when its remainder yields again. The op keeps the String pin
-// spec_mangle's parameters carry, for the same reason.
-fn arm_fn_name(hd, op: String) = "op_{decl_symbol(hd)}_{op}"
+// The names a handler's functions are written under, each spelled here alone from
+// the handler's declaration: one for each arm, one for the function that an install
+// calls to make the state (`lower_init_decl`), and one for the function that a held
+// resume calls when its remainder yields again. No name in a program holds a `$` or
+// a `.`, so none of them is a declaration's name, and two arms never share one. The
+// op is annotated for the reason that the parameters of `spec_mangle` are.
+fn arm_fn_name(hd, op: String) = "{decl_symbol(hd)}$op.{op}"
 
 fn init_fn_name(hd) = "{decl_symbol(hd)}$init"
 
-fn redrive_fn_name(hd) = "op___redrive_{decl_symbol(hd)}"
+fn redrive_fn_name(hd) = "{decl_symbol(hd)}$redrive"
 
 // The site's instantiation pairs — [] when the callee is not generic: a
 // value let, a monomorphic fn, or a synthesized unit. The scheme's
@@ -7417,11 +7319,13 @@ fn is_instance_value(t) = match t {
   | TCont(_, _, _, _, _) | TAlias(_, _) => false,
 }
 
-fn observed_code(t) = match fold_strip(t) {
-  TVar(_) => spec_repr_digit(t),
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => fold_sig(t),
+// The fields that a site proved for the rest of a row are not all of a record, and
+// the function puts them behind others. What the whole then is, a value of a declared
+// type or a plain record, depends on who closed the row, so that is part of the name.
+fn observed_code(t) = match (fold_resolve(t), record_row_of(fold_strip(t))) {
+  (TVar(_), _) => spec_repr_digit(t),
+  (TRecord(fields, _), Some((_, RowDeclared(by)))) => row_sig(fields, by, var_as_word),
+  (_, _) => fold_sig(t),
 }
 
 // A moved variable keys by what its move needs: a word moves nothing, so
@@ -7475,7 +7379,7 @@ fn is_structure_demand(d) = match d {
     OuterShape => true,
     MovedShape => false,
   },
-  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => false,
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => false,
 }
 
 fn is_move_demand(d) = match d {
@@ -7484,7 +7388,7 @@ fn is_move_demand(d) = match d {
     WholeShape => false,
     OuterShape => false,
   },
-  DemandNumber(_) | DemandLacks(_) | DemandCopy(_, _, _) | DemandSpill(_) | DemandHeld(_) => false,
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => false,
 }
 
 // Whether the program opens an arena. An arena's install charges `Arena` to

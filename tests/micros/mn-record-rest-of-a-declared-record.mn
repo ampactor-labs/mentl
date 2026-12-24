@@ -1,0 +1,43 @@
+// expect: 44
+// A declared record hands its fields on. What a pattern leaves over of it is a
+// plain record, which a function over plain records takes, and a signature that
+// adds a field, drops one or gives one another type answers a plain record too.
+// The rest has a row of its own. If it shared the one that the declared type
+// closed, `taken` would be refused here.
+type Positive = Int where 0 < self
+
+type R = {den: Positive, n: Int}
+
+fn plain(u: {den: Int}) = u.den
+
+fn taken(q) = {
+  let {n, ...rest} = q
+  plain(rest) + n
+}
+
+fn extended(u: {den: Int, ...e}, more: Int) -> {den: Int, more: Int, ...e} = {...u, more: more}
+
+fn shortened(u: {den: Int, ...e}) -> {...e} = {
+  let {den: _, ...rest} = u
+  rest
+}
+
+fn retyped(u: {den: Int, ...e}) -> {den: String, ...e} = {
+  let {den: _, ...rest} = u
+  {...rest, den: "abc"}
+}
+
+type Q = {at: {x: Int, y_z: Int}}
+
+// Gives `Q`'s one field a record whose names run together as `Q`'s do, and what
+// it makes is still a plain record.
+fn moved(u: {at: a, ...e}, at: b) -> {at: b, ...e} = {
+  let {at: _, ...rest} = u
+  {...rest, at: at}
+}
+
+fn main() = {
+  let r = R{den: 5, n: 1}
+  let sums = taken(r) + extended(r, 26).more + len(retyped(r).den)
+  sums + shortened(r).n + extended(r, 4).more + moved(Q{at: {x: 1, y_z: 2}}, {x_y: 3, z: 4}).at.z
+}

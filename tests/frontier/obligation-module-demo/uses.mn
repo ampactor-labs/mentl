@@ -1,0 +1,7 @@
+import updates
+
+fn part(d: Positive) = 100 / d
+
+fn one() = inv(with_den(R{den: 5, n: 1}, 0))
+
+fn main() = less_one(part, 3) + inv(with_den(R{den: 5, n: 1}, 4))

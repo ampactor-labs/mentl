@@ -1,0 +1,34 @@
+// expect: 6
+// The function that compares, orders or prints a type is named by the type, and
+// so is a copy of a general function made for it, and no two types share a name:
+// a field's name never runs into the type that follows it, nor a type's name into
+// its arguments. The answer counts the six that come out right. If `{a: [Int]}`
+// and `{al: Int}` shared one function, the second comparison here would answer
+// True. If the two calls of `shown` shared one copy, `R{p: 1}` would be printed as
+// `Ri{q: []}`.
+type R = {p: Int}
+
+type Ri = {q: [Int]}
+
+type A = {s: [Int]}
+
+type Ai = {t: Int}
+
+type Wrap = Wrap(a) | Never
+
+type Wrap_i_ = Wrap_i_([Int]) | Nothing
+
+fn shown(a, b, c) = "{a} {b} {c}"
+
+fn right(answer: String, want: String) = if answer == want { 1 } else { 0 }
+
+fn main() = {
+  let same = {a: [1, 2]} == {a: [1, 2]}
+  let other = {al: 5} == {al: 6}
+  let less = {al: 5} < {al: 6}
+  let first = right("{same} {other}", "True False") + right("{less}", "True")
+  let printed = right("{({a: [1, 2]})} {({al: 5})}", "\{a: [1, 2]\} \{al: 5\}")
+  let copies = right(shown(R{p: 1}, 2, Ai{t: 3}), "R\{p: 1\} 2 Ai\{t: 3\}")
+  let others = right(shown(Ri{q: [4]}, A{s: [5]}, 6), "Ri\{q: [4]\} A\{s: [5]\} 6")
+  first + printed + copies + others + right("{Wrap(7)} {Wrap_i_([8, 9])}", "Wrap(7) Wrap_i_([8, 9])")
+}

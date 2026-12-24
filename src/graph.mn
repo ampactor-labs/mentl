@@ -102,9 +102,8 @@ fn root_version() = Version{
 
 // The verdicts at a node and at every node below it, read down the child
 // edges (`node_children`): the claims a caret, a declaration or a module
-// stands over. A claim is a node's when the claim's own node is that node
-// or one of its sub-expressions, so the walk reads each node of the subtree
-// once and nothing outside it.
+// stands over. A claim stands at the node it was said at, so the walk reads
+// each node of the subtree once and nothing outside it.
 fn verdicts_below(h) = graph_verdicts_of(h) ++ (node_children(h) |> flat_map(verdicts_below))
 
 // ─── The column reads through the versions below ─────────────────────────
@@ -166,22 +165,23 @@ fn sp_col_all(h, col, seed: Version, pick) = {
 fn sp_col_push(h, col, seed: Version, pick, v) =
   sp_set(col, h, push(sp_col_all(h, col, seed, pick), v))
 
-// A claim's verdict, in place of the one written earlier for the same claim
-// (said at the same node, claiming the same), so a settle's later decision
-// stands alone and a reader meets one verdict for each claim.
-fn col_put_verdict(h, col, seed: Version, decided: (ClaimAt, ClaimVerdict)) = match decided {
+// A claim's verdict, at the node it was said at, in place of the one written
+// before for the same claim (of the same node, claiming the same), so a reader
+// meets one verdict for each claim.
+fn col_put_verdict(col, seed: Version, decided: (ClaimAt, ClaimVerdict)) = match decided {
   (claim, _) => sp_set(
     col,
-    h,
+    claim.said_at,
     push(
-      sp_col_all(h, col, seed, version_verdicts) |> filter(other_claim(claim.said_at, claim.pred, ??)),
+      sp_col_all(claim.said_at, col, seed, version_verdicts) |> filter(other_claim(claim, ??)),
       decided
     )
   ),
 }
 
-fn other_claim(said_at, pred, noted: (ClaimAt, ClaimVerdict)) = match noted {
-  (claim, _) => claim.said_at != said_at || claim.pred != pred,
+// Whether a verdict at the same node is another claim's.
+fn other_claim(claim: ClaimAt, noted: (ClaimAt, ClaimVerdict)) = match noted {
+  (was, _) => was.node != claim.node || was.pred != claim.pred,
 }
 
 // The nodes that hold a verdict, this instance's own or those of the versions
@@ -209,7 +209,7 @@ fn new_to(below, noted: (ClaimAt, ClaimVerdict)) = !any(same_verdict(noted, ??),
 
 fn same_verdict(noted: (ClaimAt, ClaimVerdict), was: (ClaimAt, ClaimVerdict)) = match noted {
   (claim, verdict) => match was {
-    (_, before) => before == verdict && !other_claim(claim.said_at, claim.pred, was),
+    (_, before) => before == verdict && !other_claim(claim, was),
   },
 }
 
@@ -502,9 +502,9 @@ fn application_at(module, parent, seed, superseded, e) = match e {
   UseBy(_) | MentionBy(_) | AwaitedBy(_) => [],
 }
 
-// A claim read through a place, answered while the node it is made of stands.
+// A claim read through a place, answered while the node it was said at stands.
 fn waiting_claim(module, parent, seed, superseded, e) = match e {
-  AwaitedBy(claim) => if current_at(module, parent, seed, superseded, claim.node) { [claim] } else { [] },
+  AwaitedBy(claim) => if current_at(module, parent, seed, superseded, claim.said_at) { [claim] } else { [] },
   UseBy(_) | MentionBy(_) | AppliedAt(_) => [],
 }
 
@@ -518,7 +518,7 @@ fn holds_claim(claim: ClaimAt, e) = match e {
 // An in-edge survives a supersession when the node it arrives from does.
 fn in_edge_kept(keep, e) = match e {
   UseBy(h) | MentionBy(h) | AppliedAt(h) => keep(h),
-  AwaitedBy(claim) => keep(claim.node),
+  AwaitedBy(claim) => keep(claim.said_at),
 }
 
 // The binder a reference reads, when what it names is a value binder — a
@@ -1683,11 +1683,9 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // judgment's claims go with it.
   resume() with epoch = epoch + 1, claims = sp_col_push(h, claims, seed, version_claims, contract),
   graph_claims_of(h) => resume(sp_col_all(h, claims, seed, version_claims)),
-  graph_verdict_note(h, decided) => // THE VERDICTS' write (PLAN §11.10): a claim and what was decided of
-  // it, entered under the handle of the node the claim stands at in place of
-  // the verdict written earlier for the same claim, a column of the version
-  // so a fork's verdicts go with it.
-  resume() with epoch = epoch + 1, verdicts = col_put_verdict(h, verdicts, seed, decided),
+  graph_verdict_note(decided) => // A claim and what was decided of it, a column of the version, so what a fork
+  // decided goes with the fork.
+  resume() with epoch = epoch + 1, verdicts = col_put_verdict(verdicts, seed, decided),
   graph_verdicts_of(h) => resume(sp_col_all(h, verdicts, seed, version_verdicts)),
   graph_await_note(place, claim) => if any(holds_claim(claim, ??), col_all(place, in_edges, seed, version_in_edges)) {
     resume()
@@ -2170,15 +2168,15 @@ fn occurs_in_record_fields(nodes, seed, handle, ref fields) = if len(fields) == 
 
 // The ROW-side half of the residual bind's occurs guard: a tail that
 // continues at the very handle being bound is the row sort's own infinite
-// type, and subst would walk it forever. The other two arms carry no
-// handle, so there is nothing to close.
+// type, and subst would walk it forever. A closed row holds no variable: the
+// node it may name is a declaration's.
 fn occurs_in_row_tail(nodes, seed, handle, tail) = match tail {
-  RowClosed => false,
+  RowPlain | RowDeclared(_) => false,
   RowContinues(next) => occurs_in(nodes, seed, handle, TRecordOpen([], next, place_none)),
 }
 
 fn record_row_tail_is(tail, handle) with Pure = match tail {
-  RowClosed => false,
+  RowPlain | RowDeclared(_) => false,
   RowContinues(v) => v == handle,
 }
 
@@ -3231,12 +3229,11 @@ fn spec_pair_or_var(u, pairs) = match spec_pairs_find(pairs, graph_chase_handle(
   None => TVar(u),
 }
 
-// A free record row's rest under a twin: the residual the site proved past
-// it, or — for the copy an update makes, which no site pairs when the update
-// is read inside its own body — the base's whole record under the same
-// pairs with the written names taken out, less what the copy's chain holds
-// in front of this end. A row that is its own base reads nothing through
-// the relation.
+// The rest of a record whose row is still free, in one copy of a generic
+// function: what the call the copy is written for proved past it. Where the
+// record was made from another one inside the function (an update, or a
+// pattern's rest), no call pairs its row, and the record it was made from says
+// what it holds. A row that is its own base reads nothing through the relation.
 fn spec_row_rest(t, pairs) = match spec_pairs_find(pairs, t) {
   Some(c) => Some(c),
   None => graph_demands_of(t) |> fold(None, spec_copy_rest(t, pairs, ??, ??)),
@@ -3245,39 +3242,33 @@ fn spec_row_rest(t, pairs) = match spec_pairs_find(pairs, t) {
 fn spec_copy_rest(t, pairs, found, d) = match found {
   Some(_) => found,
   None => match d {
-    DemandCopy(base, copy, names) => match record_row_full([], copy) {
-      (in_front, end) => match record_row_full([], base) {
-        (_, base_end) => if row_ends_at(end, t) && !row_ends_at(base_end, t) {
-          spec_copy_fields(spec_subst_pairs(TRecordOpen([], base, place_none), pairs), names, in_front)
-        } else {
-          None
-        },
+    DemandCopy(c) => match (record_spelled(c.made), record_spelled(c.base)) {
+      (Some((in_front, end)), Some((_, base_end))) => if row_ends_at(end, t) && !row_ends_at(base_end, t) {
+        spec_copied(spec_subst_pairs(c.base, pairs), c.left, in_front)
+      } else {
+        None
       },
+      (_, _) => None,
     },
     DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => None,
   },
 }
 
-// The base's record, once the pairs close it, less the written names and
-// the fields the copy's chain holds in front of its end.
-fn spec_copy_fields(whole, names, in_front) = match whole {
-  TRecord(fs, pl) => Some(TRecord(filter({ f => copy_holds_past(names, in_front, f) }, fs), pl)),
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-  | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TCont(_, _, _, _, _) | TAlias(_, _)
-  | TReprPin(_, _) | TValue(_) => None,
+// What a record made from another holds past the fields that stand in front of
+// its row: the first one's fields, once the pairs close it, less the names the
+// copy left out.
+fn spec_copied(base, left, in_front) = match record_spelled(base) {
+  Some((fields, end @ (RowPlain | RowDeclared(_)))) => Some(record_ty(
+    fields_past(base, left) |> filter({ (name, _) => !states_name(in_front, name) }),
+    copy_end(fields, end, left),
+    place_none
+  )),
+  None | Some((_, RowContinues(_))) => None,
 }
 
 fn row_ends_at(end, t) = match end {
-  RowEndFree(e) => graph_chase_handle(e) == t,
-  RowEndClosed => false,
-}
-
-fn copy_holds_past(names, in_front, f) = match f {
-  (n, _) => !any({ m => m == n }, names) && !any(field_is_named(n, ??), in_front),
-}
-
-fn field_is_named(n: String, g) = match g {
-  (gn, _) => gn == n,
+  RowContinues(e) => graph_chase_handle(e) == t,
+  RowPlain | RowDeclared(_) => false,
 }
 
 fn spec_subst_pairs(t, pairs) = match t {
@@ -3311,33 +3302,21 @@ fn spec_subst_pairs(t, pairs) = match t {
   ),
   TName(n, args, pl) => TName(n, map(spec_subst_pairs(??, pairs), args), pl),
   TRecord(fs, pl) => TRecord(map({ (n, ft) => (n, spec_subst_pairs(ft, pairs)) }, fs), pl),
-  // A row var is a var, and its pair is the RESIDUAL the site proved past
-  // it. The row is read to its END first: a key sits on the chain's free
-  // terminal, never on a link, so a receiver whose row learned fields
-  // across several unifies answers as the one record every link spells —
-  // the fields its chain learned, then the residual the site proved past
-  // the terminal (lower.mn's spec_pairs_key_rest). Two types sharing one terminal
-  // start their chains at different points (a receiver at its named
-  // fields, its pattern's rest binder past them), and each spells its own
-  // record from its own start. Unpaired, the row stays open at its
-  // terminal; closed, it is the record.
+  // A row variable is a variable, and its pair is the fields that the call
+  // proved past it, with the end of their row. The row is read to its END first:
+  // a key sits on the free variable at the end of the chain, never on a link, so
+  // a record whose row learned its fields in several steps answers as the one
+  // record they spell: the fields its chain learned, then the ones its pair
+  // holds (lower.mn's spec_pairs_key_rest). A row that nothing pairs stays open.
   TRecordOpen(fs, v, pl) => match record_row_full(fs, v) {
     (all, end) => {
       let learned = map({ (n, ft) => (n, spec_subst_pairs(ft, pairs)) }, all)
       match end {
-        RowEndFree(t) => match spec_row_rest(t, pairs) {
-          Some(residual) => match residual {
-            TRecord(rfs, _) => TRecord(field_canonicalize(learned ++ rfs), pl),
-            // only lower.mn's spec_pairs_key_rest pairs a row terminal, always as a closed record
-            other @ (
-              TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-              | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-              | TAlias(_, _) | TValue(_)
-            ) => other,
-          },
+        RowContinues(t) => match spec_row_rest(t, pairs) {
+          Some(rest) => rest_behind(learned, rest, pl),
           None => mk_record_open(learned, t, pl),
         },
-        RowEndClosed => TRecord(field_canonicalize(learned), pl),
+        RowPlain | RowDeclared(_) => record_ty(learned, end, pl),
       }
     },
   },

@@ -2,8 +2,8 @@
 // `pick` declares an open record, and the call hands it one more field than it
 // names. The read of zeta uses the slot of the record handed in, whose fields
 // are sorted by name, so it answers 9 and not alpha's 7. The rest of the record
-// stays unknown at the declaration, and its type shows it as three dots
-// (open-rows.transcript).
+// stays unknown at the declaration, and its type shows it as `...` and a letter
+// that stands for it (open-rows.transcript).
 fn pick(u: {zeta: Int, ...}) = u.zeta
 
 fn main() = pick({alpha: 7, zeta: 9})

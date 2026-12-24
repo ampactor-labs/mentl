@@ -1,0 +1,36 @@
+// expect: 101
+// `with_den` names no record type, so each use says which record it updates: a
+// use at an `R` makes an `R`, and a use at a plain record makes a plain one. What
+// it writes into an `R` owes what `R` states of the field, and the use is where
+// that is known. The value is read over every call of the function. Each hands one
+// above 0 here, `each_with` its own parameter, which states as much, so the check
+// leaves no claim open (record-updates.transcript).
+// mn-record-update-by-a-general-function-open.mn holds the calls that hand a 0.
+type Positive = Int where 0 < self
+
+type R = {den: Positive, n: Int}
+
+fn inv(r: R) = 100 / r.den
+
+fn with_den(r, d) = {...r, den: d}
+
+fn each_with(rs, d: Positive) = rs |> map({ r => with_den(r, d) }) |> map(inv) |> sum
+
+fn set_all(rs, d) = match rs {
+  [] => [],
+  [r, ...rest] => [{...r, den: d}] ++ set_all(rest, d),
+}
+
+fn countdown(r, d, k) = if k == 0 {
+  r
+} else if d > 0 {
+  countdown({...r, den: d}, d - 1, k - 1)
+} else {
+  r
+}
+
+fn main() = {
+  let r = R{den: 5, n: 1}
+  let called = inv(with_den(r, 4)) + with_den({den: "one", n: 2}, 8).den + each_with([r, r], 20)
+  called + (set_all([r], 5) |> map(inv) |> sum) + inv(countdown(r, 6, 3)) + 13
+}

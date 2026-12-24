@@ -1,0 +1,20 @@
+// expect: refuse E_TypeMismatch
+// Nothing asks what the fields of a plain record hold, so a plain record is not
+// a value of a declared type, however it comes to have the type's fields: as
+// what a pattern leaves over, through a signature whose rest is `...e`, or put
+// together again from a rest. record-updates.transcript holds the three refusals.
+// Each of the three records holds a 0 where `R` states a number above 0, so taken
+// for an `R` it would make `inv` divide by zero.
+type Positive = Int where 0 < self
+
+type R = {den: Positive, n: Int}
+
+fn inv(r: R) with !Trap = 100 / r.den
+
+fn same(u: {den: Int, ...e}) -> {den: Int, ...e} = u
+
+fn main() = {
+  let {extra, ...rest} = {den: 0, extra: 1, n: 2}
+  let {n, ...others} = {den: 0, n: 2}
+  inv(rest) + inv(same({den: 0, n: 1})) + inv({...others, n: n})
+}
