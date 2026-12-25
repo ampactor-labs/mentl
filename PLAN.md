@@ -55,9 +55,10 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now: a project becomes one graph (§4㊵). A program
-  whose files import each other is refused since pin 708. Next a file becomes
-  a module with a scope of its own, and every command reads the graph a file
-  stands in (F5a to F5c). Then the
+  whose files import each other is refused since pin 708. Next a file sees
+  only what its own import lines name, an import line can list the names it
+  brings, a name means the nearest declaration of it, and every command reads
+  the graph a file stands in (F5a to F5e). Then the
   compiler's other long files are cut up by subject with `mentl move`, which
   anyone can use on their own program (15 are left, F17d to F17f), and what a
   declared type states of a field becomes a fact of every value of the type
@@ -1121,8 +1122,8 @@ import line is an edge.
   a terminal opens it and judges what changed.
 A question about the whole project is then a read of facts the judgment wrote
 once, each a column at the node it is about. Pin 707 falls short in each
-command that names a file (§7, "What a person meets"). F5a to F5c build it,
-and F5d judges a project's roots in one graph, after K4 and the face.
+command that names a file (§7, "What a person meets"). F5a to F5e build it,
+and F5f judges a project's roots in one graph, after K4 and the face.
 
 Decisions about method are written in CLAUDE.md and not here: the work runs
 as boxes, a change that measures wrong is fixed forward, a cost ceiling
@@ -2796,7 +2797,7 @@ the landing that closes it.
     their own, is refused: no file would import the new one, so what moved
     could not be judged again (tests/frontier/move.transcript).
   No fixture holds the first, since a transcript runs at the repository's
-  root, where a battery's copy has no `main.mn` (§11.B, P3). F5c closes all
+  root, where a battery's copy has no `main.mn` (§11.B, P3). F5e closes all
   three.
 - A handler cannot be declared inside a function body. In `fn under(run)
   = { handler asking { ask() => run(() => resume(1)) }`, then `ask() + 1
@@ -3206,38 +3207,158 @@ most of the compiler's source, and the formatter does the writing. So they
 stand before the landings that edit the same lines by hand. F17 stands before
 them because every landing after it reads and edits files that hold one subject
 each. On 2026-12-24 Morgan asked that a project be thought of as one graph
-(§4㊵), so F5a to F5c stand first: they decide what a file is.
+(§4㊵), so F5a to F5e stand first: they decide what a file is.
 
-- F5a. A module is a scope (§4㊵, §11.4). A name written in a file resolves
-  through that file's own declarations, then those of the files it imports,
-  then the prelude's, and never through the newest declaration of the name in
-  the whole program. So two files of one program may each declare `main`,
-  `count` or `len`. A name that two imported files both declare is refused
-  where it is used, with both declarations named (`E_ImportNameCollision`),
-  and a selective import settles it. A declared type's name and a declared
-  effect's name stay one for the whole program until F5b.
-  - Fails today (pin 702; §7, "What a person meets"). `fn rest(a, b) = a` in a
-    program brings 2 errors at library lines beside its own, `fn len(a, b) = a`
-    brings 63, and `let len = 4` brings 126 there and none at its own line. A
-    program's `fn count` beside the library's is refused across the whole
-    program (tests/micros/mn-link-name-collision-refuses.mn).
-  - What it reads. The file a declaration stands in (`graph_module_of`), the
-    files a file imports (`module_of(mh).imports`), the files whose words every
-    file speaks (`ambient_closure`), and every declaration of a name
-    (`env_declarations`, src/env.mn). A compiled function is already named by
-    its file, `$rule.shown`, so two files' functions of one name do not meet in
-    the module.
-  - Not yet known. How many references in the repository reach a file that
-    their own file does not import, since a file sees everything its imports
-    import today; the medium writes those import lines (`mentl tighten`), and a
-    census shape counts them first. Whether the files the prelude imports are
-    one unit with it. What the name lookup costs when it reads the file of
-    each declaration it meets.
+A module is a scope (§4㊵, §11.4) in three landings, each of which reads what
+the one before it carries: which files a file sees (F5a), which of a file's
+names an import line brings (F5b), and which declaration a name then means
+(F5c).
+
+- F5a. A file sees its own declarations, those of the files its own import
+  lines name, and the prelude's. It sees nothing through another file's import
+  lines. A name that reaches a declaration of a file its own file does not see
+  is refused where it is written, with the line the file lacks
+  (`E_MissingImport`), and `mentl tighten` writes the lines a program lacks.
+  The rule holds for every kind of name: a function, a value, a handler, a
+  constructor in a pattern, an operation an arm answers, a type and an effect.
+  A comment's backticked name follows it too (`W_CommentRefUnresolved`).
+  - Fails today. `main.mn` imports `mid`, `mid.mn` imports `leaf`, and `main`
+    calls `leaf_fn()`, which `leaf.mn` declares: `mentl check main.mn` says
+    nothing and exits 0 (pin 709). The pin asks whether the import lines lead to
+    the file through any number of files, and asks it only of a function or a
+    value that is called or read (`infer_var_ref`, src/infer/calls.mn).
+  - Measured on 2026-12-25 with a probe compiler that reads every reference and
+    every citation of each file. The compiler's own source lacks 12 lines in 4
+    files: `derive` lacks `imap`; `answers` lacks `backends/wasm`, `lower` and
+    `derive`; `session` lacks `own`, `graph`, `env`, `intern` and
+    `backends/wasm`; `mcp` lacks `query`, `driver` and `io`. The library lacks
+    2 (`dsp/feedback` and `dsp/spectral` lack `math`), and lesson 12 lacks `fs`.
+    Two comments cite a file their own does not import (lib/audio/wav.mn cites
+    `fs`, and lesson 7 cites `dsp/cfc`). Of the 1,735 programs under tests/,
+    native/, examples/ and lib/, 27 change what `mentl check` exits with, 16 of
+    them through the two library files.
+  - What it reads. The file a node stands in (`graph_module_of`), a file's
+    import edges (`module_of(mh).imports`), and the prelude's files, which the
+    link's node comes to hold (`ambient`, written where the driver writes the
+    link: `commit_edits`, src/driver.mn). Whether one file sees another is one
+    function of those three, `module_sees` (src/graph.mn). The table of every
+    file's closure leaves (`module_reach_table`, `reach_table_add`,
+    `reach_table_has`), and so does the judgment's copy of it
+    (`inf_module_reaches` and the `reach` field of `CtxSeed`, src/infer/ctx.mn
+    and src/infer/fork.mn).
+  - Where it is asked. In `infer_var_ref` as today. And, new: where a pattern
+    names a constructor (`infer_pat`, src/infer/patterns.mn), where an arm names
+    its operation (`infer_one_handler_arm`, src/infer/walk.mn), where a written
+    type is linked (`resolve_written`, src/infer/register.mn, and
+    `link_written`, src/infer/instances.mn) and where a row names an effect
+    (`check_effect_name`, src/infer/instances.mn). Each asks through one
+    function, `seen_or_refused(name, at, decl)` (src/infer/ctx.mn). A comment's
+    citation asks `module_sees` (src/infer/mentions.mn).
+  - `mentl tighten` gains a step. For each file of the program's own layer it
+    finds the files that the file's references lead to and the file does not
+    see (`lines_lacking`), and writes an import line for each behind the lines
+    the file has. The code that writes a file's import lines leaves src/move.mn
+    for a file of its own, src/imports.mn, which `mentl move` makes. `mentl
+    move` and `mentl tighten` both call it.
+  - Edge cases. A file's own names and a local binder are seen. A primitive is
+    the prelude's. The prelude's files see each other. A file of a session
+    whose import lines an edit changes is read whole again already
+    (`edges_moved`, src/driver.mn), so a line that is added or taken out is
+    judged in every statement of the file. Two kinds of reference are not
+    asked: one that a handler chain copies into an install (`chain_instance`),
+    which was asked where the chain is declared, and a form's own call of the
+    library (`sugar_calls`), which is the prelude's.
+  - What it leaves alone. Which declaration a name means: the newest in the
+    program still wins (F5c). A list of names behind an import line (F5b). An
+    import line that brings nothing. The proposals at a hole, each of which is
+    judged with the program and so is refused with it.
+  - What pays for it. The closure table and the judgment's copy of it leave.
+    The count of places that can trap with no claim is read on the candidate
+    before the landing pass.
   - Its landing deletes the `cycles` question and the board's count of ring
     lines, which stands at 0: the refusal of files that import each other
     carries their fact, and the commit gate lets a bound leave only once its
     ceiling is 0.
-- F5b. A declared type and a declared effect are known by their declaration.
+  - Proved by tests/frontier/sight-demo and its transcript (the refusal, what
+    `mentl tighten` writes, and the check after it), a session's transcript in
+    which one edit adds the line and another takes it out, a fixture for each
+    kind of name, and `mentl land`.
+- F5b. A selective import brings only the names it lists: `import io
+  {print_string}`. Today the list is read and dropped. The program checks with
+  nothing said and sees the whole file, and `mentl fmt` deletes the list (§7,
+  pin 699). The parser keeps the list, which `ImportStmt` comes to hold, and
+  the formatter prints it. Each name in it is a reference to the declaration it
+  names, so `refs of` finds it and `mentl rename` writes it again.
+  `module_sees` reads the list. A name the list leaves out is refused where it
+  is written, with the list to add it to, and `mentl tighten` adds it. A name
+  in a list that the file named does not declare is refused at the list. Two
+  lists of one file that bring one name are refused at the second
+  (`E_ImportNameCollision`, SYNTAX "No rename / alias"). Not yet known: whether
+  a type in a list brings its constructors and an effect its operations, which
+  is asked of the kernel and then of Morgan; how `mentl move` writes a line
+  that has a list; and the 36 places that take an `ImportStmt` apart (`mentl
+  query src/main.mn "refs of ImportStmt"`).
+- F5c. A name means the nearest declaration of it: the file's own, then those
+  of the files it imports, then the prelude's, and never the newest
+  declaration in the whole program. So two files of one program may each
+  declare `main`, `count` or `len`. A name that two imported files both
+  declare is refused where it is used, with both declarations named
+  (`E_ImportNameCollision`), and a selective import settles it. A declared
+  type's name and a declared effect's name stay one for the whole program
+  until F5d.
+  - Fails today (§7, "What a person meets"). `fn rest(a, b) = a` in a program
+    brings 2 errors at library lines beside its own, `fn len(a, b) = a` brings
+    63, and `let len = 4` brings 126 there and none at its own line (pin 702).
+    A program's `fn count` beside the library's is refused across the whole
+    program (tests/micros/mn-link-name-collision-refuses.mn). On pin 709, a
+    file with `fn helper() = 1` that imports a file with its own `fn helper()
+    = 2` is refused twice: `E_DuplicateFnName` at the first, and
+    `E_MissingImport` inside the imported file, whose own call of `helper` was
+    read as the importing file's.
+  - What is known of the scope (src/env.mn, read 2026-12-25). It is one buffer
+    of names, each with the node that declares it, and an index by name.
+    `env_resolve(name)` answers the newest entry, a local binder or a
+    declaration of any file. 25 places call it and 32 call `env_lookup`, which
+    reads what the judgment published there. A type's name is asked for by its
+    kind (`env_resolve_type`, `env_resolve_declared`, 4 places each).
+  - The form. `env_resolve` takes the file the name is written in. A local
+    binder still answers first. Among the declarations of the name at module
+    level, the file's own answers, then one of a file it imports (`module_sees`
+    with F5b's list), then the prelude's. Two of two imported files are the
+    collision. The index by name stays the one index, since a name has one
+    declaration in nearly every program. A project's folder of a thousand roots
+    has a thousand declarations of `main`, and F5e measures what that costs.
+  - Seven places ask for `main` by name and take whichever file declares it:
+    `program_footprint` (src/lower.mn), `growth_of` (src/backends/wasm.mn),
+    `edit_round` twice (src/driver.mn), `enumerate_vocabulary_calls`
+    (src/synth_proposer.mn), the check's plan (src/pipeline.mn), `host_calls`
+    (src/graph.mn) and `root_settle` (src/infer/root.mn). The root is the entry
+    file's own `main`, read by one function.
+  - Places that find a declaration by its letters where a node is in hand:
+    an operation's cost in the lowering (`op_disc_holds`,
+    `lower_perform_dispatch` and `op_answers_its_driver`, src/lower.mn), an
+    arm's grade (`callee_tails` and `callee_grade`, src/infer/grades.mn, and
+    `arm_joined`, src/infer/handlers.mn), an effect in a clause
+    (`effect_refs`, src/infer/installs.mn), `map` for a sequence fanout
+    (`infer_fanout_seq`, src/infer/walk.mn), and the comments' citations
+    (src/infer/mentions.mn). Each reads the edge or asks in the file of its
+    node. `vocabulary_decl` asks in the prelude's own scope. `env_snapshot`,
+    which 5 places read to list what is in scope, lists one file's scope.
+  - The second declaration of a function's name is refused once for each
+    file, where `pre_register_fn_once` (src/infer/prereg.mn) keeps one list
+    for the whole program today. A function may still not take the name of a
+    primitive or of an operation (`E_DuplicateFnName`, `EFnShadowsOp`), since
+    the emitter and the lowering know those by their letters until F5d.
+  - Not yet known. What else finds a function, a module value or a handler by
+    its letters after the judgment: it is measured with a probe compiler and
+    one program for each of a function, a module value, a handler, a generic
+    function, a function under a schedule and a function an arm calls at its
+    tail, each declared under one name in two files. Whether a constructor and
+    an operation can be scoped by file here, or stay one for the program until
+    F5d with their type and their effect: the same programs decide it. What
+    `mentl where`, `refs of`, `type of` and `mentl why` answer for a name that
+    several files declare.
+- F5d. A declared type and a declared effect are known by their declaration.
   A type's value holds the letters of its name today (`TName`, `EffName`), so
   two files cannot declare one type name, and a rename that reaches a name
   written inside a type is refused (SYNTAX, "A rename is one write at the
@@ -3246,7 +3367,7 @@ each. On 2026-12-24 Morgan asked that a project be thought of as one graph
   take apart a `TName` or an `EffName` (`mentl query src/main.mn "refs of
   TName"`), and the places that spell an effect in a text
   (`Hβ.modules.vocabulary-held-by-declaration`).
-- F5c. A command reads the graph its file stands in (§4㊵). The link's walk
+- F5e. A command reads the graph its file stands in (§4㊵). The link's walk
   takes every file of the project's folder as a start (`walk_from`,
   src/driver.mn), so the context holds each file as a module with its import
   edges, read once. `mentl rename` and `mentl move` are judged in every module
@@ -3261,7 +3382,7 @@ each. On 2026-12-24 Morgan asked that a project be thought of as one graph
   ring-demo/tangle). Not yet known: how the folder's graph is kept between two
   commands at a terminal (the image, §11.6), and what a folder of a thousand
   roots costs, as tests/micros is. What only one program decides is still
-  settled one root at a time, and F5d (Stage 6) judges every root in one
+  settled one root at a time, and F5f (Stage 6) judges every root in one
   graph.
 - F17. A source file holds one subject. The pin serves what makes the cuts:
   `mentl move`, the questions `groups`, `needs in MODULE` and `needs of B in
@@ -4064,7 +4185,7 @@ F11. A list's facts are stated once, where they are formed, so the
   src/infer/stages.mn), and a constructor, an operation, a parameter, a `let` or a
   field is paired with the list as a value (§7). The form reads the type of
   what stands there, judged once. Fixtures in tests/syntax, one for each.
-- F5d. A project's roots are judged in one graph (§4㊵; F5a to F5c stand in
+- F5f. A project's roots are judged in one graph (§4㊵; F5a to F5e stand in
   Stage 1). Each module is judged once, after the modules it imports, and
   publishes its declarations' faces. What only one program decides is settled
   at each root over that shared judgment: what its calls hand a parameter, and
@@ -4769,7 +4890,7 @@ and the wheel's open obligations fall with each piece.
 `Hβ.modules.compatibility-is-computed`,
 `Hβ.modules.a-package-carries-its-judgment`). The files of a project are the
 nodes of one graph and its import lines the edges, with no ring among them
-(§4㊵; §11.B, F5a to F5d). A name resolves through its
+(§4㊵; §11.B, F5a to F5f). A name resolves through its
 module's own declarations, its direct imports' and the prelude's, never
 through the newest entry of one flat environment. So a user's `count`
 beside lib/lists is legal, a library's own reference never rebinds to a
