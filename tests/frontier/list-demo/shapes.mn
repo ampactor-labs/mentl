@@ -1,0 +1,25 @@
+// What the list demos name: a sum, a record, an effect with a handler of it, a
+// value and two functions.
+type Shape = Dot | Line(Int)
+
+type Spot = {x: Int, y: Int}
+
+effect Tell {
+  tell(n: Int) -> Int
+}
+
+handler doubles {
+  tell(n) => resume(n * 2),
+}
+
+let unit_len = 1
+
+fn area(s) = match s {
+  Dot => 0,
+  Line(n) => n,
+}
+
+fn perimeter(s) = match s {
+  Dot => 0,
+  Line(n) => n * 2,
+}

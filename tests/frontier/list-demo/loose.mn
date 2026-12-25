@@ -1,0 +1,7 @@
+// A list as it was typed. The formatter writes its names in order, and one on
+// a line where the list is wider than the page.
+import wide {the_third_of_four_long_names, the_first_of_four_long_names, the_second_of_four_long_names, the_fourth_of_four_long_names}
+
+import shapes {unit_len, area, Shape}
+
+fn main() = the_first_of_four_long_names() + the_second_of_four_long_names() + the_third_of_four_long_names() + the_fourth_of_four_long_names() + area(Line(unit_len)) - 11

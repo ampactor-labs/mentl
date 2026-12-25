@@ -1,0 +1,8 @@
+// Four functions whose names fill a line, for the list that names them all.
+fn the_first_of_four_long_names() = 1
+
+fn the_second_of_four_long_names() = 2
+
+fn the_third_of_four_long_names() = 3
+
+fn the_fourth_of_four_long_names() = 4

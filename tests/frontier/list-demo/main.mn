@@ -1,0 +1,12 @@
+// A list brings the declarations it names: a type with its constructors, an
+// effect with its operations, a record, a handler, a value and a function.
+import shapes {Shape, Spot, Tell, area, doubles, unit_len}
+
+fn quiet(s: Shape) with !Tell = area(s)
+
+fn main() = quiet(Line(3)) + unit_len + (tell(2) ~> doubles) + length_of(Dot) + (Spot{x: 1, y: 2}).x - 9
+
+fn length_of(s) = match s {
+  Dot => 0,
+  Line(n) => n,
+}

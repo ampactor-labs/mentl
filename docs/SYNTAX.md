@@ -2934,7 +2934,9 @@ after the files it imports (`PLAN.md` §4㊵).
 import path/to/module {name_a, name_b, name_c}
 ```
 
-Only the listed names are brought into scope, and a name that two imports bring is settled at the import edge (decided, not built: F5, `Hβ.driver.per-module-env-overlay`). Until then a link is one namespace, so a program's `fn count` beside the library's is refused across the whole link (`E_DuplicateFnName`, tests/micros/mn-link-name-collision-refuses.mn).
+The line brings the declarations its list names and nothing else of the file. A type brings its constructors and an effect its operations, since each is one declaration, so a list names no constructor and no operation alone (`PLAN.md` §4㊶; decided, not built: F5b). The list is the record pattern read over a file, as in `let {name, age} = user`: each name is written once, and the formatter lays the list out as it lays out a record, in the order of its names. A list is a decision. Which names a file uses of another is a fact the medium prints (`mentl query FILE "needs of B in A"`), so nothing writes a list unasked.
+
+A name that two imports bring is settled at the import edge (decided, not built: F5c, `Hβ.driver.per-module-env-overlay`). Until then a link is one namespace, so a program's `fn count` beside the library's is refused across the whole link (`E_DuplicateFnName`, tests/micros/mn-link-name-collision-refuses.mn).
 
 ### No rename / alias
 

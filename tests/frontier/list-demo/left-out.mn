@@ -1,0 +1,12 @@
+// What a list leaves out is refused where it is written: a function, a value,
+// a handler, and an operation, which comes with its effect. The constructors
+// come with `Shape`.
+import shapes {Shape}
+
+fn main() = area(Line(3)) + unit_len + (tell(2) ~> doubles) + length_of(Dot) - 8
+
+// A comment follows the list too: it cannot cite `perimeter`.
+fn length_of(s) = match s {
+  Dot => 0,
+  Line(n) => n,
+}

@@ -80,7 +80,12 @@ Every landing's commit keeps this screen current.
   - what the grid controller's battery should do when the frequency is high
     (§7, "Claims and proof");
   - whether Escape and then Tab should leave the page's editor, as it does
-    since 2026-11-19 so that play, stop and save can be reached by keyboard.
+    since 2026-11-19 so that play, stop and save can be reached by keyboard;
+  - whether an import's list may give a declaration another name in the file,
+    as a record pattern does (`import json {parse: parse_json}`), so that one
+    file can use two files' declarations of one name. SYNTAX allows no rename
+    today, and says such a file reaches each declaration through its file's
+    name, a form nothing builds (§4㊶; F5c meets the case).
 
 ---
 
@@ -1123,6 +1128,32 @@ A question about the whole project is then a read of facts the judgment wrote
 once, each a column at the node it is about. Pin 707 falls short in each
 command that names a file (§7, "What a person meets"). F5a to F5e build it,
 and F5f judges a project's roots in one graph, after K4 and the face.
+
+**㊶ An import's list names declarations, and a declaration comes whole**
+(Morgan, 2026-12-25, accepting the builder's recommendation; not built: F5b).
+`import shapes {Shape, area}` brings two declarations of shapes.mn and nothing
+else of it. A type brings its constructors and an effect its operations, since
+each is one declaration: a type without its constructors could be neither
+built nor taken apart, and Mentl has no qualified name to reach one by. So a
+list never names a constructor or an operation alone.
+- The list is a form the language already has. A file's declarations are a
+  product keyed by name, and the list is the record pattern that takes one
+  apart, `let {name, age} = user`, with each name written once. It is laid out
+  as a record is, and written in the order of its names.
+- A list is a decision and never an inventory. Which names a file uses of
+  another is a fact the medium prints (`mentl query FILE "needs of B in A"`),
+  so no tool writes a list unasked. A file writes one to say that it means to
+  depend on these declarations alone, or to say which of two files'
+  declarations of one name it means (F5c).
+- Import lines only add to what a file sees. A list takes nothing of the
+  prelude away, and a file is named on one import line.
+- The five operators write the shape of a flow of values, and an import line
+  writes an edge between two files, so no import is written with an operator.
+  What an author states of a flow with the operators, the medium derives of
+  the files from their import lines: which are independent of each other, and
+  which are shared. So the judgment of files that do not reach each other can
+  run as the branches of a `><` under a schedule, with no word from the author
+  (§11.8; not built).
 
 Decisions about method are written in CLAUDE.md and not here: the work runs
 as boxes, a change that measures wrong is fixed forward, a cost ceiling
@@ -3259,27 +3290,126 @@ own import lines name"). Two landings follow, and each reads what the one
 before it carries: which of a file's names an import line brings (F5b), and
 which declaration a name then means (F5c).
 
-- F5b. A selective import brings only the names it lists: `import io
-  {print_string}`. Today the list is read and dropped. The program checks with
-  nothing said and sees the whole file, and `mentl fmt` deletes the list (§7,
-  pin 699). The parser keeps the list, which `ImportStmt` comes to hold, and
-  the formatter prints it. Each name in it is a reference to the declaration it
-  names, so `refs of` finds it and `mentl rename` writes it again.
-  `module_sees` reads the list. A name the list leaves out is refused where it
-  is written, with the list to add it to, and `mentl tighten` adds it. A name
-  in a list that the file named does not declare is refused at the list. Two
-  lists of one file that bring one name are refused at the second
-  (`E_ImportNameCollision`, SYNTAX "No rename / alias"). Not yet known: whether
-  a type in a list brings its constructors and an effect its operations, which
-  is asked of the kernel and then of Morgan; how `mentl move` writes a line
-  that has a list; and the 36 places that take an `ImportStmt` apart (`mentl
-  query src/main.mn "refs of ImportStmt"`).
+- F5b. An import's list brings only the declarations it names (§4㊶). Made
+  exact on 2026-12-25 from the code it touches, read on pin 710.
+  - What a person sees. tests/frontier/list-demo/main.mn opens with `import
+    shapes {Shape, Spot, Tell, area, doubles, unit_len}`. It builds a `Line`,
+    matches `Dot` and performs `tell`, which come with `Shape` and `Tell`,
+    checks clean and runs to 0. left-out.mn beside it lists `Shape` alone:
+    `mentl check` refuses `area`, `unit_len`, `doubles` and `tell` where each
+    is written, with the name to add to the list, and warns of the comment
+    that cites `perimeter`. `mentl tighten` adds the names. Of entries.mn,
+    `mentl check` refuses four entries where they stand: a constructor, an
+    operation, a name shapes.mn does not declare and a name the prelude
+    declares. `mentl fmt` writes a list in the order of its names, one on each
+    line where the line is too long (loose.mn). `mentl query FILE "refs of
+    area"` lists the entry, `mentl rename` writes it again, and a session
+    judges a file again when its list changes.
+  - Fails today (pin 710). `mentl check` of left-out.mn prints nothing, and
+    the file runs to 0. Of entries.mn it prints one error, `E_MissingVariable
+    error: nothing_here`: the parser reads the braces behind the path as a
+    record of values that never runs, which is also why `refs of area` calls
+    the entry a `value`. `mentl fmt --check` of loose.mn offers `import wide`
+    with the list gone.
+  - What it buys. src/imports.mn imports five files and writes twelve names of
+    them (`mentl query src/main.mn "needs of types in imports"`, and the same
+    for driver, graph, groups and rings). Its line `import types` brings every
+    declaration of src/types.mn, where `{DiagKind, Layer, Passage}` says what
+    the file uses, with the constructors it matches. F5c reads the list to
+    settle two files' declarations of one name.
+  - What it reads, each with what carries it and a command that shows it on
+    pin 710.
+    - The file each import line reached: the lines on the file's node, and the
+      index of them by the file reached (`sight_of`, src/graph.mn; `mentl
+      check tests/frontier/sight-demo/main.mn`).
+    - The declaration a written name means, where its link is first drawn
+      (`first_link`, src/infer/ctx.mn; the same command).
+    - The declaration that a constructor or an operation is a part of: its
+      parent edge, which a rename of a constructor reads
+      (tests/micros/mn-rename-ctor.transcript).
+    - Every declaration of a name in the scope (`env_declarations`,
+      src/env.mn), which `mentl where FILE NAME` answers from.
+    - The statements that read a declaration an edit rewrote, by the links
+      under them (`decls_called`, src/driver.mn;
+      tests/frontier/sight-edited.transcript).
+    - The refusals `mentl tighten` writes from (`imports_owed`,
+      src/imports.mn; tests/frontier/sight.transcript).
+  - The form.
+    - The statement holds the list: `ImportStmt(String, Option([Node]))`, no
+      list or its entries. An entry is a written name at a node of its own
+      (`NName(ListedName(name))`, src/types.mn), a child of the statement.
+      One function reads an import line off its tokens (`import_written`,
+      src/parser.mn): the parser mints the entries from it, and the driver's
+      walk, which parses nothing, takes the names (`import_edges`).
+    - What a line brings is written with the line, from its text: `type
+      Brings = WholeFile | NamesListed([String])`, the names in order and each
+      once. A file's node holds each line as the name written, what it
+      brings and the file reached, and the index by file reached holds the
+      same line. So the question is answered before any declaration is
+      registered, and an edit of the file the names stand in leaves it true.
+    - One question, asked where F5a asks whether a file sees a file
+      (`lacking_from(from, decl)`, src/graph.mn, in place of `module_sees`):
+      what a file lacks to see a declaration. Nothing, where the declaration
+      is its own, its line for the declaration's file brings the whole file
+      or names the declaration, or the prelude brings the file. Otherwise an
+      import line, or the declaration's name in its line's list (`type
+      Lacking = LacksLine | LacksName(String)`). A declaration is listed by
+      its own name, and a constructor or an operation by the name of the
+      declaration its parent edge leads to (`listed_name`), so a type brings
+      its constructors and an effect its operations by one rule.
+    - `first_link` and a comment's citation ask it. So do the two places that
+      choose what a hole or `mentl teach` may offer (`ring_of_decl`,
+      src/synth_proposer.mn; `aliases_in_reach`, src/mentl.mn), so nothing is
+      offered that the check would then refuse.
+    - `E_MissingImport` carries what is lacking, and says which name to add to
+      which list; for a constructor or an operation it names the type or the
+      effect to add.
+    - The judgment links each entry to the declaration of that name in the
+      file the line reached, where it judges the import statement
+      (`listed_linked`, a new file src/infer/brought.mn). An entry that names
+      a constructor, an operation, a declaration of another file or nothing
+      is refused where it stands (`E_MissingVariable`), with what to write.
+      The link is all that `refs of`, the caret and `mentl rename` need: the
+      formatter prints an entry's name through its link, as it prints every
+      reference.
+    - A file whose lists changed is read whole by an edit, with the files that
+      import it, as one whose lines lead elsewhere is (`edges_moved`,
+      src/driver.mn): the lines compared hold what each brings.
+    - `mentl fmt` writes `import path {names}` with the names in order, on one
+      line where it fits and a name on each line otherwise (`import_listed`,
+      src/format.mn). `mentl tighten` writes a list with the names it lacked
+      through the same function (`text_with_imports`, src/imports.mn), and
+      says how many names it added.
+  - Edge cases. A list with no names brings nothing. A line that names a
+    prelude file adds nothing and takes nothing away, with a list or without.
+    A second line for one file is refused as it is today (`E_DuplicateImport`),
+    and the first decides what is brought; its message says that the names it
+    lists belong in the first line's list. A name listed twice is written
+    twice and brings one declaration. The language's built-in names are
+    registered in the prelude, so no list hides one. A type and its
+    constructor of one name are brought by that name. A list entry is no use
+    of the declaration for the order statements are judged in.
+  - What it leaves alone. `mentl move` writes whole lines: a move that a
+    list would have to follow is refused, since the moved program would not
+    check, and nothing is written (F17d teaches the verb). An entry that the
+    file never uses is not reported (§11.4, `T_DeadImport`). Two lists that
+    bring one name from two files are F5c's, where two files may declare one
+    name. Whether a list may give a declaration another name in the file is
+    Morgan's to say.
+  - What pays for it. The new code is counted on the candidate before the
+    pass: the places that can trap with no claim (601), the walks by an index
+    (310) and the rosters (1,283) may not rise. The record of values that the
+    parser makes of a list today leaves with the form.
+  - Proved by tests/frontier/lists.transcript and lists-edited.transcript,
+    three fixtures in tests/micros that import lib/choice.mn with a list (one
+    runs to 3, two are refused), and `mentl land`.
 - F5c. A name means the nearest declaration of it: the file's own, then those
   of the files it imports, then the prelude's, and never the newest
   declaration in the whole program. So two files of one program may each
   declare `main`, `count` or `len`. A name that two imported files both
   declare is refused where it is used, with both declarations named
-  (`E_ImportNameCollision`), and a selective import settles it. A declared
+  (`E_ImportNameCollision`), and a selective import settles it. Two lists
+  that name one name of two files are refused at the second. A declared
   type's name and a declared effect's name stay one for the whole program
   until F5d.
   - Fails today (§7, "What a person meets"). `fn rest(a, b) = a` in a program
@@ -3409,7 +3539,10 @@ which declaration a name then means (F5c).
     on 2026-12-24, are F17d's as well, and so is a third, found on 2026-12-25:
     the walk that says what a file uses of another does not read every name a
     file writes, so since pin 710 the verb refuses some moves it should make
-    (§7, "What a person meets"). Text moved to a file that ends in a
+    (§7, "What a person meets"). The verb writes whole import lines, so it
+    refuses a move that a line's list would have to follow (F5b); it is to
+    take the name out of one list and put it into the other. Text moved to a
+    file that ends in a
     comment no declaration follows takes that comment for its own, and the
     refusal names a place far from it. With `low.mn` holding `fn one() = 1`
     and, below it, such a comment, and `main.mn` holding `import low`, a

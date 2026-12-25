@@ -1,0 +1,6 @@
+// A list names declarations of the file its line names. A constructor, an
+// operation, a name the file does not declare and a name that another file
+// declares are each refused where they stand.
+import shapes {Dot, Shape, map, nothing_here, tell}
+
+fn main() = 0
