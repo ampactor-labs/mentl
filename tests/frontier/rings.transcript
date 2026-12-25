@@ -25,3 +25,13 @@ $ mentl query tests/frontier/move-demo/main.mn needs of nowhere in shapes
   error: no module `nowhere` in the link
 $ mentl query tests/frontier/move-demo/main.mn needs of shapes
   error: ask it of one file: `needs of OTHER in MODULE`
+$ mentl check tests/frontier/ring-demo/tangle/a.mn
+! infer: E_ImportCycle error: `b`, `c` and `tests/frontier/ring-demo/tangle/a` import each other: b imports tests/frontier/ring-demo/tangle/a for `first` (b:1:1); c imports b for `second` (c:1:1); tests/frontier/ring-demo/tangle/a imports b for `second` (tests/frontier/ring-demo/tangle/a:1:1); tests/frontier/ring-demo/tangle/a imports c for `third` (tests/frontier/ring-demo/tangle/a:3:1). Files that import each other are one file written as several. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE "needs of B in A"` lists every use at b:1:1-1:9
+[exit 1]
+$ mentl check tests/frontier/ring-demo/tangle/c.mn
+! infer: E_ImportCycle error: `a`, `b` and `tests/frontier/ring-demo/tangle/c` import each other: a imports b for `second` (a:1:1); a imports tests/frontier/ring-demo/tangle/c for `third` (a:3:1); b imports a for `first` (b:1:1); tests/frontier/ring-demo/tangle/c imports b for `second` (tests/frontier/ring-demo/tangle/c:1:1). Files that import each other are one file written as several. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE "needs of B in A"` lists every use at a:1:1-1:9
+[exit 1]
+$ mentl check tests/frontier/ring-demo/twice/a.mn
+! infer: E_ImportCycle error: `b` and `tests/frontier/ring-demo/twice/a` import each other: b imports tests/frontier/ring-demo/twice/a for `first` (b:1:1); tests/frontier/ring-demo/twice/a imports b for `one` (tests/frontier/ring-demo/twice/a:1:1). Files that import each other are one file written as two. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE "needs of B in A"` lists every use at b:1:1-1:9
+! parser: E_DuplicateImport error: `import a` again: the edge is already drawn, so this line draws nothing — `mentl fmt` lifts it at b:3:1-3:9
+[exit 1]

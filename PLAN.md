@@ -30,8 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `9ae8118d5e27` (pin 708, F17c: a program whose files import
-  each other is refused, and no two files of the compiler do), on wasmtime
+- The pin is `24827912810f` (pin 709: files that import each other are told
+  as one group, once, from whichever of them a command names), on wasmtime
   36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
@@ -2946,6 +2946,13 @@ the landing that closes it.
   later question in about 80 ms: five questions took 6.9 seconds and one
   took 6.6. On a lesson every verb answers in 0.07 to 0.9 seconds at about
   57 MB (§11.6).
+- A session keeps a little memory for each question, and the same question
+  keeps it again. In a session over src/main.mn, ten of thirteen carets kept
+  24 bytes each. The caret on `resolve_row` (src/effects.mn:531) kept 2,608
+  bytes and the one on `set_contains` (lib/strings.mn:717) kept 176, each of
+  the two times it was asked, and the one on `string_in_list` kept 232 (pin
+  709, 2026-12-25). A question that changes nothing should leave nothing
+  behind (§11.6).
 - `sin(3.0)` is 9e-9 from its value (§11.7).
 - The page plays a sound once the run that wrote it has ended. It plays none
   while a program is still running, and it cannot run lesson 12's second
@@ -3247,7 +3254,11 @@ each. On 2026-12-24 Morgan asked that a project be thought of as one graph
   FILE:L:C` take the roots that reach the `??`. `mentl check` and `mentl
   teach` with no path read the project of the folder they run in. `program_of`
   and its one file name leave src/driver.mn. §7's three programs are its
-  failing tests. Not yet known: how the folder's graph is kept between two
+  failing tests. A file is then known by one name. Today the file a command
+  names is known by the path as typed and every other file by the spelling of
+  its import line, so one ring is told with other names, and at another line,
+  from each of its files (tests/frontier/rings.transcript, the two checks of
+  ring-demo/tangle). Not yet known: how the folder's graph is kept between two
   commands at a terminal (the image, §11.6), and what a folder of a thousand
   roots costs, as tests/micros is. What only one program decides is still
   settled one root at a time, and F5d (Stage 6) judges every root in one
@@ -4129,6 +4140,15 @@ These share no reads with the chain, so each lands when its box is exact.
   program that uses its feature, or deleted where another fixture already does,
   and its comment says what it tests. First measurement: which of the 17 use the
   feature at all.
+- H7, a host box. A part of a document is short enough to ask for by itself.
+  CLAUDE.md's "What the work has taught" holds 38 lessons in the order they
+  were learned. They are grouped under headings by subject, with none lost:
+  the judgment and carried truth; memory and extents; what is lowered and
+  emitted; gates, counts and measurements; the surface and prose. SYNTAX's
+  longest parts with no heading inside gain headings, so `mentl map` serves
+  one rule at a time: refinement types (19 KB), partiality (14 KB), `><` (14
+  KB), `~>` (12 KB) and resume discipline (12 KB). Asked for in the review of
+  2026-12-21.
 - R8. Every token of a program is read, or refused where it stands, once. Each
   program §7 lists under "the parser passes over" checks clean on pin 703, and
   `len([1 2])` is refused with 4 errors, `match (1 2) { (a, b) => a }` with 14.

@@ -5,9 +5,9 @@ own. Before you propose any edit, read the four documents below whole.
 `mentl map` lists their parts, and `mentl map <id>` prints one of them, for
 finding a passage again.
 
-- `MENTL_MEMORY.md` is the north star for memory and the order of the work. It
-  takes precedence over every other document, this one included, and it is
-  never edited.
+- `MENTL_MEMORY.md` is the north star for memory and the order of its
+  landings, M1 to M11. It takes precedence over every other document, this
+  one included, and it is never edited.
 - `CLAUDE.md` holds the method: the main design rule, the thesis used as the
   acceptance test for every landing, consulting the medium before any edit,
   and the working loop.

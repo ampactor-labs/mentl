@@ -2,9 +2,9 @@
 //
 // Two files that import each other are one file written as two, and so are
 // three or more whose import lines lead round in a ring. A program that holds
-// such files is refused. The walk over the program's import lines stops where a
-// ring closes and says which files it met there (src/driver.mn), and each ring
-// is told here once: at one import line, with every import line of the ring
+// such files is refused. The walk over the program's import lines works out
+// which files lead back to each other (src/driver.mn), and each such group is
+// told here once: at one import line, with every import line between its files
 // and the names that cross it. `mentl move` asks which rings the files a move
 // would leave hold (`rings_among`).
 import graph
@@ -58,10 +58,10 @@ fn import_reaches(f, name: String, b) =
 
 fn file_path(f) = module_of(f).path
 
-// A ring the walk met, as what its files are known by, refused once. The report
-// stands at the first import line of the ring's first file by name, so it reads
-// the same whichever file the walk came in by, and an edit that ends the ring
-// reads that statement again and takes the report with it.
+// A ring the walk found, as what its files are known by, refused once. The
+// report stands at the first import line of the ring's first file by name, and
+// an edit that ends the ring reads that statement again and takes the report
+// with it.
 fn ring_told(keys) = ring_refused(keys |> flat_map({ key => option_list(link_module_at(key)) }))
 
 fn ring_refused(ring) = {

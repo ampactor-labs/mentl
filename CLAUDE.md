@@ -794,6 +794,13 @@ Each rule here was paid for by a stop or a wrong answer.
   board's count of such arenas may not rise. The walk over import lines
   already met each ring, so reading the ring there cost nothing and moved no
   count.
+- A refusal that is said once for each of something is tried on two of them
+  that overlap, and from each place a person can come in by. Pin 708 found a
+  ring of files where its walk over import lines happened to close one. Three
+  files that import each other in two rings were then told as a ring of two
+  from one file and as two refusals from another, and a ring was said twice
+  where one of its import lines was written twice. Pin 709 has the walk work
+  out the groups, which are the same from every file (2026-12-25).
 
 ## Conventions
 

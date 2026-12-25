@@ -1,0 +1,7 @@
+import b
+
+import c
+
+fn first() = second() + third()
+
+fn main() = first() - 5

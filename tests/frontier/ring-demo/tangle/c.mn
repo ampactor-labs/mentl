@@ -1,0 +1,3 @@
+import b
+
+fn third() = second() + 1

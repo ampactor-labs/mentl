@@ -1,0 +1,7 @@
+import a
+
+import a
+
+fn one() = 1
+
+fn again() = first()

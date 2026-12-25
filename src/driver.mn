@@ -159,12 +159,12 @@ type ProgramWalk = {
 }
 
 // What a walk holds on its way: the modules visited so far, each after the
-// modules it imports; what every module met is known by; the modules whose
-// import lines are being visited, the newest last; and each ring met, as what
-// its files are known by.
-type Walk = {entries: [ModuleEntry], open: [String], rings: [[String]], seen: [String]}
+// modules it imports; what every module met is known by; the modules met whose
+// group is not closed yet, in the order they were met; and each ring found, as
+// what its files are known by.
+type Walk = {entries: [ModuleEntry], pending: [String], rings: [[String]], seen: [String]}
 
-fn walk_start() = Walk{entries: [], open: [], rings: [], seen: []}
+fn walk_start() = Walk{entries: [], pending: [], rings: [], seen: []}
 
 // The walk from the module a person named, and from a program on standard input.
 fn program_walked(name: String, resolved) =
@@ -187,7 +187,7 @@ fn walk_ended(done: Walk, entry: String, layer, prelude) =
 // A program on standard input, visited as a file is: the modules its import lines
 // name first, then the text itself, a module named `<stdin>`.
 fn visit_text(text, walk: Walk) = match visit_imports(names_imported(text), Some((User, "")), walk) {
-  (after, imports) => {
+  (after, imports, _) => {
     let itself =
       ModuleEntry{found: NewText(text), imports, key: "<stdin>", layer: User, name: "<stdin>"}
     (walk_with(after, itself), "<stdin>")
@@ -208,60 +208,74 @@ fn prelude_visited() = match driver_resolve("prelude", module_roots()) {
 
 // One module visited: the modules it imports first, then itself. A module is
 // known by its file, so two spellings of one file are one module and are
-// visited once. A module met again while its own import lines are being visited
-// closes a ring, which the walk notes and does not follow. Answers the walk,
-// and what this module is known by.
-fn visit_module(name: String, resolved, importer, walk: Walk) with !Diagnostic = {
+// visited once. Answers the walk, and what this module is known by.
+fn visit_module(name: String, resolved, importer, walk: Walk) with !Diagnostic = match module_visited(name, resolved, importer, walk) {
+  (after, key, _) => (after, key),
+}
+
+// The visit itself. Beside the walk and the module's key it answers how far
+// back the module leads: the lowest place in `pending` that its import lines
+// reach, through any number of files, and the end of `pending` where they
+// reach none. Modules that lead back to each other are one group (Tarjan,
+// 1972), and a group is closed where the visit of its first module ends.
+fn module_visited(name: String, resolved, importer, walk: Walk) with !Diagnostic = {
   let key = resolved_key(name, resolved)
   if set_contains(walk.seen, key) {
-    (ring_met(walk, key), key)
+    (walk, key, len(walk.pending) - len(pending_from(walk.pending, key)))
   } else {
-    let met = {...walk, seen: set_insert(walk.seen, key)}
+    let at = len(walk.pending)
+    let met = {...walk, pending: push(walk.pending, key), seen: set_insert(walk.seen, key)}
     match resolved {
       None => {
         let searched = join(", ", candidate_paths(module_candidates(name, import_roots(importer))))
-        (
-          walk_with(
-            met,
-            ModuleEntry{found: NoFile(searched), imports: [], key, layer: importer_layer(importer), name}
-          ),
-          key
-        )
+        let entry =
+          ModuleEntry{found: NoFile(searched), imports: [], key, layer: importer_layer(importer), name}
+        (group_ended(walk_with(met, entry), walk.pending, false), key, at)
       },
       Some((layer, root, path)) => match module_found(path) {
-        (found, names) => match visit_imports(
-          names,
-          Some((layer, own_root(layer, root, path))),
-          {...met, open: push(met.open, key)}
-        ) {
-          (after, imports) => (walk_with({...after, open: met.open}, ModuleEntry{found, imports, key, layer, name}), key),
+        (found, names) => match visit_imports(names, Some((layer, own_root(layer, root, path))), met) {
+          (after, imports, led) => {
+            let visited = walk_with(after, ModuleEntry{found, imports, key, layer, name})
+            if led < at {
+              (visited, key, led)
+            } else {
+              (group_ended(visited, walk.pending, any({ (_, reached) => reached == key }, imports)), key, at)
+            }
+          },
         },
       },
     }
   }
 }
 
-// The ring a module closes when it is met again: the modules whose import lines
-// are being visited, from that module on. A module met again after its visit
-// ended closes none.
-fn ring_met(walk: Walk, key: String) = match ring_path(walk.open, key) {
-  [] => walk,
-  ring => {...walk, rings: push(walk.rings, ring)},
-}
-
-fn ring_path(open, key: String) = match open {
+// The part of `pending` from the module known by `key` on, and nothing where
+// that module does not stand in it.
+fn pending_from(pending, key: String) = match pending {
   [] => [],
-  [k, ...later] => if k == key { open } else { ring_path(later, key) },
+  [k, ...later] => if k == key { pending } else { pending_from(later, key) },
 }
 
-// A module's import lines visited in order. Answers the walk, and each name
-// with what it led to.
+// A group is closed: `pending` is what it was before the group's first module
+// was met. A group of more than one file is a ring, and so is one file that
+// imports itself.
+fn group_ended(walk: Walk, before, itself) = {
+  let closed = {...walk, pending: before}
+  if len(walk.pending) - len(before) > 1 || itself {
+    {...closed, rings: push(closed.rings, drop(len(before), walk.pending))}
+  } else {
+    closed
+  }
+}
+
+// A module's import lines visited in order. Answers the walk, each name with
+// what it led to, and the lowest place in `pending` that any of them leads back
+// to, which is the end of `pending` where none leads back.
 fn visit_imports(names, importer, walk: Walk) with !Diagnostic =
-  fold((walk, []), visit_import(importer, ??, ??), names)
+  fold((walk, [], len(walk.pending)), visit_import(importer, ??, ??), names)
 
 fn visit_import(importer, acc, name: String) = match acc {
-  (walk, imports) => match visit_module(name, driver_resolve(name, import_roots(importer)), importer, walk) {
-    (walked, key) => (walked, push(imports, (name, key))),
+  (walk, imports, back) => match module_visited(name, driver_resolve(name, import_roots(importer)), importer, walk) {
+    (walked, key, led) => (walked, push(imports, (name, key)), if led < back { led } else { back }),
   },
 }
 

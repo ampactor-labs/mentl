@@ -2870,12 +2870,15 @@ and b.mn beside it holds `import a` and `fn odd(n) = if n == 0 { false } else
 infer: E_ImportCycle error: `b` and `tests/frontier/ring-demo/a` import each other: b imports tests/frontier/ring-demo/a for `even` (b:1:1); tests/frontier/ring-demo/a imports b for `odd` (tests/frontier/ring-demo/a:1:1). Files that import each other are one file written as two. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE "needs of B in A"` lists every use at b:1:1-1:9
 ```
 
-The refusal is said once for each ring, at the first import line of the
-ring's first file by name. It names every import line between the ring's
-files with what crosses it: the names the file uses there, a name that only a
-comment cites, or that the line brings nothing, in which case deleting the
-line ends the ring. A file that imports itself is told to delete the line
-(tests/frontier/rings.transcript). A ring ends where what one file uses of
+Files that lead back to each other along any of their import lines are one
+ring, so two rings that share a file are told as one
+(tests/frontier/ring-demo/tangle). The refusal is said once for each ring, at
+the first import line of the ring's first file by name. It names every import
+line between the ring's files with what crosses it: the names the file uses
+there, a name that only a comment cites, or that the line brings nothing, in
+which case deleting the line ends the ring. A file that imports itself is
+told to delete the line (tests/frontier/rings.transcript). A ring ends where
+what one file uses of
 another moves into a file that both import, which `mentl move` does, or where
 the files become one. `mentl query FILE "needs of B in A"` lists each
 declaration of file A that uses file B, with the names it uses.
