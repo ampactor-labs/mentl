@@ -111,7 +111,7 @@ fn type_decl_claimed(h) = match graph_node_body(h) {
   | NRow(_) | NParam(_) => (),
 }
 
-fn type_decl_claim(name: String, at, h) = match type_decl_at(name) {
+fn type_decl_claim(name, at, h) = match type_decl_at(name) {
   Some(_) => report(EDuplicateTypeName(name, graph_span_of(h))),
   None => type_decl_now(name, at),
 }
@@ -161,7 +161,7 @@ fn alias_named_registered(name: String, at) = match type_decl_at(name) {
   Some(TypeSettled) | None => (),
 }
 
-fn refined_alias(name: String, pred, base) = TAlias(name, TRefined(base, pred))
+fn refined_alias(name, pred, base) = TAlias(name, TRefined(base, pred))
 
 // One alias registered: the aliases its type names first, each inside its own
 // module, then itself, as the given maker builds it from its type with every

@@ -3,7 +3,10 @@
 // `InferCtx` is the effect the walk performs to ask about the function it is
 // inside: its row, its frame, and what is still open. Its handler stands in
 // fork.mn. This file holds the effect, the facts a frame hands back where it
-// ends, how a reference is used, and the name a statement declares.
+// ends, how a reference is used, whether a name's file sees what it means, and
+// the name a statement declares.
+import graph
+
 import types
 
 // Infer-local effect for row accumulation.
@@ -115,11 +118,6 @@ effect InferCtx {
   // were installed before the copy was minted and are copied at the mint.
   inf_open_decl(Int)
   inf_decl_entry() -> Int
-  // Whether the first module reaches the second: its import lines lead there,
-  // directly or through other modules, or the second is one of the modules the
-  // prelude imports, whose words every module speaks. It is read off a table
-  // built once for each judgment from the import edges the graph holds.
-  inf_module_reaches(Int, Int) -> Bool
   // The instance's state as a value: a fork installs an instance seeded with
   // the state of the instance below it, so the frames and marks its option
   // pushes are its own, and a keep adopts the kept option's final state
@@ -140,7 +138,6 @@ type CtxSeed = {
   install_marks: [InstallMark],
   kept: [[Int]],
   mint_ceiling: Int,
-  reach: [[(Int, [Int])]],
   stack: [{accumulated_row: EffRow, declared: [(RowTerm, Bool, EConn)], fn_span: Span, owner: Bool, params: [Int], reentries: [Reentry], row_handle: Int, spills: [(Int, Int)]}],
 }
 
@@ -152,6 +149,33 @@ type CtxSeed = {
 // is that product applied where it stands, minting nothing; a callee
 // reference writes nothing, the call's product being the call node's.
 type RefUse = RefCalled | RefStaged | RefValued
+
+// The first link of a name written at `at` to the declaration it means. Where
+// the file it is written in does not see the declaration's file, the name is
+// refused there, with the import line the file lacks (`module_sees`). It is
+// linked all the same, so the judgment of what stands around it goes on.
+//
+// The question is asked here, where the link is drawn, and nowhere else. So a
+// node that was linked when it was copied from another, as a chain's member is
+// for each install, is never asked: its name was asked where its author wrote
+// it.
+fn first_link(name, at, decl) = {
+  graph_ref_link(at, decl)
+  let rm = graph_module_of(at)
+  let dm = graph_module_of(decl)
+  if module_sees(rm, dm) {
+    ()
+  } else {
+    report_at(at, EMissingImport(name, module_name_of_handle(rm), dm, graph_span_of(at)))
+  }
+}
+
+// A written name linked to its declaration unless it is linked already: a name
+// that is read again, as a type in a signature is, is asked no second time.
+fn linked_in_sight(name, at, decl) = match graph_ref_decl(at) {
+  Some(_) => (),
+  None => first_link(name, at, decl),
+}
 
 fn stmt_decl_name(ref node) = node |> graph_node_body |> body_decl_name
 

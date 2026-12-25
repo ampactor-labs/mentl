@@ -13,6 +13,8 @@
 //   x |> warm_shape(2.0) |> fold_shape(3.0)
 import dsp/signal
 
+import math
+
 // ── Distortion Effect ───────────────────────────────────────
 // The core abstraction: "distort this sample at this drive level"
 // HOW it distorts depends entirely on the handler.

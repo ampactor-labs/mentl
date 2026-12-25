@@ -88,7 +88,7 @@ fn puts_wait(puts) = match puts {
   [(_, _, ts), ...more] => has_answer_target(ts) || puts_wait(more),
 }
 
-fn has_answer_target(ts: [StoreTarget]) = match ts {
+fn has_answer_target(ts) = match ts {
   [] => false,
   [t, ...more] => target_is_answer(t) || has_answer_target(more),
 }
@@ -135,7 +135,7 @@ fn join_puts_for_parts(ps: [Int], puts, acc) = match puts {
   [(q, _, src), ...more] => join_puts_for_parts(ps, more, if index_in(ps, q) { returns_join_r(acc, src) } else { acc }),
 }
 
-fn join_puts_members(members: [Int]) = match members {
+fn join_puts_members(members) = match members {
   [] => (),
   [decl, ...more] => {
     member_join_puts_into_returns(decl)
@@ -247,13 +247,13 @@ fn same_group_answer(a, b) = match a {
 // What a member answers, or what its answer's parts hold, in one round: the
 // targets read off its body, each call into the group read through the
 // tables.
-fn member_return(sites, returns, holds, deep: Bool, ts, m) =
+fn member_return(sites, returns, holds, deep, ts, m) =
   returns_of(resolve_answers(sites, returns, holds, deep, [], ts), m.params)
 
 // Targets with each call into the group read as what its callee answers in
 // the returns table, and a part of such an answer as what its callee's
 // answer holds in the holds table.
-fn resolve_answers(sites, returns, holds, deep: Bool, seen, ts: [StoreTarget]) -> [StoreTarget] = match ts {
+fn resolve_answers(sites, returns, holds, deep, seen, ts) = match ts {
   [] => [],
   [t, ...more] => resolve_target(sites, returns, holds, deep, seen, t) ++ resolve_answers(sites, returns, holds, deep, seen, more),
 }
@@ -274,7 +274,7 @@ fn resolve_target(sites, returns, holds, deep: Bool, seen, t) = match t {
   TgFresh(_) => [t],
 }
 
-fn site_fresh_targets(deep: Bool, fresh: Freshness) = match fresh {
+fn site_fresh_targets(deep, fresh) = match fresh {
   NoFresh => [],
   ShallowFresh => if deep { [TgOlder(0)] } else { [TgFresh(0)] },
   DeepFresh => [TgFresh(0)],
@@ -287,7 +287,7 @@ fn site_fresh_targets(deep: Bool, fresh: Freshness) = match fresh {
 // its own reading: it adds nothing, which makes the reading the least
 // fixpoint. A call the group did not record, or a callee the table does not
 // hold, answers older memory.
-fn site_answer(sites, returns, holds, deep: Bool, seen, s) = if index_in(seen, s) {
+fn site_answer(sites, returns, holds, deep, seen, s) = if index_in(seen, s) {
   None
 } else {
   match wmap_get(sites, s) {
@@ -310,12 +310,12 @@ fn site_answer(sites, returns, holds, deep: Bool, seen, s) = if index_in(seen, s
   }
 }
 
-fn handed_slots_vals(args, idxs: [Int]) -> [StoreTarget] = match idxs {
+fn handed_slots_vals(args, idxs) = match idxs {
   [] => [],
   [i, ...more] => handed_at_slot(args, i) ++ handed_slots_vals(args, more),
 }
 
-fn handed_slots_holds(args, idxs: [Int]) -> [StoreTarget] = match idxs {
+fn handed_slots_holds(args, idxs) = match idxs {
   [] => [],
   [i, ...more] => handed_holds_at_slot(args, i) ++ handed_slots_holds(args, more),
 }
@@ -327,7 +327,7 @@ fn handed_slots_holds(args, idxs: [Int]) -> [StoreTarget] = match idxs {
 // they hold older memory. None where the callee's holds are not read yet, or
 // where the call is met again inside its own reading. A call the group did
 // not record, or a callee the table does not hold, holds older memory.
-fn site_holds(sites, returns, holds, deep: Bool, seen, s) = if index_in(seen, s) {
+fn site_holds(sites, returns, holds, deep, seen, s) = if index_in(seen, s) {
   None
 } else {
   match wmap_get(sites, s) {
@@ -428,7 +428,7 @@ fn answer_writes_settle(sites, returns, holds, m) = if len(m.written) == 0 {
   }
 }
 
-fn answer_writes_apply(sites, returns, holds, params, written: [Int], acc) = match written {
+fn answer_writes_apply(sites, returns, holds, params, written, acc) = match written {
   [] => acc,
   [w, ...more] => answer_writes_apply(
     sites,
@@ -440,7 +440,7 @@ fn answer_writes_apply(sites, returns, holds, params, written: [Int], acc) = mat
   ),
 }
 
-fn answer_write_targets(params, ts: [StoreTarget], acc) = match ts {
+fn answer_write_targets(params, ts, acc) = match ts {
   [] => acc,
   [t, ...more] => answer_write_targets(params, more, answer_write_into(params, acc, t)),
 }
@@ -492,7 +492,7 @@ fn resolve_arg_age(sites, returns, holds, params, pair) = match pair {
 // through their parts. Memory the frame allocated is none of them.
 fn age_of_targets(params, ts) = age_of_targets_walk(params, ts, (WritesNothingOlder, [], []))
 
-fn age_of_targets_walk(params, ts: [StoreTarget], acc) = match ts {
+fn age_of_targets_walk(params, ts, acc) = match ts {
   [] => acc,
   [t, ...more] => age_of_targets_walk(params, more, add_age(params, acc, t)),
 }
@@ -525,7 +525,7 @@ fn call_writes_older(claim, ages) = match claim {
   None => true,
 }
 
-fn any_arg_written_older(ages, parts, mutated: [Int]) = match mutated {
+fn any_arg_written_older(ages, parts, mutated) = match mutated {
   [] => false,
   [i, ...more] => arg_written_older(ages, parts, i) || any_arg_written_older(ages, parts, more),
 }
@@ -536,7 +536,7 @@ fn arg_written_older(ages, parts, i) =
 fn settle_writes_rounds(deferred) =
   if settle_deferred_walk(deferred, false) { settle_writes_rounds(deferred) } else { () }
 
-fn settle_deferred_walk(deferred, grew: Bool) = match deferred {
+fn settle_deferred_walk(deferred, grew) = match deferred {
   [] => grew,
   [entry, ...more] => settle_deferred_walk(more, settle_deferred(grew, entry)),
 }
@@ -574,7 +574,7 @@ fn callee_writes_through(c, callee_claim, ages) = match callee_claim {
   None => {...c, beyond: WritesOlder},
 }
 
-fn written_through_list(ages, parts, mutated: [Int], acc) = match mutated {
+fn written_through_list(ages, parts, mutated, acc) = match mutated {
   [] => acc,
   [i, ...more] => written_through_list(ages, parts, more, written_through(ages, parts, acc, i)),
 }
@@ -603,7 +603,7 @@ fn puts_through_walk(ages, parts, puts, acc) = match puts {
   },
 }
 
-fn merge_puts_whole_only(ps: [Int], pps: [Int], r: Returns, acc) = match ps {
+fn merge_puts_whole_only(ps, pps, r, acc) = match ps {
   [] => acc,
   [p, ...more] => merge_puts_whole_only(
     more,
@@ -613,7 +613,7 @@ fn merge_puts_whole_only(ps: [Int], pps: [Int], r: Returns, acc) = match ps {
   ),
 }
 
-fn merge_puts_for(ps: [Int], reach: WriteReach, r: Returns, acc) = match ps {
+fn merge_puts_for(ps, reach, r, acc) = match ps {
   [] => acc,
   [p, ...more] => merge_puts_for(more, reach, r, merge_put(acc, p, reach, r)),
 }
@@ -633,7 +633,7 @@ fn stored_through(ages, stored) = match stored {
   ),
 }
 
-fn stored_slots_through(ages, idxs: [Int], reach: WriteReach, acc: Returns) = match idxs {
+fn stored_slots_through(ages, idxs, reach, acc) = match idxs {
   [] => acc,
   [k, ...more] => {
     let next = match arg_age(ages, k, reach) {
@@ -655,7 +655,7 @@ fn stored_written_through(ages, acc, stored) = match stored {
   ReturnsMix(ws, ps, _) => written_slots_through(ages, ps, ReachParts, written_slots_through(ages, ws, ReachValue, acc)),
 }
 
-fn written_slots_through(ages, idxs: [Int], reach: WriteReach, acc) = match idxs {
+fn written_slots_through(ages, idxs, reach, acc) = match idxs {
   [] => acc,
   [k, ...more] => {
     let next = {

@@ -601,7 +601,7 @@ fn mark_handled(mark: InstallMark) = mark.handled
 // The install a mark names when its arms answer the effect of interned name
 // `name`, else the answer of the marks before it. Folded from the outermost
 // mark, so the innermost mark that answers wins.
-fn mark_answering(name: Int, found: Option(Int), mark: InstallMark) =
+fn mark_answering(name, found, mark) =
   if name_set_contains(mark_handled(mark), ENamed(name)) { Some(mark.install) } else { found }
 
 // Whether the frame owns a record, read through the frame record's declared
@@ -949,7 +949,7 @@ fn instances_in_row(row, ename) = match row {
   _ => [],
 }
 
-fn instances_in_names(names, ename: String) = {
+fn instances_in_names(names, ename) = {
   let enh = intern_str(ename)
   list_to_flat(flatten(map(
     {
@@ -977,7 +977,7 @@ fn handler_answer_of(decl) = match graph_published(decl) {
 // the one its arms' values are judged into, the row its arms perform, and the
 // world a resume of it runs in. An install judged before the declaration read
 // the same three, so its arms are judged into them.
-fn handler_cells(hname: String, span: ValidSpan, decl) = match (handler_answer_of(decl), graph_published(decl)) {
+fn handler_cells(hname, span: ValidSpan, decl) = match (handler_answer_of(decl), graph_published(decl)) {
   (Some(TVar(answer)), Some((_, _, HandlerKind(residual, world, _, _, _)))) => (answer, residual, world),
   (_, _) => {
     report(EInternalInvariant("`{hname}` is judged before it is registered", span))

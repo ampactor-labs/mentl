@@ -151,7 +151,7 @@ fn ty_is_byte(ty) = match fold_resolve(ty) {
   | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => false,
 }
 
-fn declared_shape(name: String, args) = match declared_kind(name, args) {
+fn declared_shape(name, args) = match declared_kind(name, args) {
   Some(TypeVariants(specs)) => if all({ (_, _, tys) => len(tys) == 0 }, specs) {
     ShTag(map({ (tag, ctor, _) => (tag, ctor) }, specs))
   } else {
@@ -166,7 +166,7 @@ fn declared_shape(name: String, args) = match declared_kind(name, args) {
 // an `Int` in an `Option(Int)`, and one with a range in an `Option(Positive)`.
 // An effect, an alias or a constructor of the same name is not what a type
 // means by it.
-fn declared_kind(name: String, args) = match env_lookup_declared(name) {
+fn declared_kind(name, args) = match env_lookup_declared(name) {
   Some((binding, _, kind)) => Some(if len(args) == 0 { kind } else { ground_kind(type_params_of(binding), args, kind) }),
   None => None,
 }
@@ -181,13 +181,13 @@ fn ground_kind(params, args, kind) = match kind {
 
 // The constructors of a declared sum, each its number, its name and its
 // fields; none for any other name.
-fn declared_variants(name: String, args) = match declared_kind(name, args) {
+fn declared_variants(name, args) = match declared_kind(name, args) {
   Some(TypeVariants(specs)) => specs,
   None | Some(_) => [],
 }
 
 // The fields of a declared record, in the order they are laid out.
-fn declared_record(name: String, args) = match declared_kind(name, args) {
+fn declared_record(name, args) = match declared_kind(name, args) {
   Some(RecordSchemeKind(fields)) => Some(fields),
   None | Some(_) => None,
 }
@@ -195,7 +195,7 @@ fn declared_record(name: String, args) = match declared_kind(name, args) {
 // The variants of the type a constructor belongs to, from the type's own
 // entry: (tag, name, payload types). Empty when the type registers none. The
 // exhaustiveness matrix reads it, and so does a destructuring pattern's claim.
-fn ctor_roster(cname: String) = match env_lookup(cname) {
+fn ctor_roster(cname) = match env_lookup(cname) {
   Some((Frozen(_, ty), _, ConstructorScheme(_, _))) => roster_of_result(ty),
   None | Some(_) => [],
 }
@@ -688,7 +688,7 @@ fn sig_list(elems, named) = fold("", sig_elem(named, ??, ??), elems)
 
 fn sig_elem(named, acc: String, t) = "{acc}{sig_of(t, named)}"
 
-fn sig_fields(fields: [(String, Ty)], named) = fold("", sig_field(named, ??, ??), fields)
+fn sig_fields(fields, named) = fold("", sig_field(named, ??, ??), fields)
 
 fn sig_field(named, acc: String, field) = match field {
   (name, ty) => "{acc}{name}.{sig_of(ty, named)}",
@@ -968,7 +968,7 @@ fn fold_graph(roots, named) = {
 // written deeper than it was. A type that grows comes back deeper without end.
 // Any other stops at what its declarations write, so a name that has come back
 // deeper more than eight times grows.
-fn part_walked(named, met, above, g: FoldGraph, part) -> FoldGraph = match part {
+fn part_walked(named, met, above, g: FoldGraph, part) = match part {
   (ty, tail) => match shape_at(ty) {
     leaf @ (ShWord | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText) => {...g, leaves: g.leaves ++ [leaf]},
     shape @ (ShTag(_) | ShSeq(_) | ShProduct(_, _, _) | ShSum(_)) => {
@@ -997,12 +997,12 @@ fn part_walked(named, met, above, g: FoldGraph, part) -> FoldGraph = match part 
   },
 }
 
-fn is_met(met, name: String) = wmap_get_all(met, str_hash(name)) |> any({ n => n == name })
+fn is_met(met, name) = wmap_get_all(met, str_hash(name)) |> any({ n => n == name })
 
 // The walk met a type again. Where it still stands inside that type, every
 // group from there on is one group, since each of its types leads to the
 // others.
-fn came_back(open: [(TypeGroup, Bool)], name: String, tail) = match enumerate(open) |> find({ (_, (group, _)) => group_holds(name, group) }) {
+fn came_back(open: [(TypeGroup, Bool)], name, tail) = match enumerate(open) |> find({ (_, (group, _)) => group_holds(name, group) }) {
   None => open,
   Some((at, (outer, by_tail))) => {
     let inner = take(at, open)
@@ -1019,7 +1019,7 @@ fn group_holds(name: String, group) = any({ (n, _) => n == name }, group.members
 
 // The walk has read every part of the type with this name. Its group is whole
 // unless a part led back to a type further out.
-fn group_closed(name: String, g: FoldGraph) -> FoldGraph = match g.open {
+fn group_closed(name, g: FoldGraph) -> FoldGraph = match g.open {
   [(group, _), ...outer] => match group.members {
     [(first, _), ..._] => if first == name { {...g, groups: g.groups ++ [group], open: outer} } else { g },
     [] => g,
@@ -2033,7 +2033,7 @@ type WriteReach = ReachValue | ReachParts
 // into deeper parts stay visible in the allocation-contents column).
 type Freshness = NoFresh | ShallowFresh | DeepFresh
 
-fn fresh_is_any(f: Freshness) = match f {
+fn fresh_is_any(f) = match f {
   NoFresh => false,
   ShallowFresh | DeepFresh => true,
 }
@@ -2492,7 +2492,7 @@ fn form_callees() = [
 // cut beneath its. `byte_at` is the read over a String and `str_slice` the
 // cut over one, so each takes its primitive's form. Every other primitive is
 // called as written, its check in its body.
-fn proven_twin(cname: String) = match cname {
+fn proven_twin(cname) = match cname {
   "list_index" | "byte_at" => Some(subscript_callee(true)),
   "slice" | "str_slice" => Some(list_rest_cut()),
   _ => None,
@@ -3429,11 +3429,13 @@ type NodeBody
   // imports: its import lines, each the name written and the module it
   // reached, or none where no file answered the name. The driver's walk
   // resolves each name once and draws the edge, so no reader looks a name up
-  // again. layer: the root the walk found it under (the user's own folder, the
+  // again. sight: the modules those lines reached, each at its handle, so
+  // whether the module sees another is one probe and no walk down the lines.
+  // layer: the root the walk found it under (the user's own folder, the
   // library or the compiler). path: the name its importer spelled. file: where
   // it was read from, which is its identity, so two files one name spells are
   // two modules.
-  | NModule({file: String, imports: [(String, Option(Node))], layer: Layer, passages: [Passage], path: String, text: String})
+  | NModule({file: String, imports: [(String, Option(Node))], layer: Layer, passages: [Passage], path: String, sight: SparseCol(Int), text: String})
   // The link: the program a person asked for — the module they named, the
   // prelude every module speaks without an import line, and every module
   // the walk from the two reached, in the order the walk judged them. A
@@ -4094,7 +4096,7 @@ effect EnvRead {
 // scope. A holder of a NAME reads it so — the judgment at its writer, a
 // person's input at the text boundary; a holder of a reference follows its
 // edge (`graph_ref_decl`) to the same handle and never asks the name.
-fn env_lookup(name: String) = published_at(env_resolve(name))
+fn env_lookup(name) = published_at(env_resolve(name))
 
 // What the judgment published about the declaration a reference's edge or a
 // name's one resolution yields, when either yields one.
@@ -4103,18 +4105,18 @@ fn published_at(od) = match od {
   None => None,
 }
 
-fn env_lookup_declared(name: String) = published_at(env_resolve_declared(name))
+fn env_lookup_declared(name) = published_at(env_resolve_declared(name))
 
 // The library's declaration of a name that the compiler itself calls, as
 // `xs[i]` calls `list_index`: the first one bound to the name. The library is
 // linked before any program, so what a program declares under such a name
 // changes nothing that a form of the language calls.
-fn vocabulary_decl(name: String) = match env_declarations(name) {
+fn vocabulary_decl(name) = match env_declarations(name) {
   [d, ..._] => Some(d),
   [] => None,
 }
 
-fn is_vocabulary(d, name: String) = vocabulary_decl(name) == Some(d)
+fn is_vocabulary(d, name) = vocabulary_decl(name) == Some(d)
 
 // The text a node writes where it is a string, and None for any other node.
 fn lit_text(h) = match graph_node_body(h) {
@@ -4140,7 +4142,7 @@ effect EnvWrite {
 
 // A declaration entering the scope: what is known of it published at its node,
 // and its name bound to it.
-fn env_extend(name: String, scheme: Binding, reason: Reason, kind: SchemeKind, decl: Int) = {
+fn env_extend(name, scheme, reason, kind, decl) = {
   graph_publish(decl, scheme, reason, kind)
   env_bind(name, decl)
 }
@@ -4699,10 +4701,11 @@ type DiagKind
   | EOccursCheck(Int, Ty, Span)
   // the unresolved context (name / "constructor: X" / ...)
   | EMissingVariable(String, Span)
-  // F0b (2026-09-27): the name resolves only because the whole link carries
-  // it — declared in a module the referencing module never imports. Name,
-  // the referencing module's path, the declaring module's path.
-  | EMissingImport(String, String, String, Span)
+  // a name whose declaration stands in a file that the file it is written in
+  // does not see: the name, the path of the file it is written in, and the
+  // node of the file that declares it, which `mentl tighten` writes the import
+  // line for
+  | EMissingImport(String, String, Int, Span)
   // a module imported twice by one module: the module's path — the import
   // list is a set of edges, so the second line draws nothing (SYNTAX
   // principle 2), and `mentl fmt` is its fix
@@ -5803,7 +5806,7 @@ fn report(diag) = diag_report(diag, graph_module_current())
 // A rule of the compiler's own that does not hold, found where no node of the
 // program is in hand, so it is about the program as a whole and stands at its
 // link.
-fn invariant_broken(text: String) =
+fn invariant_broken(text) =
   diag_report(EInternalInvariant(text, span_zero()), unwrap_or(graph_link(), graph_module_current()))
 
 // A module handle's own name, read from its node: a module's, or the link's
@@ -5852,7 +5855,7 @@ fn declared_var_name(h) = match graph_reason_at(h) {
   | StateBinding(_, _) => None,
 }
 
-fn is_var_spelling(n: String) = byte_len(n) > 0 && byte_at(n, 0) >= 97 && byte_at(n, 0) <= 122
+fn is_var_spelling(n) = byte_len(n) > 0 && byte_at(n, 0) >= 97 && byte_at(n, 0) <= 122
 
 // A call's arguments as the callee's positional PRODUCT: positionally, by
 // field (label), mixed, or with defaults filling absent fields, one machinery
@@ -5874,7 +5877,7 @@ fn is_var_spelling(n: String) = byte_len(n) > 0 && byte_at(n, 0) >= 97 && byte_a
 // No declared params (forward ref / fn-param callee / constructor): no labels
 // to resolve against. Strip any stray LabeledArg wrappers to their value so
 // downstream never meets the wrapper, and keep positional order.
-fn resolve_call_args(params, args, cname: String) =
+fn resolve_call_args(params, args, cname) =
   if len(params) == 0 { map(written_slot, args) } else { fill_arg_slots(params, args, cname) }
 
 // What fills one parameter's slot in a call: the node an argument or the
@@ -6016,10 +6019,10 @@ fn ownership_marker(o) with Pure = match o {
   Ref => "ref ",
 }
 
-fn param_is_unnamed(nm: String) = nm == "_" || minted_param_name(nm) || positional_param_name(nm)
+fn param_is_unnamed(nm) = nm == "_" || minted_param_name(nm) || positional_param_name(nm)
 
 // `_0`, `_1`, … — the names a scheme gives the fields an author left bare.
-fn positional_param_name(nm: String) =
+fn positional_param_name(nm) =
   byte_len(nm) > 1 && byte_at(nm, 0) == 95 && byte_at(nm, 1) >= 48 && byte_at(nm, 1) <= 57
 
 // A result type read through the variables bound to it, so a unit bound to a
@@ -6353,7 +6356,7 @@ fn part_op_name(op) = match op {
 // so a rename is one write at the declaration and every use, wherever it
 // stands, follows it — or, where no edge was drawn, the name it was written
 // with.
-fn ref_spelling(r, written: String) = match graph_ref_decl(r) {
+fn ref_spelling(r, written) = match graph_ref_decl(r) {
   Some(d) => match decl_spelling(d) {
     Some(s) => s,
     None => written,
@@ -6449,7 +6452,7 @@ fn field_canonicalize_loop(ref fields, i, n, own acc) = if i >= n {
 
 // Insert (name, ty) into sorted-by-name list; if name already present,
 // replace (last write wins).
-fn field_insert(ref sorted, ref name: String, ref ty) = {
+fn field_insert(ref sorted, ref name, ref ty) = {
   let n = len(sorted)
   let pos = field_find_pos(sorted, name, 0, n)
   if pos < n {

@@ -381,7 +381,7 @@ fn subst_row_changes(eff, mapping) = match eff {
 // two-deep chain's free terminal ride into every caller, the window-8
 // first-binder race); a free edge of either sort (row_var_is_free's
 // T-handle tolerance) changes exactly on a mapping hit.
-fn subst_edges_changed(vs: [RowEdge], mapping) = match vs {
+fn subst_edges_changed(vs, mapping) = match vs {
   [] => false,
   [e, ...rest] => {
     let v = edge_cell(e)

@@ -227,7 +227,7 @@ fn module_of_position(h) = match graph_node_body(h) {
 
 // The nodes of a module's text: each statement it holds and everything below
 // it, in the order of the text.
-fn module_handles(mh: Int) with !Mutate = decls_of(module_of(mh)) |> flat_map(nodes_under)
+fn module_handles(mh) with !Mutate = decls_of(module_of(mh)) |> flat_map(nodes_under)
 
 // An AUTHORED hole: the parser mints NHole with a fresh nonzero id for
 // every `??` (and for each syntax-error recovery hole — an absence to fix
@@ -292,7 +292,7 @@ fn key_entry(k: (Float, Float, Int, Int, Handle)) -> (Float, Handle) = match k {
 // could trap). An AUTHORED hole gates once (filling it lifts the
 // executable's own refusal, E_UnresolvedHole), so within the hole tier
 // proximity alone ranks. Any other answer-less position stays at zero.
-fn position_score(handle: Handle, caret, reach) -> (Float, Float) with !Mutate = {
+fn position_score(handle: Handle, caret, reach) with !Mutate = {
   let prox = position_proximity(caret_handle(caret), handle, reach)
   match teach_gradient(handle) {
     TeachNone => (0.0, float_of_int(hole_gate(handle)) * prox),
@@ -307,7 +307,7 @@ fn position_score(handle: Handle, caret, reach) -> (Float, Float) with !Mutate =
   }
 }
 
-fn suggestion_gains(s, prox: Float) -> (Float, Float) = match s {
+fn suggestion_gains(s, prox) = match s {
   AnnotationSuggestion(_, lev, _) => match lev {
     Leverage(l) => (float_of_int(l.discharged) * prox, float_of_int(len(l.stands)) * prox),
   },
@@ -334,7 +334,7 @@ fn position_cursor(h, score) = match graph_chase(h) {
 // this decay took two SPANS, asked each one's module by containment over
 // module spans that every file numbers from line 1, and so read a decl on
 // line 1 of any file as the caret's own declaration.
-fn position_proximity(a, b, reach) -> Float with !Mutate = if a == b {
+fn position_proximity(a, b, reach) with !Mutate = if a == b {
   same_handle_weight()
 } else {
   let ma = module_of_position(a)
@@ -369,15 +369,15 @@ fn caret_span_from_reason(reason) = match reason {
 // the cursor walkthrough §5.1 design assumption: cross-module weight floors at
 // 0.2 because cross-module impact still matters; same-handle weight
 // is 1.0 because the developer's attention IS at the position.
-fn same_handle_weight() -> Float with Pure = 1.0
+fn same_handle_weight() with Pure = 1.0
 
-fn same_decl_weight() -> Float with Pure = 0.85
+fn same_decl_weight() with Pure = 0.85
 
-fn same_module_weight() -> Float with Pure = 0.7
+fn same_module_weight() with Pure = 0.7
 
-fn transitive_dep_weight() -> Float with Pure = 0.4
+fn transitive_dep_weight() with Pure = 0.4
 
-fn cross_module_weight() -> Float with Pure = 0.2
+fn cross_module_weight() with Pure = 0.2
 
 // The ranked field's head, or — where nothing is left to rank — the caret
 // itself at impact 0, "fully annotated": the same record either way.
@@ -759,7 +759,7 @@ fn served_at(h) with !Mutate = match perform_call_of(h) {
 
 // The install the edge at the call names, as the handler it puts in force.
 // A call with no edge is answered by a caller's handler.
-fn served_of(call, op: String) with !Mutate = match graph_perform_install_of(call) {
+fn served_of(call, op) with !Mutate = match graph_perform_install_of(call) {
   Some(install) => match graph_node_body(install) {
     NExpr(PipeExpr(PTee, _, r)) => ServedBy(install, tee_handler_name(r)),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)

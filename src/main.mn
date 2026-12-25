@@ -38,6 +38,8 @@ import graph
 
 import imap
 
+import imports
+
 import infer/chase
 
 import infer/ctx
@@ -365,9 +367,9 @@ type FmtVerdict
   // rendered, and holds no other file's write back
   | FmtUnparsed(String, Int)
 
-fn fmt_judge(stamps, path: String) = fmt_file(stamps, path) ~> arena
+fn fmt_judge(stamps, path) = fmt_file(stamps, path) ~> arena
 
-fn fmt_file(stamps, path: String) = {
+fn fmt_file(stamps, path) = {
   let src = fs_read_file(path)
   let stamp = fmt_stamp(src)
   match smap_get(stamps, path) {
@@ -385,7 +387,7 @@ fn fmt_file(stamps, path: String) = {
 // refused with the parse's own report. Each parse runs inside the file's
 // own module (`parse_one_module`), as every compile's does, so a report
 // names the file it is about.
-fn fmt_render_file(path: String, src: String) = {
+fn fmt_render_file(path, src) = {
   let module = path_to_module(path)
   let from = graph_next()
   let ast = parse_one_module(mint_module(module, path, src, User))
@@ -437,7 +439,7 @@ fn render_cannot_fix(report) = match report {
 // `Sample(48000)` then refused, and this gate's sibling reported "prose
 // conserved" over the loss. A lossy render is NOT WRITTEN, prose or name:
 // the verb names what would be lost and leaves the file as authored.
-fn fmt_losses(src: String, rendered: String, stated: [String]) = {
+fn fmt_losses(src: String, rendered: String, stated) = {
   let src_toks = lex(src)
   let out_toks = lex(rendered)
   let src_lines = count_comment_tokens(src_toks, 0, 0)
@@ -486,7 +488,7 @@ fn lost_comment_lines(ref src_toks, ref out_toks, i, acc) = if i >= len(src_toks
 // other file as authored too, and the exit says so. Every file the verb
 // judged is named whatever else it found — a refusal beside them never
 // hides a file that is not canonical, in either mode.
-fn fmt_settle(mode, key: String, stamps, verdicts) = {
+fn fmt_settle(mode, key, stamps, verdicts) = {
   let refused = filter(fmt_is_refused, verdicts)
   let renders = filter(fmt_is_render, verdicts)
   each(fmt_print_unparsed, verdicts)
@@ -562,9 +564,9 @@ fn fmt_written(v) = match v {
 }
 
 // The first line at which two texts differ, 1-based, with each side's line.
-fn first_changed_line(a: String, b: String) = first_changed_from(a, b, 0, 0, 1)
+fn first_changed_line(a, b) = first_changed_from(a, b, 0, 0, 1)
 
-fn first_changed_from(a: String, b: String, i, start, line) = {
+fn first_changed_from(a, b, i, start, line) = {
   let na = byte_len(a)
   let nb = byte_len(b)
   if i >= na || i >= nb || byte_at(a, i) != byte_at(b, i) {
@@ -576,23 +578,22 @@ fn first_changed_from(a: String, b: String, i, start, line) = {
   }
 }
 
-fn line_from(s: String, start) = str_slice(s, start, line_end(s, start))
+fn line_from(s, start) = str_slice(s, start, line_end(s, start))
 
-fn line_end(s: String, i) =
-  if i >= byte_len(s) || byte_at(s, i) == 10 { i } else { line_end(s, i + 1) }
+fn line_end(s, i) = if i >= byte_len(s) || byte_at(s, i) == 10 { i } else { line_end(s, i + 1) }
 
 // ─── .build/fmt.stamps — the files this compiler found in form ───────
 //
 // A stamp is a text's hash and its length, so a file whose bytes changed is
 // read again. The first line is this compiler's own key (`image_key`), and a
 // compiler with another key reads none of the stamps below it.
-fn fmt_stamp(src: String) = "{int_to_str(str_hash(src))}:{int_to_str(byte_len(src))}"
+fn fmt_stamp(src) = "{int_to_str(str_hash(src))}:{int_to_str(byte_len(src))}"
 
 fn fmt_stamps_path() = ".build/fmt.stamps"
 
 // The stamps as (path, stamp) pairs, empty when the file is absent or was
 // written by another build.
-fn fmt_stamps_read(key: String) = if fs_exists(fmt_stamps_path()) {
+fn fmt_stamps_read(key) = if fs_exists(fmt_stamps_path()) {
   match text_lines(fs_read_file(fmt_stamps_path())) {
     [head, ...rest] => if head == key { flat_map(stamp_pair, rest) } else { [] },
     [] => [],
@@ -602,17 +603,17 @@ fn fmt_stamps_read(key: String) = if fs_exists(fmt_stamps_path()) {
 }
 
 // One line, `<stamp>\t<path>`.
-fn stamp_pair(line: String) = match tab_at(line, 0) {
+fn stamp_pair(line) = match tab_at(line, 0) {
   Some(t) => [(str_slice(line, t + 1, byte_len(line)), str_slice(line, 0, t))],
   None => [],
 }
 
-fn tab_at(s: String, i) =
+fn tab_at(s, i) =
   if i >= byte_len(s) { None } else if byte_at(s, i) == 9 { Some(i) } else { tab_at(s, i + 1) }
 
-fn text_lines(s: String) = text_lines_from(s, 0, [])
+fn text_lines(s) = text_lines_from(s, 0, [])
 
-fn text_lines_from(s: String, start, acc) = if start >= byte_len(s) {
+fn text_lines_from(s, start, acc) = if start >= byte_len(s) {
   acc
 } else {
   let e = line_end(s, start)
@@ -621,7 +622,7 @@ fn text_lines_from(s: String, start, acc) = if start >= byte_len(s) {
 
 // The verdicts' stamps, and every earlier stamp for a path this run did not
 // read: a run over one file keeps what the project's last run learned.
-fn fmt_stamps_write(key: String, stamps, verdicts) = {
+fn fmt_stamps_write(key, stamps, verdicts) = {
   let fresh = flat_map(verdict_stamp, verdicts)
   let seen = smap_from_pairs(fresh)
   let kept = filter(stamp_unseen(seen, ??), stamps)
@@ -648,7 +649,7 @@ fn smap_add_pair(m, pair) = match pair {
   (k, v) => smap_add(m, k, v),
 }
 
-fn comment_text_present(ref toks, t: String, i) -> Bool = if i >= len(toks) {
+fn comment_text_present(ref toks, t, i) = if i >= len(toks) {
   false
 } else {
   match token_kind(toks[i]) {
@@ -662,37 +663,61 @@ fn comment_text_present(ref toks, t: String, i) -> Bool = if i >= len(toks) {
   }
 }
 
-// ─── tighten_run — what the judgment's reports can fix, written (`mentl
-// tighten`)
+// What the judgment's reports can fix, written (`mentl tighten`).
 //
-// Four kinds of report carry their own fix. An `own` marker that no use bears
+// Five kinds of fix are read off one judgment. An `own` marker that no use bears
 // out is dropped. A clause that lists effects the compiler infers keeps only
 // its decisions: the negations and the pinned instances. A written type that
 // the body alone fixes leaves its head. A catch-all arm over a sum becomes the
-// roster of the constructors it stands for. A narrower clause only shrinks what
-// callers are charged, so none of these can make a program refuse, though a
-// fresh check may offer another step.
+// roster of the constructors it stands for. A file that uses a file it does not
+// see gains the import line it lacks. A narrower clause only shrinks what
+// callers are charged, and an import line only adds what a file sees, so none
+// of these can make a program refuse, though a fresh check may offer another
+// step.
 //
 // Every fix is read from one judgment, so their order is set by the lines they
 // move. The first three write inside one head and move none. A roster renders
-// its module whole, which moves lines, so the rosters come last, and a module
-// that an earlier fix changed is left for the next run.
+// its module whole and an import line shifts every line below it, so those two
+// come last, and a module that an earlier fix changed is left for the next run.
 fn tighten_run(target) = {
   driver_link(target)
   let cands = tightenables()
   let rosters = project_sites(catch_all_refusals())
+  let owed = imports_owed()
+  let lacking =
+    link_modules() |> filter(in_project_layer) |> flat_map({ f => option_list(file_with_lacking(owed, f)) })
   let released = own_releases() |> fold(0, apply_own_release)
   let n = apply_tightenings(cands)
   let lifted = project_decls() |> fold(0, apply_lift)
   let rostered = apply_pattern_tightenings(rosters)
-  if len(cands) + len(rosters) == 0 && released == 0 && lifted == 0 {
-    print("mentl tighten: nothing to tighten — no declared row is an inventory or over-declared, no `own` is refuted, no head writes a type the judgment derives, and no catch-all stands over a sum\n")
+  let lined = lacking |> fold(0, import_lines_applied)
+  if len(cands) + len(rosters) + len(lacking) == 0 && released == 0 && lifted == 0 {
+    print("mentl tighten: nothing to tighten. No clause lists effects the compiler infers, no `own` marker is refuted, no head writes a type the judgment derives, no catch-all arm stands over a sum, and no file lacks an import line\n")
     0
   } else {
-    print("tighten: {int_to_str(n)} of {int_to_str(len(cands))} clause(s) applied, {int_to_str(released)} ownership marker(s) released, {int_to_str(lifted)} head(s) lifted of the types the judgment derives, {int_to_str(rostered)} of {int_to_str(len(rosters))} catch-all arm(s) written as the roster each stood for — the medium authored these; verify with a fresh check + the gates\n")
-    if n + released + lifted + rostered > 0 { 0 } else { 1 }
+    print("tighten: {int_to_str(n)} of {int_to_str(len(cands))} clause(s) applied, {int_to_str(released)} ownership marker(s) released, {int_to_str(lifted)} head(s) lifted of the types the judgment derives, {int_to_str(rostered)} of {int_to_str(len(rosters))} catch-all arm(s) written as the roster each stood for, {int_to_str(lined)} of {int_to_str(len(lacking))} file(s) given the import lines they lacked. Run `mentl check` on what was written\n")
+    if n + released + lifted + rostered + lined > 0 { 0 } else { 1 }
   }
 } ~> mentl_default
+
+// One file given the import lines it lacks (`file_with_lacking`,
+// src/imports.mn). A file that an earlier fix of this run changed holds other
+// lines than the ones that were judged, so it waits for the next run.
+fn import_lines_applied(acc, lacking) = {
+  let (f, names, text) = lacking
+  let m = module_of(f)
+  if any({ name => name == "" }, names) {
+    print("tighten: {m.file} is not written: it uses a file that none of its import lines could name\n")
+    acc
+  } else if fs_read_file(m.file) != m.text {
+    print("tighten: {m.file} is not written: an earlier fix changed it, so its import lines wait for the next run\n")
+    acc
+  } else {
+    fs_write_file(m.file, text)
+    print("tighten: {m.file} gains {int_to_str(len(names))} import line(s): {join(", ", names)}\n")
+    acc + 1
+  }
+}
 
 // THE WRITTEN TYPES THE JUDGMENT DERIVES, LIFTED. The function declarations
 // of the entry's own layer, read off the decls column so a nested declaration
@@ -767,7 +792,7 @@ fn roster_module(sites, acc, mh) = match filter({ (pat, _) => graph_module_of(pa
 
 // One module's render with its rosters written. The render is held to the
 // reports of its own second parse, so they are kept apart from the program's.
-fn roster_render(path: String, judged: String, decls, sites) = {
+fn roster_render(path, judged, decls, sites) = {
   let heard = diag_scope_of()
   rosters_rendered(path, judged, decls, sites) ~> format_default ~> diagnostics_handler([], heard)
 }
@@ -776,7 +801,7 @@ fn roster_render(path: String, judged: String, decls, sites) = {
 // canonical, then with the rosters in place, re-parsed and rendered again (the
 // formatter's own fixpoint), the conservation gate stating the `_` each
 // wildcard arm consumed.
-fn rosters_rendered(path: String, judged: String, decls, sites) = {
+fn rosters_rendered(path, judged, decls, sites) = {
   let src = fs_read_file(path)
   let before = respell(src, format_program(decls))
   if src != judged {
@@ -1060,7 +1085,7 @@ fn doc_render_decl(h) = {
 
 // A value's line: a function's head, anything else `name : T`, its free
 // variables named as a developer writes them.
-fn doc_value_line(name: String) = match env_lookup(name) {
+fn doc_value_line(name) = match env_lookup(name) {
   Some((sch, _, _)) => match chase_deep(judgment_ty(sch)) {
     TFun(params, ret, row, _) => show_head(name, params, ret, row),
     ty @ (
@@ -1085,7 +1110,7 @@ fn doc_render_lines(heads, h) = {
   print("{join("\n", heads)}\n{lede}")
 }
 
-fn doc_lede_line(line: String) = "    {trim(line)}\n"
+fn doc_lede_line(line) = "    {trim(line)}\n"
 
 // `mentl compile FILE:L:C [ANSWER…]`: the module that runs each answer at the
 // `??` there, written out whole, or exit 1 where none was built. The answers are
@@ -1481,7 +1506,7 @@ fn battery_declared_expect(src) = {
 // edge, and the contract holds when the declaration it reaches stands where
 // the fixture says — a binder declared at its own position. The edge is read
 // inside the judgment that holds the graph; only the position crosses out.
-fn battery_declared_step(stem, path: String, line, col, dline, dcol) = {
+fn battery_declared_step(stem, path, line, col, dline, dcol) = {
   let got = match address_node(driver_link(path), path, line, col) {
     None => "no node at the address",
     Some(r) => match graph_ref_decl(r) {
@@ -1504,7 +1529,7 @@ fn battery_declared_step(stem, path: String, line, col, dline, dcol) = {
 // A `propose` contract: the fixture is judged at its hole through the view
 // `mentl <file>:<line>:<col>` builds, and the contract holds where the
 // verdict found there is the one it states (`verdict_want`).
-fn battery_propose_step(stem, path: String, line, col, want) = battery_view(
+fn battery_propose_step(stem, path, line, col, want) = battery_view(
   path,
   line,
   col,
@@ -1532,7 +1557,7 @@ fn battery_propose_step(stem, path: String, line, col, want) = battery_view(
 // there is the one it states (`teach_want`). The line must hold a
 // declaration, because a blank line answers with the module's own view, which
 // teaches nothing, and a `none` contract would pass there.
-fn battery_teach_step(stem, path: String, line, want) = battery_view(
+fn battery_teach_step(stem, path, line, want) = battery_view(
   path,
   line,
   0,
@@ -1564,7 +1589,7 @@ fn battery_teach_step(stem, path: String, line, want) = battery_view(
 // holds the graph: a view holds its nodes by their handles, and a handle
 // names nothing once the graph is gone. The judge's answer is the step's
 // exit.
-fn battery_view(path: String, line, col, judge) = judge(match address_node(driver_link(path), path, line, col) {
+fn battery_view(path, line, col, judge) = judge(match address_node(driver_link(path), path, line, col) {
   None => None,
   Some(ph) => Some((body_decl_name(graph_node_body(ph)), cursor_at_handle(ph))),
 }) ~> caret_context ~> infer_context
@@ -1613,7 +1638,7 @@ fn show_want(want) = match want {
 // The file a fixture's module is written to: the fixture's module path, its
 // `.mn` already dropped, with every `/` written as `_`. So two folders that
 // hold one fixture name write two files, and two batteries can run at once.
-fn battery_wat_path(module: String) = ".build/battery/{replace(module, "/", "_")}.wat"
+fn battery_wat_path(module) = ".build/battery/{replace(module, "/", "_")}.wat"
 
 // A fixture compiled as any program is, with every module's reports heard, and
 // its module written among the battery's artifacts. The host runs it: for a run
@@ -1621,13 +1646,12 @@ fn battery_wat_path(module: String) = ".build/battery/{replace(module, "/", "_")
 // answer, and the command that started `mentl test` assembles each one, runs it
 // and judges its exit (tools/wt-env.sh, wt_battery). Answers what the compile
 // left, how many errors it reported and the classes of its reports.
-fn battery_compile(module: String, wat: String) =
-  judged_apart(module, Census, battery_compiled(wat, ??))
+fn battery_compile(module, wat) = judged_apart(module, Census, battery_compiled(wat, ??))
 
 // What the root holds is read where the judgment ends, before the lowering
 // reports anything, so a battery counts what `mentl query` counts for the same
 // program.
-fn battery_compiled(wat: String, _entry) = {
+fn battery_compiled(wat, _entry) = {
   root_noted(root_read())
   let left = gated_link(wat)
   (left, diag_errors(), banked_classes())
@@ -1666,7 +1690,7 @@ fn battery_judged(root: String, members) = {
   fails + roots_held(root, roots_counted(), battery_roots_allowed(root))
 }
 
-fn roots_held(root: String, c: RootCounts, allowed: RootCounts) = {
+fn roots_held(root, c: RootCounts, allowed: RootCounts) = {
   print("ROOTS {root}: of the fixtures the judgment accepts, {int_to_str(c.open)} have a main whose row ends in a variable it never decided, {int_to_str(c.instance)} whose effects' arguments hold one, {int_to_str(c.param)} whose parameters hold one and {int_to_str(c.result)} whose result is one\n")
   root_over(root, "whose row ends in", c.open, allowed.open) + root_over(root, "whose effects' arguments hold", c.instance, allowed.instance) + root_over(root, "whose parameters hold", c.param, allowed.param) + root_over(root, "whose result is", c.result, allowed.result)
 }
@@ -1735,7 +1759,7 @@ fn battery_run_verdict(stem, wat: String, want, said, compiled) = match compiled
 
 // A fixture run with an answer at its `??`. The host calls the start its
 // module has for that answer, whose name takes the rest of the RUN line.
-fn battery_answer_step(stem: String, module: String, wat: String, line, col, want, answer: String) = match answer_held(module, line, col, answer) {
+fn battery_answer_step(stem: String, module, wat, line, col, want, answer) = match answer_held(module, line, col, answer) {
   None => {
     print("FAILC {stem}\n")
     1
@@ -1750,7 +1774,7 @@ fn battery_answer_step(stem: String, module: String, wat: String, line, col, wan
 // The text of a module that runs an answer: the one that runs every answer
 // offered at the hole, as `mentl compile FILE:L:C` builds it, where this answer
 // is among them, and else one for this answer alone.
-fn answer_held(module, line, col, answer: String) = {
+fn answer_held(module, line, col, answer) = {
   let offered = answers_at(module, line, col, [])
   match if offered |> holds_answer(answer) { offered } else { answers_at(module, line, col, [answer]) } {
     None => None,
@@ -1763,7 +1787,7 @@ fn holds_answer(answer: String, asked) = match asked {
   Some((_, trials)) => trials |> any({ trial => trial.answer == answer }),
 }
 
-fn battery_step(path: String) = {
+fn battery_step(path) = {
   let stem = path_stem(path)
   let src = fs_read_file(path)
   // The driver takes the MODULE path, the file without its `.mn`, exactly
@@ -1852,7 +1876,7 @@ fn transcript_beside(stem: String, module: String) = {
 // The judgment's verdict alone, the same check the refuse contract runs:
 // clean when it banked no report and left none of the program's own claims
 // open.
-fn battery_check_clean_step(stem: String, module: String) = match battery_check(module) {
+fn battery_check_clean_step(stem: String, module) = match battery_check(module) {
   (nerr, classes, pending) => if len(classes) == 0 && len(pending) == 0 {
     print("CHECK {stem} clean\n")
     0
@@ -1865,7 +1889,7 @@ fn battery_check_clean_step(stem: String, module: String) = match battery_check(
 // The judgment's verdict alone: accepted when it banked no error, so the
 // program builds. A miss names every class the check banked, so a crucible
 // refused for a reason beside the one it tests says which.
-fn battery_check_accepted_step(stem: String, module: String) = match battery_check(module) {
+fn battery_check_accepted_step(stem: String, module) = match battery_check(module) {
   (nerr, classes, _) => if nerr == 0 {
     print("CHECK {stem} accepted\n")
     0
@@ -1878,7 +1902,7 @@ fn battery_check_accepted_step(stem: String, module: String) = match battery_che
 // The judgment's verdict alone: no error, and among the program's own open
 // claims one whose site starts at the line and column the contract names.
 // A miss lists where each open claim starts.
-fn battery_check_pending_step(stem: String, module: String, line, col) = match battery_check(module) {
+fn battery_check_pending_step(stem: String, module, line, col) = match battery_check(module) {
   (nerr, classes, pending) => if nerr == 0 && any(claim_starts_at(line, col, ??), pending) {
     print("CHECK {stem} pending {int_to_str(line)}:{int_to_str(col)}\n")
     0
@@ -1888,18 +1912,18 @@ fn battery_check_pending_step(stem: String, module: String, line, col) = match b
   },
 }
 
-fn claim_starts_at(line, col, span: Span) = match span {
+fn claim_starts_at(line, col, span) = match span {
   Span(l, c, _, _) => l == line && c == col,
 }
 
-fn claim_start(span: Span) = match span {
+fn claim_start(span) = match span {
   Span(l, c, _, _) => "{int_to_str(l)}:{int_to_str(c)}",
 }
 
 // The judgment as `mentl check` runs it — the link judged, nothing lowered —
 // and what it banked read back as classes beside the error count and the
 // named module's own claims left open.
-fn battery_check(module: String) = judged_apart(module, Census, battery_checked)
+fn battery_check(module) = judged_apart(module, Census, battery_checked)
 
 fn battery_checked(entry) = {
   root_noted(root_read())
@@ -1917,7 +1941,7 @@ fn battery_pending(entry) = match entry {
   None => [],
 }
 
-fn heard_span(scope, claim: ClaimAt) =
+fn heard_span(scope, claim) =
   if claim_heard(scope, claim) { [graph_span_of(claim.said_at)] } else { [] }
 
 // TRANSCRIPTS: what a command prints, reads and writes, as a fixture's
@@ -1979,19 +2003,19 @@ handler transcript_input(given: String) with left = "", ahead = given {
 
 // A piece the input gave. One that holds nothing, as a read at the input's end
 // does, is not kept, since it would part two pieces of one stream.
-fn piece_met(stream, text: String) = if byte_len(text) > 0 { piece_kept(SaidPiece(stream, text)) }
+fn piece_met(stream, text) = if byte_len(text) > 0 { piece_kept(SaidPiece(stream, text)) }
 
 // Where the next line of input starts in the text still ahead: the first
 // line that opens with `<`, after the blocks before it, or the text's end.
-fn input_line_at(ahead: String) =
+fn input_line_at(ahead) =
   if starts_with(ahead, "<") { 0 } else { after_newline_at(index_of(ahead, "\n<"), byte_len(ahead)) }
 
 // Just past a newline found at `at`, or `end` where none was found.
-fn after_newline_at(at: Int, end: Int) = if at < 0 { end } else { at + 1 }
+fn after_newline_at(at, end) = if at < 0 { end } else { at + 1 }
 
 // The bytes of `text` from `from` up to `to`, or none where the two do not
 // stand in order inside it.
-fn text_between(text: String, from: Int, to: Int) = if 0 <= from && from <= to && to <= byte_len(text) {
+fn text_between(text, from, to) = if 0 <= from && from <= to && to <= byte_len(text) {
   str_slice(text, from, to)
 } else {
   str_slice(text, 0, 0)
@@ -1999,43 +2023,41 @@ fn text_between(text: String, from: Int, to: Int) = if 0 <= from && from <= to &
 
 // The blocks that stand before the next line of input, as the transcript
 // shows them, and the text from that line on.
-fn blocks_ahead(ahead: String) = text_between(ahead, 0, input_line_at(ahead))
+fn blocks_ahead(ahead) = text_between(ahead, 0, input_line_at(ahead))
 
-fn from_input(ahead: String) = text_between(ahead, input_line_at(ahead), byte_len(ahead))
+fn from_input(ahead) = text_between(ahead, input_line_at(ahead), byte_len(ahead))
 
 // A text's first line through its newline, and the text after that line.
-fn first_line(text: String) =
-  text_between(text, 0, after_newline_at(index_of(text, "\n"), byte_len(text)))
+fn first_line(text) = text_between(text, 0, after_newline_at(index_of(text, "\n"), byte_len(text)))
 
-fn after_first_line(text: String) =
+fn after_first_line(text) =
   text_between(text, after_newline_at(index_of(text, "\n"), byte_len(text)), byte_len(text))
 
 // The input a line gives, after its mark: `< x` gives `x` and `<` alone an
 // empty line, each with the line's newline.
-fn line_input(line: String) =
+fn line_input(line) =
   text_between(line, if starts_with(line, "< ") { 2 } else { 1 }, byte_len(line))
 
 // The next line of input that the text still ahead holds, unread.
-fn input_ahead(ahead: String) = line_input(first_line(from_input(ahead)))
+fn input_ahead(ahead) = line_input(first_line(from_input(ahead)))
 
 // The blocks a read lays: those before the next line of input when the read
 // starts that line, and none while a line is being read.
-fn blocks_due(left: String, ahead: String) =
+fn blocks_due(left, ahead) =
   if byte_len(left) == 0 { blocks_ahead(ahead) } else { text_between(ahead, 0, 0) }
 
 // The input a read takes from: the rest of the line being read, or else the
 // next line of input the text ahead holds.
-fn input_now(left: String, ahead: String) =
-  if byte_len(left) == 0 { input_ahead(ahead) } else { left }
+fn input_now(left, ahead) = if byte_len(left) == 0 { input_ahead(ahead) } else { left }
 
 // The text ahead once a read has started the next line, the text after that
 // line, or the same text while a line is being read.
-fn ahead_past(left: String, ahead: String) =
+fn ahead_past(left, ahead) =
   if byte_len(left) == 0 { after_first_line(from_input(ahead)) } else { ahead }
 
 // What the command has not read, as the transcript shows it: the rest of the
 // line being read, written as a line of input, then the text ahead.
-fn unread_given(left: String, ahead: String) = if byte_len(left) == 0 {
+fn unread_given(left, ahead) = if byte_len(left) == 0 {
   ahead
 } else {
   "{taken_line(text_between(left, 0, byte_len(left) - 1))}\n{ahead}"
@@ -2050,14 +2072,14 @@ fn blocks_laid(blocks: String) = match split("\n[changed ", "\n{blocks}") {
 
 // A block after its `[changed `: the path up to the `]` that ends its first
 // line, then the file's new text.
-fn block_laid(block: String) = file_changed(
+fn block_laid(block) = file_changed(
   text_between(block, 0, byte_len(first_line(block)) - 2),
   changed_text(lines(after_first_line(block)))
 )
 
 // The input's next bytes, at most `size` of them. Each answer is a part of
 // `rest`, so a reader of its memory finds it there.
-fn input_taken(rest: String, size: Int) = if size <= 0 {
+fn input_taken(rest, size) = if size <= 0 {
   str_slice(rest, 0, 0)
 } else if size < byte_len(rest) {
   str_slice(rest, 0, size)
@@ -2066,7 +2088,7 @@ fn input_taken(rest: String, size: Int) = if size <= 0 {
 }
 
 // The input left once `size` of its bytes are read, a part of `rest` too.
-fn input_after(rest: String, size: Int) = if size <= 0 {
+fn input_after(rest, size) = if size <= 0 {
   rest
 } else if size < byte_len(rest) {
   str_slice(rest, size, byte_len(rest))
@@ -2079,10 +2101,10 @@ fn input_after(rest: String, size: Int) = if size <= 0 {
 // them, read from the answer's lines before the files the command wrote.
 fn command_given(answer) = given_before_written("\n{unlines(answer)}")
 
-fn given_before_written(text: String) =
+fn given_before_written(text) =
   text_between(text, 0, after_newline_at(index_of(text, "\n[wrote "), byte_len(text))) |> lines |> flat_map(given_line) |> str_concat_all
 
-fn given_line(line: String) = if line == "<" || starts_with(line, "< ") || starts_with(line, "[changed ") || line == ">" || starts_with(line, "> ") {
+fn given_line(line) = if line == "<" || starts_with(line, "< ") || starts_with(line, "[changed ") || line == ">" || starts_with(line, "> ") {
   ["{line}\n"]
 } else {
   []
@@ -2092,7 +2114,7 @@ fn given_line(line: String) = if line == "<" || starts_with(line, "< ") || start
 // and `>` alone an empty line.
 fn changed_text(block_lines) = block_lines |> flat_map(changed_line) |> str_concat_all
 
-fn changed_line(line: String) = if line == ">" {
+fn changed_line(line) = if line == ">" {
   ["\n"]
 } else if starts_with(line, "> ") && 2 <= byte_len(line) {
   ["{str_slice(line, 2, byte_len(line))}\n"]
@@ -2102,7 +2124,7 @@ fn changed_line(line: String) = if line == ">" {
 
 // The file's lines split at each command. A file ends with a newline, which
 // ends its last line and starts no line of its own.
-fn transcript_read(text: String) = {
+fn transcript_read(text) = {
   let body = if ends_with(text, "\n") { str_slice(text, 0, byte_len(text) - 1) } else { text }
   match split("\n$ mentl ", "\n{body}") {
     [head, ...pieces] => Transcript(preamble_lines(head), map(transcript_command, pieces)),
@@ -2110,10 +2132,10 @@ fn transcript_read(text: String) = {
   }
 }
 
-fn preamble_lines(head: String) =
+fn preamble_lines(head) =
   if byte_len(head) <= 1 { [] } else { lines(str_slice(head, 1, byte_len(head))) }
 
-fn transcript_command(piece: String) = match lines(piece) {
+fn transcript_command(piece) = match lines(piece) {
   [words, ...answer] => TranscriptCommand(words, answer),
   [] => TranscriptCommand("", []),
 }
@@ -2186,12 +2208,12 @@ fn verb_refusal(verb) = match verb {
 // that follow each other join, so how a verb split its writes and reads
 // never shows; then what it never read; then the files it wrote; then its
 // exit.
-fn answer_lines(exit, pieces, unread: String, written) =
+fn answer_lines(exit, pieces, unread, written) =
   (pieces |> fold([], said_joined) |> flat_map(run_lines)) ++ unread_lines(unread) ++ flat_map(written_lines, written) ++ exit_lines(exit)
 
 // What a command never read, after a line that says so, as the transcript
 // gave it.
-fn unread_lines(unread: String) =
+fn unread_lines(unread) =
   if byte_len(unread) == 0 { [] } else { ["[unread]"] ++ ended_lines(unread) }
 
 // A file the command wrote, as its answer shows it. A hidden path holds what
@@ -2206,7 +2228,7 @@ fn written_lines(file) = match file {
   },
 }
 
-fn written_line(line: String) = if byte_len(line) == 0 { ">" } else { "> {line}" }
+fn written_line(line) = if byte_len(line) == 0 { ">" } else { "> {line}" }
 
 fn said_joined(runs, piece) = match runs {
   [] => [piece],
@@ -2228,7 +2250,7 @@ fn run_lines(run) = match run {
 
 // A line as the transcript shows it on its stream; a module's line and a
 // block's lines stand as they are.
-fn stream_line(stream, line: String) = match stream {
+fn stream_line(stream, line) = match stream {
   Printed => printed_line(line),
   SaidBeside => beside_line(line),
   Taken => taken_line(line),
@@ -2236,7 +2258,7 @@ fn stream_line(stream, line: String) = match stream {
 }
 
 // A run's lines, each with its newline taken off.
-fn ended_lines(text: String) = if byte_len(text) == 0 {
+fn ended_lines(text) = if byte_len(text) == 0 {
   []
 } else if ends_with(text, "\n") {
   lines(str_slice(text, 0, byte_len(text) - 1))
@@ -2246,14 +2268,14 @@ fn ended_lines(text: String) = if byte_len(text) == 0 {
 
 // A run whose last line has no newline after it is followed by the marker,
 // a line the two line forms never write.
-fn unended_mark(text: String) =
+fn unended_mark(text) =
   if byte_len(text) == 0 || ends_with(text, "\n") { [] } else { ["[no newline]"] }
 
-fn printed_line(line: String) = if byte_len(line) == 0 { "" } else { "  {line}" }
+fn printed_line(line) = if byte_len(line) == 0 { "" } else { "  {line}" }
 
-fn beside_line(line: String) = if byte_len(line) == 0 { "!" } else { "! {line}" }
+fn beside_line(line) = if byte_len(line) == 0 { "!" } else { "! {line}" }
 
-fn taken_line(line: String) = if byte_len(line) == 0 { "<" } else { "< {line}" }
+fn taken_line(line) = if byte_len(line) == 0 { "<" } else { "< {line}" }
 
 fn exit_lines(exit) = if exit == 0 { [] } else { ["[exit {int_to_str(exit)}]"] }
 
@@ -2351,7 +2373,7 @@ fn query_run(target, question) = match driver_dir_path(dir_base(target)) {
 // an arena so the walk's peak is one judgment's live set, and asked the
 // question; the sites in each program's own module are the answer. A facet
 // that answers anything but sites refuses, naming the ones that do.
-fn query_dir(dir: String, question) = {
+fn query_dir(dir, question) = {
   let programs = list_to_flat(mn_files(dir, Level))
   let answers = map(query_program(question, ??), programs)
   if any(answer_is_not_sites, answers) {
@@ -2370,10 +2392,9 @@ fn query_dir(dir: String, question) = {
   }
 }
 
-fn query_program(question, path: String) = query_sites(path_to_module(path), question) ~> arena
+fn query_program(question, path) = query_sites(path_to_module(path), question) ~> arena
 
-fn dir_base(dir: String) =
-  if ends_with(dir, "/") { str_slice(dir, 0, byte_len(dir) - 1) } else { dir }
+fn dir_base(dir) = if ends_with(dir, "/") { str_slice(dir, 0, byte_len(dir) - 1) } else { dir }
 
 fn answer_is_not_sites(answer) = match answer {
   Some(found) => match found {
@@ -2434,9 +2455,9 @@ fn verify_run(target) = match driver_link_scoped(target, Census) {
 
 // The board's lines for the counts only a run measures, one after another:
 // the march's bounds on the self-compile and each battery's ceilings.
-fn bound_listed(acc: String, b) = acc ++ self_compile_listing(b)
+fn bound_listed(acc, b) = acc ++ self_compile_listing(b)
 
-fn battery_listed(acc: String, entry) = acc ++ battery_roots_listing(entry)
+fn battery_listed(acc, entry) = acc ++ battery_roots_listing(entry)
 
 // THE PROJECT LINE beside the bounds: every narration the judgment made over
 // every module of the link, counted once whether or not a register rendered
@@ -2502,7 +2523,7 @@ fn repl_run() = match read_stdin_line() {
 // `mentl run <name>` reaches it at once. The file's text is the compiler's own
 // (`new_seed`), and what the verb says afterwards is what the folder holds, read
 // back. A file already there is never overwritten.
-fn new_project(name: String) = {
+fn new_project(name) = {
   let dest = "{name}.mn"
   if fs_exists(dest) {
     said("mentl new {name}: {dest} is already here, and mentl new never overwrites a file.\n")

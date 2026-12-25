@@ -93,7 +93,7 @@ fn import_inserted(sorted, stmt) = match import_path_of(stmt) {
   None => push(sorted, stmt),
 }
 
-fn import_before(p: String, s) = match import_path_of(s) {
+fn import_before(p, s) = match import_path_of(s) {
   Some(q) => !str_lt(p, q),
   None => true,
 }
@@ -161,7 +161,7 @@ fn called_short(h, f, nargs) = match graph_node_body(f) {
 
 // How many parameters a function this node's module declares by the name
 // takes, or −1 where the module declares none.
-fn module_fn_arity(h, name: String) = match find(declares_fn(name, ??), decls_of(module_of(graph_module_of(h)))) {
+fn module_fn_arity(h, name) = match find(declares_fn(name, ??), decls_of(module_of(graph_module_of(h)))) {
   Some(d) => match graph_node_body(d) {
     NStmt(FnStmt(_, params, _, _, _)) => len(params),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -170,7 +170,7 @@ fn module_fn_arity(h, name: String) = match find(declares_fn(name, ??), decls_of
   None => -1,
 }
 
-fn declares_fn(name: String, d) = match graph_node_body(d) {
+fn declares_fn(name, d) = match graph_node_body(d) {
   NStmt(FnStmt(n, _, _, _, _)) => n == name,
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => false,
@@ -590,7 +590,7 @@ fn binder_of_branches(ps) = match ps {
   [] => None,
 }
 
-fn as_branches_step(name: String, acc, branch) = match acc {
+fn as_branches_step(name, acc, branch) = match acc {
   None => None,
   Some(inners) => match pat_of(branch) {
     PAs(n, inner) => if n == name { Some(push(inners, inner)) } else { None },
@@ -705,7 +705,7 @@ fn lifted_param(lifts, p) with !Mutate = if any(lifts_param(p, ??), lifts) {
   render_one_param(p)
 }
 
-fn lifts_param(p: Int, l) = match l {
+fn lifts_param(p, l) = match l {
   LiftParam(q) => q == p,
   LiftReturn(_) => false,
 }
@@ -721,7 +721,7 @@ fn lifts_return(l) = match l {
 // replaced head held a comment or any name or literal the new head does
 // not and the annotation does not state — the conservation census the fmt
 // verb answers to.
-fn splice_decl_head(source, decl_sp, body_sp, head: String, stated: [String]) = match decl_sp {
+fn splice_decl_head(source, decl_sp, body_sp, head: String, stated) = match decl_sp {
   Span(dl, dc, _, _) => match body_sp {
     Span(bl, bc, _, _) => {
       let start = line_start(source, dl) + (dc - 1)
@@ -857,7 +857,7 @@ fn render_stmt_comment(n) with !Mutate = {
 // altitude. A record never broke before, so a fourteen-field literal rendered
 // as one 300-column line. `lead` is an update's `...base`, first on either
 // layout ("" for a literal).
-fn render_record(fields: [(String, Node)], lead: String) with !Mutate = if len(fields) == 0 {
+fn render_record(fields, lead) with !Mutate = if len(fields) == 0 {
   "\{{lead}\}"
 } else {
   let inits = fields |> map(field_init) |> join(", ", ??)
@@ -954,9 +954,9 @@ fn tall_string(parts) with !Mutate = {
 
 // Text between `"""`: a line break and a `"` stand as they are, but for a third
 // `"` in a row, which would close the string.
-fn tall_text(text: String) = split("\n", text) |> map(tall_line) |> join("\n")
+fn tall_text(text) = split("\n", text) |> map(tall_line) |> join("\n")
 
-fn tall_line(line: String) =
+fn tall_line(line) =
   split("\"", line) |> map(str_escape) |> join("\"") |> replace(??, "\"\"\"", "\"\"\\\"")
 
 // The text that the closing quotes follow: a `"` that ends it is escaped.
@@ -1043,14 +1043,14 @@ fn indent_block(s) = split("\n", s) |> map(indented_line) |> join("\n")
 
 // One step in. A line that holds nothing stays empty: it stands in a text over
 // several lines.
-fn indented_line(line: String) = if line == "" { "" } else { "  {line}" }
+fn indented_line(line) = if line == "" { "" } else { "  {line}" }
 
 // The fits-or-breaks rule: an inline render survives when it is one line
 // within the budget; otherwise the construct takes its block layout. The
 // budget measures at depth zero (reindent-on-compose means a render never
 // knows its depth) — deep code runs a few columns wider, the honest
 // approximation until the layout engine threads exact width.
-fn fits_inline(s) -> Bool = byte_len(s) <= 100 && !contains(s, "\n")
+fn fits_inline(s) = byte_len(s) <= 100 && !contains(s, "\n")
 
 fn strip_trailing_nl(s) = {
   let n = byte_len(s)
@@ -1096,7 +1096,7 @@ fn render_resume_head(v) with !Mutate = match graph_node_body(v) {
   | NRow(_) | NParam(_) => "resume({render_tokens_for(v)})",
 }
 
-fn render_state_updates(ref updates: [{init: Node, name: Node}], i) with !Mutate = if i >= len(updates) {
+fn render_state_updates(ref updates, i) with !Mutate = if i >= len(updates) {
   ""
 } else {
   let u = updates[i]
@@ -1325,7 +1325,7 @@ fn param_prose_homes(p) = [p, param_pat(p)]
 // A label as the name of the parameter its slot fills, read through the
 // call's product and its callee's edge, so a renamed parameter's labels
 // follow it; a label the judgment placed nowhere writes the name it holds.
-fn label_spelling(node, label: String, v) = match graph_parent_of(node) {
+fn label_spelling(node, label, v) = match graph_parent_of(node) {
   Some(call) => match call_slot_param(call, v) {
     Some(p) => match decl_spelling(param_pat(p)) {
       Some(s) => s,
@@ -1479,9 +1479,9 @@ fn field_name_of(field) = match field {
 fn has_handle(h, stmt) = stmt == h
 
 // An import path's atoms — its segments, each a name the lexer reads.
-fn path_atoms(path: String) = path_atoms_from(path, 0, 0, [])
+fn path_atoms(path) = path_atoms_from(path, 0, 0, [])
 
-fn path_atoms_from(path: String, i, start, acc) = if i >= byte_len(path) {
+fn path_atoms_from(path, i, start, acc) = if i >= byte_len(path) {
   push(acc, str_slice(path, start, i))
 } else if byte_at(path, i) == 47 {
   path_atoms_from(path, i + 1, i + 1, push(acc, str_slice(path, start, i)))
@@ -1516,7 +1516,7 @@ fn float_literal_text(f) = {
   }
 }
 
-fn fixed_of_scientific(mantissa: String, exp) = {
+fn fixed_of_scientific(mantissa, exp) = {
   let dot = match byte_index_from(mantissa, 46, 0) {
     Some(d) => d,
     None => byte_len(mantissa),
@@ -1536,7 +1536,7 @@ fn fixed_of_scientific(mantissa: String, exp) = {
 
 // Trailing zeros after the point are no digit of the value; one stays, so
 // the literal keeps its point.
-fn trim_fraction_zeros(s: String) = {
+fn trim_fraction_zeros(s) = {
   let n = byte_len(s)
   if n >= 2 && byte_at(s, n - 1) == 48 && byte_at(s, n - 2) != 46 {
     trim_fraction_zeros(str_slice(s, 0, n - 1))
@@ -1545,7 +1545,7 @@ fn trim_fraction_zeros(s: String) = {
   }
 }
 
-fn signed_int_of(s: String) = if byte_len(s) > 0 && byte_at(s, 0) == 45 {
+fn signed_int_of(s) = if byte_len(s) > 0 && byte_at(s, 0) == 45 {
   0 - digits_value(s, 1, 0)
 } else if byte_len(s) > 0 && byte_at(s, 0) == 43 {
   digits_value(s, 1, 0)
@@ -1553,10 +1553,10 @@ fn signed_int_of(s: String) = if byte_len(s) > 0 && byte_at(s, 0) == 45 {
   digits_value(s, 0, 0)
 }
 
-fn digits_value(s: String, i, acc) =
+fn digits_value(s, i, acc) =
   if i >= byte_len(s) { acc } else { digits_value(s, i + 1, acc * 10 + (byte_at(s, i) - 48)) }
 
-fn byte_index_from(s: String, b, i) = if i >= byte_len(s) {
+fn byte_index_from(s, b, i) = if i >= byte_len(s) {
   None
 } else if byte_at(s, i) == b {
   Some(i)
@@ -1678,7 +1678,7 @@ fn unary_op_glyph(op) with Pure = match op {
 // A text as it is written at a node. A line that begins with `-` goes on with
 // the line above it, so where the node opens a line after another statement, a
 // text that begins with a minus stands in parentheses.
-fn line_text(node, text: String) with !Mutate =
+fn line_text(node, text) with !Mutate =
   if starts_with(text, "-") && opens_a_line(node) { "({text})" } else { text }
 
 // Whether a node's text opens the line after another statement: the node is
@@ -1728,7 +1728,7 @@ fn atom_counted(counts, t) = match atom_key(t) {
   None => counts,
 }
 
-fn key_counted(counts, k: String) = smap_add(counts, k, atom_count(counts, k) + 1)
+fn key_counted(counts, k) = smap_add(counts, k, atom_count(counts, k) + 1)
 
 fn atom_spent(acc, t) = match acc {
   (counts, lost) => match atom_key(t) {
@@ -1740,7 +1740,7 @@ fn atom_spent(acc, t) = match acc {
   },
 }
 
-fn atom_count(counts, k: String) = match smap_get(counts, k) {
+fn atom_count(counts, k) = match smap_get(counts, k) {
   Some(c) => c,
   None => 0,
 }
@@ -1777,7 +1777,7 @@ fn atom_key(t) = match token_kind(t) {
 // One pass serves every position a literal can stand in — an expression, a
 // pattern, an effect's instance argument — because it reads the text both
 // sides lex to, not the tree.
-fn respell(src: String, out: String) = {
+fn respell(src, out) = {
   let authored =
     fold(smap_new(), spelling_queued, flat_map(literal_spelled(src, line_starts(src), ??), lex(src)))
   let rendered = flat_map(literal_spelled(out, line_starts(out), ??), lex(out))
@@ -1787,7 +1787,7 @@ fn respell(src: String, out: String) = {
 }
 
 // A numeric literal token as (its census key, its byte range, its text).
-fn literal_spelled(text: String, starts, t) = match numeric_key(t) {
+fn literal_spelled(text, starts, t) = match numeric_key(t) {
   Some(k) => match span_range(starts, token_span(t)) {
     (s, e) => [(k, (s, e), str_slice(text, s, e))],
   },
@@ -1809,7 +1809,7 @@ fn numeric_key(t) = match token_kind(t) {
   | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => None,
 }
 
-fn spellings_of(m, k: String) = match smap_get(m, k) {
+fn spellings_of(m, k) = match smap_get(m, k) {
   Some(q) => q,
   None => [],
 }
@@ -1838,11 +1838,11 @@ fn literal_swap(acc, lit) = match acc {
 // The rendered text with each swapped range replaced, in offset order: the
 // text before each swap and the swap's spelling, then the text after the
 // last, joined into one string.
-fn splice_swaps(out: String, swaps) = match fold((0, []), splice_piece(out, ??, ??), swaps) {
+fn splice_swaps(out, swaps) = match fold((0, []), splice_piece(out, ??, ??), swaps) {
   (from, pieces) => pieces ++ [str_slice(out, from, byte_len(out))] |> join(""),
 }
 
-fn splice_piece(out: String, acc, swap) = match acc {
+fn splice_piece(out, acc, swap) = match acc {
   (from, pieces) => match swap {
     ((s, e), spelled) => (e, pieces ++ [str_slice(out, from, s), spelled]),
   },

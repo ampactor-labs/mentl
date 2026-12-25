@@ -39,7 +39,7 @@ fn undeclared_arm_op(op_name: String, arm_span: ValidSpan) = {
 // An arm may not resume an op declared `-> !` (`EResumeOfNever`): its result
 // is quantified per perform, so the value the arm would hand back has no one
 // type every performer can receive.
-fn never_resume_check(hname: String, arm: {args: [Node], body: Node, op: Node}) = if op_never_returns(graph_ref_decl(arm.op)) && grade_resumes(arm_grade(arm)) {
+fn never_resume_check(hname, arm: {args: [Node], body: Node, op: Node}) = if op_never_returns(graph_ref_decl(arm.op)) && grade_resumes(arm_grade(arm)) {
   report(EResumeOfNever(hname, handler_arm_op_name(arm), graph_span_of(arm.body)))
 }
 
@@ -58,7 +58,7 @@ fn grade_resumes(grade) = match grade {
 // function's parameter assumes its own — the dual of an op's declared return,
 // which every resume owes. A parameter that states no refinement has nothing
 // to assume and nothing to guard, so its argument holds no fact.
-fn bind_arm_arg(op_name: String, pair) = match pair {
+fn bind_arm_arg(op_name, pair) = match pair {
   (a, param) => {
     graph_bind(a, param_ty(param), Located(graph_span_of(a), Declared(op_name)))
     if ty_states_refinement(param_ty(param)) {
@@ -176,7 +176,7 @@ fn op_scheme_args(sch) = match judgment_ty(sch) {
 // handler's instance and an arm's copy of that row unify into one variable
 // and each install binds the row the arm performs (PLAN §4㉜). A type
 // variable there kept the two apart.
-fn mint_instance_vars(ename: String, args) = match args {
+fn mint_instance_vars(ename, args) = match args {
   [] => [],
   [arg, ...rest] => [instance_var_like(ename, arg)] ++ mint_instance_vars(ename, rest),
 }
@@ -240,7 +240,7 @@ fn derive_handler_enames(arms, i, acc) = if i >= len(arms) {
 // resolves to the enclosing handler, and the row carries it — or declares
 // the ops it answers as their own effect. Judged at the walk's registration,
 // where every effect's op list is in the env whatever the source order.
-fn handler_exhaustive_check(hname: String, arms, span: ValidSpan) = each(
+fn handler_exhaustive_check(hname, arms, span: ValidSpan) = each(
   {
     en => match handler_missing_ops(en, arms) {
       [] => (),
@@ -251,12 +251,12 @@ fn handler_exhaustive_check(hname: String, arms, span: ValidSpan) = each(
 )
 
 // The effect's declared ops no arm answers.
-fn handler_missing_ops(en: String, arms) = filter(
+fn handler_missing_ops(en, arms) = filter(
   { op => !any({ arm => field_name_eq(handler_arm_op_name(arm), op) }, arms) },
   effect_op_names(en)
 )
 
-fn derive_handler_ename(arms, fallback: String) = if len(arms) == 0 {
+fn derive_handler_ename(arms, fallback) = if len(arms) == 0 {
   fallback
 } else {
   match env_lookup(handler_arm_op_name(last(arms))) {
@@ -301,7 +301,7 @@ fn arm_joined(hd, arm) = {
 // The op's handlers once `hd` declares an arm for it: `hd` joins the ones
 // already drawn, once, and a handler an edit replaced is no handler of the
 // op — its next version takes its place rather than standing beside it.
-fn providers_joined(providers, hd: Int) = {
+fn providers_joined(providers, hd) = {
   let current = filter(graph_node_current, providers)
   if any({ d => d == hd }, current) { current } else { push(current, hd) }
 }
@@ -354,7 +354,7 @@ fn link_update(state, upd) = match find({ sf => state_field_name(sf) == state_fi
 // of its init, and the init is one of its values among the arms' writes —
 // each update whose name links to it: noted before any arm is judged, so no
 // claim an arm raises over the state reads it as its init alone.
-fn bind_handler_state_name(updates, hname: String, sf) = {
+fn bind_handler_state_name(updates, hname, sf) = {
   let name = state_field_name(sf)
   let nh = state_field_node(sf)
   let ih = state_field_init(sf)

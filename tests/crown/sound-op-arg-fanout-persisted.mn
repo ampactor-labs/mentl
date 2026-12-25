@@ -3,6 +3,8 @@
 // persist_to_disk, so the branches' E is answered.
 import io
 
+import fs
+
 import persist
 
 effect E { op() -> Int }

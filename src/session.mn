@@ -14,6 +14,8 @@
 // and how a command is run is the entry's: src/main.mn hands it here as `run`.
 import arena
 
+import backends/wasm
+
 import cli
 
 import driver
@@ -39,7 +41,7 @@ type LineCame = CameAnswered(Int, Option((Int, Int))) | CamePlain | CameElsewher
 // A server of commands over the program named to it, over this folder's `main`,
 // or over none where the folder has no `main`. A name that leads to no file is
 // refused.
-fn serve_lines(verb: String, greeting: String, line_served, target) = {
+fn serve_lines(verb: String, greeting, line_served, target) = {
   let entry = unwrap_or(target, "main")
   let found = driver_module_path(entry) != None
   if target != None && !found {
@@ -104,7 +106,7 @@ fn again_said(judged) = match judged {
 // is about. A command reads a fork of the program, which ends with the command,
 // so nothing it writes while it lowers a module or tries an answer reaches the
 // next one. An edit runs on the program itself, which keeps the edge it draws.
-fn command_served(run, parsed, line: String) = match command_about(parsed) {
+fn command_served(run, parsed, line) = match command_about(parsed) {
   AboutProgram(name) => about_held(run, parsed, line, name, held_program, in_fork),
   AboutPlace(name) => about_held(run, parsed, line, name, held_module, in_fork),
   AboutEdit(name) => about_held(run, parsed, line, name, held_module, { work => work() }),
@@ -117,7 +119,7 @@ fn command_served(run, parsed, line: String) = match command_about(parsed) {
 
 // What an edit changed is judged again before the command asks. A name that
 // leads to no file is about no program, and the command says so itself.
-fn about_held(run, parsed, line, name: String, held, over) = {
+fn about_held(run, parsed, line, name, held, over) = {
   let judged = link_current()
   if held(name) != None {
     CameAnswered(over(() => ran(run, parsed)), judged)

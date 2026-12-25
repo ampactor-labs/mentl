@@ -28,7 +28,7 @@ import types
 
 // The name of the program held, which the program judged again is read by: that
 // of its entry, and not of the module an address names in it.
-fn program_named(named: String) = match link_entry() {
+fn program_named(named) = match link_entry() {
   Some(mh) => module_of(mh).path,
   None => named,
 }
@@ -103,12 +103,11 @@ fn place_of(at, h) = match place_among(at, h) {
 // the judged program has them by file. `how` is the word for what was done, as
 // the answer says it. Answers None where the program reports no error and draws
 // every edge it drew, and otherwise why nothing may be written.
-fn judged_again(entry: String, files, before, how: String) =
-  judged_anew(entry, files, before, warnings_said(), how)
+fn judged_again(entry, files, before, how) = judged_anew(entry, files, before, warnings_said(), how)
 
 // `said` is what the program's warnings say before the change, read where the
 // program is still the one held.
-fn judged_anew(entry: String, files, before, said, how: String) = {
+fn judged_anew(entry, files, before, said, how) = {
   each(write_kept, files)
   rewritten_verdict(entry, before, said, how)
 } ~> files_kept ~> memory_files ~> infer_context
@@ -117,7 +116,7 @@ fn write_kept(f) = match f {
   (path, text) => fs_write_file(path, text),
 }
 
-fn rewritten_verdict(entry: String, before, said, how: String) = match driver_link_scoped(entry, Unheard) {
+fn rewritten_verdict(entry, before, said, how) = match driver_link_scoped(entry, Unheard) {
   None => Some("the {how} program does not load"),
   Some(_) => {
     let errors = diag_errors()
@@ -150,7 +149,7 @@ fn warned_anew(said, how: String) = match program_reports() |> filter(report_war
 // at its place in the new text, or None where the two agree. The same statements
 // walked in the same order list their edges in the same order, so the lists
 // align edge by edge.
-fn first_moved(before, after, stmts, how: String) = match find(pair_differs, zip(before, after)) {
+fn first_moved(before, after, stmts, how) = match find(pair_differs, zip(before, after)) {
   Some((was, now)) => Some(parted_at(before, after, stmts, was, now, how)),
   None => match drop(len(after), before) {
     [was, ..._] => Some(edge_lost(stmts, was, how)),
@@ -170,7 +169,7 @@ fn pair_differs(p) = match p {
 // edge stood in the old one too, the old program's edge is lost, and where the
 // old program's edge still stands in the new one, the new program's edge is
 // gained. Otherwise one name or one comment reads another declaration.
-fn parted_at(before, after, stmts, was, now, how: String) = if holds_edge(before, now) && !holds_edge(after, was) {
+fn parted_at(before, after, stmts, was, now, how) = if holds_edge(before, now) && !holds_edge(after, was) {
   edge_lost(stmts, was, how)
 } else if holds_edge(after, was) && !holds_edge(before, now) {
   edge_gained(stmts, now, how)

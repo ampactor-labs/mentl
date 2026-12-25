@@ -7,6 +7,8 @@
 // read from the live accumulator.
 import io
 
+import fs
+
 import persist
 
 fn main() = {

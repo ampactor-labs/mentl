@@ -1,0 +1,64 @@
+import far
+
+// Each declaration below names something of far.mn. The names are written here,
+// so this is the file that needs the import line.
+type MidSmall = Small
+
+type MidTiny = Small where self < 5
+
+type MidOdd = Int where far_fn(self) > 0
+
+type MidRow = Ask + Tell
+
+type Wrap = Wrap(Small)
+
+type MidRec = {den: Small, n: Int}
+
+effect Put {
+  put(x: Small) -> Small
+}
+
+effect Loc {
+  loc() -> Int
+}
+
+effect Count {
+  count_now() -> Int
+}
+
+effect Hush {
+  hush() -> Int
+}
+
+handler puts {
+  put(x) => resume(x),
+}
+
+handler held(c = far_value) {
+  loc() => resume(c),
+}
+
+handler counted with s = far_fn(1) {
+  count_now() => resume(s),
+}
+
+handler hushed with !Ask {
+  hush() => resume(1),
+}
+
+// A chain whose first member's argument takes a `Shape` apart. Each install of
+// the chain judges a copy of its members.
+handler both = asks({ Line(n) => n, Dot => 0 }) ~> tells
+
+fn work() = {
+  tell(1)
+  ask()
+}
+
+fn with_default(a, b = far_value) = a + b
+
+fn pick_len(s, f = { Line(n) => n, Dot => 0 }) = f(s)
+
+fn takes(n: Small) -> Small = n
+
+fn mid_shape() = far_shape()

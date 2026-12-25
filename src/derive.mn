@@ -63,6 +63,8 @@ import effects
 
 import graph
 
+import imap
+
 import io
 
 import lower
@@ -364,8 +366,7 @@ fn arm_forward(arm) = match arm {
 
 // A choice bound to the local its value flows through, or standing in place
 // where it is a body's own exit (an empty name) — the tail a twin returns.
-fn bound_choice(h, v: String, choice) =
-  if field_name_eq(v, "") { [choice] } else { [LLet(h, v, choice)] }
+fn bound_choice(h, v, choice) = if field_name_eq(v, "") { [choice] } else { [LLet(h, v, choice)] }
 
 // The twin's arguments: every value, and beside each active Float its tangent.
 fn twin_args_of(vals, lins, i, acc) = if i >= len(vals) {
@@ -505,9 +506,9 @@ type Carried = CNone | CLocal(String) | CSeed([(String, Int, String)])
 
 // The environment of one body: what each name in scope carries, most recent
 // binding first, so a rebinding shadows exactly as the lowered locals do.
-fn env_find(env, key: String) = env_scan(env, key, 0)
+fn env_find(env, key) = env_scan(env, key, 0)
 
-fn env_scan(env, key: String, i) = if i >= len(env) {
+fn env_scan(env, key, i) = if i >= len(env) {
   (AInactive, CNone)
 } else {
   match list_index(env, i) {
@@ -524,7 +525,7 @@ fn carried_tan(e, c) = match c {
 // The tangent a binding carries for its later reads: a local beside a Float
 // that moves with the seed, nothing otherwise — a function value's tangents
 // are its record's, and a word's is exactly zero.
-fn carried_local(vh, name: String, act) =
+fn carried_local(vh, name, act) =
   if act_active(act) && is_float_at(vh) { CLocal(tangent_local(name)) } else { CNone }
 
 // A read of a name: a product seed read whole is the record itself, whose
@@ -831,7 +832,7 @@ fn seed_field_tan(fields, sel) = match sel {
   FByIndex(i) => seed_field_scan(fields, "", i, 0),
 }
 
-fn seed_field_scan(fields, n: String, i, k) = if k >= len(fields) {
+fn seed_field_scan(fields, n, i, k) = if k >= len(fields) {
   None
 } else {
   match list_index(fields, k) {
@@ -1075,13 +1076,13 @@ fn jv_letter(j) = match jv_act(j) {
   ALost(_, _) => "l",
 }
 
-fn key_carries(key: String) = contains(key, "a") || contains(key, "l") || contains(key, "f")
+fn key_carries(key) = contains(key, "a") || contains(key, "l") || contains(key, "f")
 
 // The number of active Float parameters a key spells — the adjoint twin's
 // registers.
-fn key_actives(key: String) = key_actives_from(key, 0, 0)
+fn key_actives(key) = key_actives_from(key, 0, 0)
 
-fn key_actives_from(key: String, i, n) = if i >= byte_len(key) {
+fn key_actives_from(key, i, n) = if i >= byte_len(key) {
   n
 } else if field_name_eq(str_slice(key, i, i + 1), "a") {
   key_actives_from(key, i + 1, n + 1)
@@ -1284,7 +1285,7 @@ fn leaves_value(e) = match e {
 fn jvp_perform(h, disp, jargs, cx) =
   if perform_is_query(disp) { jvp_query(h, jargs, cx) } else { jvp_op(h, disp, jargs) }
 
-fn op_is_query(op: String) = field_name_eq(lower_effect_name_of_op(op), "Derivative")
+fn op_is_query(op) = field_name_eq(lower_effect_name_of_op(op), "Derivative")
 
 fn perform_is_query(disp) = match perform_op_name(disp) {
   Some(op) => op_is_query(op),
@@ -1393,7 +1394,7 @@ fn jvp_op_face(h, disp, jargs) = match seq_values(h, jargs) {
 // makes memory's contents suspect, a load reads whatever memory holds, and
 // any other op computed from an active or lost operand has no partials the
 // reading writes, so its result's tangent is lost there.
-fn jvp_wasi(h, name: String, jargs) = match seq_values(h, jargs) {
+fn jvp_wasi(h, name, jargs) = match seq_values(h, jargs) {
   (pre, vals, a) => {
     if act_rank(a) > 0 && is_store_op(name) { dv_store(h) }
     let result = if is_load_op(name) { dv_memory() } else { unentered_from(h, a, LwUnentered) }
@@ -1401,10 +1402,10 @@ fn jvp_wasi(h, name: String, jargs) = match seq_values(h, jargs) {
   },
 }
 
-fn is_store_op(name: String) =
+fn is_store_op(name) =
   name == "store_f64" || name == "store_i32" || name == "store_i8" || name == "store_addr" || name == "mem_copy"
 
-fn is_load_op(name: String) =
+fn is_load_op(name) =
   name == "load_f64" || name == "load_i32" || name == "load_i8" || name == "load_addr"
 
 // ─── Statements and bodies ────────────────────────────────────────────
@@ -1486,7 +1487,7 @@ fn kept_statement(v) = match v {
 
 // `let name = inner`: the binding as it was, and beside an active Float its
 // tangent, under the name every later read of it will ask for.
-fn jvp_let(h, name: String, inner, env, cx) = {
+fn jvp_let(h, name, inner, env, cx) = {
   let ji = jvp(inner, env, cx)
   grad_consumed(h, ji)
   let vh = lexpr_handle(jv_val(ji))
@@ -1730,7 +1731,7 @@ fn arm_act_join(acc, branch) = act_join(acc, branch_act(branch))
 // carries its fields, so a pattern over it binds each Float field to its
 // lane (`let (a, b) = ws`); anything else carries its tangent local beside
 // a Float that moves, or nothing.
-fn scrutinee_carried(s, hs, sname: String, js, env) = match s {
+fn scrutinee_carried(s, hs, sname, js, env) = match s {
   LLocal(_, name) => match env_find(env, name) {
     (_, c) => match c {
       CSeed(fields) => CSeed(fields),
@@ -2321,7 +2322,7 @@ fn rv_zero_of(h) = if is_float_at(h) { LConst(h, LFloat(0.0)) } else { LConst(h,
 // The adjoint twin's call: the callee's arguments as the forward sweep named
 // them and the adjoint of its result; then each active Float argument's
 // tangent receives the register the twin wrote for it.
-fn rv_adjoint_call(h, fh, sym: String, key: String, vals, lins, g) = {
+fn rv_adjoint_call(h, fh, sym, key, vals, lins, g) = {
   dv_vjp(sym, key)
   [LDirectCall(h, fh, Synthesized(twin_name(sym, key, true)), false, vals ++ [g])] ++ rv_arg_adjoints(h, lins, 0, 0, [])
 }
@@ -2501,9 +2502,9 @@ handler deriving(prev, table, touching, faces_of) with twins = [], results = [],
 
 fn twin_name(sym: String, key: String, vjp) = if vjp { "{sym}$vjp{key}" } else { "{sym}$jvp{key}" }
 
-fn only_listed(only, unit: String) = any(only_names(unit, ??), only)
+fn only_listed(only, unit) = any(only_names(unit, ??), only)
 
-fn only_names(unit: String, o) = match o {
+fn only_names(unit, o) = match o {
   (u, _, _) => field_name_eq(u, unit),
 }
 
@@ -2525,9 +2526,9 @@ fn only_in(units, o) = match o {
   (u, _, _) => any(field_name_eq(u, ??), units),
 }
 
-fn unit_cyclic(calls, u: String) = any(call_closes(calls, u, ??), calls)
+fn unit_cyclic(calls, u) = any(call_closes(calls, u, ??), calls)
 
-fn call_closes(calls, u: String, c) = match c {
+fn call_closes(calls, u, c) = match c {
   (f, t) => field_name_eq(t, u) && (field_name_eq(f, u) || any(field_name_eq(f, ??), reach_units([u], calls, [u], 0))),
 }
 
@@ -2585,7 +2586,7 @@ fn param_letter(p) = match p {
   },
 }
 
-fn face_matches(code: String, fact) = match fact {
+fn face_matches(code, fact) = match fact {
   (_, c, _) => field_name_eq(c, code),
 }
 
@@ -2600,9 +2601,9 @@ fn face_unlisted(old, fresh, fact) = match fact {
   (sym, _, _) => !(face_listed(old, sym) || face_listed(fresh, sym)),
 }
 
-fn face_listed(faces, sym: String) = any(face_names(sym, ??), faces)
+fn face_listed(faces, sym) = any(face_names(sym, ??), faces)
 
-fn face_names(sym: String, f) = match f {
+fn face_names(sym, f) = match f {
   (s, _) => field_name_eq(s, sym),
 }
 
@@ -2618,9 +2619,9 @@ fn face_call(from: String, fact) = match fact {
   (sym, _, key) => (from, twin_name(sym, key, false)),
 }
 
-fn face_key_of(faces_of, sym: String) = face_key_scan(faces_of, sym, 0)
+fn face_key_of(faces_of, sym) = face_key_scan(faces_of, sym, 0)
 
-fn face_key_scan(faces_of, sym: String, i) = if i >= len(faces_of) {
+fn face_key_scan(faces_of, sym, i) = if i >= len(faces_of) {
   ""
 } else {
   match list_index(faces_of, i) {
@@ -2628,9 +2629,9 @@ fn face_key_scan(faces_of, sym: String, i) = if i >= len(faces_of) {
   }
 }
 
-fn twin_listed(ts, name: String) = any_twin_named(ts, name, 0)
+fn twin_listed(ts, name) = any_twin_named(ts, name, 0)
 
-fn any_twin_named(ts, name: String, i) = if i >= len(ts) {
+fn any_twin_named(ts, name, i) = if i >= len(ts) {
   false
 } else {
   match list_index(ts, i) {
@@ -2647,9 +2648,9 @@ fn twin_at(old, fresh, i) = if i < len(old) {
 }
 
 // The join of every entry under one key (an entry per tick or per exit).
-fn assoc_act(pairs, key: String) = assoc_join(pairs, key, 0, AInactive)
+fn assoc_act(pairs, key) = assoc_join(pairs, key, 0, AInactive)
 
-fn assoc_join(pairs, key: String, i, acc) = if i >= len(pairs) {
+fn assoc_join(pairs, key, i, acc) = if i >= len(pairs) {
   acc
 } else {
   match list_index(pairs, i) {
@@ -2676,7 +2677,7 @@ fn let_units(vl) = match vl {
   (_name, init) => map(extent_at("", [], "", ??), installs_in(init, [])),
 }
 
-fn extent_at(owner: String, pairs, enc: String, install) = Extent({enc, install, owner, pairs})
+fn extent_at(owner, pairs, enc, install) = Extent({enc, install, owner, pairs})
 
 fn installs_in_list(xs, acc) = fold(acc, installs_step, xs)
 
@@ -2879,7 +2880,7 @@ fn expand_extent(x) = match x {
 // seed is answered in reverse — one sweep per query answers every field —
 // where the program is a fixed chain, and refuses otherwise naming the
 // construct in its reach that the reverse projection does not carry.
-fn expand_install(ld, owner: String) = match ld {
+fn expand_install(ld, owner) = match ld {
   LDerive(h, seed, body) => match seed_lanes(h, seed) {
     Some((entries, roots, fields)) => {
       dv_seed_set(fields)
@@ -3048,7 +3049,7 @@ fn twin_record(table, t) = match t {
 // parameter's tangent beside it, every exit handing its tangent back — the
 // tangent program for the forward twin, the adjoint program for the reverse
 // one, whose parameters are the callee's and the adjoint of its result.
-fn twin_of(src, name: String, key: String, vjp) = match src {
+fn twin_of(src, name, key, vjp) = match src {
   TwinSource(r) => {
     spec_ctx_set(r.pairs, r.enc)
     dv_enter(name)
@@ -3070,7 +3071,7 @@ fn twin_of(src, name: String, key: String, vjp) = match src {
 }
 
 // A twin's parameters: each one, and after an active one its tangent.
-fn twin_params(params, key: String, i, acc) = if i >= len(params) {
+fn twin_params(params, key, i, acc) = if i >= len(params) {
   acc
 } else {
   let p = list_index(params, i)
@@ -3083,7 +3084,7 @@ fn twin_params(params, key: String, i, acc) = if i >= len(params) {
 
 // The adjoint twin's roots: each active parameter's tangent name, in the
 // order its register is written.
-fn twin_roots(params, key: String, i, acc) = if i >= len(params) {
+fn twin_roots(params, key, i, acc) = if i >= len(params) {
   acc
 } else {
   let p = list_index(params, i)
@@ -3096,10 +3097,9 @@ fn twin_roots(params, key: String, i, acc) = if i >= len(params) {
 
 // An unnamed parameter's tangent is never read, but it must still be a
 // distinct register.
-fn tangent_param(p: String, i) =
-  if field_name_eq(p, "_") { "_{int_to_str(i)}$d" } else { tangent_local(p) }
+fn tangent_param(p, i) = if field_name_eq(p, "_") { "_{int_to_str(i)}$d" } else { tangent_local(p) }
 
-fn twin_env(params, key: String, i, env) = if i >= len(params) {
+fn twin_env(params, key, i, env) = if i >= len(params) {
   env
 } else {
   let p = list_index(params, i)
@@ -3128,8 +3128,7 @@ fn twin_name_of(t) = match t {
   (n, _, _, _) => n,
 }
 
-fn same_rank_at(old, fresh, key: String) =
-  act_rank(assoc_act(old, key)) == act_rank(assoc_act(fresh, key))
+fn same_rank_at(old, fresh, key) = act_rank(assoc_act(old, key)) == act_rank(assoc_act(fresh, key))
 
 fn same_site_ranks(old, fresh) = all(same_rank_at(old, fresh, ??), map(pair_key, fresh))
 
@@ -3311,7 +3310,7 @@ handler derived_registry with expansions = [], demanded = false, arm_faces = [] 
   arm_face_at(ih, op, enc) => resume(arm_face_find(arm_faces, ih, op, enc, 0)),
 }
 
-fn arm_face_find(xs, ih: Int, op: String, enc: String, i) = if i >= len(xs) {
+fn arm_face_find(xs, ih: Int, op, enc, i) = if i >= len(xs) {
   None
 } else {
   match list_index(xs, i) {
@@ -3323,7 +3322,7 @@ fn arm_face_find(xs, ih: Int, op: String, enc: String, i) = if i >= len(xs) {
   }
 }
 
-fn derived_find(xs, h: Int, enc: String, i) = if i >= len(xs) {
+fn derived_find(xs, h, enc, i) = if i >= len(xs) {
   None
 } else {
   match list_index(xs, i) {
@@ -3354,7 +3353,7 @@ fn reach_units(frontier, calls, seen, i) = if i >= len(frontier) {
   reach_units(frontier ++ fresh, calls, seen ++ fresh, i + 1)
 }
 
-fn call_from(from: String, c) = match c {
+fn call_from(from, c) = match c {
   (f, _) => field_name_eq(f, from),
 }
 
@@ -3362,11 +3361,11 @@ fn call_target(c) = match c {
   (_, t) => t,
 }
 
-fn unseen(seen, name: String) = !any(field_name_eq(name, ??), seen)
+fn unseen(seen, name) = !any(field_name_eq(name, ??), seen)
 
-fn rings_of(u: String, rings) = map(ring_of_entry, filter(ring_in(u, ??), rings))
+fn rings_of(u, rings) = map(ring_of_entry, filter(ring_in(u, ??), rings))
 
-fn ring_in(u: String, entry) = match entry {
+fn ring_in(u, entry) = match entry {
   (unit, _) => field_name_eq(unit, u),
 }
 

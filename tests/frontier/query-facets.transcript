@@ -50,8 +50,8 @@ $ mentl query tests/frontier/mn-lsp-hover-doc.mn type double
     Reason: at 6:1-6:21: declared as double
 $ mentl query tests/frontier/env-protocol/main.mn env
   → 2 environment read(s) beneath a host install
-    MN_A [required] read at tests/frontier/env-protocol/main:7:24 in total
-    MN_B [required] read at tests/frontier/env-protocol/main:7:49 in total
+    MN_A [required] read at tests/frontier/env-protocol/main:9:24 in total
+    MN_B [required] read at tests/frontier/env-protocol/main:9:49 in total
 $ mentl query tests/frontier/env-optional/main.mn env
   → 2 environment read(s) beneath a host install
     * [all optional] read at tests/frontier/env-optional/main:5:28 in dynamic

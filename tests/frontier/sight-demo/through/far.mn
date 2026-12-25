@@ -1,0 +1,25 @@
+type Shape = Dot | Line(Int)
+
+type Small = Int where 0 <= self && self < 10
+
+effect Ask {
+  ask() -> Int
+}
+
+effect Tell {
+  tell(n: Int)
+}
+
+handler asks(f) {
+  ask() => resume(f(Line(2))),
+}
+
+handler tells {
+  tell(n) => resume(),
+}
+
+let far_value = 7
+
+fn far_fn(n) = n + 1
+
+fn far_shape() = Line(3)

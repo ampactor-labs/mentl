@@ -128,8 +128,8 @@ fn callee_binding(h) = match tee_handler_decl(h) {
 }
 
 // H4 alloc-region tracking (region_enter/region_exit) opened a region
-// when a `handle` block absorbed Alloc. With `handle` dissolved into
-// `~>` (the one install verb), region-opening belongs on the PTee
+// when a block of the old install keyword absorbed Alloc. With that keyword
+// dissolved into `~>` (the one install verb), region-opening belongs on the PTee
 // install when the installed handler absorbs Alloc — the cursor reads
 // the handler's HandlerKind row live and opens a region iff Alloc ∈ E.
 // Positive-form peer: Hβ.infer.region-on-tee-alloc-absorb. Until then the
@@ -190,7 +190,7 @@ fn check_effect_name(ename, at, span: ValidSpan) = if row_var_spelled(ename) || 
     Some(d) => match graph_published(d) {
       Some((_, _, kind)) => match kind {
         EffectDeclKind(_, _) | RowAliasKind(_) => match at {
-          Some(n) => graph_ref_link(n, d),
+          Some(n) => linked_in_sight(eff_name_str(ename), n, d),
           None => (),
         },
         FnScheme | ValueScheme | ParamScheme(_) | EffectOpScheme(_, _, _) | HandlerKind(_, _, _, _, _)
@@ -295,7 +295,7 @@ fn instance_arg_scalar_ty(arg) = match arg {
 // literal is the instance, and a computed argument is an operand nothing
 // grounds, provably distinct from none, so a negation over it holds exactly
 // when the reads it guards are literal.
-fn grounded_perform_row(fh, cname: String, crow, args, span: ValidSpan) = match perform_dim_slots(fh) {
+fn grounded_perform_row(fh, cname, crow, args, span: ValidSpan) = match perform_dim_slots(fh) {
   None => crow,
   Some((en, slots)) => {
     let dims = map(perform_slot_value(args, ??), slots)
@@ -355,7 +355,7 @@ fn perform_dim_slots(func) = match callee_binding(func) {
   None | Some(_) => None,
 }
 
-fn effect_dim_names(en: String) = match env_lookup(en) {
+fn effect_dim_names(en) = match env_lookup(en) {
   Some(entry) => match entry {
     (_, _, EffectDeclKind(_, ds)) => ds,
     _ => [],
@@ -414,9 +414,9 @@ fn perform_ground_dim(eargs, span, slot_arg) = match slot_arg {
 // A REQUIRED environment read must name its variable at the read: lib's
 // `env` op of `Environ` (lib/environ.mn) — host vocabulary the medium names, as
 // it names `Alloc` and `Trap` — with its name dim left opaque has no name the
-// launch gate can check (env_demand_check in lib/environ.mn). `env_opt`, the
-// optional read, takes any name.
-fn env_read_is_ungrounded(en: String, cname: String, dims) =
+// launch gate can check (env_demand_check in lib/environ.mn). The optional
+// read, env_opt, takes any name.
+fn env_read_is_ungrounded(en, cname, dims) =
   en == "Environ" && cname == "env" && any({ (_, None) => true, (_, Some(_)) => false }, dims)
 
 fn eff_arg_of_node(n) = match literal_eff_arg(n) {
@@ -447,7 +447,7 @@ fn ty_arg_handle(ty) = match ty {
 fn link_written(c) = {
   match graph_node_body(c) {
     NTypeAnn(TName(name, _, _)) => match type_decl_named(name) {
-      Some(d) => graph_ref_link(c, d),
+      Some(d) => linked_in_sight(name, c, d),
       None => if is_type_name(name) { report(EMissingVariable("type: {name}", graph_span_of(c))) },
     },
     NName(RowEffect(ename)) => check_effect_name(ename, Some(c), graph_span_of(c)),

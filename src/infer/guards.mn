@@ -104,7 +104,7 @@ fn with_guards(tparams, guards) =
 // signature the declaration's handle already carries, so a forward or
 // recursive call judged against it charged the very cells filled below. A
 // declaration nobody registered (a nested fn) mints its own.
-fn judged_guards(handle, params, owner: String) = match graph_chase(handle) {
+fn judged_guards(handle, params, owner) = match graph_chase(handle) {
   GNode(NBound(TFun(pps, _, _, _)), _) => if len(pps) == len(params) {
     pps |> map(guard_cell_of(owner, ??))
   } else {

@@ -1,0 +1,3 @@
+import far
+
+fn near_shape() = far_shape()

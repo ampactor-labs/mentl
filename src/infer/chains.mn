@@ -18,18 +18,24 @@ import parser
 
 import types
 
-// THE REFERENCE LINK (M1): the one place a name resolves, so the one place a
-// reference is joined to what declares it. A reference already linked
-// answers its link — an install's handler side is resolved before the body
-// it governs is judged (`install_decl`) — and every reader after this follows
-// the link and never resolves the name again. A reference that would close a
-// cycle of module values is refused and never linked, so no reading of a
-// value along its links goes round (`value_cycle`).
-fn ref_resolve(name: String, handle) = match graph_ref_decl(handle) {
+// The one place a name in an expression or a pattern resolves, so the one place
+// such a reference is joined to what declares it. A reference already linked
+// answers its link: an install's handler side is resolved before the body it
+// governs is judged (`install_decl`), and a chain's member copied for an install
+// carries the link of the member it was copied from (`chain_instance`). Every
+// reader after this follows the link and never resolves the name again.
+//
+// Where the link is drawn, the file the name is written in is asked whether it
+// sees the declaration's file (`first_link`). So a name is asked once, where its
+// author wrote it, and a copy is never asked.
+//
+// A reference that would close a cycle of module values is refused and never
+// linked, so no reading of a value along its links goes round (`value_cycle`).
+fn ref_resolve(name, handle) = match graph_ref_decl(handle) {
   Some(decl) => Some(decl),
   None => match env_resolve(name) {
     Some(decl) => if len(value_cycle(handle, decl)) == 0 {
-      graph_ref_link(handle, decl)
+      first_link(name, handle, decl)
       Some(decl)
     } else {
       None
@@ -54,7 +60,7 @@ fn install_decl(right) = {
 // The installs of every member but the outermost, innermost first: each is a
 // fresh install node over the body so far, its member instantiated at the
 // reference's span.
-fn member_installs(name: String, body, members, rspan: ValidSpan, span: ValidSpan) = match members {
+fn member_installs(name, body, members, rspan: ValidSpan, span: ValidSpan) = match members {
   [] => body,
   [m, ...rest] => member_installs(name, member_install(body, chain_instance(name, m, rspan), span), rest, rspan, span),
 }
@@ -165,15 +171,12 @@ fn chain_instance(chain: String, h, span: ValidSpan) = {
   copy
 }
 
-// The declaration a name in a chain's member reaches, where the chain itself does
-// not hold it. What an argument binds for itself is bound again in each copy.
-fn named_outside(h) = match graph_node_body(h) {
-  NExpr(VarRef(_)) => match graph_ref_decl(h) {
-    Some(d) => if enclosing_decl(d) == enclosing_decl(h) { [] } else { [d] },
-    None => [],
-  },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => [],
+// The declaration a node of a chain's member is linked to, where the chain itself
+// does not hold it: what a name, a constructor in a pattern or a written type
+// reaches. What an argument binds for itself is bound again in each copy.
+fn named_outside(h) = match graph_ref_decl(h) {
+  Some(d) => if enclosing_decl(d) == enclosing_decl(h) { [] } else { [d] },
+  None => [],
 }
 
 fn instance_body(chain: String, body, copy, span: ValidSpan) = match body {
@@ -202,14 +205,14 @@ fn instance_pair(chain: String, span: ValidSpan, field) = match field {
   (n, v) => (n, chain_instance(chain, v, span)),
 }
 
-fn instance_arm(chain: String, span: ValidSpan, arm) = match arm {
+fn instance_arm(chain, span: ValidSpan, arm) = match arm {
   (p, b) => (chain_instance(chain, p, span), chain_instance(chain, b, span)),
 }
 
 // A pattern is copied whole: each of its nodes is the cell of what it takes
 // apart and declares the binder it writes, so two installs judge two
 // patterns.
-fn instance_pat(chain: String, p, span: ValidSpan) = {
+fn instance_pat(chain, p, span: ValidSpan) = {
   let go = instance_of(chain, span, ??)
   match p {
     PVar(name) => PVar(name),
@@ -224,12 +227,12 @@ fn instance_pat(chain: String, p, span: ValidSpan) = {
   }
 }
 
-fn instance_update(chain: String, span: ValidSpan, u) = {
+fn instance_update(chain, span: ValidSpan, u) = {
   init: chain_instance(chain, state_field_init(u), span),
   name: chain_instance(chain, state_field_node(u), span),
 }
 
-fn instance_expr(chain: String, e, span: ValidSpan) = {
+fn instance_expr(chain, e, span: ValidSpan) = {
   let go = instance_of(chain, span, ??)
   match e {
     LitInt(n) => LitInt(n),
@@ -266,7 +269,7 @@ fn instance_expr(chain: String, e, span: ValidSpan) = {
 // A block inside a member's argument: its lets and expression statements are
 // copied; a declaration there was refused at the chain's declaration
 // (`member_declarations`) and is left as it stands.
-fn instance_stmt(chain: String, s, span: ValidSpan) = match s {
+fn instance_stmt(chain, s, span: ValidSpan) = match s {
   LetStmt(pat, value, ann) => {
     let v = chain_instance(chain, value, span)
     // an absent annotation IS the value node (the parser's sentinel), so the

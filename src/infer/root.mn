@@ -143,7 +143,7 @@ fn masked_instance(mask, acc, i) =
 // The handlers whose arms answer an effect, in the order of the program's text.
 // A handler answers every operation of an effect or none
 // (`handler_exhaustive_check`), so the first operation's are the effect's.
-fn handlers_answering(ename: String) = match effect_op_names(ename) {
+fn handlers_answering(ename) = match effect_op_names(ename) {
   [] => [],
   [op, ..._] => match env_lookup(op) {
     Some((_, _, EffectOpScheme(_, providers, _))) => providers |> in_text_order(node_site),

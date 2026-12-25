@@ -38,15 +38,15 @@ fn self_compile_bounds() =
 fn self_compile_breaches() = self_compile_bounds() |> filter(self_compile_breached)
 
 // Whether this run's count passed a bound's ceiling.
-fn self_compile_breached(b: SelfCompileBound) -> Bool = arena_stat(b.counter) > b.ceiling
+fn self_compile_breached(b: SelfCompileBound) = arena_stat(b.counter) > b.ceiling
 
 // The refusal for one bound this run passed, in plain words.
-fn self_compile_refusal(b: SelfCompileBound) -> String =
+fn self_compile_refusal(b: SelfCompileBound) =
   "march: while it compiled itself the compiler counted {int_to_str(arena_stat(b.counter))} {b.label}, and src/board.mn allows {int_to_str(b.ceiling)}, so the generation is refused\n"
 
 // The line for one self-compile bound, as `mentl verify` prints it. Only a
 // compile of the compiler measures it, so the line names the ceiling alone.
-fn self_compile_listing(b: SelfCompileBound) -> String =
+fn self_compile_listing(b: SelfCompileBound) =
   "  · the march holds the self-compile to {int_to_str(b.ceiling)} {b.label}\n"
 
 // How many fixtures hold, in their `main`, a variable the judgment never decided,
@@ -64,7 +64,7 @@ fn no_roots() = RootCounts({instance: 0, open: 0, param: 0, result: 0})
 // and `Cast(() -> a with e)` where it is persisted. A parameter is open where
 // nothing says that the host hands `main` its arguments as strings, and a result
 // where it is a hole's, a spawned task's or a parameter's (R4).
-fn battery_root_bounds() -> [(String, RootCounts)] = [
+fn battery_root_bounds() = [
   ("tests/micros", RootCounts({instance: 9, open: 2, param: 64, result: 4})),
   ("tests/frontier", RootCounts({instance: 28, open: 0, param: 9, result: 3})),
   ("tests/crown", RootCounts({instance: 0, open: 2, param: 7, result: 0})),
@@ -72,7 +72,7 @@ fn battery_root_bounds() -> [(String, RootCounts)] = [
   ("tests/frontier/arena", RootCounts({instance: 1, open: 0, param: 1, result: 0}))
 ]
 
-fn battery_roots_allowed(root: String) = match find(roots_of_battery(root, ??), battery_root_bounds()) {
+fn battery_roots_allowed(root) = match find(roots_of_battery(root, ??), battery_root_bounds()) {
   Some((_, allowed)) => allowed,
   None => no_roots(),
 }
@@ -202,15 +202,11 @@ fn board_bounds() = [
   // arguments (`mentl query src/main.mn "census wildcard-roster"`). A constructor
   // added to a sum must be added to each of them. A default that answers the empty
   // value (PLAN §4⑪), a record or an edge takes their place.
-  Bound({ceiling: 1284, question: QCensus(CsWildcardRoster)}),
+  Bound({ceiling: 1283, question: QCensus(CsWildcardRoster)}),
   // The files longer than a reader takes in one go (`file_lines_most`). `mentl
   // query src/main.mn groups` says how each comes apart, and `mentl move` parts
   // it. A new subject is a new file.
   Bound({ceiling: 16, question: QCensus(CsLongFile)}),
-  // The import lines between files that import each other (`mentl query
-  // src/main.mn cycles`). A program that holds such files is refused, so this
-  // count is 0 wherever the compiler builds.
-  Bound({ceiling: 0, question: QCycles}),
   // The cells the parser made and the judgment never bound (`mentl query
   // src/main.mn ghosts`).
   Bound({ceiling: 0, question: QGhosts}),
@@ -236,7 +232,7 @@ fn board_bounds() = [
   // The words of the compiler that first built this one.
   Bound({ceiling: 45, question: QCensus(CsProseClass(PcArchaeology))}),
   // A drawn line. `mentl fmt` is to remove them (PLAN §11.5).
-  Bound({ceiling: 187, question: QCensus(CsProseClass(PcBanner))}),
+  Bound({ceiling: 185, question: QCensus(CsProseClass(PcBanner))}),
   // A marker that keeps the drift check from reading the line below it. One leaves
   // when the check reads the shape of the code where it reads its text today.
   Bound({ceiling: 73, question: QCensus(CsProseClass(PcSilencer))}),

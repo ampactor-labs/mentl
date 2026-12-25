@@ -383,14 +383,14 @@ fn judge_predicate(name: String, base_ty, pred) = {
 
 // A declaration with no value — a type, an effect, an alias — is noted in
 // the decls column and its statement evaluates to unit.
-fn declaration_noted(node, name: String) = {
+fn declaration_noted(node, name) = {
   note_decl(node)
   bind_declared(node, TUnit, name)
 }
 
 // Whether one of the reports a trial judgment held says that `name` may call
 // itself at another type than its own.
-fn held_has_poly(held, name: String) =
+fn held_has_poly(held, name) =
   held |> any({ (TPolyRecursionSignature(owner, _), _) => owner == name, _ => false })
 
 // The speculative decl judgment (§11 5.3's fragment — Mycroft iteration, each
@@ -2268,7 +2268,7 @@ fn infer_one_handler_arm(arm: {args: [Node], body: Node, op: Node}, result_h, in
   // is linked to its declaration, so `refs of` the op answers the arm.
   let op_ret_ty = match env_resolve(op_name) {
     Some(d) => {
-      graph_ref_link(arm.op, d)
+      linked_in_sight(op_name, arm.op, d)
       match graph_published(d) {
         Some((scheme, _, _)) => match instantiate(scheme, arm.op) {
           TFun(params, ret_ty, op_row, _) => {
@@ -2368,7 +2368,7 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   // Config params bound FIRST — before the state inits are inferred — so a
   // state init that references a config param (`with acc = init`) READS the
   // live config, not an unbound name flooring to a fresh var. That
-  // read-before-bind disconnected fold's accumulator acc from its `init`
+  // read-before-bind disconnected fold's accumulator acc from its init
   // config: fold's type became four separate vars (init / f-param / f-result /
   // return), the lambda's acc never resolved to a list, and `acc ++ xs`
   // floored (the m3 concat census). One outer env scope holds config + state

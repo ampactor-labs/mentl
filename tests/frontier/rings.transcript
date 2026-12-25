@@ -13,11 +13,6 @@ $ mentl check tests/frontier/ring-demo/idle/a.mn
 $ mentl check tests/frontier/ring-demo/cited/a.mn
 ! infer: E_ImportCycle error: `b` and `tests/frontier/ring-demo/cited/a` import each other: b imports tests/frontier/ring-demo/cited/a, where only a comment cites `start` (b:1:1); tests/frontier/ring-demo/cited/a imports b for `down` (tests/frontier/ring-demo/cited/a:1:1). Files that import each other are one file written as two. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE "needs of B in A"` lists every use at b:1:1-1:9
 [exit 1]
-$ mentl query tests/frontier/ring-demo/a.mn cycles
-! infer: E_ImportCycle error: `b` and `tests/frontier/ring-demo/a` import each other: b imports tests/frontier/ring-demo/a for `even` (b:1:1); tests/frontier/ring-demo/a imports b for `odd` (tests/frontier/ring-demo/a:1:1). Files that import each other are one file written as two. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE "needs of B in A"` lists every use at b:1:1-1:9
-  → 2 import line(s) between files that import each other
-    at b:1:1-1:9  `a` leads back to this file
-    at tests/frontier/ring-demo/a:1:1-1:9  `b` leads back to this file
 $ mentl query tests/frontier/move-demo/main.mn needs of shapes in tests/frontier/move-demo/main
   → tests/frontier/move-demo/main uses shapes in 1 declaration(s), each with its lines and the names it uses there
       main 2-3: area Shape rim twice_area

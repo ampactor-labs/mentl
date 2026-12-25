@@ -6,7 +6,7 @@
 // render loop that has sworn `!Alloc` can fill the buffer sample by sample
 // (`store_i8` is a MemoryWrite, never an allocation) and the finished
 // file is the buffer itself — a String, because a String IS a byte
-// sequence (PLAN §4①), handed to `print` or `fs_write_file` unchanged.
+// sequence (PLAN §4①), handed to `print` or written to a file unchanged.
 //
 // The header says what it is: a tag is written as the four characters it
 // is, and a field as the little-endian integer of its width. WASM memory is

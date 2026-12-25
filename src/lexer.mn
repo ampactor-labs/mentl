@@ -222,7 +222,7 @@ fn token_added(kind, span, read: Lexed) -> Lexed = {
 // A line is refused once. What else is wrong on it most often follows from the
 // first mistake, as when a quote is missing and the text after it is read as
 // code, or is the same mistake made again.
-fn wrong_added(what: DiagKind, read: Lexed) -> Lexed = {
+fn wrong_added(what, read: Lexed) = {
   let told = match read.wrong {
     [newest, ..._] => line_of_kind(newest) == line_of_kind(what),
     [] => false,
@@ -230,14 +230,14 @@ fn wrong_added(what: DiagKind, read: Lexed) -> Lexed = {
   if told { read } else { {...read, wrong: [what] ++ read.wrong} }
 }
 
-fn line_of_kind(what: DiagKind) = match diag_span(what) {
+fn line_of_kind(what) = match diag_span(what) {
   Span(line, _, _, _) => line,
 }
 
 // Reads code from byte `pos` until `stop`. `depth` counts the braces open since
 // the read began: a splice ends at a closing brace with none open, and a
 // statement only at a newline outside every brace.
-fn lex_from(source, pos: ValidOffset, line, col, read: Lexed, stop, depth) -> LexAt = if pos >= len(source) {
+fn lex_from(source, pos: ValidOffset, line, col, read, stop, depth) = if pos >= len(source) {
   code_ends(stop, pos, line, col, read)
 } else {
   let b = byte_at(source, pos)
@@ -310,7 +310,7 @@ fn depth_past(b, depth) =
 // that holds it (`nested`) is no splice. Text between other quotes is read as the
 // string it was meant to be, and what another language reads as a comment is
 // passed over, so the code after them reads as it is.
-fn stray_at(source, pos: ValidOffset, line, col, read: Lexed, nested) -> LexAt = {
+fn stray_at(source, pos: ValidOffset, line, col, read, nested) = {
   let mark = str_slice(source, pos, char_end(source, pos))
   if mark == " " || pos == 0 && mark == "﻿" {
     // A no-break space, which pasted code may hold, is a blank like any other, and
@@ -328,7 +328,7 @@ fn stray_at(source, pos: ValidOffset, line, col, read: Lexed, nested) -> LexAt =
 // be, where it was meant to be one, and what is wrong with it.
 type Stray = {pos: ValidOffset, token: Option(TokenKind), why: String}
 
-fn stray_read(source, pos: ValidOffset, line, col, read: Lexed, stray: Stray) -> LexAt = {
+fn stray_read(source, pos: ValidOffset, line, col, read, stray: Stray) = {
   let (past_line, past) = place_past(source, pos, stray.pos, line, col)
   let span = Span(line, col, past_line, past)
   let told = read |> wrong_added(PUnexpectedToken(stray.why, span))
@@ -340,7 +340,7 @@ fn stray_read(source, pos: ValidOffset, line, col, read: Lexed, stray: Stray) ->
 }
 
 // What stands at `pos`, where its first character is `mark`.
-fn stray_of(source, pos: ValidOffset, mark: String) -> Stray = {
+fn stray_of(source, pos: ValidOffset, mark: String) = {
   let after = bytes_past(source, pos, len(mark))
   if mark == "#" {
     Stray{pos: newline_from(source, after), token: None, why: "a comment begins with `//`"}
@@ -376,7 +376,7 @@ fn stray_of(source, pos: ValidOffset, mark: String) -> Stray = {
 
 // The mark that closes the text another mark opens, where other languages write
 // strings between the two, or a keyboard writes them in place of a `"`.
-fn other_quotes(mark: String) = if mark == "'" || mark == "`" {
+fn other_quotes(mark) = if mark == "'" || mark == "`" {
   Some(mark)
 } else if mark == "“" {
   Some("”")
@@ -388,14 +388,14 @@ fn other_quotes(mark: String) = if mark == "'" || mark == "`" {
 
 // The text from byte `pos` to a mark that stands after it on its line, where one
 // does.
-fn text_to(source, pos: ValidOffset, mark: String) = {
+fn text_to(source, pos: ValidOffset, mark) = {
   let close = mark_from(source, pos, mark)
   if pos <= close && close < len(source) { Some(str_slice(source, pos, close)) } else { None }
 }
 
 // The byte where a mark next stands from `pos` on, or the end of the text where
 // the line ends first.
-fn mark_from(source, pos, mark: String) -> ValidOffset = {
+fn mark_from(source, pos, mark) -> ValidOffset = {
   let at = first_byte(ends_quoted, source, pos)
   if at >= len(source) || byte_is(source, at, 10) {
     len(source)
@@ -461,7 +461,7 @@ fn goes_on(first, second) with Pure = if first == 224 {
 }
 
 // The characters of a text, in their order.
-fn characters(text: String) = characters_of(text, [])
+fn characters(text) = characters_of(text, [])
 
 fn characters_of(text: String, read) = {
   let end = char_end(text, 0)
@@ -545,7 +545,7 @@ fn is_layout(kind) = match kind {
 
 // Where a read finds no more code of its own. A splice is cut short there, since
 // nothing closed it.
-fn code_ends(stop, pos: ValidOffset, line, col, read: Lexed) = match stop {
+fn code_ends(stop, pos: ValidOffset, line, col, read) = match stop {
   AtSpliceEnd => LexAt{col, cut: Some("no `\}` closes this one before the next declaration"), line, pos, read},
   AtTextEnd | AtStatementEnd => read_ends(pos, line, col, read),
 }
@@ -553,7 +553,7 @@ fn code_ends(stop, pos: ValidOffset, line, col, read: Lexed) = match stop {
 // The end of a read: a token placed where the read's code ends, so that a message
 // about a statement left unfinished points at the code and not at the line below
 // it. A read that found no code ends where it stopped.
-fn read_ends(pos: ValidOffset, line, col, read: Lexed) -> LexAt = match last_code(read.tokens, read.count - 1) {
+fn read_ends(pos: ValidOffset, line, col, read: Lexed) = match last_code(read.tokens, read.count - 1) {
   Some(Tok(_, Span(_, _, l, c))) => LexAt{col: c, cut: None, line: l, pos, read: read |> token_added(TEof, Span(l, c, l, c))},
   None => LexAt{col, cut: None, line, pos, read: read |> token_added(TEof, Span(line, col, line, col))},
 }
@@ -703,7 +703,7 @@ fn string_at(source, pos: ValidOffset, line, col, read: Lexed, nested) -> LexAt 
 }
 
 // Reads a string's text on from byte `pos` to the quotes that close it.
-fn text_from(source, s: OpenString, t: StringText, pos: ValidOffset, line, col, read) -> LexAt = {
+fn text_from(source, s, t: StringText, pos: ValidOffset, line, col, read) = {
   let at = first_byte(ends_plain_text, source, pos)
   let here = col + (at - pos)
   if at >= len(source) {
@@ -776,7 +776,7 @@ fn escape_end(source, at: ValidOffset) -> ValidOffset = if is_hex_escape(source,
 
 // What is wrong with a `\` that no escape follows, of which `text` shows the
 // start.
-fn escape_refused(text: String) = if text == "\\x" {
+fn escape_refused(text) = if text == "\\x" {
   "a `\\x` in a string names a byte by two hexadecimal digits, as `\\x41` does"
 } else {
   "a `\\` in a string begins an escape, and `{text}` is none: write `\\\\` for a backslash that is text"
@@ -816,7 +816,7 @@ fn is_hex_escape(s: String, i: WalkAt) =
 //
 // The text is walked twice: the first walk counts the bytes, so that one buffer
 // holds them, and the second writes them into it.
-fn str_unescape(s: String) = {
+fn str_unescape(s) = {
   let buf = bytes_buf(unescaped_len(s, 0, 0))
   unescaped_into(s, 0, buf, 0)
   str_of_buf(buf)
@@ -847,7 +847,7 @@ fn unescaped_into(s: String, i: WalkAt, buf, w) = if i >= len(s) {
 
 // The text that stands for a string between two `"`, which the formatter writes.
 // `str_unescape` of it is the string again.
-fn str_escape(s: String) = characters(s) |> map(char_spelled) |> join("")
+fn str_escape(s) = characters(s) |> map(char_spelled) |> join("")
 
 // How a character is written in a string: by its letter where an escape has one,
 // by two hexadecimal digits where it would not show, and as itself otherwise. A
@@ -864,7 +864,7 @@ fn char_spelled(c: String) = match c {
 // those of the stretch before it and the stretch after it. Where its code is cut
 // short its brace was meant as text: the outermost string refuses it there, and
 // reads on past it.
-fn splice_at(source, s: OpenString, t: StringText, at: ValidOffset, line, col, read: Lexed) -> LexAt = {
+fn splice_at(source, s, t, at: ValidOffset, line, col, read) = {
   let before = stretch_read(t, at, line, col, read)
   let brace = Span(line, col, line, col + 1)
   let opened = read |> token_added(TStringPart(""), before.span) |> token_added(TStringSplice, brace)
@@ -888,7 +888,7 @@ fn text_past_splice(source, s: OpenString, t: StringText, code: LexAt) -> LexAt 
 
 // A `{` in a string that opens no splice, at that brace: one message, whichever
 // of the lexer and the parser finds what is wrong with it.
-fn splice_refused(why: String, brace: Span) = PUnexpectedToken(
+fn splice_refused(why: String, brace) = PUnexpectedToken(
   "a `\{` in a string opens a splice, and {why}: write `\\\{` for a brace that is text",
   brace
 )
@@ -897,7 +897,7 @@ fn never_closed() = "no `\}` closes this one"
 
 // The stretch being read, ended before byte `at`. Its token is the next one, and
 // its text is written there once the string closes (`string_closed`).
-fn stretch_read(t: StringText, at: ValidOffset, line, col, read: Lexed) -> Stretch = Stretch{
+fn stretch_read(t: StringText, at: ValidOffset, line, col, read: Lexed) = Stretch{
   lines: t.lines ++ [TextLine{breaks: false, from: t.from, indented: t.indented, to: at}],
   place: read.count,
   span: Span(t.line, t.col, line, col),
@@ -905,7 +905,7 @@ fn stretch_read(t: StringText, at: ValidOffset, line, col, read: Lexed) -> Stret
 
 // The string whose closing quotes stand at byte `at`. The blanks its lines share
 // are known only now, so now each stretch's text is written into its token.
-fn string_closed(source, s: OpenString, t: StringText, at: ValidOffset, line, col, read: Lexed) -> LexAt = {
+fn string_closed(source, s: OpenString, t, at: ValidOffset, line, col, read) = {
   let past = col + quotes_len(s.quotes)
   let last = stretch_read(t, at, line, past, read)
   let whole = read |> token_added(TStringPart(""), last.span)
@@ -929,7 +929,7 @@ fn text_of_line(source, shared, l: TextLine) = {
 // their line, or, over several lines, all that stands before the next line that
 // opens a declaration at its start, so the code below it is read as code. In a
 // splice it means that the splice was text.
-fn string_open(source, s: OpenString) -> LexAt = if s.nested {
+fn string_open(source, s: OpenString) = if s.nested {
   LexAt{col: s.col, cut: Some(never_closed()), line: s.line, pos: s.text, read: s.before}
 } else {
   let begins = s.col + quotes_len(s.quotes)
@@ -998,7 +998,7 @@ fn base_digit(base, b) = match base {
 type Digits = {count: Int, pos: ValidOffset, value: Option(Int)}
 
 // A `_` between digits is there for the eye.
-fn digits_from(source, base, pos, value, count) -> Digits = if 0 <= pos && pos < len(source) {
+fn digits_from(source, base, pos, value, count) = if 0 <= pos && pos < len(source) {
   let b = byte_at(source, pos)
   if b == 95 {
     digits_from(source, base, pos + 1, value, count)
@@ -1029,14 +1029,14 @@ fn holds_digit(base, v, d) = match base {
 
 // The number at `pos`, read with whatever runs on from it, which makes it no
 // number.
-fn number_at(source, pos: ValidOffset, line, col, read: Lexed) -> LexAt = {
+fn number_at(source, pos: ValidOffset, line, col, read) = {
   let base = base_at(source, pos)
   let first = if base == BDec { pos } else { bytes_past(source, pos, 2) }
   digits_from(source, base, first, Some(0), 0) |> number_read(source, base, pos, line, col, read, ??)
 }
 
 // The number whose digits before its point are `whole`.
-fn number_read(source, base, pos: ValidOffset, line, col, read: Lexed, whole: Digits) -> LexAt = {
+fn number_read(source, base, pos: ValidOffset, line, col, read, whole: Digits) = {
   let end = if base == BDec { fraction_end(source, whole.pos) } else { whole.pos }
   let past = run_end(source, end)
   let run = str_slice(source, end, past)
@@ -1067,7 +1067,7 @@ fn number_read(source, base, pos: ValidOffset, line, col, read: Lexed, whole: Di
 }
 
 // Why what runs on from a number makes it none.
-fn run_on_why(base, run: String) = if run == "." {
+fn run_on_why(base, run) = if run == "." {
   "no digit follows its point, as one does in `1.0`"
 } else if base == BDec && is_exponent(run) {
   "write every digit out, with no exponent"

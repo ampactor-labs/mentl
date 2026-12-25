@@ -4,6 +4,8 @@
 // nothing of main runs.
 import environ
 
+import io
+
 fn total() = parse_int(env("MN_A")) + parse_int(env("MN_B"))
 
 fn main() = {

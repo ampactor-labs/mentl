@@ -35,19 +35,14 @@ import own
 
 import types
 
-// The root's seed: no frame, no mark, no ceiling, no declaration open, the
-// module reach table not yet read.
+// The root's seed: no frame, no mark, no ceiling and no declaration open.
 fn ctx_root() =
-  CtxSeed{arm_stack: [], decl_entry: 0, install_marks: [], kept: [], mint_ceiling: 0, reach: [], stack: []}
+  CtxSeed{arm_stack: [], decl_entry: 0, install_marks: [], kept: [], mint_ceiling: 0, stack: []}
 
-handler infer_ctx(seed: CtxSeed) with stack = seed.stack, arm_stack = seed.arm_stack, install_marks = seed.install_marks, mint_ceiling = seed.mint_ceiling, decl_entry = seed.decl_entry, reach = seed.reach, kept = seed.kept {
-  inf_seed() => resume(CtxSeed{arm_stack, decl_entry, install_marks, kept, mint_ceiling, reach, stack}),
-  inf_adopt(s) => resume() with stack = s.stack, arm_stack = s.arm_stack, install_marks = s.install_marks, mint_ceiling = s.mint_ceiling, decl_entry = s.decl_entry, reach = s.reach, kept = s.kept,
+handler infer_ctx(seed: CtxSeed) with stack = seed.stack, arm_stack = seed.arm_stack, install_marks = seed.install_marks, mint_ceiling = seed.mint_ceiling, decl_entry = seed.decl_entry, kept = seed.kept {
+  inf_seed() => resume(CtxSeed{arm_stack, decl_entry, install_marks, kept, mint_ceiling, stack}),
+  inf_adopt(s) => resume() with stack = s.stack, arm_stack = s.arm_stack, install_marks = s.install_marks, mint_ceiling = s.mint_ceiling, decl_entry = s.decl_entry, kept = s.kept,
   inf_param_open(p) => resume(any({ frame => any({ q => q == p }, frame.params) }, stack)),
-  inf_module_reaches(from, to) => {
-    let table = if len(reach) == 0 { module_reach_table() } else { reach }
-    resume(reach_table_has(table, from, to)) with reach = table
-  },
   inf_enter_fn(h, fn_span, effs) => // stack = [InferFrame, ...] where each InferFrame is a record:
   //   {accumulated_row: EffRow, declared: List, fn_span: Span, owner: Bool,
   //    params: [Int], row_handle: Int}

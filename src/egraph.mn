@@ -40,14 +40,11 @@ import graph
 
 import io
 
-// Follow the equivalence edge to the canonical (cheapest) node — the union-find
-// `find`, now a single live graph read. Depth-bounded so a malformed rule set
-// that draws a cycle is CAUGHT: because graph_canon_set always points `from`
-// at a strictly-cheaper `to`, a chain is monotone and terminates well under
-// the cap, so reaching it is a rule-set bug and the chase traps there rather
-// than answering the handle it happened to be on — the comment above this
-// cap called it "never a silent truncation" while the body returned
-// `handle` silently (C5 made the words true).
+// The cheapest node a node is equal to: its equivalence edge, followed to the
+// end. Every edge points at a strictly cheaper node, so a chain ends well under
+// the cap. A chain that reaches the cap means that some rule drew a ring, and
+// the walk stops the program there, where it would otherwise answer whichever
+// node it happened to stand on.
 fn egraph_extract(handle) = extract_chase(handle, 0)
 
 fn extract_chase(handle, depth) = if depth > 1000 {
@@ -79,14 +76,13 @@ fn is_pure(handle) = match row_of_subtree(handle) {
 
 // ─── Rewrite rules ────────────────────────────────────────────────────
 //
-// Each rule reads the node at `handle` (graph_node_body) THROUGH its operands'
-// canonical forms (egraph_extract — this is what closes congruence), and if it
-// matches, draws an equivalence edge (graph_canon_set) to an EXISTING subnode (no
-// node creation, so the canonical target is already a fabric citizen) and returns
-// true. The edge is drawn only when `handle` is not already pointed at that
-// target — `rewrite_to` reads the current edge first, so a fixpoint pass draws
-// NOTHING and saturation converges (the OOM cure: re-firing an already-rewritten
-// node records no new fact, so the fired count falls to 0).
+// Each rule reads a node through the cheapest equal forms of its operands
+// (`egraph_extract`), which is what makes equal operands give equal results.
+// Where the rule matches, it draws an equivalence edge to a node that already
+// stands under the one it read, makes no node, and answers true. The edge is
+// drawn only where the node does not point at that target already:
+// `rewrite_to` reads the edge first, so a pass over a graph that is already
+// rewritten draws nothing, and the passes come to an end.
 //
 // Draw `from ≡ to` iff it is a NEW edge (idempotent at the fixpoint). Returns
 // whether a fresh fact was recorded — the saturation progress signal.

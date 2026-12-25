@@ -49,11 +49,11 @@ fn imports_into(files, f) = decls_of(module_of(f)) |> flat_map(import_into(files
 
 fn import_into(files, f, s) = import_name(s) |> flat_map(name_into(files, f, s, ??))
 
-fn name_into(files, f, s, name: String) =
+fn name_into(files, f, s, name) =
   files |> filter(import_reaches(f, name, ??)) |> map({ b => RingImport{at: s, from: f, name, to: b} })
 
 // Whether the import line of a file that writes `name` reaches the file `b`.
-fn import_reaches(f, name: String, b) =
+fn import_reaches(f, name, b) =
   any({ (written, reached) => written == name && reached == Some(b) }, module_of(f).imports)
 
 fn file_path(f) = module_of(f).path
@@ -81,7 +81,7 @@ fn ring_reported(files, lines, first: RingImport) = report_at(
 
 // One import line of a ring as it is said. A file that imports itself is said
 // by the line's place alone.
-fn ring_import_said(among: Int, line: RingImport) = if among == 1 {
+fn ring_import_said(among, line: RingImport) = if among == 1 {
   site_address(line.at)
 } else {
   "{file_path(line.from)} imports {file_path(line.to)}{crossing_said(uses_between(line.from, line.to))} ({site_address(line.at)})"
@@ -102,15 +102,7 @@ fn also_cited(cited) =
 
 // Some names in backquotes, the first `most` of them, with how many more there
 // are.
-fn names_ticked(most: Int, names) =
+fn names_ticked(most, names) =
   "{names |> take(most) |> map({ name => "`{name}`" }) |> join(", ")}{more_said(len(names) - most)}"
 
 fn more_said(n) = if n > 0 { " and {int_to_str(n)} more" } else { "" }
-
-// The import lines between files of the program that import each other, each at
-// its place.
-fn module_cycles() =
-  rings_among(link_modules(), imports_reached) |> flat_map(ring_imports) |> map(import_site)
-
-fn import_site(line: RingImport) =
-  (file_path(line.from), graph_span_of(line.at), Some("`{line.name}` leads back to this file"))

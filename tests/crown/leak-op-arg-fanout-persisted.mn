@@ -5,6 +5,8 @@
 // run stopped for E (PLAN §4㉜, F9h).
 import io
 
+import fs
+
 import persist
 
 effect E { op() -> Int }

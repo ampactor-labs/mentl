@@ -1,0 +1,18 @@
+import mid
+
+// Everything this file names stands in mid.mn. What mid's declarations name of
+// far.mn was written in mid: a chain's members, a default, an alias, a field's
+// type, a signature. So this file needs no import line for far.
+fn f(n: MidSmall) = n
+
+fn g(n: MidTiny) = n
+
+fn h(n: MidOdd) = n
+
+fn q() with !MidRow = 1
+
+fn opened_of(w) = match w {
+  Wrap(n) => n,
+}
+
+fn main() = (work() ~> both) + with_default(1) + pick_len(mid_shape()) + f(1) + g(2) + h(3) + q() + opened_of(Wrap(3)) + (MidRec{den: 3, n: 1}).den + takes(3) + (put(3) ~> puts) + (loc() ~> held) + (count_now() ~> counted) + (hush() ~> hushed) - 42

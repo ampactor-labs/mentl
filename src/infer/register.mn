@@ -11,6 +11,8 @@ import infer/chase
 
 import infer/claims
 
+import infer/ctx
+
 import infer/demands
 
 import infer/rows
@@ -115,7 +117,7 @@ fn row_cap_form(row) = match chase_row_deep(row, 0) {
 // judged cells, with the IH already visible through the slot pinned before
 // the body (the old post-body rebind landed after this decide and the decl's
 // own obligation read the join's bare base; probe-measured 2026-08-12).
-fn claim_authored_return(ret_ann, body_node, name: String, span: ValidSpan) = match graph_node_body(ret_ann) {
+fn claim_authored_return(ret_ann, body_node, name, span: ValidSpan) = match graph_node_body(ret_ann) {
   NTypeAnn(ann_ty) => match quantify_ctor_ty(ann_ty, [], Located(span, Declared(name))) {
     (resolved_ann, _) => {
       // A label the return states is the declaration's statement — a source,
@@ -396,7 +398,7 @@ fn resolve_written(h, ty, qmap, owner) = match graph_node_body(h) {
   NTypeAnn(TName(name, args, pl)) => {
     let decl = type_decl_named(name)
     match decl {
-      Some(d) => graph_ref_link(h, d),
+      Some(d) => linked_in_sight(name, h, d),
       None => (),
     }
     match if len(args) == 0 {
@@ -422,7 +424,7 @@ fn is_type_name(name) = name != "!" && !is_var_spelling(name)
 
 // The declaration a type's name means: an alias or a record, and otherwise a
 // sum. An effect or a constructor of the name is never what is meant.
-fn type_decl_named(name: String) = match env_resolve_type(name) {
+fn type_decl_named(name) = match env_resolve_type(name) {
   Some(d) => Some(d),
   None => env_resolve_declared(name),
 }
@@ -432,7 +434,7 @@ fn type_decl_named(name: String) = match env_resolve_type(name) {
 // nominal identity. An alias is registered with every name its type writes
 // already read as what the name denotes, so the type
 // handed out is that registration, a value with no written name in it.
-fn named_type(name: String, decl) = match decl {
+fn named_type(name, decl) = match decl {
   Some(d) => match graph_published(d) {
     Some((scheme, _, _)) => match judgment_ty(scheme) {
       alias @ TAlias(_, _) => alias,
@@ -496,7 +498,7 @@ fn charge_product(handle) = match product_fate(handle) {
   PfEscapes => inf_add_row_at(handle, construction_row()),
 }
 
-fn register_one_variant(type_name: String, result_ty, qhandles, field_types, variant, tag_id, total) = match variant {
+fn register_one_variant(type_name, result_ty, qhandles, field_types, variant, tag_id, total) = match variant {
   (ctor_name, _, vnode) => {
     // H2.3 nominal record: a single-variant type whose body is a
     // TRecord registers as RecordSchemeKind, not ConstructorScheme.
@@ -562,7 +564,7 @@ fn ctor_type(result_ty, field_types) = if len(field_types) == 0 {
 // registers it: a variant its constructor, an op its operation, a statement
 // the unit it evaluates to. A declaration position nothing binds is a cell
 // the parser minted and nothing judged.
-fn bind_declared(node, ty, name: String) =
+fn bind_declared(node, ty, name) =
   graph_bind(node, ty, Located(graph_span_of(node), Declared(name)))
 
 fn is_record_ty(ty) with Pure = match ty {

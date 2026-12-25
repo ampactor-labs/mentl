@@ -44,8 +44,10 @@ fn enter_link_root(layer) = {
 // module can be an import edge of the others before one of them is judged. Each
 // module is parsed on its own, inside its node, so every node born there holds
 // the module's own lines and is known to be the module's.
-fn mint_module(name: String, file: String, text: String, layer) =
-  mint_node(NModule({file, imports: [], layer, passages: [], path: name, text}), text_extent(text))
+fn mint_module(name, file, text, layer) = mint_node(
+  NModule({file, imports: [], layer, passages: [], path: name, sight: sight_of([]), text}),
+  text_extent(text)
+)
 
 // The lines a module's text covers, which an edit of it writes again.
 fn text_extent(text) -> ValidSpan = Span(1, 0, count_lines(text) + 2, 0)

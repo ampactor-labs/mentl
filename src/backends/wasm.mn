@@ -185,7 +185,7 @@ effect EmitMemory {
 // 5707-spelling re-derivation is deleted, read live from the one $alloc fn.
 // The body is the bump, and it is the only one: an arena reclaims on the
 // same line, and a collector's body is the peer named above.
-fn alloc_into_text(size, target_local: String) = {
+fn alloc_into_text(size, target_local) = {
   wat_emit("    (local.set $")
   wat_emit(target_local)
   wat_emit(" (call $alloc (i32.const ")
@@ -312,7 +312,7 @@ fn emit_asked(op, x) = match fold_head(op, value_ty(x)) {
 // binding's register keep the ORIGINAL name (the record local is the closure
 // value; only the offset-0 index points at the twin body).
 // Outside a bracket enc is "" — floor.
-fn spec_closure_name(name: String) = if !spec_twins_exist() {
+fn spec_closure_name(name) = if !spec_twins_exist() {
   name
 } else {
   // The symbol the nested record was registered under — a schedule twin's
@@ -340,12 +340,12 @@ fn build_string_index_from(entries, i, idx) = if i < 0 {
   }
 }
 
-fn string_index_add(idx, s: String, offset) = {
+fn string_index_add(idx, s, offset) = {
   let b = i32_and(str_hash(s), 4095)
   list_set(idx, b, [(s, offset)] ++ list_index(idx, b))
 }
 
-fn string_index_get(ref idx, s: String) = {
+fn string_index_get(ref idx, s) = {
   let b = i32_and(str_hash(s), 4095)
   string_bucket_scan(list_index(idx, b), s, 0)
 }
@@ -407,7 +407,7 @@ fn ref_demand(lineage, r) = match r {
 
 // A key's demand: the base at the floor, else the twin it names, emitted under
 // the key's own substitution.
-fn key_demand(n: String, key: {enc: String, pairs: [(Int, Ty)]}, lineage) = if spec_enc_is_floor(key.enc) {
+fn key_demand(n, key: {enc: String, pairs: [(Int, Ty)]}, lineage) = if spec_enc_is_floor(key.enc) {
   DemandBase(n)
 } else {
   DemandTwin(spec_mangle(n, key.enc), n, key.pairs, key.enc, lineage)
@@ -568,7 +568,7 @@ fn lineage_depth(lineage, base: String) =
 // A decl at the root of the program: a top-level fn is a closure whose record
 // is the module's static data (`extract_top_fn_name`), so its own lines are
 // static and only what it holds is settled as minted.
-fn settle_decl(site: String, stmt) = match stmt {
+fn settle_decl(site, stmt) = match stmt {
   LLet(_, _, LMakeClosure(_, LFn(_, _, _, body, _, _), caps)) => each(settle_floors(site, ??), caps ++ body),
   LConst(_, _) | LLocal(_, _) | LGlobal(_, _) | LLet(_, _, _) | LUpval(_, _) | LBinOp(_, _, _, _)
   | LUnaryOp(_, _, _) | LCall(_, _, _) | LTailCall(_, _, _) | LDirectCall(_, _, _, _, _)
@@ -581,14 +581,14 @@ fn settle_decl(site: String, stmt) = match stmt {
   | LShow(_, _) | LHash(_, _) | LInvariantFailure(_, _) | LWasiCall(_, _, _) => settle_floors(site, stmt),
 }
 
-fn settle_floors(site: String, expr) = {
+fn settle_floors(site, expr) = {
   settle_node(site, expr)
   each(settle_floors(site, ??), low_children(expr))
 }
 
 // The questions one node asks. Each reads the fact its emission reads, under
 // the same bracket, so the settle and the floor cannot disagree.
-fn settle_node(site: String, expr) = match expr {
+fn settle_node(site, expr) = match expr {
   LBinOp(h, op, l, _) => settle_binop(site, h, op, l),
   // said at the access, which names the receiver and the selector together
   // (a parameter receiver's own handle carries no span)
@@ -656,7 +656,7 @@ fn settle_node(site: String, expr) = match expr {
 // sequences, a comparison reads the parts of a value, and arithmetic takes a
 // number, which the judgment has held its operand to. Said at the operator,
 // whose place covers both operands.
-fn settle_binop(site: String, h, op, l) = match op {
+fn settle_binop(site, h, op, l) = match op {
   BConcat => match shape_at(value_ty(l)) {
     ShSeq(_) | ShText => (),
     ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat | ShProduct(_, _, _) | ShSum(_) => settle_unprovable(h, "`++` on {show_type(value_ty(l))}, emitting {site}"),
@@ -673,7 +673,7 @@ fn settle_shape(site: String, h, what: String, x) = match shape_at(value_ty(x)) 
   ShWord | ShTag(_) | ShAddress | ShCode | ShFloat | ShText | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => (),
 }
 
-fn settle_unprovable(h, why: String) = report_at(h, EShapeUnprovable(why, graph_span_of(h)))
+fn settle_unprovable(h, why) = report_at(h, EShapeUnprovable(why, graph_span_of(h)))
 
 // Arithmetic's operand is a word by the judgment's numeric gate, so what
 // the emit would meet otherwise is an invariant broken upstream: a variable
@@ -747,7 +747,7 @@ fn settle_minted_lines(site: String, lines) = each(
 // structure, or a number — would be read there as a word, which is exactly
 // what the twin existed to prevent. A wide value nothing reads crosses the
 // word protocol boxed and back, and is sound.
-fn settle_depth(site: String, base: String, r) = match r {
+fn settle_depth(site, base, r) = match r {
   RefSite(h, c) => settle_depth_at(site, base, h, callee_symbol(c), twin_site_key(h, c).pairs),
   RefCall(h, c) => settle_depth_at(site, base, h, callee_symbol(c), twin_site_key(h, c).pairs),
   RefArm(ih, n) => settle_depth_at(site, base, ih, n, arm_twin_key(ih).pairs),
@@ -890,7 +890,7 @@ fn alloc_body_add(m, rec) = match rec {
 // where no audit ran (a library's whole-emit, which no caller settles), and
 // a unit the audit never walked is the walk missing something the module
 // emits.
-fn alloc_verdict(units, name: String) = match units {
+fn alloc_verdict(units, name) = match units {
   None => Unaudited,
   Some(m) => match smap_get(m, name) {
     Some(true) => Allocates,
@@ -918,7 +918,7 @@ fn alloc_audit_twin(bodies, d) = match d {
 
 // A nested unit's symbol and enc: the one spelling the twin's nested records
 // are named by (`nested_twin`, read by `plan_reached` too).
-fn alloc_nested(unit, name: String) = match unit {
+fn alloc_nested(unit, name) = match unit {
   AllocUnit(u) => {
     let t = nested_twin(name, u.enc)
     alloc_unit_named(name, t.sym, t.enc, unit)
@@ -929,7 +929,7 @@ fn alloc_nested(unit, name: String) = match unit {
 // parent's enc, and its own where a schedule twin's lambda drops the letter
 // (the floor, or the instantiation alone) — the parent's bracket restored
 // after, since the walk continues in the parent.
-fn alloc_walk_nested(unit, name: String, body) = match unit {
+fn alloc_walk_nested(unit, name, body) = match unit {
   AllocUnit(u) => {
     let t = nested_twin(name, u.enc)
     if str_eq(t.enc, u.enc) {
@@ -960,7 +960,7 @@ fn alloc_walk_site(unit, k) = match k {
 
 // A unit, read off its own fn's enumeration entry: the row it answers to is
 // read here, once, and a thunk or remainder takes its parent's.
-fn alloc_unit_named(name: String, sym: String, enc: String, parent) = match parent {
+fn alloc_unit_named(name, sym, enc, parent) = match parent {
   AllocUnit(p) => match graph_emitfn_at(name) {
     [] => AllocUnit({enc, names: name, row: alloc_owner_row(OwnedByNothing), sym}),
     entries => match last(entries) {
@@ -1014,7 +1014,7 @@ fn alloc_row_read(row) = match resolve_row(row) {
   EfRow(p, a, t) => RowOf(EfRow(p, a, t), row_names_say(p, "Alloc")),
 }
 
-fn row_names_say(p, ename: String) = name_set_contains(p, ENamed(intern_str(ename)))
+fn row_names_say(p, ename) = name_set_contains(p, ENamed(intern_str(ename)))
 
 // Whether a row read says `Alloc` — the ask every construct makes, answered
 // from the read.
@@ -1446,7 +1446,7 @@ fn args_spill_at(declared, args, i) = if i >= len(args) {
 // The reach whole: the accepted twin demands, each decl's liveness by
 // source index, and whether the module is settled — an executable is, a
 // library's whole-emit is not (no caller reaches its floors).
-fn emit_reach(program, recs, roster: String) = {
+fn emit_reach(program, recs, roster) = {
   let n = len(program)
   let keys = emit_keys(program, 0, n, smap_new())
   let library = match smap_get(keys, vocab_symbol("main")) {
@@ -1607,7 +1607,7 @@ fn expansion_vectors(acc, x) = match x {
 // The functions a twin's body holds, read under the twin's own bracket: a
 // schedule twin's fanout runs a spawning form whose branch thunks the base's
 // in-frame form never mints, so read unbracketed they would be lost.
-fn spec_nested_records(pairs, enc: String, body) = {
+fn spec_nested_records(pairs, enc, body) = {
   spec_ctx_set(pairs, enc)
   let recs = collect_fn_emit_records(body)
   spec_ctx_clear()
@@ -1650,7 +1650,7 @@ fn spec_rec_name(tw) -> String = match tw.rec {
   (m, _ps, _b, _f) => m,
 }
 
-fn spec_rec_names(spec_recs) -> [String] = map(spec_rec_name, spec_recs)
+fn spec_rec_names(spec_recs) = map(spec_rec_name, spec_recs)
 
 // A twin's nested record that landed on the floor is the base record; when
 // the base is among the live records the module emits it already, so the
@@ -1715,7 +1715,7 @@ fn emitted_sig_of_entry(e) = ESig(map(sig_slot_repr, e.params), sig_repr_of_ty(e
 // multi-map (a name re-noted across judgment rounds keeps every entry), and
 // `last` is the FIRST-noted of them: smap_add prepends, so the bucket runs
 // newest-first and the oldest entry is the construction the emission walks.
-fn emitted_sig_of_symbol(name: String, arity) = match graph_emitfn_at(name) {
+fn emitted_sig_of_symbol(name, arity) = match graph_emitfn_at(name) {
   [] => ESig(map((_) => RI32, range(0, arity)), RI32),
   entries => emitted_sig_of_entry(last(entries)),
 }
@@ -1735,7 +1735,7 @@ fn sig_is_wide(s) = match s {
 // A miss is the word floor — the pre-direct protocol, sound by the word
 // contract and now taken at ONE key, so caller and callee floor together
 // or not at all.
-fn sig_of_symbol(name: String, arity) = match graph_sig_at(name) {
+fn sig_of_symbol(name, arity) = match graph_sig_at(name) {
   Some(s) => match s {
     ESig(ps, r) => if len(ps) == arity { (ps, r) } else { sig_floor(arity) },
   },
@@ -1789,7 +1789,7 @@ fn emit_sig_pair_of_jvp(jr) = match jr.rec {
   },
 }
 
-fn jvp_sig(s, key: String) = match s {
+fn jvp_sig(s, key) = match s {
   ESig(ps, r) => ESig(enumerate(ps) |> flat_map(jvp_slot(key, ??)), r),
 }
 
@@ -1802,7 +1802,7 @@ fn vjp_sig(s) = match s {
 
 // A twin's parameter slot: an active parameter (an `a` in the key) carries its
 // tangent beside it, as an f64.
-fn jvp_slot(key: String, slot) = match slot {
+fn jvp_slot(key, slot) = match slot {
   (i, p) => if field_name_eq(str_slice(key, i, i + 1), "a") { [p, RF64] } else { [p] },
 }
 
@@ -1818,7 +1818,7 @@ fn emit_jvp_twin(jr) = {
   spec_ctx_clear()
 }
 
-fn emit_twin_to_string(record, site: String) = match record {
+fn emit_twin_to_string(record, site) = match record {
   (name, param_names, body, captures_count) => {
     emit_fn_body(name, param_names, body, captures_count)
     wat_collect()
@@ -1829,7 +1829,7 @@ fn emit_twin_to_string(record, site: String) = match record {
 // as the line at f64 slots, indexed by the line's own head, one per (site,
 // owner) — allocated at instance start beside the line, zeroed where a
 // reading opens.
-fn tline_global_name(h: Int, owner: String) = "__tline_{int_to_str(h)}_{owner}"
+fn tline_global_name(h, owner: String) = "__tline_{int_to_str(h)}_{owner}"
 
 fn tangent_ring_slots(rings) = map(tangent_ring_slot, rings)
 
@@ -1855,7 +1855,7 @@ fn emit_tangent_ring_globals(rings) = each(
 // The wideness predicate's ONE spelling — the column read, projected. An
 // unpublished or hand-written symbol is not wide: the word floor has no
 // wide slot to wrap.
-fn symbol_is_wide(name: String) = match graph_sig_at(name) {
+fn symbol_is_wide(name) = match graph_sig_at(name) {
   Some(s) => sig_is_wide(s),
   None => false,
 }
@@ -1945,7 +1945,7 @@ fn schedule_demands(path) = match schedule_in_stack(path) {
 }
 
 // The demand walk into one callee under the demanding site's path.
-fn race_check_reach(name: String, ctx, rowpairs, visited, recs) = match spec_find_rec(recs, name) {
+fn race_check_reach(name, ctx, rowpairs, visited, recs) = match spec_find_rec(recs, name) {
   None => (),
   Some(rec) => match rec {
     (_n, _ps, body, _f) => race_body_list(body, [], ctx, rowpairs, visited, recs),
@@ -2101,7 +2101,7 @@ fn row_pair_find(rowpairs, cell) = match rowpairs {
   [(c, r), ...rest] => if c == cell { Some(r) } else { row_pair_find(rest, cell) },
 }
 
-fn names_add(acc, n: String) = if string_in_list(acc, n) { acc } else { push(acc, n) }
+fn names_add(acc, n) = if string_in_list(acc, n) { acc } else { push(acc, n) }
 
 fn name_strs_minus(names, mask) = filter({ n => !any(eff_name_is(n), mask) }, names)
 
@@ -2156,7 +2156,7 @@ fn env_launch_roster() = match env_lookup("env_demand_check") {
   None => "",
 }
 
-fn plan_reached(lowered, fn_records, twin_bases, all_records, spec_demands, twin_base_set, settles, roster: String) = {
+fn plan_reached(lowered, fn_records, twin_bases, all_records, spec_demands, twin_base_set, settles, roster) = {
   // Named-generic twins (the emitted reach above): each demand's record is
   // the BASE record renamed — the same body, emitted under the spec_pairs
   // state so every repr read resolves through the site's instantiation.
@@ -2709,7 +2709,7 @@ fn slot_already_recorded(entries, target: String, i, n) = if i >= n {
 // page (address 12 — below every region mark, never reset, holding a stale
 // pointer into the region; the cross-compile trap of 2026-07-22). The walk's
 // row names the ops; the bracket is the row's dynamic-extent obligation.
-fn project_emit_state(lowered, twin_bases, printed, roster: String) = {
+fn project_emit_state(lowered, twin_bases, printed, roster) = {
   walk_lemit(lowered)
   // A twin whose base the module does not emit is still that base's body,
   // so the base owes it every fact the body carries — its strings, its
@@ -3032,14 +3032,14 @@ fn walk_lemit_pat(pat) = match pat {
 // and an arena's exit zeroes what it reclaims (lib/arena.mn): a fresh ring
 // reads head 0 and depth zeros, the "no prior iteration" convention every
 // line has always had.
-fn line_ring_bytes(h: Int, depth: Int) = 8 + depth * repr_width(repr_of(lookup_ty(h)))
+fn line_ring_bytes(h, depth) = 8 + depth * repr_width(repr_of(lookup_ty(h)))
 
 // The instance global a STATIC site reads its ring's address from — one per
 // (site, emitted symbol): a top-level fn's floor emission and each of its
 // twins own separate lines, since a twin's ring is sized at the twin's
 // width and a spawned instance allocates its own set (globals are
 // per-instance; the semantics the module-global line had).
-fn line_global_name(h: Int, site: String) = "__line_{int_to_str(h)}_{site}"
+fn line_global_name(h, site: String) = "__line_{int_to_str(h)}_{site}"
 
 // The static line owners — (symbol, lines, pairs, enc): every emitted
 // top-level fn with lines at the floor bracket, then every twin whose base's
@@ -3103,7 +3103,7 @@ fn line_is_static(line) = match line {
 // line the instantiation owns — the schedule never changes what a
 // recurrence remembers — while each instantiation keeps its own, sized at
 // its own width.
-fn line_symbol(sym: String, enc: String) = match enc_sched(enc) {
+fn line_symbol(sym, enc) = match enc_sched(enc) {
   Seq => sym,
   Threaded | Simd | Gpu | Persisted => {
     let te = enc_type_part(enc)
@@ -3127,7 +3127,7 @@ fn owner_keep(acc, owner) = match acc {
 // The address of a site's ring, pushed: a static line's instance global, or
 // the word at its slot of the record in `__state`. A shared line is read
 // where its slot is, and filled from its enclosing home at the mint.
-fn emit_ring_address(h: Int, home) = match home {
+fn emit_ring_address(h, home) = match home {
   LhStatic => wat_emit("    (global.get ${line_global_name(h, line_symbol(emit_site(), spec_enc_active()))})\n"),
   LhStaticJvp => wat_emit("    (global.get ${line_global_name(h, line_symbol(emit_site(), spec_enc_active()))})\n"),
   LhSlot(slot) => wat_emit("    (i32.load offset={int_to_str(8 + slot * 4)} (local.get $__state))\n"),
@@ -3341,7 +3341,7 @@ fn runs_a_driver(table_names, twin_base_set, hd) = match multishot_ops_of(hd) {
   ops => ops |> all({ (op, _) => arm_in_module(table_names, twin_base_set, arm_fn_name(hd, op)) }),
 }
 
-fn arm_in_module(table_names, twin_base_set, arm: String) = if name_seen_at(table_names, arm, 0, len(table_names)) {
+fn arm_in_module(table_names, twin_base_set, arm) = if name_seen_at(table_names, arm, 0, len(table_names)) {
   true
 } else {
   match smap_get(twin_base_set, arm) {
@@ -3373,7 +3373,7 @@ fn arm_slot_offset(hd, op) = {
 // yield names may be the one its install serves (the record's @0, written at
 // the install), so a yield of another instance bubbles to the install that
 // serves it, as the walk passes a perform on.
-fn emit_redrive_instance_check(hd, op: String) = match handler_pinned_effect(hd) {
+fn emit_redrive_instance_check(hd, op) = match handler_pinned_effect(hd) {
   Some(en) => if str_eq(en, lower_effect_name_of_op(op)) {
     wat_emit("      (i32.or (i32.eqz (global.get $yield_inst)) (i32.or (i32.eqz (i32.load offset=0 (local.get $__state))) (i32.eq (i32.load offset=0 (local.get $__state)) (global.get $yield_inst))))(i32.and)\n")
   } else {
@@ -3384,7 +3384,7 @@ fn emit_redrive_instance_check(hd, op: String) = match handler_pinned_effect(hd)
 
 // A yield of an effect with an instance names it for the redrive that
 // catches it; an effect without one keys nothing.
-fn emit_yield_instance(h, op_name: String) = {
+fn emit_yield_instance(h, op_name) = {
   let ename = lower_effect_name_of_op(op_name)
   if len(effect_dim_names(ename)) > 0 {
     wat_emit("    (i32.const {int_to_str(perform_instance_word(h, ename))}) (global.set $yield_inst)\n")
@@ -3855,7 +3855,7 @@ fn emit_fn_faces(fn_names, native_half, jvp_faces, n, word_faces) = {
 // demanded, or the absent stub.
 fn jvp_face_names(faces, names) = map(jvp_face_of(faces, ??), names)
 
-fn jvp_face_of(faces, name: String) = match smap_get(faces, name) {
+fn jvp_face_of(faces, name) = match smap_get(faces, name) {
   Some(twin) => twin,
   None => "__jvp_absent",
 }
@@ -3904,7 +3904,7 @@ fn emit_fn_refs(names) = each(
 // where an arena lives (`emit_arena_runtime`), at the same position: a
 // direct call says which function moves the stored value, and a call through a
 // value cannot.
-fn slot_face(name: String) =
+fn slot_face(name) =
   if arena_live() && name == vocab_symbol("list_set") { "list_set_v" } else { name }
 
 // Per-function table-index globals. At LMakeClosure emit, we push
@@ -4175,7 +4175,7 @@ fn emit_owner_lines(owner) = match owner {
 // segments bake this word (a data segment cannot read a global), and a
 // search per top-level name over every name walked the whole table once
 // per name.
-fn table_position(positions, name: String) = match smap_get(positions, name) {
+fn table_position(positions, name) = match smap_get(positions, name) {
   Some(i) => fn_table_base() + i,
   None => trap(),
 }
@@ -4634,7 +4634,7 @@ fn host_import(op) = match wasi_import_reprs(op) {
   None => None,
 }
 
-fn wat_frag_concat(a: String, b: String) -> String = a ++ b
+fn wat_frag_concat(a, b) -> String = a ++ b
 
 // The import-decl string — a PROJECTION of host_import's widths.
 // "" = not a host import (skip), the emitter's existing contract.
@@ -5776,7 +5776,7 @@ fn fn_record_is_wide(r) = match r {
 // arm its driver answers, at the continuation face (the lane); every other
 // symbol at the word face its blind callers keep (a cell). `base` is the
 // symbol the enumeration knows — a twin's base, whose kind is the twin's.
-fn emit_one_wrapper_to_string(record, base: String) = {
+fn emit_one_wrapper_to_string(record, base) = {
   match continuation_face_of(base) {
     None => emit_wide_wrapper(record),
     Some(source) => emit_continuation_wrapper(record, source),
@@ -5790,7 +5790,7 @@ fn emit_one_wrapper_to_string(record, base: String) = {
 // partial, a nested fn, an init, a one-shot arm) keeps the word face.
 type FaceSource = FromLane | FromYieldRecord
 
-fn continuation_face_of(base: String) = match graph_emitfn_at(base) {
+fn continuation_face_of(base) = match graph_emitfn_at(base) {
   [] => None,
   entries => match last(entries) {
     EmitFnEntry(e) => match e.kind {
@@ -6352,7 +6352,7 @@ fn walk_locals_expr(expr, acc) = match expr {
 // The entries dedup flat (`dedup_names`), then each one the params did not
 // already declare is written; a seen-set grown by `++` and indexed per
 // entry walked its chain's depth at every step.
-fn emit_named_locals(entries, seen: [String]) = {
+fn emit_named_locals(entries, seen) = {
   fn emit_local(e) = if string_in_list(seen, e) {
     ()
   } else {
@@ -6624,7 +6624,7 @@ fn yield_area_slots(arity) = if arity > 1 { arity } else { 1 }
 // One empty list `_start` hands main for a parameter: a fresh word.
 fn emit_empty_list_arg(_) = wat_emit(" (call $alloc (i32.const 4))")
 
-fn emit_start(top_fn_names, value_lets, has_lines, yield_seen, start, arena_on, env_roster: String) = {
+fn emit_start(top_fn_names, value_lets, has_lines, yield_seen, start, arena_on, env_roster) = {
   let {fold_stack, heap_base, journal, main_args, spawns: threaded, yield_slots, ..._} = start
   // Top-level closures are static data; the static `<~` rings allocate
   // through $__init_lines and top-level VALUE lets initialize through
@@ -6758,7 +6758,7 @@ fn emit_trial(read, trial: Trial) = {
 }
 
 // A text as the WAT writes it between quotes.
-fn quoted_text(s: String) = escaped_after(bytes_buf(3 * byte_len(s)), 0, s)
+fn quoted_text(s) = escaped_after(bytes_buf(3 * byte_len(s)), 0, s)
 
 // emit_wasi_thread_start — the spawned instance's whole life. The host
 // calls $wasi_thread_start(tid, start_arg) on a fresh instance over the
@@ -6961,7 +6961,7 @@ type DeriveOp
   | DoAdjIn
   | DoAdjOut
 
-fn derive_op_of(name: String) = if name == "lane_read" {
+fn derive_op_of(name) = if name == "lane_read" {
   Some(DoLaneRead)
 } else if name == "lane_write" {
   Some(DoLaneWrite)
@@ -6998,7 +6998,7 @@ fn lane_prefix(n) = if derivative_demanded() && n > 0 { 16 * n } else { 0 }
 
 // A record's mint: the allocation grows by its lanes and the pointer steps
 // past them, so the record's own address is where every reader expects it.
-fn emit_record_alloc(size, n, local_name: String) = {
+fn emit_record_alloc(size, n, local_name) = {
   let prefix = lane_prefix(n)
   emit_alloc(size + prefix, local_name)
   if prefix > 0 {
@@ -8206,7 +8206,7 @@ fn emit_zero_at(r) = match r {
 // literal's proven Float ($ft_idi_i): m4 generation's first-fn-body ft
 // mismatch, the ONE genuine param-width divergence in the dot-aware
 // m2-vs-m3 census (2026-07-10).
-fn emit_float_const(f: Float, r) = match r {
+fn emit_float_const(f, r) = match r {
   RF64 => {
     wat_emit("    (f64.const ")
     wat_emit(float_to_str(f))
@@ -8297,7 +8297,7 @@ fn answer_read(op) = match op {
 
 // The machine's operator on the two numbers on its stack. Where it has none,
 // what is written stops.
-fn emit_number_operator(op, width, sign: String) = match number_instruction(op, width, sign) {
+fn emit_number_operator(op, width, sign) = match number_instruction(op, width, sign) {
   "" => wat_emit("    {stopped(StopInvariant, 0)}\n"),
   name => wat_emit("    ({name})\n"),
 }
@@ -8306,7 +8306,7 @@ fn emit_number_operator(op, width, sign: String) = match number_instruction(op, 
 // where it has none: Floats have no remainder and no bit operators, and two
 // sets of lanes are not compared. A division, a remainder and an order of whole
 // numbers read the sign of an Int (`_s`), which an address does not have (`_u`).
-fn number_instruction(op, width, sign: String) = match width {
+fn number_instruction(op, width, sign) = match width {
   RI32 | RI64 => if op == BConcat {
     ""
   } else {
@@ -8435,7 +8435,7 @@ fn emit_wide_deref(r) = match r {
 // key in the postmortem window on a miss, which is why no dispatch needs a
 // chain-miss guard of its own.
 //   node = evn_<h>;  record = node[4];  base = node[8] & 0xFFFF
-fn emit_declaring_node(hs: String, ekey: String, slot, word) = {
+fn emit_declaring_node(hs, ekey, slot, word) = {
   wat_emit("    (local.set $evn_")
   wat_emit(hs)
   wat_emit(" (call $ev_declaring_memo (global.get $world_g) (i32.const ")
@@ -8454,7 +8454,7 @@ fn emit_declaring_node(hs: String, ekey: String, slot, word) = {
 // the record's nstate@4 and this effect's base — an interior read of a
 // graph-derived record, never a vtable and never a row slot.
 //   arm = record[(8 + 4*slot) + 4*base + 4*record[4]]
-fn emit_arm_index(hs: String, slot) = {
+fn emit_arm_index(hs, slot) = {
   wat_emit("    (local.get $evn_")
   wat_emit(hs)
   wat_emit(")(i32.load offset=4)\n    (i32.const ")
@@ -8471,7 +8471,7 @@ fn emit_arm_index(hs: String, slot) = {
 // value "what the arm dispatch sets around the arm call", and until this
 // landing nothing read it. A walked node carries the same thing at iw@20.
 // ONE source per shape, both feeding the one bracket.
-fn emit_install_world(disp, hs: String) = match disp {
+fn emit_install_world(disp, hs) = match disp {
   PdFrame(ih, _, _) => {
     wat_emit("    (global.set $world_g (local.get $__hstate_")
     wat_emit(int_to_str(ih))
@@ -8561,7 +8561,7 @@ fn perform_vector_at(h, args) = site_vector(args, result_repr_at(h, h))
 // younger than every arena open at the store. A call through `list_set` as a
 // value does not know the type, and reaches a function that says so
 // (`slot_face`).
-fn direct_call_target(h, cname2: String, args) = if len(args) == 3 && arena_live() && cname2 == vocab_symbol("list_set") && !store_is_fresh(h) {
+fn direct_call_target(h, cname2, args) = if len(args) == 3 && arena_live() && cname2 == vocab_symbol("list_set") && !store_is_fresh(h) {
   match store_move(args[2]) {
     Some(k) => {
       wat_emit("    (i32.const {int_to_str(k)})\n")
@@ -8709,7 +8709,7 @@ fn emit_fold_group(op, group) = wat_emit(fold_group_text(op, group)) ~> arena
 
 // A call into the compiler's vocabulary, under the symbol of the
 // declaration the name resolves to (`vocab_symbol`).
-fn emit_vocab_call(n: String) = wat_emit("    (call ${vocab_symbol(n)})\n")
+fn emit_vocab_call(n) = wat_emit("    (call ${vocab_symbol(n)})\n")
 
 // A primitive's instruction. The conversions are value-changing, never a
 // reinterpretation of bits.
@@ -9366,7 +9366,7 @@ fn unnamed_by(fbs, f) = match f {
   (n, _) => !any(pat_names_field(n, ??), fbs),
 }
 
-fn pat_names_field(n: String, fb) = match fb {
+fn pat_names_field(n, fb) = match fb {
   (m, _) => field_name_eq(m, n),
 }
 

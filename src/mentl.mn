@@ -24,6 +24,8 @@ import graph
 
 import imap
 
+import infer
+
 import infer/chase
 
 import infer/claims
@@ -254,7 +256,7 @@ fn caller_by(way: CallerWay, call) = match enclosing_decl(call) {
   },
 }
 
-fn way_met(acc, way: CallerWay) = match acc {
+fn way_met(acc, way) = match acc {
   (met, found) => if any(absorbs_no_more(??, way), wmap_get_all(met, way.decl)) {
     acc
   } else {
@@ -354,7 +356,7 @@ fn add_dependent(acc, pair) = match pair {
   },
 }
 
-fn join_dependent(ann, dname: String, c) = match c {
+fn join_dependent(ann, dname, c) = match c {
   (a, ds) => if lock_eq(a, ann) && !string_in_list(ds, dname) { (a, push(ds, dname)) } else { c },
 }
 
@@ -566,7 +568,7 @@ fn value_leans(h) = match join_tails(h) {
   },
 }
 
-fn link_leans(use_h, name: String) = match binder_read_by(use_h) {
+fn link_leans(use_h, name) = match binder_read_by(use_h) {
   None => [],
   Some(b) => match graph_binder_of(b) {
     Some(fact) => match fact {
@@ -595,8 +597,8 @@ fn lean_at(b, lean) = match lean {
 }
 
 // The refinement vocabulary a declaration's module can name: every `type X
-// = Base where pred` in a module it reaches through its imports (the
-// prelude's ambient closure included), each with the contract the env
+// = Base where pred` in a module its own import lines name (the prelude's
+// files included), each with the contract the env
 // registered for it — the Ty a written annotation resolves to, so the
 // bracket proves exactly what an accepted one would. A type the module does
 // not reach would be refused at the reference (E_MissingImport); the medium
@@ -733,7 +735,7 @@ fn precondition_counts(f, owed, b, i, alias) = match alias {
   },
 }
 
-fn precondition_proven(i, name: String, counted) = match counted {
+fn precondition_proven(i, name, counted) = match counted {
   ((aname, contract), (discharged, broken, refuted, opened, trap_free, safe)) => if discharged == 0 || broken > 0 {
     []
   } else {
@@ -1111,7 +1113,7 @@ fn decls_named(name: String, h) = match graph_node_body(h) {
   ) => children_named(name, body),
 }
 
-fn children_named(name: String, body) = body_child_handles(body) |> flat_map(decls_named(name, ??))
+fn children_named(name, body) = body_child_handles(body) |> flat_map(decls_named(name, ??))
 
 // Every atom a lifted annotation spelled, as the conservation census keys it,
 // so the splice admits their loss and nothing else's.
@@ -1224,7 +1226,7 @@ fn need_or_lift(f, owed) = match owed |> flat_map(need_of(f, ??)) {
 
 fn has_need(f, owed) = len(owed |> flat_map(need_of(f, ??))) > 0
 
-fn need_of(f, claim: ClaimAt) = match own_leans(f, claim) {
+fn need_of(f, claim) = match own_leans(f, claim) {
   [] => [],
   [lean, ..._] => match lean {
     (_, name, _) => [TeachNeed(name, claim.pred, graph_span_of(claim.said_at))],

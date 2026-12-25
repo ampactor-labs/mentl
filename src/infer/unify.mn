@@ -159,7 +159,7 @@ fn meet_ty(h, ty, span: ValidSpan, reason) = match graph_chase(graph_chase_handl
 // of effects.mn's field_name_eq). A bare `==` on two nominal type names emits
 // pointer-eq under the seed, so names interned in different passes never match;
 // pinning `: String` makes it the structural str_eq. One home for the compare.
-fn type_name_eq(a: String, b: String) with Pure = a == b
+fn type_name_eq(a, b: String) with Pure = a == b
 
 fn unify_types(a, ref b, span: ValidSpan, reason) = {
   let right_is_wrapper = match b {
@@ -499,7 +499,7 @@ fn same_ground(a, b) with Pure = match a {
 // stack frame (OneShot), the heap continuation record (MultiShot) and the
 // dead continuation (Abandon) are three, and any two that differ are the
 // conflict E_ResumeWorldMismatch names. The pins carry the equality's proof.
-fn disciplines_compatible(a: ResumeDiscipline, b: ResumeDiscipline) with Pure = a == b
+fn disciplines_compatible(a, b: ResumeDiscipline) with Pure = a == b
 
 fn unify_type_lists(as_list, bs_list, span: ValidSpan, reason) = if len(as_list) == 0 && len(bs_list) == 0 {
   ()
@@ -620,7 +620,7 @@ fn record_fields_diff_loop(left, right, i, n, buf, count) = if i >= n {
 
 fn find_record_field_pos(fields, name) = find_record_field_pos_loop(fields, name, 0, len(fields))
 
-fn find_record_field_pos_loop(fields, name: String, i, n) = if i >= n {
+fn find_record_field_pos_loop(fields, name, i, n) = if i >= n {
   -1
 } else {
   match list_index(fields, i) {
@@ -952,7 +952,7 @@ fn field_owes(stated, v, said_at) = {
 // cost lands. The library is judged before the modules that import it, so the
 // row is there to read. A program linked without the function draws no edge and
 // is charged nothing, and the lowering reports what is missing.
-fn sugar_calls(at, charged, name: String) = match vocabulary_decl(name) {
+fn sugar_calls(at, charged, name) = match vocabulary_decl(name) {
   Some(d) => calls_form(at, charged, d),
   None => (),
 }

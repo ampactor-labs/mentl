@@ -5,7 +5,7 @@ $ mentl session tests/proposals/run-a-negative-line.mn
   Effects: Pure
   Why: block result, at tests/proposals/run-a-negative-line:4
        its type: int literal, at tests/proposals/run-a-negative-line:6
-! session: exit 0, 75808 bytes kept
+! session: exit 0, 75816 bytes kept
 < tests/proposals/run-a-negative-line.mn:6:4
   Query: -1 : Int
   Effects: Pure

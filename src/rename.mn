@@ -41,7 +41,7 @@ type RenameVerdict = Renamed(Int, [(String, String, String)]) | RenameRefused(St
 // The rename at an address, over the program that holds the module named there:
 // the declaration the address names, what a rename owes before it writes, the
 // write, the renders, and the judgment of what it would write.
-fn rename_at(named: String, line, col, new: String) = match driver_link_edited(named) {
+fn rename_at(named, line, col, new) = match driver_link_edited(named) {
   None => RenameRefused("{named} did not load"),
   Some(mh) => match address_node(Some(mh), named, line, col) {
     None => RenameRefused("no node stands at {named}:{int_to_str(line)}:{int_to_str(col)}"),
@@ -74,7 +74,7 @@ fn spelled_at(d) = match decl_spelling(d) {
 // What a rename owes before it writes: a name the declaration can hold, a
 // declaration of the program's own, no reference inside a type, and a
 // program that judges clean, whose edges are the ones to keep.
-fn rename_owed(entry: String, n, d, new: String) = {
+fn rename_owed(entry, n, d, new) = {
   let old = spelled_at(d)
   match name_refusal(old, new) {
     Some(why) => RenameRefused(why),
@@ -99,7 +99,7 @@ fn rename_owed(entry: String, n, d, new: String) = {
 // A new name the declaration can hold: an identifier, never a word of the
 // language, its first letter's case the old name's — the case rule is what
 // tells a constructor, an effect or a type from a value.
-fn name_refusal(old: String, new: String) = if new == old {
+fn name_refusal(old, new) = if new == old {
   Some("`{old}` is already its name")
 } else if !name_is_identifier(new) {
   Some("`{new}` is not a name: a name starts with a letter or `_` and holds letters, digits and `_`")
@@ -111,9 +111,9 @@ fn name_refusal(old: String, new: String) = if new == old {
   None
 }
 
-fn name_is_identifier(s: String) = byte_len(s) > 0 && is_alpha(byte_at(s, 0)) && all(is_alnum, s)
+fn name_is_identifier(s) = byte_len(s) > 0 && is_alpha(byte_at(s, 0)) && all(is_alnum, s)
 
-fn name_capitalized(s: String) = byte_len(s) > 0 && byte_at(s, 0) >= 65 && byte_at(s, 0) <= 90
+fn name_capitalized(s) = byte_len(s) > 0 && byte_at(s, 0) >= 65 && byte_at(s, 0) <= 90
 
 // A reference inside a type renders from the type's value, which keeps the
 // name it was written with, so a rename would leave it behind; and a
@@ -150,7 +150,7 @@ fn nominal_variant(tname: String, d, v) = match v {
 // renders before the write and after it, and a module whose render moved is
 // one the rename writes: its source its own render and the text it was
 // judged from, and its render different only in the names the rename writes.
-fn rename_written(entry: String, d, old: String, new: String) = {
+fn rename_written(entry, d, old, new) = {
   let layer = module_layer_of_handle(graph_module_of(d))
   let mods = filter(in_layer(layer, ??), link_modules())
   let before = map(module_render, mods)
@@ -174,7 +174,7 @@ fn module_render(mh) = {
   respell(m.text, format_program(decls_of(m)))
 }
 
-fn module_written(old: String, new: String, acc, pair) = match acc {
+fn module_written(old, new, acc, pair) = match acc {
   RenameRefused(_) => acc,
   Renamed(n, files) => match pair {
     (mh, was) => {
@@ -198,7 +198,7 @@ fn module_written(old: String, new: String, acc, pair) = match acc {
 
 // The one write: the declaration's node holds the new name — a constructor's
 // or an op's in the entry its type or effect keeps for it.
-fn write_name(d, new: String) = match graph_node_body(d) {
+fn write_name(d, new) = match graph_node_body(d) {
   NPat(PVar(_)) => graph_register_node(d, NPat(PVar(new))),
   NPat(PAs(_, inner)) => graph_register_node(d, NPat(PAs(new, inner))),
   NStmt(s) => graph_register_node(d, NStmt(head_named(s, new))),
@@ -209,7 +209,7 @@ fn write_name(d, new: String) = match graph_node_body(d) {
   NPat(_) | NExpr(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => (),
 }
 
-fn head_named(s, new: String) = match s {
+fn head_named(s, new) = match s {
   FnStmt(_, ps, r, e, b) => FnStmt(new, ps, r, e, b),
   TypeDefStmt(_, vs) => TypeDefStmt(new, vs),
   EffectDeclStmt(_, ps, ops) => EffectDeclStmt(new, ps, ops),
@@ -223,7 +223,7 @@ fn head_named(s, new: String) = match s {
   ImportStmt(path) => ImportStmt(path),
 }
 
-fn part_written(p, d, new: String) = match graph_node_body(p) {
+fn part_written(p, d, new) = match graph_node_body(p) {
   NStmt(TypeDefStmt(tname, vs)) => graph_register_node(p, NStmt(TypeDefStmt(tname, map(variant_named(d, new, ??), vs)))),
   NStmt(EffectDeclStmt(ename, ps, ops)) => graph_register_node(p, NStmt(EffectDeclStmt(ename, ps, map(op_named_as(d, new, ??), ops)))),
   NStmt(_) | NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -241,17 +241,17 @@ fn op_named_as(d, new: String, op) = match op {
 // A comment's mention, rewritten along its edge: every use of the old name in
 // backticks in that comment, with a `$` before it or without. One name resolves
 // one way in one comment, so the edge speaks for each of them.
-fn reword_mention(old: String, new: String, owner) =
+fn reword_mention(old, new, owner) =
   graph_reword_comment(owner, mention_reworded(graph_comment_at(owner), old, new))
 
-fn mention_reworded(text: String, old: String, new: String) =
+fn mention_reworded(text, old: String, new: String) =
   text |> replace(??, "`{old}`", "`{new}`") |> replace(??, "`${old}`", "`${new}`")
 
 // What a rename may change in a file: the names it renames, a comment's
 // mention of them, and layout. The two lexes compare token for token past
 // their line breaks; any other difference is a render the rename did not ask
 // for. The answer counts the names written.
-fn names_only(src: String, out: String, old: String, new: String) = {
+fn names_only(src: String, out: String, old, new) = {
   let a = lex(src) |> map(token_kind) |> filter(not_layout)
   let b = lex(out) |> map(token_kind) |> filter(not_layout)
   if len(a) != len(b) { None } else { fold(Some(0), renamed_pair(old, new, ??, ??), zip(a, b)) }
@@ -259,7 +259,7 @@ fn names_only(src: String, out: String, old: String, new: String) = {
 
 fn not_layout(k) = k != TNewline
 
-fn renamed_pair(old: String, new: String, acc, pair) = match acc {
+fn renamed_pair(old, new, acc, pair) = match acc {
   None => None,
   Some(count) => match pair {
     (x, y) => if x == y {

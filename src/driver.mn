@@ -78,8 +78,7 @@ fn module_candidates(module_name: String, roots) =
 
 // The paths a name a person typed is tried at, for a verb that says where it
 // searched.
-fn module_probes(module_name: String) =
-  candidate_paths(module_candidates(module_name, module_roots()))
+fn module_probes(module_name) = candidate_paths(module_candidates(module_name, module_roots()))
 
 fn candidate_paths(candidates) = map({ (_, _, path) => path }, candidates)
 
@@ -97,7 +96,7 @@ fn is_dir(path) = match fs_list_dir(path) {
 // The file a module's name leads to under the given folders, with its layer
 // and the folder that found it, or None where no file answers. Each caller says
 // what the absence means.
-fn driver_resolve(module_name: String, roots) =
+fn driver_resolve(module_name, roots) =
   find({ (_, _, path) => fs_exists(path) }, module_candidates(module_name, roots))
 
 fn resolved_layer(resolved) = match resolved {
@@ -113,20 +112,20 @@ fn resolved_key(module_name: String, resolved) = match resolved {
 }
 
 // The file the name a person typed leads to.
-fn driver_module_path(module_name: String) = match driver_resolve(module_name, module_roots()) {
+fn driver_module_path(module_name) = match driver_resolve(module_name, module_roots()) {
   Some((_, _, path)) => Some(path),
   None => None,
 }
 
 // The folder a path stands in, with its slash, and "" for a bare name: where
 // a user module's own imports are tried first.
-fn path_dir(path: String) = match drop_last(split("/", path)) {
+fn path_dir(path) = match drop_last(split("/", path)) {
   [] => "",
   parts => "{join("/", parts)}/",
 }
 
 // A name's file as a list, empty where it leads to none.
-fn module_path_list(module_name: String) = match driver_module_path(module_name) {
+fn module_path_list(module_name) = match driver_module_path(module_name) {
   Some(path) => [path],
   None => [],
 }
@@ -167,7 +166,7 @@ type Walk = {entries: [ModuleEntry], pending: [String], rings: [[String]], seen:
 fn walk_start() = Walk{entries: [], pending: [], rings: [], seen: []}
 
 // The walk from the module a person named, and from a program on standard input.
-fn program_walked(name: String, resolved) =
+fn program_walked(name, resolved) =
   walk_from(visit_module(name, resolved, None, ??), resolved_layer(resolved))
 
 fn text_walked(text) = walk_from(visit_text(text, ??), User)
@@ -181,12 +180,12 @@ fn walk_from(visit, layer) = match prelude_visited() {
   },
 } ~> arena
 
-fn walk_ended(done: Walk, entry: String, layer, prelude) =
+fn walk_ended(done: Walk, entry, layer, prelude) =
   ProgramWalk{entries: list_to_flat(done.entries), entry, layer, prelude, rings: done.rings}
 
 // A program on standard input, visited as a file is: the modules its import lines
 // name first, then the text itself, a module named `<stdin>`.
-fn visit_text(text, walk: Walk) = match visit_imports(names_imported(text), Some((User, "")), walk) {
+fn visit_text(text, walk) = match visit_imports(names_imported(text), Some((User, "")), walk) {
   (after, imports, _) => {
     let itself =
       ModuleEntry{found: NewText(text), imports, key: "<stdin>", layer: User, name: "<stdin>"}
@@ -194,7 +193,7 @@ fn visit_text(text, walk: Walk) = match visit_imports(names_imported(text), Some
   },
 }
 
-fn walk_with(walk: Walk, entry: ModuleEntry) = {...walk, entries: push(walk.entries, entry)}
+fn walk_with(walk: Walk, entry) = {...walk, entries: push(walk.entries, entry)}
 
 // Every walk starts from the prelude, so its words stand before any module
 // that speaks them. Where no library can be reached there is none, and a
@@ -209,7 +208,7 @@ fn prelude_visited() = match driver_resolve("prelude", module_roots()) {
 // One module visited: the modules it imports first, then itself. A module is
 // known by its file, so two spellings of one file are one module and are
 // visited once. Answers the walk, and what this module is known by.
-fn visit_module(name: String, resolved, importer, walk: Walk) with !Diagnostic = match module_visited(name, resolved, importer, walk) {
+fn visit_module(name, resolved, importer, walk) with !Diagnostic = match module_visited(name, resolved, importer, walk) {
   (after, key, _) => (after, key),
 }
 
@@ -218,7 +217,7 @@ fn visit_module(name: String, resolved, importer, walk: Walk) with !Diagnostic =
 // reach, through any number of files, and the end of `pending` where they
 // reach none. Modules that lead back to each other are one group (Tarjan,
 // 1972), and a group is closed where the visit of its first module ends.
-fn module_visited(name: String, resolved, importer, walk: Walk) with !Diagnostic = {
+fn module_visited(name, resolved, importer, walk: Walk) with !Diagnostic = {
   let key = resolved_key(name, resolved)
   if set_contains(walk.seen, key) {
     (walk, key, len(walk.pending) - len(pending_from(walk.pending, key)))
@@ -287,7 +286,7 @@ fn importer_layer(importer) = match importer {
 
 // Where a module's own import lines are tried first: a user's module in its own
 // folder, any other in the folder of its layer.
-fn own_root(layer, root: String, path: String) = match layer {
+fn own_root(layer, root, path) = match layer {
   User => path_dir(path),
   Lib => root,
   Compiler => root,
@@ -296,7 +295,7 @@ fn own_root(layer, root: String, path: String) = match layer {
 // What stands in a module's file, and the names its import lines write. Where
 // the program held was judged from the same text, both are read off the module
 // it holds, and the text is not read a second time.
-fn module_found(path: String) = {
+fn module_found(path) = {
   let text = fs_read_file(path)
   match find(judged_from(path, text, ??), link_modules()) {
     Some(mh) => (Unchanged(mh), map({ (name, _) => name }, module_of(mh).imports)),
@@ -304,7 +303,7 @@ fn module_found(path: String) = {
   }
 }
 
-fn judged_from(path: String, text: String, mh) = {
+fn judged_from(path, text, mh) = {
   let m = module_of(mh)
   m.file == path && m.text == text
 }
@@ -320,7 +319,7 @@ fn names_imported(text) = text |> lex |> import_edges ~> diag_quiet
 // answers its name.
 fn driver_link(entry_module) = driver_link_scoped(entry_module, Project)
 
-fn driver_link_scoped(entry_module: String, audience) = match held_program(entry_module) {
+fn driver_link_scoped(entry_module, audience) = match held_program(entry_module) {
   Some(mh) => {
     link_told(link_scope(audience, module_of(mh).layer))
     Some(mh)
@@ -336,7 +335,7 @@ fn driver_link_scoped(entry_module: String, audience) = match held_program(entry
 // program has it, and at the head of its own program otherwise.
 fn driver_link_at(module_name) = driver_link_at_scoped(module_name, Project)
 
-fn driver_link_at_scoped(module_name: String, audience) = match held_module(module_name) {
+fn driver_link_at_scoped(module_name, audience) = match held_module(module_name) {
   Some(mh) => {
     link_told(link_scope(audience, module_of(mh).layer))
     Some(mh)
@@ -348,7 +347,7 @@ fn driver_link_at_scoped(module_name: String, audience) = match held_module(modu
 // context holds, or else the project's own where its import lines lead to the
 // file, or else the one the file heads. So an edit asked at a terminal is judged
 // against every use the project makes of the file.
-fn driver_link_edited(module_name: String) = match held_module(module_name) {
+fn driver_link_edited(module_name) = match held_module(module_name) {
   Some(_) => driver_link_at(module_name),
   None => {
     driver_link(program_of(module_name))
@@ -356,17 +355,17 @@ fn driver_link_edited(module_name: String) = match held_module(module_name) {
   },
 }
 
-fn program_of(module_name: String) = match driver_module_path(module_name) {
+fn program_of(module_name) = match driver_module_path(module_name) {
   Some(file) => if project_reaches(file) { "main" } else { module_name },
   None => module_name,
 }
 
-fn project_reaches(file: String) = {
+fn project_reaches(file) = {
   let main = driver_resolve("main", module_roots())
   is_some(main) && any(walked_to(file, ??), program_walked("main", main).entries)
 }
 
-fn walked_to(file: String, entry: ModuleEntry) = entry.key == file
+fn walked_to(file, entry: ModuleEntry) = entry.key == file
 
 // The program on standard input.
 fn driver_text_scoped(text, audience) = {
@@ -387,7 +386,7 @@ fn link_entered(layer) = match graph_link() {
 
 // The module of the program held that a name leads to, and the same where it is
 // the one the program was named by.
-fn held_module(module_name: String) = match link_modules() {
+fn held_module(module_name) = match link_modules() {
   [] => None,
   modules => match driver_module_path(module_name) {
     Some(file) => find(module_read_from(file, ??), modules),
@@ -395,7 +394,7 @@ fn held_module(module_name: String) = match link_modules() {
   },
 }
 
-fn held_program(module_name: String) = match held_module(module_name) {
+fn held_program(module_name) = match held_module(module_name) {
   Some(mh) => if link_entry() == Some(mh) { Some(mh) } else { None },
   None => None,
 }
@@ -499,7 +498,7 @@ fn driver_warm_path(ref entry_module) =
 // stands there that this compiler wrote. Reading a file takes as much memory as
 // it holds, and where another build wrote it that memory is given back, or the
 // analysis saved next would carry it.
-fn driver_warm_image(entry_module: String) = {
+fn driver_warm_image(entry_module) = {
   let path = driver_warm_path(entry_module)
   match driver_module_path(entry_module) {
     Some(_) => if fs_exists(path) { image_at(path) } else { None } ~> arena,
@@ -656,7 +655,7 @@ fn edit_seeds(edits, left) =
 // for every perform (`served_moved`), and a declaration whose uses decided its
 // type may hold another type now that it lost a use or gained one
 // (`uses_moved`), so each of those starts a round of its own.
-fn edit_round(walk: ProgramWalk, planned, held, left, seeds, start, counted) = {
+fn edit_round(walk, planned, held, left, seeds, start, counted) = {
   let (gone, gone_set) = cone_of(stmts_reading, seeds, flat_map(stmts_together(undivided_modules(), ??), planned))
   let (edits, held_too) = planned |> map(flip_gone(gone_set, ??)) |> modules_read(read_runs)
   let served_before = flat_map(handler_served, gone)
@@ -720,6 +719,10 @@ fn commit_edits(walk: ProgramWalk, edits, left, gone) = {
   edits |> filter(edit_moves) |> each(rewrite_module(keyed, ??))
   graph_supersede(gone)
   gone |> each(retract_stmt)
+  let prelude = match walk.prelude {
+    Some(key) => keyed_node(keyed, key),
+    None => None,
+  }
   match graph_link() {
     Some(link) => graph_register_node(
       link,
@@ -727,10 +730,7 @@ fn commit_edits(walk: ProgramWalk, edits, left, gone) = {
         entry: keyed_node(keyed, walk.entry),
         layer: walk.layer,
         modules: map({ (_, mh) => mh }, keyed),
-        prelude: match walk.prelude {
-          Some(key) => keyed_node(keyed, key),
-          None => None,
-        },
+        prelude,
       })
     ),
     None => (),
@@ -745,16 +745,20 @@ fn keyed_node(keyed, key: String) = match find({ (k, _) => k == key }, keyed) {
 fn rewrite_module(keyed, e) = {
   let r = edit_of(e)
   let m = module_of(r.node)
-  let imports = match r.imports {
-    Some(written) => map({ (name, key) => (name, keyed_node(keyed, key)) }, written),
-    None => m.imports,
+  let drawn = match r.imports {
+    Some(written) => with_lines(m, map({ (name, key) => (name, keyed_node(keyed, key)) }, written)),
+    None => m,
   }
   graph_register_node(
     r.node,
-    NModule({...m, imports, passages: r.segments |> flat_map(segment_passage) |> import_set, text: r.text})
+    NModule({...drawn, passages: r.segments |> flat_map(segment_passage) |> import_set, text: r.text})
   )
   graph_index_span(text_extent(r.text), r.node)
 }
+
+// A module's record with its import lines drawn again: each name with the
+// module it reached, and the index of the modules reached (`sight_of`).
+fn with_lines(m, imports) = {...m, imports, sight: sight_of(imports)}
 
 fn retract_stmt(s) = stmt_names(s) |> each(env_retract(??, s))
 
@@ -930,7 +934,7 @@ fn first_changed(a: String, b: String, i: WalkAt) -> WalkAt =
 // their ends: `i` and `j` are the next bytes to compare, and neither goes back
 // past `p`, the first byte where the two differ. The line it begins on is
 // changed too: what stands before it on that line is not the same in both.
-fn shared_ending(a: String, b: String, p: WalkAt, i, j) -> Int = if p <= i && i < len(a) && p <= j && j < len(b) && a[i] == b[j] {
+fn shared_ending(a: String, b: String, p: WalkAt, i, j) = if p <= i && i < len(a) && p <= j && j < len(b) && a[i] == b[j] {
   shared_ending(a, b, p, i - 1, j - 1)
 } else {
   i + 1

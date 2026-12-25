@@ -1,0 +1,22 @@
+// Every kind of name that a file can write: each one below stands in far.mn,
+// which this file reaches only through near.mn.
+import near
+
+handler twos {
+  ask() => resume(2),
+}
+
+fn length_of(s) = match s {
+  Dot => 0,
+  Line(n) => n,
+}
+
+fn small(n: Small) = n
+
+fn quiet() with !Ask = 1
+
+fn main() = length_of(near_shape()) + length_of(Dot) + small(2) + quiet() + (ask() ~> asks) + (ask() ~> twos) + spot_x() + chained() - 11
+
+fn spot_x() = (Spot{x: 1, y: 2}).x
+
+fn chained() = ask() ~> both

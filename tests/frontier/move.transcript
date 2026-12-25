@@ -37,10 +37,7 @@ $ mentl session tests/frontier/move-demo/main.mn
   move: 2 declaration(s) in 4 line(s) moved, 3 file(s) written; the program draws every edge it drew
 ! session: exit 0, 3824 bytes kept
 < check	tests/frontier/move-demo/main.mn
-! session: exit 0, 38208 bytes kept, 9 declaration(s) in 3 module(s) judged again
-< query	tests/frontier/move-demo/main.mn	cycles
-  → 0 import line(s) between files that import each other
-! session: exit 0, 2360 bytes kept
+! session: exit 0, 38440 bytes kept, 9 declaration(s) in 3 module(s) judged again
 < move	tests/frontier/move-demo/shapes.mn:99	extra
   move: nothing written — no declaration of tests/frontier/move-demo/shapes.mn stands on the lines named
 ! session: exit 1, 2488 bytes kept

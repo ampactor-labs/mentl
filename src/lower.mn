@@ -239,7 +239,7 @@ handler lower_handler_stack_ctx with stack = [] {
 // same hole.
 fn lower_frame_fence_push() = lower_handler_push(Fence)
 
-fn index_of_name(names: [String], target: String, i) = if i >= len(names) {
+fn index_of_name(names, target: String, i) = if i >= len(names) {
   -1
 } else if names[i] == target {
   i
@@ -509,7 +509,8 @@ type LowExpr
   | LShow(Int, LowExpr)
   // hash: read the same way
   // Typed terminal for a compiler-created executable-edge invariant. It has no
-  // value representation and no recovery arm; emit projects only `unreachable`.
+  // value representation and no recovery arm; the emitter writes the stop
+  // instruction alone.
   | LHash(Int, LowExpr)
   | LInvariantFailure(Int, BoundaryInvariant)
   // Stage 4a: direct WASM-level op. A perform whose op_name is in
@@ -789,12 +790,12 @@ fn decl_symbol(d) = match enclosing_decl(d) {
 // The symbol that a library function the compiler calls by name is written
 // under, or the name itself where nothing declares it: a function the emit
 // writes itself.
-fn vocab_symbol(n: String) = callee_symbol(vocabulary_callee(n))
+fn vocab_symbol(n) = callee_symbol(vocabulary_callee(n))
 
 // A library function that a lowering or an emit calls by name, as its
 // declaration (`vocabulary_decl`). A name nothing declares stands for the
 // symbol it spells.
-fn vocabulary_callee(n: String) = match vocabulary_decl(n) {
+fn vocabulary_callee(n) = match vocabulary_decl(n) {
   Some(d) => DeclaredAt(d),
   None => Synthesized(n),
 }
@@ -802,7 +803,7 @@ fn vocabulary_callee(n: String) = match vocabulary_decl(n) {
 // The primitive a sugar calls, read off the edge the judgment drew at the
 // sugar's node; a sugar whose primitive the link does not declare calls the
 // runtime's own, under the vocabulary's name.
-fn sugar_callee(h, n: String) = match graph_ref_decl(h) {
+fn sugar_callee(h, n) = match graph_ref_decl(h) {
   Some(d) => DeclaredAt(d),
   None => Synthesized(n),
 }
@@ -1380,7 +1381,7 @@ fn effects_of_row(row) = match row {
 
 // The edge walk, structural (the row walks' discipline): each bound
 // edge's dispatched names fold in through ITS OWN mask and the row's.
-fn effects_of_edges(ref vs: [RowEdge], acc, ref ab) = match vs {
+fn effects_of_edges(ref vs, acc, ref ab) = match vs {
   [] => acc,
   [e, ...rest] => {
     let next = match graph_chase(edge_cell(e)) {
@@ -1456,7 +1457,7 @@ fn row_may_yield_by(row, effect_pred) = match row {
   },
 }
 
-fn edges_may_yield_by(ref vs: [RowEdge], effect_pred) = match vs {
+fn edges_may_yield_by(ref vs, effect_pred) = match vs {
   [] => false,
   [e, ...rest] => {
     let here = match graph_chase(edge_cell(e)) {
@@ -1529,7 +1530,7 @@ fn effect_has_op_by(ename, disc_pred) = any(op_disc_holds(disc_pred), effect_op_
 // branch's abandon is re-raised at the join (the runtime's $join_task_impl), so the
 // performer of such a handler's op checks after it as it checks after one
 // whose arms may yield.
-fn effect_joins_a_thread(ename: String) = ename == "WasiThreads"
+fn effect_joins_a_thread(ename) = ename == "WasiThreads"
 
 // AN-2 — the ops a direct perform must CHECK after: every op of every
 // handler whose residual row (what its arms perform) may yield, by name or
@@ -1646,7 +1647,7 @@ fn lower_resolve_handler_for_op(op_name, word) = {
 
 // An install that answers the op and serves an instance route-distinct from
 // the perform's is passed, as the run's walk passes it.
-fn resolve_in_stack(op_name: String, ename, word, stack) = if ename == "" || len(stack) == 0 {
+fn resolve_in_stack(op_name, ename, word, stack) = if ename == "" || len(stack) == 0 {
   None
 } else {
   match last(stack) {
@@ -1675,7 +1676,7 @@ fn instance_word(ename: String, args) = if len(args) > 0 && all(route_known, arg
 fn words_route_distinct(a, b) = a != 0 && b != 0 && a != b
 
 // The instance a perform names, read under the twin it is emitted in.
-fn perform_instance_word(handle, ename: String) = {
+fn perform_instance_word(handle, ename) = {
   let n = len(effect_dim_names(ename))
   if n == 0 {
     0
@@ -1702,7 +1703,7 @@ fn instance_arg_value(a) = match instance_value_at(a) {
 // The instance an install serves of the effect, read off its handler's
 // config where it pins it — a computed config by the operand that computes
 // it; a handler that serves every instance is 0.
-fn served_word(right, hd, ename: String) = match handler_e_r(Some(hd), right) {
+fn served_word(right, hd, ename) = match handler_e_r(Some(hd), right) {
   Some(er) => match served_instance(er, right) {
     Some(s) => if eff_name_is(ename, s) { instance_word(ename, entry_args(s)) } else { 0 },
     None => 0,
@@ -1728,7 +1729,7 @@ fn install_handler_expr(ih) = match graph_node_body(ih) {
 
 // The same word read off an install the lowering has finished, through the
 // handler expression its node holds.
-fn install_word_at(ih, hd, ename: String) = match install_handler_expr(ih) {
+fn install_word_at(ih, hd, ename) = match install_handler_expr(ih) {
   Some(right) => served_word(right, hd, ename),
   None => 0,
 }
@@ -1747,7 +1748,7 @@ fn installed_entry(ih, hd) = Installed(
 
 // Whether a pinned install passes the perform: its pinned effect is the
 // perform's, and the two instances are route-distinct.
-fn pinned_passes(hd, ename: String, word, pword) = match handler_pinned_effect(hd) {
+fn pinned_passes(hd, ename, word, pword) = match handler_pinned_effect(hd) {
   Some(en) => str_eq(en, ename) && words_route_distinct(word, pword),
   None => false,
 }
@@ -1777,11 +1778,11 @@ fn pinned_passes(hd, ename: String, word, pword) = match handler_pinned_effect(h
 // the effect at all. Both questions below are reads of this one list, and
 // the find is the find place_arm_in_groups already uses, so the group lookup
 // has one home and neither question carries a scanning lambda of its own.
-fn handler_arms_for(hd, ename: String) = match split_group_by_ename(handler_arm_groups(hd), ename) {
+fn handler_arms_for(hd, ename) = match split_group_by_ename(handler_arm_groups(hd), ename) {
   (_, grp, _) => group_arms(grp),
 }
 
-fn handler_declares_op(hd, ename: String, op_name: String) = {
+fn handler_declares_op(hd, ename, op_name) = {
   let arms = handler_arms_for(hd, ename)
   let slot = lower_compute_ev_slot_for_op(op_name)
   if slot >= len(arms) { false } else { !field_name_eq(arms[slot], "") }
@@ -1855,7 +1856,7 @@ fn forms_lookup(forms, s) = match forms {
   [(fs, f), ...rest] => if schedule_eq(fs, s) { Some(f) } else { forms_lookup(rest, s) },
 }
 
-fn schedule_eq(a: Schedule, b: Schedule) = match a {
+fn schedule_eq(a, b) = match a {
   Seq => match b {
     Seq => true,
     Threaded | Simd | Gpu | Persisted => false,
@@ -1885,7 +1886,7 @@ fn schedule_eq(a: Schedule, b: Schedule) = match a {
 // too, and every reader that keys on the enc (nested records, extents,
 // faces) keys the schedule twin apart from its type twin. A floor enc is
 // all digits; a letter makes it a twin.
-fn sched_suffix(s: Schedule) = match s {
+fn sched_suffix(s) = match s {
   Threaded => "T",
   Persisted => "P",
   Seq => "",
@@ -1893,7 +1894,7 @@ fn sched_suffix(s: Schedule) = match s {
   Gpu => "",
 }
 
-fn enc_sched(enc: String) = {
+fn enc_sched(enc) = {
   let n = byte_len(enc)
   if n == 0 {
     Seq
@@ -1913,7 +1914,7 @@ fn enc_sched(enc: String) = {
 }
 
 // The enc without its schedule letter — the instantiation alone.
-fn enc_type_part(enc: String) = match enc_sched(enc) {
+fn enc_type_part(enc) = match enc_sched(enc) {
   Seq => enc,
   Threaded | Simd | Gpu | Persisted => str_slice(enc, 0, byte_len(enc) - 1),
 }
@@ -1926,7 +1927,7 @@ fn enc_type_part(enc: String) = match enc_sched(enc) {
 // would find no handler on the chain, a trap the row never promised — so
 // they keep the instantiation alone and run their fanouts at their own
 // frame's schedule (`Hβ.lower.schedule-through-a-value`).
-fn nested_enc(name: String, enc: String) = match graph_emitfn_at(name) {
+fn nested_enc(name, enc) = match graph_emitfn_at(name) {
   [] => enc_type_part(enc),
   entries => match last(entries) {
     EmitFnEntry(e) => match e.kind {
@@ -1947,7 +1948,7 @@ fn nested_enc(name: String, enc: String) = match graph_emitfn_at(name) {
 // twin of a monomorphic fn is the base lambda, emitted once and walked under
 // the floor bracket. The plan, the allocation audit and the closure mint all
 // read this one spelling.
-fn nested_twin(name: String, enc: String) = {
+fn nested_twin(name, enc) = {
   let ne = nested_enc(name, enc)
   if spec_enc_is_floor(ne) { {enc: "", sym: name} } else { {enc: ne, sym: spec_mangle(name, ne)} }
 }
@@ -2055,7 +2056,7 @@ fn build_handler_arm_names(hd, arms) = {
 // layout rather than at each reader, and it is what makes the runtime walk's
 // "does this node declare the op" test READABLE — an unimplemented slot is
 // now present and zero, where before it was absent and whatever came after.
-fn pad_group_to_effect_ops(g: {arms: [String], ename: String}) = {
+fn pad_group_to_effect_ops(g) = {
   arms: grow_to_with_gaps(group_arms(g), len(effect_op_names(group_ename(g)))),
   ename: group_ename(g),
 }
@@ -2068,7 +2069,7 @@ fn pad_group_to_effect_ops(g: {arms: [String], ename: String}) = {
 // fold's generic state, and unresolved record types hit the emit's loud
 // field-load floor (the place_arm_in_groups unreachable). The pin is the
 // proof — same class as names_concat / ls_find_str_local.
-fn place_arm_in_groups(groups: [{arms: [String], ename: String}], arm: {ename: String, name: String, slot: Int}) = match split_group_by_ename(groups, arm.ename) {
+fn place_arm_in_groups(groups, arm: {ename: String, name: String, slot: Int}) = match split_group_by_ename(groups, arm.ename) {
   (before, grp, after) => {
     let filled = set_at_extend(group_arms(grp), arm.slot, arm.name)
     list_concat(before, [{arms: filled, ename: arm.ename}] ++ after)
@@ -2080,15 +2081,14 @@ fn place_arm_in_groups(groups: [{arms: [String], ename: String}], arm: {ename: S
 // not carry across the return boundary, so a direct `grp.arms` hits the
 // emit's loud unresolved-field floor. The call-site unification with the
 // declared param IS the pin (the env_find precedent at the record layer).
-fn group_arms(grp: {arms: [String], ename: String}) -> [String] = grp.arms
+fn group_arms(grp: {arms: [String], ename: String}) = grp.arms
 
-fn group_ename(grp: {arms: [String], ename: String}) -> String = grp.ename
+fn group_ename(grp: {arms: [String], ename: String}) = grp.ename
 
 // ename: String pins — the same pointer-eq-lie class as ls_find_str_local.
-fn split_group_by_ename(groups: [{arms: [String], ename: String}], ename: String) =
-  split_group_loop([], groups, ename)
+fn split_group_by_ename(groups, ename) = split_group_loop([], groups, ename)
 
-fn split_group_loop(before: [{arms: [String], ename: String}], rest: [{arms: [String], ename: String}], ename: String) = if len(rest) == 0 {
+fn split_group_loop(before, rest: [{arms: [String], ename: String}], ename) = if len(rest) == 0 {
   (before, {arms: [], ename}, [])
 } else if last(rest).ename == ename {
   (before, last(rest), drop_last(rest))
@@ -2099,13 +2099,13 @@ fn split_group_loop(before: [{arms: [String], ename: String}], rest: [{arms: [St
 // Functional set arms[slot] = name. Replace in place when slot is in
 // range; else grow with "" gaps and append. Tree-safe (slice + concat,
 // not flat list_set) — the arm_list may be a concat-tree.
-fn set_at_extend(arms: [String], slot: Int, name: String) = if slot < len(arms) {
+fn set_at_extend(arms, slot, name) = if slot < len(arms) {
   list_concat(slice(arms, 0, slot), [name] ++ slice(arms, slot + 1, len(arms)))
 } else {
   list_concat(grow_to_with_gaps(arms, slot), [name])
 }
 
-fn grow_to_with_gaps(arms: [String], n: Int) =
+fn grow_to_with_gaps(arms, n) =
   if len(arms) >= n { arms } else { grow_to_with_gaps(list_concat(arms, [""]), n) }
 
 // Perform lowering — the single decision point. The DISCIPLINE branches
@@ -2376,7 +2376,7 @@ fn lower_resolved_ref(handle, name: String, res, local_h) = match res {
   // 2026-09-09 it was two silent wrongs. A constructor lowered to
   // LMakeVariant(handle, tag, []) whatever its arity, so mapping a
   // one-field constructor over a list checked with zero diagnostics
-  // and built payload-less variants that trapped `unreachable` in the
+  // and built payload-less variants that stopped the run in the
   // match reading them; an op fell to the catch-all's LGlobal and emitted
   // `(global.get $note)` for a global that never exists, so the
   // ASSEMBLER was the first thing in the chain to object, hundreds of
@@ -2924,7 +2924,7 @@ fn feedback_line_depth(spec) = match feedback_depth(spec) {
 }
 
 // Whether a callee is the library's own declaration of `n`.
-fn callee_is_vocabulary(c, n: String) = match c {
+fn callee_is_vocabulary(c, n) = match c {
   DeclaredAt(d) => is_vocabulary(d, n),
   Synthesized(_) => false,
 }
@@ -3196,7 +3196,7 @@ fn schedule_spawns(stack) = match threaded_handler_for(stack, "Thread") {
   None => false,
 }
 
-fn threaded_effect_check(branch_h, stack, via: String, ename: String) = if ename == "Mutate" {
+fn threaded_effect_check(branch_h, stack, via, ename) = if ename == "Mutate" {
   report_at(
     branch_h,
     EThreadedBranchEffect(
@@ -3244,7 +3244,7 @@ fn threaded_effect_check(branch_h, stack, via: String, ename: String) = if ename
 // The innermost handler covering `ename` in the lexical stack, stopping at
 // the frame fence — the schedule read's own walk, one effect at a time —
 // with the stack BELOW that handler, where its arms' own performs resolve.
-fn threaded_handler_for(stack, ename: String) = if len(stack) == 0 {
+fn threaded_handler_for(stack, ename) = if len(stack) == 0 {
   None
 } else {
   let below = drop_last(stack)
@@ -3531,7 +3531,7 @@ fn fanout_form_ref(p) = match p {
 }
 
 // A spawning schedule's form, when its implementation is linked.
-fn fanout_seq_linked(handle, fh, lo_args, s, impl: String) = {
+fn fanout_seq_linked(handle, fh, lo_args, s, impl) = {
   let c = vocabulary_callee(impl)
   match callee_kind(c) {
     Some(FnScheme) => [(s, LDirectCall(handle, fh, c, false, lo_args))],
@@ -3549,7 +3549,7 @@ fn fanout_seq_form(handle, fh, schedule, lo_args) = match schedule {
   Gpu => LDirectCall(handle, fh, vocabulary_callee("map"), false, lo_args),
 }
 
-fn fanout_seq_impl(handle, fh, lo_args, impl: String) = {
+fn fanout_seq_impl(handle, fh, lo_args, impl) = {
   let c = vocabulary_callee(impl)
   match callee_kind(c) {
     Some(FnScheme) => LDirectCall(handle, fh, c, false, lo_args),
@@ -3718,10 +3718,10 @@ fn record_full_fields(ty) = match fold_strip(slot_ty(ty)) {
 
 // A named field where it stands: how far it is from its record's address, beside
 // the field. None where the record has no such field.
-fn laid_field(name: String, full) =
+fn laid_field(name, full) =
   laid_by(field_width, 0, full).parts |> find({ (_, field) => field_named(name, field) })
 
-fn field_offset(name: String, full) = match laid_field(name, full) {
+fn field_offset(name, full) = match laid_field(name, full) {
   Some((at, _)) => at,
   None => -1,
 }
@@ -4101,9 +4101,9 @@ fn merge_unconditional(acc, u) = match acc {
 // matched); an alternation's later branches write the registers the first
 // branch took (`bind_again`) — the alternation law has every branch bind
 // the same names, and the arm body reads one register per name.
-fn bind_fresh(name: String, ty) = ls_bind_local(name, ty_handle_of(ty))
+fn bind_fresh(name, ty) = ls_bind_local(name, ty_handle_of(ty))
 
-fn bind_again(name: String, _ty) = match ls_resolve(name) {
+fn bind_again(name, _ty) = match ls_resolve(name) {
   (RLocal(reg), _) => reg,
   // A later branch binding a name the first did not is refused at the
   // judgment (E_PatternAlternationBindingMismatch); the source name keeps
@@ -4194,7 +4194,7 @@ fn seq_rep_of_fuel(h, fuel) = if fuel <= 0 {
 // is_seq_op already recognizes as the substrate boundary. Anything not in
 // the set is the honest unknown (a per-fn rep summary is the
 // interprocedural completion).
-fn seq_rep_of_call(ref cname: String) = if cname == "make_list" {
+fn seq_rep_of_call(ref cname) = if cname == "make_list" {
   SRFlat
 } else {
   if cname == "list_to_flat" {
@@ -4322,7 +4322,7 @@ fn lower_pat_list(bind, elem, sub, rest, srep, rh) = {
 //
 // A record pattern's field at the value's type: one that no type names is read
 // as a word.
-fn record_field_ty(ty, name: String) = match find(field_named(name, ??), product_parts(ty)) {
+fn record_field_ty(ty, name) = match find(field_named(name, ??), product_parts(ty)) {
   Some((_, t)) => t,
   None => TVar(0),
 }
@@ -4334,7 +4334,7 @@ fn product_parts(ty) = match shape_at(ty) {
   ShWord | ShTag(_) | ShAddress | ShCode | ShOpen(_) | ShFloat | ShText | ShSeq(_) | ShSum(_) => [],
 }
 
-fn field_named(name: String, f) = match f {
+fn field_named(name, f) = match f {
   (n, _) => field_name_eq(n, name),
 }
 
@@ -4346,7 +4346,7 @@ fn list_elem_ty(ty) = match shape_at(ty) {
 
 // The types of a constructor's fields, read at the arguments the value's type
 // is applied to.
-fn pat_payload_tys(name: String, ty) = match shape_at(ty) {
+fn pat_payload_tys(name, ty) = match shape_at(ty) {
   ShSum(specs) => match find(spec_named(name), specs) {
     Some((_, _, tys)) => tys,
     None => [],
@@ -4640,14 +4640,13 @@ fn lower_one_arm_decl(arm: {args: [Node], body: Node, op: Node}, hd, config, sta
 
 // Sum each effect-group's arm-list length — the handler record's total
 // arm-slot count, contiguous per effect.
-fn sum_group_arm_lens(groups: [{arms: [String], ename: String}]) =
-  fold(0, (acc, g) => acc + len(group_arms(g)), groups)
+fn sum_group_arm_lens(groups) = fold(0, (acc, g) => acc + len(group_arms(g)), groups)
 
 // Extract just the `name` field from each state-fields record.
 // Per parse_handler_state_fields, each entry is `{name, init}`, and
 // state_field_name / state_field_init live at the record's mint (parser.mn,
 // beside it) — one home per truth.
-fn state_field_names_of(state: [{init: Node, name: Node}]) = map(state_field_name, state)
+fn state_field_names_of(state) = map(state_field_name, state)
 
 // Build a list of n zero handles. Used as the handle-list for arm
 // captures and locals where lower-time has no type-handle info.
@@ -4736,7 +4735,7 @@ fn lower_resume_callk(handle, val, state_updates) = {
 // enclosing arm's handler's (`current_arm_handler`). A resume outside every
 // arm was refused at the judgment (E_ResumeOutsideArm), so a context with no
 // arm is the impossible branch's typed floor, never a call.
-fn redrive_perform(handle, kr: String) = match current_arm_handler() {
+fn redrive_perform(handle, kr) = match current_arm_handler() {
   Some(hd) => LPerform(handle, PdDriver(hd, resolve_hrec(handle)), [LLocal(handle, kr)]),
   None => LInvariantFailure(handle, ResumeKOutsideLadder),
 }
@@ -5261,7 +5260,7 @@ fn cap_entry(cap) = match cap {
 fn cap_added(caps, cap) =
   if any({ c => cap_key(c) == cap_key(cap) }, caps) { caps } else { push(caps, cap) }
 
-fn cap_at_key(key: String, slot) = match slot {
+fn cap_at_key(key, slot) = match slot {
   (_, c) => cap_key(c) == key,
 }
 
@@ -5682,8 +5681,7 @@ fn resume_commit_prefix(handle, val, updates, fields, record) = {
 // identity the name already carries) + the resume site's handle. Both
 // map lambdas above mint through this one home, so the LLet and its
 // LLocal read can never drift apart.
-fn resume_upd_local(upd: {init: Node, name: Node}, handle) =
-  "__resume_upd_{state_field_name(upd)}_{int_to_str(handle)}"
+fn resume_upd_local(upd, handle) = "__resume_upd_{state_field_name(upd)}_{int_to_str(handle)}"
 
 // Resolve a field name to its byte offset in the handler state
 // record. `fields` is the slot-order NAME list — config ++ state in
@@ -5981,7 +5979,7 @@ fn local_ty_handle(binder_h, use_h) = if binder_h == 0 { use_h } else { binder_h
 // module scope. A reference whose edge reaches a module's declaration reads that
 // one, whatever a local of the frame is called, as the names in a handler chain's
 // member do inside the function that installs the chain (`chain_instance`).
-fn ref_resolved(name: String, h) = match ls_resolve(name) {
+fn ref_resolved(name, h) = match ls_resolve(name) {
   (RGlobal, at) => (RGlobal, at),
   (res @ (RLocal(_) | RUpval(_) | RFbPrior(_)), at) => match graph_ref_decl(h) {
     Some(d) => if bound_locally(d) { (res, at) } else { (RGlobal, 0) },
@@ -6291,7 +6289,7 @@ fn bind_name(b) = match b {
 }
 
 // A parameter binds under its own name: the signature declares that register.
-fn param_bind(name: String, h) = BLocal(name, h, name)
+fn param_bind(name, h) = BLocal(name, h, name)
 
 // The frame with one more binder, the only way a binder enters a frame.
 fn frame_binding(frame: {binds: [LocalBind], capture_handles: [Int], capture_order: [String], captures: [String], fn_name: String, line_base: Int, lines: [(Int, Int, LineHome)], locals: [String]}, b) = {
@@ -6312,7 +6310,7 @@ fn frame_binding(frame: {binds: [LocalBind], capture_handles: [Int], capture_ord
 // resolution: 5.3 MB more by lowering's end on the wheel, measured against
 // this scan on one input, 2026-09-28). The read this becomes is the
 // name-as-handle index (§5.O layer 1).
-fn innermost_index(binds: [LocalBind], name: String, i) = if i < 0 {
+fn innermost_index(binds, name, i) = if i < 0 {
   -1
 } else if bind_name(list_index(binds, i)) == name {
   i
@@ -6322,7 +6320,7 @@ fn innermost_index(binds: [LocalBind], name: String, i) = if i < 0 {
 
 // A capture's position in the frame's capture list (LUpval reads the
 // record at it), once `set_contains` has confirmed the name is there.
-fn ls_find_in_order(lst, target: String, i) = ls_find_in_order_loop(lst, target, i, len(lst))
+fn ls_find_in_order(lst, target, i) = ls_find_in_order_loop(lst, target, i, len(lst))
 
 fn ls_find_in_order_loop(lst, target: String, i, n) = if i >= n {
   -1
@@ -6615,7 +6613,7 @@ fn install_target(ih) = match install_handler_expr(ih) {
   None => None,
 }
 
-fn vocabulary_target(n: String) = match vocabulary_decl(n) {
+fn vocabulary_target(n) = match vocabulary_decl(n) {
   Some(d) => enclosing_decl(d),
   None => None,
 }
@@ -7256,8 +7254,7 @@ fn spec_mangle(name: String, enc: String) = "{name}$sp{enc}"
 
 // The base a mangled symbol names — spec_mangle's inverse, read off its one
 // spelling.
-fn spec_unmangle(sym: String, enc: String) =
-  str_slice(sym, 0, byte_len(sym) - byte_len(spec_mangle("", enc)))
+fn spec_unmangle(sym, enc) = str_slice(sym, 0, byte_len(sym) - byte_len(spec_mangle("", enc)))
 
 // The names a handler's functions are written under, each spelled here alone from
 // the handler's declaration: one for each arm, one for the function that an install
@@ -7331,7 +7328,7 @@ fn spec_site_pairs(h, c) = spec_site_pairs_resolved(c, spec_resolve(lookup_ty(h)
 // is moved out (`MovedShape`), where the program opens an arena.
 fn twin_key(pairs) = {enc: fold("", twin_enc_step, pairs), pairs: filter(twin_keeps, pairs)}
 
-fn twin_enc_step(acc: String, p) = acc ++ twin_pair_code(p)
+fn twin_enc_step(acc, p) = acc ++ twin_pair_code(p)
 
 // An observed variable keys by its whole structure, a word scalar included:
 // an observed Int is a proven fact the body reads (its comparison, its show),
@@ -7592,7 +7589,7 @@ fn arm_pair_step(acc, pc) = match pc {
 
 // Whether an op's arms are reached by its driver, at the continuation face
 // (wasm.mn), rather than called by the performer at the op's declared one.
-fn op_answers_its_driver(op: String) = match op_resume_discipline(env_resolve(op)) {
+fn op_answers_its_driver(op) = match op_resume_discipline(env_resolve(op)) {
   OneShot => false,
   MultiShot => true,
   Abandon => true,
@@ -7616,7 +7613,7 @@ fn arm_install_enc(ih) = {
 // whose sites read the base as every capped body's do. The emit names an
 // install's arms and init by it, and the derivative reading demands the
 // same symbol's twin at a perform the install answers.
-fn arm_symbol(arm: String, enc: String) = if byte_len(enc) == 0 {
+fn arm_symbol(arm, enc) = if byte_len(enc) == 0 {
   arm
 } else {
   let m = spec_mangle(arm, enc)
@@ -7694,7 +7691,7 @@ fn callee_reaches_fanout(c) = match c {
   Synthesized(_) => false,
 }
 
-fn eff_name_is(ename: String, n) = str_eq(eff_name_str(n), ename)
+fn eff_name_is(ename, n) = str_eq(eff_name_str(n), ename)
 
 // The symbol a reference names under the active bracket: the site's key
 // projected, redirected ONLY when the demand analysis minted that twin —
@@ -7865,8 +7862,7 @@ fn emit_runtime_contract() = [
 // the interned "main" constant never matched the heap-parsed "main"
 // (emit_start's find_main=-1 while the list held it). The pin is the
 // proof; env_find(name: String) is the standing precedent.
-fn ls_find_str_local(lst: [String], target: String, i) =
-  ls_find_str_local_loop(lst, target, i, len(lst))
+fn ls_find_str_local(lst, target, i) = ls_find_str_local_loop(lst, target, i, len(lst))
 
 // main's declared param count — _start must supply every declared param
 // or the call's type mismatches (mn-ev2's `fn main(q)`: the hardwired
@@ -7894,7 +7890,7 @@ fn main_param_count() = fold(
   graph_decls_at()
 )
 
-fn ls_find_str_local_loop(lst: [String], target: String, i, n) = if i >= n {
+fn ls_find_str_local_loop(lst, target: String, i, n) = if i >= n {
   -1
 } else if list_index(lst, i) == target {
   i

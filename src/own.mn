@@ -674,7 +674,7 @@ fn arg_slot_mode(ref arg, ref borrow_slots, i) = match graph_node_body(arg) {
   | NRow(_) | NParam(_) => MConsume,
 }
 
-fn labeled_param_borrows(ref ps, ref label: String, i) = if i >= len(ps) {
+fn labeled_param_borrows(ref ps, ref label, i) = if i >= len(ps) {
   false
 } else {
   let p = list_index(ps, i)

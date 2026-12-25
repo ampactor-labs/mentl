@@ -97,12 +97,12 @@ fn combine_holds(shallow, deep) = match shallow {
   ReturnsOlder => shallow,
 }
 
-fn promote_fresh(f: Freshness) = match f {
+fn promote_fresh(f) = match f {
   NoFresh => NoFresh,
   ShallowFresh | DeepFresh => DeepFresh,
 }
 
-fn promote_deep(r: Returns) = match r {
+fn promote_deep(r) = match r {
   ReturnsFresh | ReturnsDeepFresh => ReturnsDeepFresh,
   ReturnsParams(ps, f) => ReturnsParams(ps, promote_fresh(f)),
   ReturnsPartOf(ps, f) => ReturnsPartOf(ps, promote_fresh(f)),
@@ -110,7 +110,7 @@ fn promote_deep(r: Returns) = match r {
   ReturnsStatic(_) | ReturnsOlder => r,
 }
 
-fn join_fresh(a: Freshness, b: Freshness) = match a {
+fn join_fresh(a, b) = match a {
   NoFresh => b,
   ShallowFresh => ShallowFresh,
   DeepFresh => match b {
@@ -205,7 +205,7 @@ fn returns_join(params, acc, t) = match t {
   TgAnswer(_) | TgAnswerPart(_) => ReturnsOlder,
 }
 
-fn returns_with_fresh(acc, f: Freshness) = match acc {
+fn returns_with_fresh(acc, f) = match acc {
   ReturnsParams(xs, fa) => ReturnsParams(xs, join_fresh(fa, f)),
   ReturnsPartOf(xs, fa) => ReturnsPartOf(xs, join_fresh(fa, f)),
   ReturnsMix(ws, ps, fa) => ReturnsMix(ws, ps, join_fresh(fa, f)),
@@ -275,7 +275,7 @@ fn returns_join_r(a, b) = match a {
   },
 }
 
-fn returns_join_params(b, ws: [Int], ps: [Int], fa: Freshness) = match b {
+fn returns_join_params(b, ws, ps, fa) = match b {
   ReturnsOlder => ReturnsOlder,
   ReturnsFresh => returns_of_parts(ws, ps, join_fresh(fa, ShallowFresh)),
   ReturnsDeepFresh => returns_of_parts(ws, ps, join_fresh(fa, DeepFresh)),
@@ -285,7 +285,7 @@ fn returns_join_params(b, ws: [Int], ps: [Int], fa: Freshness) = match b {
   ReturnsStatic(_) => ReturnsOlder,
 }
 
-fn returns_of_parts(ws: [Int], ps: [Int], fresh: Freshness) = if len(ws) == 0 && len(ps) == 0 {
+fn returns_of_parts(ws, ps, fresh) = if len(ws) == 0 && len(ps) == 0 {
   fresh_only_returns(fresh)
 } else if len(ps) == 0 {
   ReturnsParams(ws, fresh)
@@ -295,13 +295,13 @@ fn returns_of_parts(ws: [Int], ps: [Int], fresh: Freshness) = if len(ws) == 0 &&
   ReturnsMix(ws, ps, fresh)
 }
 
-fn fresh_only_returns(f: Freshness) = match f {
+fn fresh_only_returns(f) = match f {
   NoFresh => no_memory,
   ShallowFresh => ReturnsFresh,
   DeepFresh => ReturnsDeepFresh,
 }
 
-fn union_indices(xs: [Int], ys: [Int]) = match ys {
+fn union_indices(xs, ys: [Int]) = match ys {
   [] => xs,
   [y, ...more] => union_indices(add_index(xs, y), more),
 }
@@ -328,10 +328,10 @@ fn puts_of_walk(entries, params, acc) = match entries {
   },
 }
 
-fn merge_put(puts, p: Int, reach: WriteReach, r: Returns) =
+fn merge_put(puts, p, reach, r) =
   if same_claim(r, no_memory) { puts } else { merge_put_walk(puts, p, reach, r, false, []) }
 
-fn merge_put_walk(puts, p: Int, reach: WriteReach, r: Returns, found: Bool, acc) = match puts {
+fn merge_put_walk(puts, p: Int, reach: WriteReach, r, found, acc) = match puts {
   [] => if found { acc } else { acc ++ [(p, reach, r)] },
   [(q, qr, qret), ...more] => if q == p && qr == reach {
     merge_put_walk(more, p, reach, r, true, acc ++ [(q, qr, returns_join_r(qret, r))])
@@ -347,7 +347,7 @@ fn puts_subset(a, b) = match a {
   [(p, reach, r), ...more] => puts_has_same(b, p, reach, r) && puts_subset(more, b),
 }
 
-fn puts_has_same(b, p: Int, reach: WriteReach, r: Returns) = match b {
+fn puts_has_same(b, p: Int, reach: WriteReach, r) = match b {
   [] => false,
   [(q, qr, qret), ...more] => if q == p && qr == reach { same_claim(r, qret) } else { puts_has_same(more, p, reach, r) },
 }
@@ -395,7 +395,7 @@ fn is_face_string(t) = match t {
   TCont(_, _, _, _, _) | TValue(_) => false,
 }
 
-fn face_slots_split(entries, ws: [Int], ps: [Int]) = match entries {
+fn face_slots_split(entries, ws, ps: [Int]) = match entries {
   [] => (ws, ps),
   [(i, t), ...more] => if is_face_element(t) {
     face_slots_split(more, ws ++ [i], ps)
@@ -447,7 +447,7 @@ fn seq_face_puts(decl, mutated, fallback) = match seq_face_of_decl(decl) {
   None => fallback,
 }
 
-fn face_puts_for(mutated: [Int], val_r: Returns, acc) = match mutated {
+fn face_puts_for(mutated, val_r, acc) = match mutated {
   [] => acc,
   [m, ...more] => face_puts_for(more, val_r, merge_put(acc, m, ReachValue, val_r)),
 }
@@ -477,7 +477,7 @@ fn returns_settled(r) = match r {
   ReturnsStatic(_) | ReturnsOlder => r,
 }
 
-fn lone_answer(xs, reach, fresh: Freshness, r) = if len(xs) != 1 {
+fn lone_answer(xs, reach, fresh, r) = if len(xs) != 1 {
   r
 } else if index_in(xs, 0) {
   lone_at(lone_0, reach, fresh)
@@ -507,7 +507,7 @@ fn lone_answers(p) = {
   )
 }
 
-fn lone_at(answers, reach, fresh: Freshness) = match answers {
+fn lone_at(answers, reach, fresh) = match answers {
   LoneAnswers(w_none, w_shallow, w_deep, p_none, p_shallow, p_deep) => match reach {
     ReachValue => match fresh {
       NoFresh => w_none,

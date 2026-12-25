@@ -140,29 +140,27 @@ fn scope_of_kind(kind) = AgeScope({
   stores: [],
 })
 
-fn fresh_target_at(alloc_h, fresh: Freshness) =
-  if fresh_is_any(fresh) { [TgFresh(alloc_h)] } else { [] }
+fn fresh_target_at(alloc_h, fresh) = if fresh_is_any(fresh) { [TgFresh(alloc_h)] } else { [] }
 
-fn fresh_holds_at(alloc_h, fresh: Freshness) = match fresh {
+fn fresh_holds_at(alloc_h, fresh) = match fresh {
   NoFresh => [],
   ShallowFresh => [TgFresh(0)],
   DeepFresh => [TgFresh(alloc_h)],
 }
 
-fn target_has(xs: [StoreTarget], t: StoreTarget) = match xs {
+fn target_has(xs, t: StoreTarget) = match xs {
   [] => false,
   [x, ...more] => x == t || target_has(more, t),
 }
 
-fn add_target(acc: [StoreTarget], t: StoreTarget) =
-  if target_has(acc, t) { acc } else { [t] ++ acc }
+fn add_target(acc, t) = if target_has(acc, t) { acc } else { [t] ++ acc }
 
-fn union_targets(xs: [StoreTarget], ys: [StoreTarget]) = match ys {
+fn union_targets(xs, ys) = match ys {
   [] => xs,
   [y, ...more] => union_targets(add_target(xs, y), more),
 }
 
-fn dedup_targets(ts: [StoreTarget]) = union_targets([], ts)
+fn dedup_targets(ts) = union_targets([], ts)
 
 fn target_is_fresh(t) = match t {
   TgFresh(_) => true,
@@ -176,7 +174,7 @@ fn target_is_fresh(t) = match t {
 // without widening non-fresh targets, so `Some(x)` still holds `x` itself while
 // a fresh grid holding fresh inner rows uncovers older rows stored deeper.
 // Fast-path: when `ts` names no fresh allocation, it is already expanded.
-fn holds_expand_in(scope, view, ts: [StoreTarget]) =
+fn holds_expand_in(scope, view, ts) =
   if any(target_is_fresh, ts) { holds_expand_walk(scope, view, dedup_targets(ts), []) } else { ts }
 
 fn holds_expand_walk(scope, view, work: [StoreTarget], acc: [StoreTarget]) = match work {
@@ -260,7 +258,7 @@ fn callee_summary(callee_h) = match binder_read_by(callee_h) {
   },
 }
 
-fn static_targets(ns: [Int]) -> [StoreTarget] = match ns {
+fn static_targets(ns) = match ns {
   [] => [],
   [n, ...more] => [TgStatic(n)] ++ static_targets(more),
 }
@@ -300,12 +298,12 @@ fn targets_of(h, scope, view) = targets_of_in(h, scope, view) ~> visit_memo
 
 fn targets_of_in(h, scope, view) = stops_targets(stops_of(h), scope, view, [])
 
-fn stops_targets(stops: [MemoryStop], scope, view, acc: [StoreTarget]) -> [StoreTarget] = match stops {
+fn stops_targets(stops, scope, view, acc) = match stops {
   [] => acc,
   [s, ...more] => stops_targets(more, scope, view, union_targets(acc, target_of_stop(scope, view, s))),
 }
 
-fn targets_of_nodes(nodes: [Int], scope, view, acc: [StoreTarget]) -> [StoreTarget] = match nodes {
+fn targets_of_nodes(nodes, scope, view, acc) = match nodes {
   [] => acc,
   [n, ...more] => targets_of_nodes(more, scope, view, union_targets(acc, targets_of_in(n, scope, view))),
 }
@@ -583,7 +581,7 @@ fn let_holds_in(b, scope, view) = match scope {
 fn part_of_targets_in(scope, view, ts) =
   if len(ts) == 0 { [TgOlder(0)] } else { parts_of_targets_walk(scope, view, ts, []) }
 
-fn parts_of_targets_walk(scope, view, ts: [StoreTarget], acc: [StoreTarget]) -> [StoreTarget] = match ts {
+fn parts_of_targets_walk(scope, view, ts, acc) = match ts {
   [] => acc,
   [t, ...more] => parts_of_targets_walk(scope, view, more, union_targets(acc, part_of_target_in(scope, view, t))),
 }
@@ -933,7 +931,7 @@ fn arg_targets_list(args, scope, view, idxs: [Int], acc: [StoreTarget]) -> [Stor
   [i, ...more] => arg_targets_list(args, scope, view, more, union_targets(acc, arg_targets_in(args, scope, view, i))),
 }
 
-fn arg_holds_list(args, scope, view, idxs: [Int], acc: [StoreTarget]) -> [StoreTarget] = match idxs {
+fn arg_holds_list(args, scope, view, idxs, acc) = match idxs {
   [] => acc,
   [i, ...more] => arg_holds_list(args, scope, view, more, union_targets(acc, arg_holds_in(args, scope, view, i))),
 }

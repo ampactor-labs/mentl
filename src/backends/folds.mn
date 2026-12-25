@@ -142,7 +142,7 @@ fn member_at(group: TypeGroup, ty) = if group.cyclic {
 // behind the last.
 type FoldWords = {before: [String], close: String}
 
-fn words_around(open: String, fields: [(String, Ty)], close: String) = match map(name_before, fields) {
+fn words_around(open: String, fields: [(String, Ty)], close) = match map(name_before, fields) {
   [] => FoldWords{before: [], close: "{open}{close}"},
   [first, ...more] => FoldWords{before: ["{open}{first}"] ++ map({ name => ", {name}" }, more), close},
 }
@@ -160,7 +160,7 @@ fn product_words(name: String, fields) = match fields {
   _ => words_around("{name}\{", fields, "\}"),
 }
 
-fn ctor_words(ctor: String, tys) = if len(tys) == 0 {
+fn ctor_words(ctor, tys) = if len(tys) == 0 {
   words_around(ctor, [], "")
 } else {
   words_around("{ctor}(", map({ ty => ("", ty) }, tys), ")")
@@ -213,9 +213,9 @@ fn fold_head(op, ty) = {
   }
 }
 
-fn library_call(name: String) = "call ${vocab_symbol(name)} (local.get $__state)"
+fn library_call(name) = "call ${vocab_symbol(name)} (local.get $__state)"
 
-fn asked(head: String, operands: String) = if head == "" { operands } else { "({head} {operands})" }
+fn asked(head, operands) = if head == "" { operands } else { "({head} {operands})" }
 
 // What a walk does with the answer about one part. Two parts that differ settle
 // the whole, a hash is mixed in, and text goes behind what is written so far.
@@ -227,10 +227,10 @@ fn part_taken(op, answer: String) = match op {
 }
 
 // A piece of the text a printing writes. The other questions write none.
-fn worded(op, text: String) =
+fn worded(op, text) =
   if op == FoldShow && text != "" { part_taken(op, literal_address(text)) } else { "" }
 
-fn literal_address(text: String) = "(i32.const {string_offset(text)})"
+fn literal_address(text) = "(i32.const {string_offset(text)})"
 
 // A part read off the record that `v` names, or off the list it names at `$i`.
 // A list hands over the address of a Float.
@@ -263,7 +263,7 @@ fn left_waiting(op, place, next: String) = {
 // A jump to one of several pieces of code. Each stands behind the block that
 // its label names, so leaving the block enters it, and each ends by leaving for
 // somewhere else.
-fn switched(targets: [String], index: String, cases) = {
+fn switched(targets, index: String, cases) = {
   let blocks = cases |> reverse |> map({ (label, _) => "(block {label} " }) |> join("")
   let codes = cases |> map({ (_, code) => "){code}" }) |> join("")
   "{blocks}(br_table {join(" ", targets)} (local.get {index})){codes}"
@@ -289,7 +289,7 @@ fn run_text(op, group, place, from, tys, words: FoldWords) = {
   }
 }
 
-fn run_part(op, group, place, run: FoldRun, part) -> FoldRun = match part {
+fn run_part(op, group, place, run: FoldRun, part) = match part {
   (word, ((at, ty), (_, tail))) => {
     let read = field_read(at, ty, ??)
     let open = "{run.open}{worded(op, word)}"
@@ -307,7 +307,7 @@ fn run_part(op, group, place, run: FoldRun, part) -> FoldRun = match part {
 
 // What is done once for each value, and not again when the walk comes back to
 // it.
-fn started(group: TypeGroup, text: String) =
+fn started(group: TypeGroup, text) =
   if group.waits && text != "" { "(if (i32.eqz (local.get $i)) (then {text}))" } else { text }
 
 // Two values at one address are one value.
@@ -622,7 +622,7 @@ fn fields_moved(from, tys) =
 
 // One slot of a copy. Where its value stands inside the region the value moves,
 // and the slot takes the address the copy will have once the region is gone.
-fn slot_moved(base: String, at, ty, in_list) = match move_of(ty) {
+fn slot_moved(base, at, ty, in_list) = match move_of(ty) {
   StaysPut => "",
   MovesFloat => if in_list { pointer_moved(base, at, "$ar_box8") } else { "" },
   MovesBy(name) => pointer_moved(base, at, "$evac_{name}"),
@@ -635,7 +635,7 @@ fn pointer_moved(base: String, at, mover: String) =
 // A constructor with fields is a record behind its number, so each has a size
 // and slots of its own. One without fields is a number below every record and
 // never comes here.
-fn sum_moved(name: String, scan, specs) = {
+fn sum_moved(name, scan, specs) = {
   let held = filter({ (_, _, tys) => len(tys) > 0 }, specs)
   let sizes = held |> map({
     (tag, _, tys) => {
@@ -661,7 +661,7 @@ fn sum_moved(name: String, scan, specs) = {
 // its elements side by side, a sequence and one more element, two sequences, or
 // a view of another. The word also says how wide an element is, and only a slot
 // as wide as a word can hold an address.
-fn sequence_moved(name: String, scan, elem) = {
+fn sequence_moved(name, scan, elem) = {
   let word = {
     v => "(local.set $word (i32.load offset=4 (local.get {v})))(local.set $kind (i32.and (local.get $word) (i32.const 15)))",
   }

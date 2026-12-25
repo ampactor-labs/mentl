@@ -209,7 +209,7 @@ fn gated_link(path) = match link_program() |> saturate_pass |> lower_program |> 
 // gate and a program of a directory are each judged so. `work` is handed the
 // node of the module named, or None where its file cannot be read, and what it
 // answers is all that leaves.
-fn judged_apart(module: String, audience, work) =
+fn judged_apart(module, audience, work) =
   driver_link_scoped(module, audience) |> work ~> compile_context
 
 // The scope of the program's own modules: the layer its link was entered for.
@@ -434,12 +434,12 @@ fn query(entry_module, question) = match query_judged(entry_module, query_render
   Some(_) => 0,
 }
 
-fn query_render(question, m: String) =
+fn query_render(question, m) =
   print("{ask(parse_query_string(m, question)) |> render_query_result}\n")
 
 // What `read` answers over the named program, or None where its file cannot be
 // read.
-fn query_judged(entry_module: String, read) = match driver_link(entry_module) {
+fn query_judged(entry_module, read) = match driver_link(entry_module) {
   None => None,
   Some(_) => Some(read(entry_module)),
 } ~> question_context
@@ -461,19 +461,19 @@ fn mn_files(root, reach) = files_ending(root, ".mn", reach)
 
 // The files under a directory whose names end in `suffix`, by the same walk:
 // the battery reads its transcripts this way beside its fixtures.
-fn files_ending(root, suffix: String, reach) = match fs_list_dir(root) {
+fn files_ending(root, suffix, reach) = match fs_list_dir(root) {
   None => [],
   Some(names) => mn_walk(root, reach, suffix, sort(names), 0, make_list(0)),
 }
 
 // A walked path's own name without its `.mn` — the stem a fixture's
 // verdict line and its artifact are filed under.
-fn path_stem(path: String) = {
+fn path_stem(path) = {
   let leaf = str_slice(path, after_last_slash(path, 0, 0), byte_len(path))
   if ends_with(leaf, ".mn") { str_slice(leaf, 0, byte_len(leaf) - 3) } else { leaf }
 }
 
-fn mn_walk(dir, reach, suffix: String, names, i, acc) = if i >= len(names) {
+fn mn_walk(dir, reach, suffix, names, i, acc) = if i >= len(names) {
   acc
 } else {
   let name = names[i]
@@ -520,7 +520,7 @@ fn roots_of_dir(dir: String, entry) = match entry {
 
 // A program's root as its judgment left it: nothing when the program never
 // joins the weave, has no `main` or is refused.
-fn program_root_read(path: String) = program_judged(path, no_root, root_judged)
+fn program_root_read(path) = program_judged(path, no_root, root_judged)
 
 fn no_root(m: String) = []
 
@@ -553,7 +553,7 @@ handler question_context = query_context ~> mentl_default ~> arm_state_ctx([], O
 // (`debt_in_scope`), never the library's beneath it. A hole is not owed: a
 // program with a hole is judged clean and the fan knows what is missing, so
 // the gate's hole law is the one read left aside here.
-fn owed_site(path: String) = program_judged(path, owed_unjoined, owed_judged)
+fn owed_site(path) = program_judged(path, owed_unjoined, owed_judged)
 
 fn owed_unjoined(m: String) = [(m, span_zero())]
 
@@ -576,7 +576,7 @@ fn owed_judged() = {
 // reports said: `unjoined` answers a module whose file cannot be read, and `read`
 // is asked once its judgment ends. The owed question and the roots question read
 // every program through this one judging.
-fn program_judged(path: String, unjoined, read) = {
+fn program_judged(path, unjoined, read) = {
   let m = str_slice(path, 0, byte_len(path) - 3)
   judged_apart(m, Unheard, { None => unjoined(m), Some(_) => read() })
 } ~> arena
@@ -587,10 +587,10 @@ fn program_judged(path: String, unjoined, read) = {
 // answer once per program. None is a program whose file cannot be read;
 // Some(None) a facet that answers something other than located sites, which has
 // no meaning across programs.
-fn query_sites(entry_module: String, question) =
+fn query_sites(entry_module, question) =
   query_judged(entry_module, own_sites_of(question, ??)) ~> infer_context
 
-fn own_sites_of(question, m: String) = own_sites(ask(parse_query_string(m, question)), m)
+fn own_sites_of(question, m) = own_sites(ask(parse_query_string(m, question)), m)
 
 // The program's own sites are the noted answer kept to its module — the same
 // `sites_in` a scoped question reads and the same `noted_answer` whose
@@ -647,7 +647,7 @@ fn analyze_fns(entry_module, projection) = match named_program(entry_module) {
 } ~> question_context
 
 // "-" is the program on standard input.
-fn named_program(name: String) =
+fn named_program(name) =
   if name == "-" { driver_text_scoped(read_stdin(), Project) } else { driver_link(name) }
 
 fn teach_project(ast) = {
@@ -807,7 +807,7 @@ fn map_fn_stmts(ast, project) = ast |> map({
 // only use is the splice, so unpinned the fn generalizes and the floor
 // renders every fn's teach line under a pointer numeral instead of its
 // name.
-fn render_gradients(tights, gradients: [(String, Teaching)]) = if len(gradients) == 0 {
+fn render_gradients(tights, gradients) = if len(gradients) == 0 {
   "All functions are at maximum annotation density.\n"
 } else {
   let steps =
@@ -821,7 +821,7 @@ fn render_gradients(tights, gradients: [(String, Teaching)]) = if len(gradients)
 // question, a need, a lift, or a tightening the judgment banked. A
 // declaration with none is named once in the closing line, never given a
 // line of its own that says nothing.
-fn gradient_has_step(tights, gradient: (String, Teaching)) = match gradient {
+fn gradient_has_step(tights, gradient) = match gradient {
   (name, result) => match result {
     TeachNone => match banked_tightening(name, tights) {
       Some(_) => true,
@@ -836,14 +836,14 @@ fn gradient_has_step(tights, gradient: (String, Teaching)) = match gradient {
 // element was still free, and the show floor read the word — every teach
 // line rendered under a pointer numeral. The named call anchors the
 // binder to String before the splice judges.
-fn render_gradient_line(name: String, result, tights) =
+fn render_gradient_line(name, result, tights) =
   "{name}: {teach_result_text(name, result, tights)}\n"
 
 // One fn's teach: the gradient's proven annotation when it has one, else
 // the tightening the judgment already proved and banked for it (a
 // declaration with an authored row is taught only that), else the plain
 // statement that nothing is suggested.
-fn teach_result_text(name: String, result, tights) = match result {
+fn teach_result_text(name, result, tights) = match result {
   TeachNone => match banked_tightening(name, tights) {
     Some(t) => match t {
       (declared, used) => "→ tighten: declares {show_effrow(declared)}, the body proves {show_effrow(used)} (`mentl tighten` applies it)",
@@ -858,7 +858,7 @@ fn teach_result_text(name: String, result, tights) = match result {
 
 // The judgment's banked T_OverDeclared for a declaration, by the name the
 // collector banked it under (the audit's attribution, `audit_of`).
-fn banked_tightening(name: String, tights) = match find(tightening_named(name), tights) {
+fn banked_tightening(name, tights) = match find(tightening_named(name), tights) {
   Some(t) => match t {
     (declared, used, _, _, _) => Some((declared, used)),
   },
@@ -975,7 +975,7 @@ fn intersect_severance(acc, entry) =
 // only part of its candidate set that is news.
 fn severance_beyond(module_sev, sev) = sev |> filter({ e => not_in_names(module_sev, e) })
 
-fn not_in_names(names, target: EffName) = !name_set_contains(names, target)
+fn not_in_names(names, target) = !name_set_contains(names, target)
 
 // The candidates whose absence buys a NAMED capability — the teaching half.
 // The rest are true and carry nothing to act on, so they ride as one count
@@ -1034,7 +1034,7 @@ fn finishes_in(severable) = name_set_contains(severable, ENamed(intern_str("Dive
 // call from a real-time loop only when it also always returns, so where its
 // row carries Diverge the sentence says that it never allocates memory and
 // that its finishing is not proven.
-fn show_capability_of(finishes: Bool, cap) = match cap {
+fn show_capability_of(finishes, cap) = match cap {
   CRealTime => if finishes {
     show_capability(cap)
   } else {
@@ -1103,7 +1103,7 @@ fn drift_note_fold(acc, pair) = match pair {
   (shape, n) => if n == 0 { acc } else { "{acc}{int_to_str(n)} {census_label(shape)}; " },
 }
 
-fn audit_report_lines(fn_name: String, row_str: String, beyond, finishes: Bool, referenced_by: [String], pipe_chains, loop_costume, anon_shapes, drift_shapes, pending, tightens) = {
+fn audit_report_lines(fn_name: String, row_str: String, beyond, finishes, referenced_by, pipe_chains, loop_costume, anon_shapes, drift_shapes, pending, tightens) = {
   let header = "{fn_name} {row_str}\n"
   // Only the DELTA above the module's own severance, and only its teaching
   // half. A fn that severs exactly what its module severs says nothing here,
@@ -1227,7 +1227,7 @@ fn render_debt_lines(obligations) =
 
 fn render_smt_lines(obligations) = obligations |> map(render_smt_line) |> str_concat_all
 
-fn render_smt_line(claim: ClaimAt) = match claim_place(claim) {
+fn render_smt_line(claim) = match claim_place(claim) {
   (module, span) => "\n; {module}:{show_span(span)}\n{predicate_to_smt_lib(claim.pred)}",
 }
 
@@ -1325,7 +1325,7 @@ fn unreach_group_add(acc, row) = match row {
 // for: both operands arrive free out of a tuple destructure, and a bare `==`
 // on an unproven operand word-floors to pointer-eq — every group would open
 // fresh and the roster would read one module per decl.
-fn same_module_path(a: String, b: String) = a == b
+fn same_module_path(a, b: String) = a == b
 
 fn unreach_dead_one(name, reached) = if reached { [] } else { [name] }
 
@@ -1485,7 +1485,7 @@ fn render_unplaced_causes(sites) = {
   }
 }
 
-fn render_cause_list(rows, prefix: String, limit: Int, acc: String) = if limit <= 0 {
+fn render_cause_list(rows, prefix: String, limit, acc) = if limit <= 0 {
   acc
 } else {
   match rows {
@@ -1571,7 +1571,7 @@ fn claim_or_fresh(fresh) = if fresh_is_any(fresh) { ", or fresh" } else { "" }
 
 fn claim_puts_lines(puts) = if len(puts) == 0 { ["puts: none"] } else { claim_puts_walk(puts, []) }
 
-fn claim_puts_walk(puts, acc: [String]) = match puts {
+fn claim_puts_walk(puts, acc) = match puts {
   [] => acc,
   [(i, reach, src), ...more] => claim_puts_walk(
     more,
@@ -1674,11 +1674,10 @@ type QueryVerb
   | QVWrittenBack
   | QVUnplacedCauses
   | QVGroups
-  | QVCycles
   | QVNeeds
   | QVUnknownVerb
 
-fn classify_query_verb(w: String) with Pure = if w == "type" {
+fn classify_query_verb(w) with Pure = if w == "type" {
   QVType
 } else if w == "effects" {
   QVEffects
@@ -1750,8 +1749,6 @@ fn classify_query_verb(w: String) with Pure = if w == "type" {
   QVUnplacedCauses
 } else if w == "groups" {
   QVGroups
-} else if w == "cycles" {
-  QVCycles
 } else if w == "needs" {
   QVNeeds
 } else {
@@ -1762,7 +1759,7 @@ fn classify_query_verb(w: String) with Pure = if w == "type" {
 // named — and "" when it is about every module (a resident tool, the REPL).
 // Only a question that reads locals needs it: a local is found where it is
 // read, and the link's other modules read names of their own.
-fn parse_query_string(scope: String, q) = {
+fn parse_query_string(scope, q) = {
   // read words ONCE, never re-split per arm (Carried-Truth); a list pattern
   // reads any representation through the one length header, so the split's
   // slice is matched as it is
@@ -1784,7 +1781,7 @@ fn parse_query_string(scope: String, q) = {
           | QVReports | QVFlow | QVClaim | QVCensus | QVWhere | QVDecls | QVVariants | QVModules | QVImports
           | QVUnreferenced | QVUnreachable | QVPerforms | QVUnwinds | QVEnv | QVOrphanClaims | QVCost
           | QVGhosts | QVHeads | QVSmt | QVText | QVProse | QVWrites | QVReads | QVTraps | QVWrittenBack
-          | QVUnplacedCauses | QVGroups | QVCycles | QVNeeds | QVUnknownVerb
+          | QVUnplacedCauses | QVGroups | QVNeeds | QVUnknownVerb
         ) => build_question(verb, w2, q, scope),
       }
     },
@@ -1799,7 +1796,7 @@ fn parse_query_string(scope: String, q) = {
 // build_question — pair the classified verb with its argument. Nullary verbs
 // (unresolved/verification) ignore the arg; unary verbs carry it. A verb whose
 // arity its arg cannot satisfy projects to QUnknown(raw) — the honest unknown.
-fn build_question(verb, arg, raw, scope: String) = match verb {
+fn build_question(verb, arg, raw, scope) = match verb {
   QVUnresolved => QUnresolved,
   QVVerification => QVerifyDebt,
   QVReports => QReports,
@@ -1852,12 +1849,11 @@ fn build_question(verb, arg, raw, scope: String) = match verb {
       None => QUnknown(raw),
     }
   },
-  QVCycles => QCycles,
   QVNeeds => if arg == "" { QNeeds } else { QNeedsOf(arg) },
   QVUnknownVerb => QUnknown(raw),
 }
 
-fn words_after_the_verb(q: String) = join(" ", rest(split(" ", q)))
+fn words_after_the_verb(q) = join(" ", rest(split(" ", q)))
 
 // The verb is the FIRST word (`<verb> [arg]` — the documented query
 // grammar); the prior read of last(ws) made every 3+-word query's verb

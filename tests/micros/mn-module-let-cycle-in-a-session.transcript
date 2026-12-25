@@ -14,7 +14,7 @@ $ mentl session tests/micros/mn-module-let-cycle-in-a-session.mn
 ! infer: E_ModuleValueCycle error: module value cycle: b -> a -> b — each initializer runs before main, so no value can read itself through another initializer at tests/micros/mn-module-let-cycle-in-a-session:4:9-4:10
   → 1 report(s)
   infer: E_ModuleValueCycle error: module value cycle: b -> a -> b — each initializer runs before main, so no value can read itself through another initializer at tests/micros/mn-module-let-cycle-in-a-session:4:9-4:10
-! session: exit 0, 10040 bytes kept, 3 declaration(s) in 1 module(s) judged again
+! session: exit 0, 10048 bytes kept, 3 declaration(s) in 1 module(s) judged again
 [changed tests/micros/mn-module-let-cycle-in-a-session.mn]
 > // transcript
 > let a = 1
@@ -24,4 +24,4 @@ $ mentl session tests/micros/mn-module-let-cycle-in-a-session.mn
 > fn main() = b
 < query	tests/micros/mn-module-let-cycle-in-a-session.mn	reports
   → 0 report(s)
-! session: exit 0, 6424 bytes kept, 3 declaration(s) in 1 module(s) judged again
+! session: exit 0, 6432 bytes kept, 3 declaration(s) in 1 module(s) judged again

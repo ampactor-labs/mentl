@@ -23,6 +23,8 @@ import graph
 
 import imap
 
+import infer
+
 import infer/chase
 
 import infer/fork
@@ -245,7 +247,7 @@ fn enumerate_typed(target_ty, allowed_effects, context) = match target_ty {
 // list is a fold's tuple component, whose element type the graph cannot
 // prove at the ++ site (the [LowExpr] precedent — the author states the
 // element identity once, both operands ground).
-fn concat_candidates(a: [EnrichedCandidate], b: [EnrichedCandidate]) -> [EnrichedCandidate] = a ++ b
+fn concat_candidates(a, b) -> [EnrichedCandidate] = a ++ b
 
 // ─── The vocabulary enumerator — the finite in-scope call space ──────
 //
@@ -422,7 +424,7 @@ fn vocabulary_step(at, acc, entry) with !Mutate = match entry {
 // listed as refused.
 // The program's entry, `main`, is never offered: a call of it runs the whole
 // program again (`at.entry`, the handle `env_resolve` answers for it).
-fn vocabulary_offer(at, acc, name: String, ty, decl, ctor: Bool) with !Mutate = match ring_of_decl(at.rings, decl) {
+fn vocabulary_offer(at, acc, name, ty, decl, ctor) with !Mutate = match ring_of_decl(at.rings, decl) {
   None => acc,
   Some(ring) => if offered(ring, at.reaching, decl) && !is_entry(at.entry, decl) {
     let gives = gives_of(ty, decl)
@@ -546,7 +548,7 @@ fn gives_of(ty, decl) with !Mutate = match ty {
 // of them where its return could be wanted. A constructor stands only as a
 // call with all its arguments; its nullary form and its shape with holes are
 // the enumerator's.
-fn offer_of(gives, want, ctor: Bool) with !Mutate = match gives {
+fn offer_of(gives, want, ctor) with !Mutate = match gives {
   GiveFn(params, ret, row) => if ctor {
     if len(params) > 0 && heads_may_unify(ret, want) {
       Some(OfferCall(params, len(params), row))
@@ -623,9 +625,9 @@ fn calls_per_hole() with Pure = 48
 // the environment list it.
 fn by_ring(xs) = [Scope, OwnModule, OwnImport, AuthoredImport, Prelude] |> flat_map(in_ring(xs, ??))
 
-fn in_ring(xs, ring: VocabRing) = xs |> filter(at_ring(ring, ??))
+fn in_ring(xs, ring) = xs |> filter(at_ring(ring, ??))
 
-fn at_ring(ring: VocabRing, x) with Pure = ring_is(x.ring, ring)
+fn at_ring(ring, x) with Pure = ring_is(x.ring, ring)
 
 // One plan's calls: the candidates for each argument it supplies, each one
 // counted and the three nearest kept, and their combinations, until the
@@ -666,29 +668,29 @@ fn call_step(search, acc, plan) with !Mutate = {
   }
 }
 
-fn times_count(n: Int, options) = capped_product(n, options.n)
+fn times_count(n, options) = capped_product(n, options.n)
 
-fn times_kept(n: Int, options) = capped_product(n, kept_count(options))
+fn times_kept(n, options) = capped_product(n, kept_count(options))
 
 // Counts of left-out calls stop at a billion, so a product over many
 // arguments never overflows the word that holds it.
 fn count_cap() with Pure = 1000000000
 
-fn capped_sum(a: Int, b: Int) = if a > count_cap() - b { count_cap() } else { a + b }
+fn capped_sum(a, b) = if a > count_cap() - b { count_cap() } else { a + b }
 
-fn capped_product(a: Int, b: Int) = if b > 0 && a > count_cap() / b { count_cap() } else { a * b }
+fn capped_product(a, b) = if b > 0 && a > count_cap() / b { count_cap() } else { a * b }
 
 // A plan a bound cut, with its ring and how many of its calls the bound left
 // out.
-fn push_cut(cuts: [(String, VocabRing, Int)], plan, left: Int) =
+fn push_cut(cuts: [(String, VocabRing, Int)], plan, left) =
   if left > 0 { push(cuts, (plan.name, plan.ring, left)) } else { cuts }
 
 // One line for each bound that cut the search in a level the search reached:
 // which bound, the first function it cut, and how many calls it left out.
-fn cut_lines(cut, reached: [VocabRing]) =
+fn cut_lines(cut, reached) =
   cut_line(cut.args, reached, "the search takes the three nearest candidates for each argument") ++ cut_line(cut.budget, reached, "the search builds at most 48 calls for one hole")
 
-fn cut_line(cuts: [(String, VocabRing, Int)], reached: [VocabRing], bound: String) = {
+fn cut_line(cuts, reached, bound: String) = {
   let hit = cuts |> filter(cut_reached(reached, ??))
   match hit {
     [] => [],
@@ -698,11 +700,11 @@ fn cut_line(cuts: [(String, VocabRing, Int)], reached: [VocabRing], bound: Strin
   }
 }
 
-fn cut_reached(reached: [VocabRing], cut: (String, VocabRing, Int)) = match cut {
+fn cut_reached(reached, cut: (String, VocabRing, Int)) = match cut {
   (_, ring, _) => any(ring_is(ring), reached),
 }
 
-fn add_left(n: Int, cut: (String, VocabRing, Int)) with Pure = match cut {
+fn add_left(n, cut: (String, VocabRing, Int)) with Pure = match cut {
   (_, _, left) => capped_sum(n, left),
 }
 
@@ -806,17 +808,17 @@ fn kept_choices(index, options) with !Mutate =
 
 fn kept_count(options) = min(choices_per_argument(), options.nearest |> fold(0, add_choices))
 
-fn add_choices(total: Int, ce) = match ce {
+fn add_choices(total, ce) = match ce {
   (_, n) => capped_sum(total, n),
 }
 
-fn scan_group(index, callee, want, open: Bool, acc, g) with !Mutate = if heads_may_unify(g.head, want) {
+fn scan_group(index, callee, want, open, acc, g) with !Mutate = if heads_may_unify(g.head, want) {
   g.entries |> fold(acc, scan_entry(index, callee, want, open, ??, ??))
 } else {
   acc
 }
 
-fn scan_entry(index, callee, want, open: Bool, acc, e) with !Mutate = if e.decl != callee && kind_fits(want, open, true, e) {
+fn scan_entry(index, callee, want, open, acc, e) with !Mutate = if e.decl != callee && kind_fits(want, open, true, e) {
   let n = choice_count(index, e)
   if n > 0 { {n: capped_sum(acc.n, n), nearest: nearer(acc.nearest, (e, n))} } else { acc }
 } else {
@@ -836,13 +838,13 @@ fn leaf_count(index, p) with !Mutate = {
   index |> fold(0, count_group(want, type_undecided(want), ??, ??))
 }
 
-fn count_group(want, open: Bool, n: Int, g) with !Mutate = if heads_may_unify(g.head, want) {
+fn count_group(want, open, n, g) with !Mutate = if heads_may_unify(g.head, want) {
   g.entries |> fold(n, count_entry(want, open, ??, ??))
 } else {
   n
 }
 
-fn count_entry(want, open: Bool, n: Int, e) with !Mutate =
+fn count_entry(want, open, n, e) with !Mutate =
   if kind_fits(want, open, false, e) { n + 1 } else { n }
 
 // How many choices an entry gives a parameter: one, or for a call with
@@ -854,7 +856,7 @@ fn choice_count(index, ce) with !Mutate = match ce.kind {
   ArgLeafCall => 1,
 }
 
-fn times_leaves(index, n: Int, p) with !Mutate =
+fn times_leaves(index, n, p) with !Mutate =
   capped_product(n, min(choices_per_argument(), leaf_count(index, p)))
 
 // The three nearest entries that give a choice, by their place in the ring
@@ -886,31 +888,30 @@ fn leaf_choices(index, p) with !Mutate = {
   index |> fold([], leaf_group(want, type_undecided(want), ??, ??)) |> flat_map(choices_of(index, ??))
 }
 
-fn leaf_group(want, open: Bool, kept, g) with !Mutate = if heads_may_unify(g.head, want) {
+fn leaf_group(want, open, kept, g) with !Mutate = if heads_may_unify(g.head, want) {
   g.entries |> fold(kept, leaf_entry(want, open, ??, ??))
 } else {
   kept
 }
 
-fn leaf_entry(want, open: Bool, kept, e) with !Mutate =
+fn leaf_entry(want, open, kept, e) with !Mutate =
   if kind_fits(want, open, false, e) { nearer(kept, (e, 1)) } else { kept }
 
-fn chosen_call(name: String, decl, args: [ArgChoice]) = ChosenCall(name, decl, args)
+fn chosen_call(name, decl, args) = ChosenCall(name, decl, args)
 
 // Every way to pick one candidate for each argument, the first argument's
 // candidates varying slowest, so the nearest come first.
-fn combinations(options: [[ArgChoice]]) = options |> fold([[]], extended_by)
+fn combinations(options) = options |> fold([[]], extended_by)
 
-fn extended_by(combos: [[ArgChoice]], choices: [ArgChoice]) =
-  combos |> flat_map(extended_with(choices, ??))
+fn extended_by(combos, choices) = combos |> flat_map(extended_with(choices, ??))
 
-fn extended_with(choices: [ArgChoice], prefix: [ArgChoice]) = choices |> map(appended(prefix, ??))
+fn extended_with(choices, prefix) = choices |> map(appended(prefix, ??))
 
-fn appended(prefix: [ArgChoice], choice: ArgChoice) = prefix ++ [choice]
+fn appended(prefix, choice: ArgChoice) = prefix ++ [choice]
 
 // A call the search built, linked to the declaration it calls, its arguments
 // minted for it alone.
-fn call_candidate(search, plan, args: [ArgChoice]) with !Mutate = EnrichedCandidate({
+fn call_candidate(search, plan, args) with !Mutate = EnrichedCandidate({
   node: synth_node(CallExpr(linked_ref(plan.name, plan.decl), map(chosen_node, args))),
   origin: ProposerVocabulary(plan.ring),
   reason: call_reason(plan.name, plan.supplied, plan.params, plan.row, search.admitted),
@@ -1042,7 +1043,7 @@ fn search_levels(target_ty) = if type_undecided(target_ty) {
   [[Scope, OwnModule, OwnImport], [AuthoredImport], [Prelude]]
 }
 
-fn search_level(vocab, row_rejected, hole_h, cand_start, acc, level: [VocabRing]) = match acc {
+fn search_level(vocab, row_rejected, hole_h, cand_start, acc, level) = match acc {
   (found, refused, reached) => if len(found) > 0 {
     acc
   } else {
@@ -1066,11 +1067,11 @@ fn found_in(level, c) = match c {
 // `level: [VocabRing]` is the Intent Boundary carrying the eq PROOF: the
 // refusal is a bare triple, so without it `r == ring` compared a type
 // variable at emit and fell to a one-word compare.
-fn refused_in(level: [VocabRing], refusal) = match refusal {
+fn refused_in(level, refusal) = match refusal {
   (_, _, r) => any(ring_is(r), level),
 }
 
-fn ring_is(r: VocabRing, ring: VocabRing) with Pure = r == ring
+fn ring_is(r, ring: VocabRing) with Pure = r == ring
 
 fn refusal_words(refusal) = match refusal {
   (name, why, _) => (name, why),
@@ -1126,9 +1127,9 @@ fn vocabulary_rings(hole_h) = {
   }
 }
 
-fn layer_is(layer: Layer, mh) with !Mutate = module_of(mh).layer == layer
+fn layer_is(layer, mh) with !Mutate = module_of(mh).layer == layer
 
-fn layer_differs(layer: Layer, mh) with !Mutate = !layer_is(layer, mh)
+fn layer_differs(layer, mh) with !Mutate = !layer_is(layer, mh)
 
 // Answers whether two types COULD unify, from their head constructors alone —
 // the sound index that keeps the vocabulary from judging the whole prelude at
@@ -1252,7 +1253,7 @@ fn scope_binder_line(decl) with !Mutate = match graph_span_of(decl) {
 // A candidate names a declaration the hole's scope holds, so its reference
 // is minted linked to it: the candidate's judgment, its rank and its
 // denotation read the declaration it proposes and never resolve the name.
-fn linked_ref(name: String, decl) with !Mutate = {
+fn linked_ref(name, decl) with !Mutate = {
   let r = synth_node(VarRef(name))
   graph_ref_link(r, decl)
   r
@@ -1384,7 +1385,7 @@ fn ring_place(c) with Pure = match c {
   },
 }
 
-fn ring_order(r: VocabRing) with Pure = match r {
+fn ring_order(r) with Pure = match r {
   Scope => 0,
   OwnModule => 1,
   OwnImport => 2,
@@ -1951,7 +1952,7 @@ fn candidate_performs(h) with !Mutate = match expr_at(h) {
 
 fn performs_too(row: EffRow, h) with !Mutate = union_row(row, candidate_performs(h))
 
-fn call_row(callee, n: Int) with !Mutate = match published_ty(callee) {
+fn call_row(callee, n) with !Mutate = match published_ty(callee) {
   Some(TFun(params, _, row, _)) => if n < len(params) { union_row(row, alloc_only_row) } else { row },
   Some(_) | None => mk_ef_pure(),
 }
@@ -2024,7 +2025,7 @@ fn added_names(row, inferred, allowed) = match row {
   },
 }
 
-fn said_adds(c, adds: String) = match c {
+fn said_adds(c, adds) = match c {
   EnrichedCandidate(cr) => EnrichedCandidate({node: cr.node, origin: cr.origin, reason: reason_adds(cr.reason, adds), writes: cr.writes}),
 }
 
@@ -2498,7 +2499,7 @@ fn right_is_not_asked(kind) with Pure = match kind {
 // `??` is written over its span, the edited module is judged, and the
 // proposer is asked at the hole that begins where the expression began. An
 // edit the module does not read back from is answered as unread.
-fn asked_at(mh, text: String, site) = {
+fn asked_at(mh, text, site) = {
   let sp = graph_span_of(site)
   let written = render_candidate_source(site)
   match hole_begun_at(rewritten_judged(mh, splice_span(text, sp, "??")), sp) {
@@ -2527,7 +2528,7 @@ fn same_start(a, b) with Pure = match a {
 
 // The proposer's verdict beside what the author wrote. A question's answers
 // arrive ranked, so the first is the one it leads with.
-fn back_of(verdict, written: String) = match verdict {
+fn back_of(verdict, written) = match verdict {
   VNone | VNoHole => BackNothing,
   VFill(answer) => if answer.source == written { BackFilled } else { BackElse(answer.source) },
   VAsk(_, answers) => match answers {
@@ -2542,4 +2543,4 @@ fn back_of(verdict, written: String) = match verdict {
   },
 }
 
-fn text_is(a: String, b: String) with Pure = a == b
+fn text_is(a, b: String) with Pure = a == b

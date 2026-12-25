@@ -1,0 +1,25 @@
+type Shape = Dot | Line(Int)
+
+type Small = Int where 0 <= self && self < 10
+
+effect Ask {
+  ask() -> Int
+}
+
+handler asks {
+  ask() => resume(1),
+}
+
+fn far_shape() = Line(3)
+
+type Spot = {x: Int, y: Int}
+
+effect Tell {
+  tell(n: Int)
+}
+
+handler tells {
+  tell(n) => resume(),
+}
+
+handler both = asks ~> tells

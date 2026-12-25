@@ -92,7 +92,7 @@ handler arm_summaries(grades, decls, bound) {
 // body of the value it holds is out of sight, so it has none. Any other name
 // is resolved in the scope the arm is graded in, which holds every function
 // of the statements being judged.
-fn callee_tails(bound: [String], name: String) = if arm_binds(bound, name) {
+fn callee_tails(bound, name) = if arm_binds(bound, name) {
   None
 } else {
   match env_resolve(name) {
@@ -105,7 +105,7 @@ fn callee_tails(bound: [String], name: String) = if arm_binds(bound, name) {
 // name join in. When the arm declares the name, nothing yet: their join
 // starts at the bottom. Otherwise it is what the name, read as
 // `callee_tails` reads it, resolves to (`callee_grade`).
-fn call_base(decls, bound: [String], name: String) =
+fn call_base(decls, bound, name) =
   if any(declares(name, ??), decls) { RNever } else { callee_grade(bound, name) }
 
 // A call of an op declared `-> !` never comes back to the arm. When the
@@ -115,7 +115,7 @@ fn call_base(decls, bound: [String], name: String) =
 // answer, as `fail` is, may be caught by one that gives its install a
 // value, and that unwinds through the call: the path leaves the arm
 // (RLeave). Any other call returns (RNone).
-fn callee_grade(bound: [String], name: String) = if arm_binds(bound, name) || !op_never_returns(env_resolve(name)) {
+fn callee_grade(bound, name) = if arm_binds(bound, name) || !op_never_returns(env_resolve(name)) {
   RNone
 } else if substrate_projected(name) {
   RNever
@@ -124,7 +124,7 @@ fn callee_grade(bound: [String], name: String) = if arm_binds(bound, name) || !o
 }
 
 // Whether a binder the arm can see writes `name`.
-fn arm_binds(bound: [String], name: String) = bound |> any({ b => b == name })
+fn arm_binds(bound: [String], name) = bound |> any({ b => b == name })
 
 // A function statement's tail facts, read at its node; nothing else has any.
 fn fn_tails(decl) = match stmt_at(decl) {
@@ -311,7 +311,7 @@ fn tail_callee_names_arms(arms, acc) = if len(arms) == 0 {
 // binder on the way to a tail writes `p` again: a block's statement
 // (`free_vars_stmts`) or an arm's pattern (`pat_binder_names`). So at
 // every tail under `node`, the name `p` is the parameter.
-fn tail_transparent(node, p: String) = match graph_node_body(node) {
+fn tail_transparent(node, p) = match graph_node_body(node) {
   NExpr(BlockExpr(stmts, final)) => match free_vars_stmts(stmts, [], []) {
     (uses, bound) => !free_uses_contains(uses, p) && !string_in_list(bound, p) && tail_transparent(final, p),
   },
@@ -585,7 +585,7 @@ fn resume_grade(node) = match graph_node_body(node) {
 // leaves through another op (RLeave) does not end the path, which goes on
 // with no resume (RNone). Every other grade is the body's own, held by
 // whoever calls the value or runs the body.
-fn may_end(g: ResumeUse) -> ResumeUse = match g {
+fn may_end(g) = match g {
   RNever => RNone,
   RLeave => RNone,
   RNone => RNone,

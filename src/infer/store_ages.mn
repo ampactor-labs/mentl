@@ -417,7 +417,7 @@ fn mutation_masked(site, callee_h, row, args) = if row_may_carry_mutate(row) {
 
 // Record what a raw `MemoryWrite` op stores into its target address before
 // judging mutation age.
-fn ages_put_raw(callee_h, target_idx: Int, args: [Int]) = if target_idx < 0 || target_idx >= len(args) {
+fn ages_put_raw(callee_h, target_idx, args) = if target_idx < 0 || target_idx >= len(args) {
   ()
 } else {
   match ages_top() {

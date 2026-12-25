@@ -68,7 +68,7 @@ fn doc_parts(root: String, entry) = doc_sections(entry, fs_read_file("{root}{ent
 // A document's parts, in the order they stand: each heading with every line
 // up to the next heading as high as it, and each numbered paragraph with the
 // lines its body is indented under it. Its top parts take the entry's prefix.
-fn doc_sections(entry, body: String) = {
+fn doc_sections(entry, body) = {
   let ls = lines(body)
   let marks = doc_marks(ls)
   let placed = fold(
@@ -183,7 +183,7 @@ fn place_mark(entry, ls, marks, placed, mark) = match mark {
 // A heading's id and title: PLAN writes its number before ` · `; any other
 // heading takes its place among its siblings. A document's own heading is
 // its name.
-fn heading_place(doc: String, up, level, words: String) = {
+fn heading_place(doc, up, level, words) = {
   let dot = index_of(words, " · ")
   if level == 1 {
     (doc, words, [])
@@ -228,7 +228,7 @@ fn add_line_bytes(n, line) = n + byte_len(line) + 1
 
 // The part a name answers: by id, else by title, else the titles holding
 // it, else the innermost parts whose lines hold it — case set aside.
-fn serve_named(name: String, parts) = match parts_named(ascii_lowered(trim(name)), parts) {
+fn serve_named(name, parts) = match parts_named(ascii_lowered(trim(name)), parts) {
   [] => ("no part of the read path is named `{name}` or holds it — `mentl map` lists the parts\n", 1),
   [part] => ("{part.doc}:{part.line} {part.id} · {part.title}\n{join("\n", part.text)}\n", 0),
   found @ [_, _, ..._] => ("{len(found)} parts answer `{name}`:\n{found |> map(found_line) |> join("\n")}\n", 0),

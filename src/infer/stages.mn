@@ -328,7 +328,7 @@ fn feedback_depth(spec) = match graph_node_body(spec) {
 
 // The two spellings of the FeedbackSpec depth variant — prelude's `delay`
 // wrapper and the `Delay` constructor it builds.
-fn is_delay_spec_name(fname: String) = fname == "delay" || fname == "Delay"
+fn is_delay_spec_name(fname) = fname == "delay" || fname == "Delay"
 
 fn delay_arg_depth(args) = if len(args) == 0 {
   DepthUnstated
@@ -406,7 +406,7 @@ fn leaves_args_open(f, args) = match graph_node_body(f) {
 
 // How many parameters the function a name declares takes, where the name
 // declares a function.
-fn declared_arrow(name: String, h) = match ref_resolve(name, h) {
+fn declared_arrow(name, h) = match ref_resolve(name, h) {
   Some(decl) => match graph_published(decl) {
     Some((scheme, _, FnScheme)) => match judgment_ty(scheme) {
       TFun(ps, _, _, _) => Some(len(ps)),

@@ -23,7 +23,7 @@ import types
 // The most lines a file may hold: about what can still be read in one go.
 let file_lines_most = 1500
 
-fn longer_than(most: Int, mh) = count_lines(module_of(mh).text) > most
+fn longer_than(most, mh) = count_lines(module_of(mh).text) > most
 
 // The files of the program's own layer: a person's files, and not the library's
 // beneath them.
@@ -120,7 +120,7 @@ fn piece_at(pieces: [Piece], i) = match drop(i, pieces) {
 // those comes before it.
 type Group = {lines: Int, members: [Int], needs: [Int]}
 
-fn groups_of(pieces: [Piece]) = {
+fn groups_of(pieces) = {
   let found = scc_groups(map(piece_leads, pieces), [])
   let homes = enumerate(found) |> fold(handle_set(len(pieces)), members_placed)
   enumerate(found) |> map(group_read(pieces, homes, ??))
@@ -130,7 +130,7 @@ fn members_placed(homes, placed) = match placed {
   (g, members) => fold(homes, placed_at(g, ??, ??), members),
 }
 
-fn group_read(pieces: [Piece], homes, placed) = match placed {
+fn group_read(pieces, homes, placed) = match placed {
   (g, members) => {
     let held = members |> flat_map(piece_at(pieces, ??))
     Group{
@@ -160,7 +160,7 @@ type Weighed = {best: Cut, crossing: Int}
 // The parts of at most `most` lines that the fewest needs cross, each as the
 // place it starts at among the groups and the one behind its end. A group longer
 // than that is a part alone. A need crosses once for each part that has it.
-fn parts_of(groups: [Group], most: Int) = {
+fn parts_of(groups, most) = {
   let cuts =
     enumerate(groups) |> fold(Cuts{crossing: 0, found: [], starts: []}, cut_behind(most, ??, ??))
   parts_back(list_to_flat(cuts.found), len(groups), [])
@@ -176,7 +176,7 @@ fn cut_behind(most, cuts: Cuts, placed) = match placed {
 
 // The starts that one part can hold together, the newest first. The newest is
 // always one of them.
-fn starts_held(most, starts: [Start]) = match fold((0, 0), start_held(most, ??, ??), starts) {
+fn starts_held(most, starts) = match fold((0, 0), start_held(most, ??, ??), starts) {
   (kept, _) => take(kept, starts) |> list_to_flat,
 }
 
@@ -191,7 +191,7 @@ fn start_held(most, acc, s: Start) = match acc {
 // start at each of them. A part grows towards the front one group at a time: a
 // group it needed and now holds stops crossing, and each need of the new group
 // that the part did not have yet starts to.
-fn cut_weighed(starts: [Start]) = {
+fn cut_weighed(starts) = {
   let counted = handle_set(64)
   let none = Weighed{best: Cut{crossing: -1, start: 0}, crossing: 0}
   fold(none, part_weighed(counted, ??, ??), starts).best
@@ -224,7 +224,7 @@ fn parts_back(cuts: [Cut], end, later) = if end <= 0 {
 }
 
 // How one file comes apart: a line for the file, and one for each part.
-fn file_parts_said(most: Int, mh) = {
+fn file_parts_said(most, mh) = {
   let m = module_of(mh)
   let pieces = pieces_of(mh)
   let groups = groups_of(pieces)
@@ -244,7 +244,7 @@ fn file_needs_said(mh) = {
   ] ++ map(piece_needs_said(pieces, ??), pieces)
 }
 
-fn piece_needs_said(pieces: [Piece], p: Piece) =
+fn piece_needs_said(pieces, p) =
   "  {piece_plain(p)} {p.passage.first}-{p.passage.last}: {p.leads |> flat_map(piece_at(pieces, ??)) |> map(piece_plain) |> join(" ")}"
 
 fn piece_plain(p: Piece) = match p.passage.stmts |> flat_map(stmt_names) {
@@ -252,7 +252,7 @@ fn piece_plain(p: Piece) = match p.passage.stmts |> flat_map(stmt_names) {
   [] => "_",
 }
 
-fn file_said(path: String, lines: Int, pieces: [Piece], groups: [Group]) = {
+fn file_said(path: String, lines: Int, pieces, groups) = {
   let longest = groups |> fold(Group{lines: 0, members: [], needs: []}, longer_group)
   "{path}: {lines} lines, {len(pieces)} declaration(s) in {len(groups)} group(s); the longest group holds {len(longest.members)} declaration(s) in {longest.lines} lines: {names_said(pieces, take(4, longest.members))}"
 }
@@ -263,7 +263,7 @@ fn part_pieces(groups: [Group], part) = match part {
   (from, to) => groups |> drop(from) |> take(to - from) |> flat_map({ g => g.members }),
 }
 
-fn part_owned(groups: [Group], owner, placed) = match placed {
+fn part_owned(groups, owner, placed) = match placed {
   (k, part) => fold(owner, placed_at(k, ??, ??), part_pieces(groups, part)),
 }
 
@@ -275,7 +275,7 @@ fn uses_noted(owner, used, placed) = match placed {
 fn use_noted(owner, home, used, q) =
   if wmap_get(owner, q) == home { used } else { wmap_add(used, q, 1) }
 
-fn part_said(pieces: [Piece], groups: [Group], owner, used, placed) = match placed {
+fn part_said(pieces, groups, owner, used, placed) = match placed {
   (k, part) => {
     let places = part_pieces(groups, part)
     let held = places |> flat_map(piece_at(pieces, ??))
@@ -289,7 +289,7 @@ fn part_said(pieces: [Piece], groups: [Group], owner, used, placed) = match plac
   },
 }
 
-fn behind_said(pieces: [Piece], offered) = if len(offered) == 0 {
+fn behind_said(pieces, offered) = if len(offered) == 0 {
   ""
 } else {
   ", and {len(offered)} of its own are needed behind it: {names_said(pieces, take(6, offered))}"
@@ -297,7 +297,7 @@ fn behind_said(pieces: [Piece], offered) = if len(offered) == 0 {
 
 fn lesser_line(a, b) = if a == 0 || b < a { b } else { a }
 
-fn names_said(pieces: [Piece], places) =
+fn names_said(pieces, places) =
   places |> flat_map(piece_at(pieces, ??)) |> flat_map(piece_name) |> join(", ")
 
 fn piece_name(p: Piece) = match p.passage.stmts |> flat_map(stmt_names) {
@@ -306,7 +306,7 @@ fn piece_name(p: Piece) = match p.passage.stmts |> flat_map(stmt_names) {
 }
 
 // The files longer than `most` lines, each at its extent.
-fn long_files(most: Int) = link_modules() |> filter(longer_than(most, ??)) |> map(file_site)
+fn long_files(most) = link_modules() |> filter(longer_than(most, ??)) |> map(file_site)
 
 fn file_site(mh) =
   (module_of(mh).path, graph_span_of(mh), Some("{count_lines(module_of(mh).text)} lines"))

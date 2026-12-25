@@ -128,7 +128,7 @@ fn medium_vocabulary() =
 // word can then be built once, before any table exists. A word outside the
 // vocabulary has no such handle, and asking for one is a defect the
 // deliberate trap names.
-fn vocab_handle(w: String) = match medium_vocabulary() |> enumerate |> find({ (_, v) => v == w }) {
+fn vocab_handle(w) = match medium_vocabulary() |> enumerate |> find({ (_, v) => v == w }) {
   Some((i, _)) => i + 1,
   None => trap(),
 }
@@ -136,5 +136,4 @@ fn vocab_handle(w: String) = match medium_vocabulary() |> enumerate |> find({ (_
 fn vocab_seed() =
   fold((list_filled(4096, []), make_list(1024), 1), vocab_insert, medium_vocabulary())
 
-fn vocab_insert(table, w: String) =
-  word_added(table, new_word(w, 0, byte_len(w), next_handle(table)))
+fn vocab_insert(table, w) = word_added(table, new_word(w, 0, byte_len(w), next_handle(table)))

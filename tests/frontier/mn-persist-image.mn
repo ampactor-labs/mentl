@@ -8,6 +8,8 @@
 // is the record the image names. The second run exits 42.
 import io
 
+import fs
+
 import persist
 
 fn freeze_zero() = 0

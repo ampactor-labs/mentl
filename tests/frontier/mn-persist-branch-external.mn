@@ -6,6 +6,8 @@
 // row. The row proves before the first run what the durable-execution field
 // re-derives at runtime by journal-diffing; the mismatch stands at the
 // persist_branch argument edge.
+import fs
+
 import io
 
 import persist

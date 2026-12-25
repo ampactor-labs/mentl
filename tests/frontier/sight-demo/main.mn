@@ -1,0 +1,3 @@
+import mid
+
+fn main() = mid_fn() + leaf_fn() - 12

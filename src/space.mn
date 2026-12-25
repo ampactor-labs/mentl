@@ -277,7 +277,7 @@ fn token_class(kind, prev, next) = match kind {
 // A name: `self`; the name a declaration introduces, read off the keyword
 // before it; the name a negation negates; a nominal name, by its case; any
 // other.
-fn ident_class(w: String, prev) = if w == "self" {
+fn ident_class(w, prev) = if w == "self" {
   TkSelf
 } else {
   match prev {
@@ -300,7 +300,7 @@ fn names_a_type(next) = match next {
 
 // The case rule (SYNTAX §Generic type parameters): an uppercase first letter
 // is a nominal name.
-fn is_nominal(w: String) = byte_len(w) > 0 && byte_at(w, 0) >= 65 && byte_at(w, 0) <= 90
+fn is_nominal(w) = byte_len(w) > 0 && byte_at(w, 0) >= 65 && byte_at(w, 0) <= 90
 
 // ── The frames — each verb site with what it composes, read off the node.
 // A `|>` chain is one site however many pipes nest in it: the chain's head
@@ -419,8 +419,7 @@ fn span_line(sp) = match sp {
   Span(sl, _, _, _) => sl,
 }
 
-fn cell_at(arm, state, word: String, sp, text: String) =
-  (span_line(sp), arm, StripCell(state, word, sp, text))
+fn cell_at(arm, state, word, sp, text) = (span_line(sp), arm, StripCell(state, word, sp, text))
 
 // What a node says on its own line: a declaration's type, the prose
 // attached to it or the accept that drew it, the effect a perform needs and
@@ -480,7 +479,7 @@ fn is_nested_fn(body) = match body {
 // shows the filled glyph. One that no install in its function serves is
 // required of the callers and shows the hollow glyph; where nothing grants it
 // at the root, the refusal's cell outranks this one.
-fn served_cell(en: String, s, sp, target: String) = match s {
+fn served_cell(en, s, sp, target) = match s {
   ServedBy(_, _) => cell_at(OnEffects, CellProven, en, sp, show_served(en, s, target)),
   ServedByCaller(_) => cell_at(OnEffects, CellOpen, en, sp, show_served(en, s, target)),
 }
@@ -556,7 +555,7 @@ fn frame_cell(verb, n, entry) = match entry {
 // body hands a function) and the trivial claim are facts of the walk, not
 // claims a developer wrote, so they mark nothing; a claim still owed is
 // marked open (`module_owed`).
-fn decided_noted(noted: (ClaimAt, ClaimVerdict)) = match noted {
+fn decided_noted(noted) = match noted {
   (claim, _) => !is_owed(noted) && claim_is_marked(claim.pred),
 }
 
@@ -564,7 +563,7 @@ fn decided_noted(noted: (ClaimAt, ClaimVerdict)) = match noted {
 // it. A claim pending over a hole is the hole's own demand, carried by the
 // hole's position — filling it discharges the claim — so it is not a second
 // position beside the hole.
-fn module_owed(noted: (ClaimAt, ClaimVerdict)) = match noted {
+fn module_owed(noted) = match noted {
   (claim, _) => if is_owed(noted) && !claim_is_a_holes_demand(claim.pred) { [claim] } else { [] },
 }
 
@@ -725,7 +724,7 @@ fn refs_at(h, v) = match declared_at(h) {
   },
 }
 
-fn linked_refs(name: String, h) = match graph_ref_decl(h) {
+fn linked_refs(name, h) = match graph_ref_decl(h) {
   Some(d) => FoundRefs(name, uses_of(d), []),
   None => FoundNothing,
 }
@@ -760,7 +759,7 @@ fn stmt_declared_name(s) = match s {
 // A needle a find typed: the references the graph noted under it, and the
 // string literals holding it — the medium's own `refs of` and `text`
 // answers, never a second search.
-fn found_needle(m: String, needle: String) = FoundRefs(
+fn found_needle(m, needle) = FoundRefs(
   needle,
   sites_of(ask(parse_query_string(m, "refs of {needle}"))),
   sites_of(ask(parse_query_string(m, "text {needle}")))
@@ -823,7 +822,7 @@ fn query_fact(h, kind, pspan, v) = {
 // that keeps out the effects the answers add), and at a perform the install
 // that answers it, read off the edge the judgment wrote at the call
 // (`served_at`).
-fn propose_fact(h, propose, target: String) = match propose {
+fn propose_fact(h, propose, target) = match propose {
   Proposal(pr) => {
     let served = match served_at(h) {
       Some((en, s)) => [NoteHandler(show_served(en, s, target))],
@@ -1033,7 +1032,7 @@ fn hop_line(s: String) = print("     {s}\n")
 // first, and in each the report that matters most comes first: an error, an open
 // claim, a step the medium can take, a warning. Two that matter alike stand in
 // the order of the text.
-fn lens_of(asked: Int) = program_reports() |> sort_by(lens_key(asked, ??))
+fn lens_of(asked) = program_reports() |> sort_by(lens_key(asked, ??))
 
 fn lens_key(asked: Int, report) = match report {
   (diag, mh) => (if mh == asked { 0 } else { 1 }, 0.0 - diag_interest(diag)),
@@ -1068,10 +1067,9 @@ fn ledger_of(v, caret_h) = {
 }
 
 // The tightenings the judgment banked for the module.
-fn module_tightenings(target: String) =
-  filter({ (_, _, _, _, dmod) => dmod == target }, tightenables())
+fn module_tightenings(target) = filter({ (_, _, _, _, dmod) => dmod == target }, tightenables())
 
-fn debt_fact(target: String, claim: ClaimAt) = LedgerObligation(
+fn debt_fact(target, claim) = LedgerObligation(
   obligation_text(claim),
   show_predicate(claim.pred),
   show_reason(claim.why),
@@ -1251,7 +1249,7 @@ fn field_json(f) = match f {
   FieldGradient(sp, ring) => position_json("gradient", sp, ring),
 }
 
-fn position_json(kind: String, sp, ring) =
+fn position_json(kind, sp, ring) =
   JObj([("kind", JStr(kind)), ("site", span_json(sp)), ("ring", JArr(map(ring_json, ring)))])
 
 fn at_json(at) = match at {
@@ -1325,7 +1323,7 @@ fn offer_fields(verdict) = match verdict {
 
 // An answer on the wire: the page lists it with what its author wrote about
 // it, and its source is the name an accept gives back.
-fn answer_json(answer: Answer) =
+fn answer_json(answer) =
   JObj([("about", JStr(answer_about(answer))), ("source", JStr(answer.source)), ("why", JStr(answer.why))])
 
 fn note_json(n) = match n {
@@ -1349,7 +1347,7 @@ fn note_json(n) = match n {
 // handles, a name out of scope and a claim proven false each lead with their
 // sentence; a step the medium takes by itself is offered as one; every other
 // report leads with its message, which already says what it is.
-fn diag_lead(d, msg: String) = match d {
+fn diag_lead(d, msg) = match d {
   EEffectMismatch(_, _, _, _) => "this path performs a capability its row forbids. {msg}",
   EPurityViolated(_, _) => "this path performs a capability its row forbids. {msg}",
   EEffectUnhandled(_, _, _, _) => "this path performs an effect no handler around it answers. {msg}",
@@ -1441,7 +1439,7 @@ type Addressed = AddressNode(Viewed, Span, Int) | AddressField(Viewed) | Address
 // README's own voice.mn:9 answers OVER its unresolved name mix — an env
 // miss binds NErrorHole and the graph still projects). A module's first
 // line is 1, because its spans are its own.
-fn address_locate(found, target: String, line, col) = match viewed(found, target) {
+fn address_locate(found, target, line, col) = match viewed(found, target) {
   None => AddressRefused,
   Some(m) => match m {
     Viewed(v) => {
@@ -1472,7 +1470,7 @@ fn address_locate(found, target: String, line, col) = match viewed(found, target
 // The address surface's projection — `mentl <file>:<line>[:<col>]`: the
 // ring at the node, or the ranked field of the whole file at line 0. The
 // exit code is the verdict.
-fn address_project(found, target: String, line, col) = match address_locate(found, target, line, col) {
+fn address_project(found, target, line, col) = match address_locate(found, target, line, col) {
   AddressRefused => 1,
   AddressField(Viewed(v)) => {
     field_text(space_field_view(v))
@@ -1499,7 +1497,7 @@ fn uses_text(h) = match declared_at(h) {
 
 // The space verb's projection — `mentl space <file>:<line>[:<col>]`: the
 // View as one JSON line on stdout; the same resolution, the same refusals.
-fn space_project(found, target: String, line, col, needle) = match address_locate(found, target, line, col) {
+fn space_project(found, target, line, col, needle) = match address_locate(found, target, line, col) {
   AddressRefused => 1,
   AddressField(Viewed(v)) => {
     print("{view_json(space_module_view(v, needle))}\n")
@@ -1514,7 +1512,7 @@ fn space_project(found, target: String, line, col, needle) = match address_locat
 // The node an address names, for a verb that acts there rather than
 // projecting it — the accept and the battery's view read the one resolution
 // the projections read, so each lands exactly where the address projects.
-fn address_node(found, target: String, line, col) = match address_locate(found, target, line, col) {
+fn address_node(found, target, line, col) = match address_locate(found, target, line, col) {
   AddressNode(_, _, ph) => Some(ph),
   AddressField(_) => None,
   AddressRefused => None,
@@ -1566,7 +1564,7 @@ fn is_tighten_fact(f) = match f {
 
 // A field position under its address, with its ring: a hole's carries its
 // Propose fan, a gradient position's its Teach line.
-fn field_entry_text(module: String, f) = match f {
+fn field_entry_text(module, f) = match f {
   FieldHole(sp, ring) | FieldGradient(sp, ring) => {
     print("\n── {file_line_col(module, sp)}\n")
     ring_text(ring)
@@ -1576,7 +1574,7 @@ fn field_entry_text(module: String, f) = match f {
 // An obligation the module owes, with the Why it is owed by, or a
 // tightening with its standing patch (`mentl tighten` authors it), under its
 // address. A declaration is the Ledger's alone and says nothing here.
-fn ledger_entry_text(module: String, f) = match f {
+fn ledger_entry_text(module, f) = match f {
   LedgerObligation(_, pred, why, _, sp) => {
     print("\n── {file_line_col(module, sp)}\n")
     print("Pending: {pred} — undischarged; a ground witness or a refinement collapses it\n")
@@ -1870,7 +1868,7 @@ fn file_line_col(target: String, span) = match span {
 }
 
 // The Handler facet's sentence for a perform.
-fn show_served(en: String, served, target: String) with !Mutate = match served {
+fn show_served(en: String, served, target) with !Mutate = match served {
   ServedBy(site, hname) => "{en} is served by `~> {hname}` at {file_line_col(target, graph_span_of(site))}",
   ServedByCaller(op) => "no install in this function answers {op}; a caller's handler does",
 }

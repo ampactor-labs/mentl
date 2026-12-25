@@ -801,6 +801,27 @@ Each rule here was paid for by a stop or a wrong answer.
   from one file and as two refusals from another, and a ring was said twice
   where one of its import lines was written twice. Pin 709 has the walk work
   out the groups, which are the same from every file (2026-12-25).
+- A verb that writes files is run on one file, or in a scratch worktree,
+  before it is run on a whole program. On 2026-12-25 `mentl tighten
+  src/main.mn` was run to write 13 import lines. The verb applies every
+  kind of fix it has, so it also took the written types out of 1,012 heads
+  in 68 files, and one of those types carried a proof (PLAN §7).
+- Before a function's answer is narrowed, ask `refs of` it and run what each
+  reader feeds. The function that listed the files a file reaches had four
+  readers. One of them chose the refinements `mentl teach` offers, so
+  lesson 7 lost the question the README opens with, until the lesson
+  imported the file that declares what it teaches (2026-12-25).
+- Nothing edits the tree while a comparison reads it. A before-and-after
+  reading of 76 files once reported 21 differences, and most were one
+  half-made edit (2026-12-25).
+- A rule about a fact is asked where the fact is written, never where it is
+  read. Pin 710's first form asked whether a file sees a name at each place
+  the name was judged. It refused a handler chain installed from another
+  file, since the judgment copies a chain's members for each install, and it
+  passed a chain named at an install and a declared record's name, which
+  other paths link. Asked where the link is drawn (`first_link`,
+  src/infer/ctx.mn), each name is asked once. `mentl query src/main.mn "refs
+  of graph_ref_link"` lists every writer (2026-12-25).
 
 ## Conventions
 

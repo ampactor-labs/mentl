@@ -44,6 +44,8 @@ import dsp/osc
 
 import dsp/signal
 
+import fs
+
 import io
 
 import persist

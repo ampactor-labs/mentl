@@ -1,5 +1,5 @@
 $ mentl check tests/frontier/missing-import/entry.mn
 ! infer: W_CommentRefUnresolved Warning: comment on `use_it` references `helper`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at b:1:1-1:76
 ! infer: W_CommentRefUnresolved Warning: comment on `use_it` references `a`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at b:1:1-1:76
-! infer: E_MissingImport error: `helper` resolves only because the whole link carries it: it is declared in `a`, which `b` never imports — on its own, `b` would not compile. Add `import a` to `b` at b:6:16-6:22
+! infer: E_MissingImport error: `helper` is declared in `a`, which `b` does not import, and a file sees no file through another file's import lines. Add `import a` to `b`, or let `mentl tighten` write the line at b:6:16-6:22
 [exit 1]

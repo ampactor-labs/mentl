@@ -75,7 +75,7 @@ fn arith_refuses(h, op, span: ValidSpan) = match graph_chase(graph_chase_handle(
 // One arithmetic site enters a cell once, however many paths reach it (an alias,
 // an instance already bound back to its root), which also ends the walk on a
 // cycle.
-fn numeric_gate_present(gs: [NumericGate], g: NumericGate) = any(asked_together(g, ??), gs)
+fn numeric_gate_present(gs, g) = any(asked_together(g, ??), gs)
 
 fn asked_together(g: NumericGate, h: NumericGate) = g.span == h.span
 
@@ -103,7 +103,7 @@ fn numeric_cell_is_free(v) = match graph_chase(v) {
   GNode(_, _) => false,
 }
 
-fn numeric_install_instances(is, g: NumericGate, span: ValidSpan) = match is {
+fn numeric_install_instances(is, g, span: ValidSpan) = match is {
   [] => (),
   [i, ...rest] => {
     numeric_gate_install(i, g, span)
@@ -111,7 +111,7 @@ fn numeric_install_instances(is, g: NumericGate, span: ValidSpan) = match is {
   },
 }
 
-fn numeric_gates_install(gs: [NumericGate], cell, span: ValidSpan) = match gs {
+fn numeric_gates_install(gs, cell, span: ValidSpan) = match gs {
   [] => (),
   [g, ...rest] => {
     numeric_gate_install(cell, g, span)
@@ -122,7 +122,7 @@ fn numeric_gates_install(gs: [NumericGate], cell, span: ValidSpan) = match gs {
 // Judge a type entering gated cells: a word passes, a variable (under any
 // wrapper) inherits every gate, an aggregate refuses once, naming the
 // first demand's site.
-fn numeric_judge_push(gs: [NumericGate], ty, span: ValidSpan) = match gs {
+fn numeric_judge_push(gs, ty, span: ValidSpan) = match gs {
   [] => (),
   [g, ..._] => match arith_operand_class(ty) {
     AoWord => (),
@@ -174,7 +174,7 @@ fn rows_reach(ds, rb, span: ValidSpan) = match record_row_full([], rb) {
 // A type entering a cell that carries demands: each number judges it, each
 // shape pushes into the variables it holds, each spill is decided by it, and
 // the variables of a type a held cell takes are held with it.
-fn demands_push(ds: [TypeDemand], ty, span: ValidSpan) = {
+fn demands_push(ds, ty, span: ValidSpan) = {
   numeric_judge_push(flat_map(demand_number, ds), ty, span)
   each(shape_push(??, ty), flat_map(demand_shape, ds))
   each(spill_push(??, ty, span), flat_map(demand_spill, ds))
@@ -211,8 +211,7 @@ fn inside(h, outer) = h == outer || match graph_parent_of(h) {
   None => false,
 }
 
-fn demands_install(ds: [TypeDemand], cell, span: ValidSpan) =
-  each(demand_install(cell, ??, span), ds)
+fn demands_install(ds, cell, span: ValidSpan) = each(demand_install(cell, ??, span), ds)
 
 // Two related records carry their relation to what they wait for themselves, once
 // the alias is drawn, by the unification.
@@ -248,7 +247,7 @@ fn demand_spill(d) = match d {
 // relation and a spill each name another cell, so each is copied once every
 // quantified cell has its copy. A copy belongs to the use
 // that took it, so no scope of the cell it came from holds it.
-fn demands_copy(ds: [TypeDemand], fresh) = match ds {
+fn demands_copy(ds, fresh) = match ds {
   [] => (),
   [d, ...rest] => {
     match d {
@@ -523,7 +522,7 @@ fn is_self_call(decl, r: Reentry) = match decl {
   None => false,
 }
 
-fn reentry_open(decl, bounded, r: Reentry) = !(bounded && is_self_call(decl, r))
+fn reentry_open(decl, bounded, r) = !(bounded && is_self_call(decl, r))
 
 // Where a reference's charge is noted: the call it is the callee of, or the
 // reference itself where it is handed on as a value or a stage.
@@ -540,7 +539,7 @@ fn reentry_node(r: Reentry) = match r.use {
 // one site per frame is the whole fact, and a group judged in more than one
 // round reaches the site each round, so a note already there is left as it
 // is.
-fn diverge_noted(r: Reentry) = {
+fn diverge_noted(r) = {
   let node = reentry_node(r)
   let already = match graph_rows_at(node) {
     None => false,
@@ -683,7 +682,7 @@ fn demand_copy(d) = match d {
 // A variable carries the relation of two records once. The same two are met
 // again wherever a function's copy of a relation is unified with the rows it was
 // copied from, and inside a large group of functions that happens at every use.
-fn row_copy_carry(end, c: RowCopy) = {
+fn row_copy_carry(end, c) = {
   let r = graph_chase_handle(end)
   if any(same_copy(c, ??), copies_waiting(r)) { () } else { graph_demand_add(r, DemandCopy(c)) }
 }

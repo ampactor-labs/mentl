@@ -115,7 +115,7 @@ fn crc_resolve(name, h) = match cited_binder(h, name) ~> arena {
         true
       } else {
         match env_resolve(name) {
-          Some(referent) => if inf_module_reaches(graph_module_of(h), graph_module_of(referent)) {
+          Some(referent) => if module_sees(graph_module_of(h), graph_module_of(referent)) {
             graph_attach_comment_ref(h, referent)
             true
           } else {
@@ -147,7 +147,7 @@ fn word_judged(written, word) = match word {
   },
 }
 
-fn in_reach_of(h, source) = inf_module_reaches(graph_module_of(h), graph_module_of(source))
+fn in_reach_of(h, source) = module_sees(graph_module_of(h), graph_module_of(source))
 
 fn shed_underscores(s, i) = if i < byte_len(s) && byte_at(s, i) == 95 {
   shed_underscores(s, i + 1)
@@ -229,7 +229,7 @@ fn comment_line(h) = match graph_comment_span_at(h) {
 // written inside them. It is asked one name at a time and answered by the
 // first binder found — its node, so the citation draws an edge as a
 // declaration's does.
-fn cited_binder(h, name: String) = match owner_binder(h, name) {
+fn cited_binder(h, name) = match owner_binder(h, name) {
   Some(b) => Some(b),
   None => match enclosing_decl(h) {
     Some(top) => if top != h { owner_binder(top, name) } else { None },
@@ -240,7 +240,7 @@ fn cited_binder(h, name: String) = match owner_binder(h, name) {
 // A handler's arms name the ops they serve, an effect its ops and a type its
 // constructors, each in an entry of the declaration; every other binder is
 // written inside the node.
-fn owner_binder(h, name: String) = match graph_node_body(h) {
+fn owner_binder(h, name) = match graph_node_body(h) {
   NStmt(HandlerDeclStmt(_, _, _, _, arms, _)) => match find(serves_op(name, ??), arms) {
     Some(arm) => handler_arm_op_decl(arm),
     None => binder_within(h, name),
@@ -254,7 +254,7 @@ fn owner_binder(h, name: String) = match graph_node_body(h) {
   | NRow(_) | NParam(_) => binder_within(h, name),
 }
 
-fn serves_op(name: String, arm) = handler_arm_op_name(arm) == name
+fn serves_op(name, arm) = handler_arm_op_name(arm) == name
 
 fn op_named(name: String, op) = part_op_name(op) == name
 
@@ -278,7 +278,7 @@ fn binder_step(name: String, found, c) = match found {
   None => if binds_name(c, name) { Some(c) } else { binder_within(c, name) },
 }
 
-fn binds_name(c, name: String) = match graph_node_body(c) {
+fn binds_name(c, name) = match graph_node_body(c) {
   NPat(p) => binder_spelling(p) == Some(name),
   NStmt(FnStmt(n, _, _, _, _)) => n == name,
   NStmt(_) | NExpr(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_)
@@ -287,22 +287,22 @@ fn binds_name(c, name: String) = match graph_node_body(c) {
 
 // A field of a constructor's record payload: a name a comment may cite that
 // no node declares.
-fn cites_field(h, name: String) = owner_fields(h, name) || match enclosing_decl(h) {
+fn cites_field(h, name) = owner_fields(h, name) || match enclosing_decl(h) {
   Some(top) => top != h && owner_fields(top, name),
   None => false,
 }
 
-fn owner_fields(h, name: String) = match graph_node_body(h) {
+fn owner_fields(h, name) = match graph_node_body(h) {
   NStmt(TypeDefStmt(_, ctors)) => any(ctor_has_field(name, ??), ctors),
   NStmt(_) | NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => false,
 }
 
-fn ctor_has_field(name: String, ctor) = match ctor {
+fn ctor_has_field(name, ctor) = match ctor {
   (_, tys, _) => any(record_has_field(name, ??), tys),
 }
 
-fn record_has_field(name: String, ty) = match ty {
+fn record_has_field(name, ty) = match ty {
   TRecord(fs, _) => any(record_field_named(name, ??), fs),
   TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
   | TName(_, _, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)

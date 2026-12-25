@@ -5,6 +5,8 @@
 // `join_persist` recovers the same generic carrier before field 0 is projected.
 import io
 
+import fs
+
 import persist
 
 fn widen(x) = float_of_int(x) * 15.0

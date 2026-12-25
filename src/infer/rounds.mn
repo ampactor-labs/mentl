@@ -26,7 +26,7 @@ fn mycroft_fresh_param(p) = TParam(
   guards_nothing()
 )
 
-fn mycroft_prebind(name: String, params, span: ValidSpan, decl) = {
+fn mycroft_prebind(name, params, span: ValidSpan, decl) = {
   let fresh_params = map(mycroft_fresh_param, params)
   let fn_ty = TFun(
     fresh_params,
@@ -289,7 +289,7 @@ fn row_alpha_shallow(r1, r2) = match r1 {
 // unquantified and would dangle).
 fn mycroft_recheck_pair(c) = (c, mint(Inferred("mycroft recheck var")))
 
-fn rebind_recheck(name: String, q, ty0, span: ValidSpan, decl) = {
+fn rebind_recheck(name, q, ty0, span: ValidSpan, decl) = {
   let mapping = map(mycroft_recheck_pair, q)
   let ty1 = subst_ty(ty0, mapping)
   let ty2 = match ty1 {

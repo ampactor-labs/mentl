@@ -61,12 +61,12 @@ fn is_value_let(h) = match let_stmt_parts(h) {
   None => false,
 }
 
-fn handle_in(xs: [Int], target: Int) = match xs {
+fn handle_in(xs, target: Int) = match xs {
   [] => false,
   [x, ...more] => x == target || handle_in(more, target),
 }
 
-fn all_handles_in(xs: [Int], seen: [Int]) = match xs {
+fn all_handles_in(xs, seen) = match xs {
   [] => true,
   [x, ...more] => handle_in(seen, x) && all_handles_in(more, seen),
 }
@@ -114,24 +114,24 @@ fn cycle_step_edges(d) = match ur_decl_edges(d, None) {
   (now, _) => now,
 }
 
-fn prepend_step(nexts: [Int], rev_path: [Int], acc) = match nexts {
+fn prepend_step(nexts, rev_path: [Int], acc) = match nexts {
   [] => acc,
   [n, ...more] => prepend_step(more, rev_path, acc ++ [(n, [n] ++ rev_path)]),
 }
 
-fn reverse_handles(xs: [Int], acc: [Int]) = match xs {
+fn reverse_handles(xs, acc: [Int]) = match xs {
   [] => acc,
   [x, ...more] => reverse_handles(more, [x] ++ acc),
 }
 
-fn cycle_path_of(start: Int) = match cycle_bfs(start, cycle_step_edges, prepend_step(value_let_direct(start), [start], []), []) {
+fn cycle_path_of(start) = match cycle_bfs(start, cycle_step_edges, prepend_step(value_let_direct(start), [start], []), []) {
   [] => [start, start],
   path => reverse_handles(path, []),
 }
 
 // The path from `target` back to where the search began, following `step`
 // from each declaration it meets; none where `target` is never met.
-fn cycle_bfs(target: Int, step, queue, visited: [Int]) = match queue {
+fn cycle_bfs(target, step, queue, visited) = match queue {
   [] => [],
   [(cur, path), ...more] => if cur == target {
     path

@@ -1,0 +1,3 @@
+import leaf
+
+fn mid_fn() = leaf_fn() - 2

@@ -61,7 +61,7 @@ import verify
 // The pin (the entry's unknowable value dim becomes the declared scalar)
 // is a decl-exit REPLACE on the STORED row — a finalize, judged like
 // every replace — and runs first so the reading below sees it.
-fn enforce_row_gate(name: String, declared_row, has_pure, row_handle, span: ValidSpan, decl) = {
+fn enforce_row_gate(name, declared_row, has_pure, row_handle, span: ValidSpan, decl) = {
   let why = Located(span, Declared(name))
   bind_declared_instances(row_handle, declared_row, span)
   let body_row = resolve_row(mk_ef_open([], row_handle))
@@ -144,7 +144,7 @@ fn declared_bare_row(declared_row) = match declared_row {
 // body here and keeps the declaration alone; a charge the body's nodes never
 // noted (a guard a callee's precondition hands to its caller) is said in the
 // chain's place.
-fn mismatch_reason(name: String, declared_row, body_row, decl, span: ValidSpan) = match decl {
+fn mismatch_reason(name, declared_row, body_row, decl, span: ValidSpan) = match decl {
   None => Located(span, Declared(name)),
   Some(dh) => match offending_names(declared_row, body_row) {
     [] => Located(span, Declared(name)),
@@ -269,7 +269,7 @@ fn entry_at(eff, h, seen) = match graph_node_body(h) {
   },
 }
 
-fn charged_here(eff, h, words: String) = Some(EffectEnters(eff_name_str(eff), h, Inferred(words)))
+fn charged_here(eff, h, words) = Some(EffectEnters(eff_name_str(eff), h, Inferred(words)))
 
 // The hop at a site, over the chain beyond it: none where that chain found
 // no site off the path.
@@ -333,7 +333,7 @@ fn callee_entry(eff, callee_h, arg_hs, seen) = match graph_node_body(callee_h) {
 
 // An op's effect is its declaration's parent: the effect declaration whose
 // body holds the op.
-fn op_entry(eff, op_decl, opname: String) = match graph_parent_of(op_decl) {
+fn op_entry(eff, op_decl, opname) = match graph_parent_of(op_decl) {
   Some(effect_decl) => match graph_node_body(effect_decl) {
     NStmt(EffectDeclStmt(en, _, _)) => if en == eff_name_str(eff) {
       EffectEnters(en, effect_decl, Declared(opname))
@@ -349,7 +349,7 @@ fn op_entry(eff, op_decl, opname: String) = match graph_parent_of(op_decl) {
 // An op the walk reaches for an effect not its own charges that effect by
 // what the judgment reads of the call: a store whose address is older than
 // the frame performs Mutate (`effect_store`).
-fn foreign_op_charge(opname: String, en: String) = match effect_store(en) {
+fn foreign_op_charge(opname: String, en) = match effect_store(en) {
   RsAt(_) | RsAll => "`{opname}`, a store into memory older than the frame it runs in",
   RsNone => "`{opname}`, an operation of {en}",
 }
@@ -522,7 +522,7 @@ fn stmt_charge_word(s) = match s {
 // and nested fns beside a module's own.
 fn note_decl(node) = graph_decl_note(node)
 
-fn decl_is_named(name: String, h) = body_decl_name(graph_node_body(h)) == name
+fn decl_is_named(name, h) = body_decl_name(graph_node_body(h)) == name
 
 // The gate a declaration installs: the empty closed row under `Pure`, or
 // its open row, the negations it forbids and the pins it states. It reaches
@@ -554,7 +554,7 @@ fn gate_terminals(g, body_row, row_handle, span: ValidSpan) = match body_row {
   },
 }
 
-fn gate_terminal_edges(g, vs: [RowEdge], row_handle, span: ValidSpan) = match vs {
+fn gate_terminal_edges(g, vs, row_handle, span: ValidSpan) = match vs {
   [] => (),
   [e, ...rest] => {
     let r = graph_chase_handle(edge_cell(e))
@@ -618,7 +618,7 @@ fn arms_under_negations(right, left, residual, span) = {
 // The arms that answer one effect, against the negating declarations; each
 // declaration counts where a call from the install's body reaches it with
 // no install between that answers the effect.
-fn effect_answers_held(arms, gated, left, hname: String, span, e) = {
+fn effect_answers_held(arms, gated, left, hname, span, e) = {
   let answering = filter(answers_effect(e, ??), arms)
   let reach = {done: wmap_new(16), eff: e, reached: wmap_new(64)}
   gated |> each(negating_decl_held(answering, left, reach, hname, span, ??))
@@ -633,7 +633,7 @@ fn effect_answers_held(arms, gated, left, hname: String, span, e) = {
 // it, which can only add a perform to judge. Each effect the clause negates
 // that an arm uses refuses the install once, through the first arm that
 // uses it, and a declaration is judged once per install (`reach.done`).
-fn negating_decl_held(answering, left, reach, hname: String, span, g) = match wmap_get(reach.done, g) {
+fn negating_decl_held(answering, left, reach, hname, span, g) = match wmap_get(reach.done, g) {
   Some(_) => (),
   None => {
     wmap_add(reach.done, g, 1)
@@ -654,7 +654,7 @@ fn negating_decl_held(answering, left, reach, hname: String, span, g) = match wm
 // declaration and its clause's negations as written, then the path from the
 // perform it makes, through the arm that answers it, to the operation the
 // arm uses.
-fn report_answer_breach(gname: String, decl, clause, hname: String, breach, span) = {
+fn report_answer_breach(gname: String, decl, clause, hname, breach, span) = {
   let arm = breach.arm
   let path =
     "while {gname} runs, `{site_callee(graph_node_body(breach.site))}` is performed at {site_address(breach.site)}, and `{hname}`'s arm at {site_address(arm.op)} answers it: {enters_path(hname, body_entry(breach.eff, arm.body, []))}"
@@ -671,7 +671,7 @@ fn report_answer_breach(gname: String, decl, clause, hname: String, breach, span
 // declared row, the gate on the arms' row) — then the NEGATION half stored
 // on the residual cell itself, so every install reads it against its own
 // remainder (remainder_gates_check).
-fn enforce_handler_clause(hname: String, declared_effs, r_handle, span: ValidSpan) = if len(declared_effs) == 0 {
+fn enforce_handler_clause(hname, declared_effs, r_handle, span: ValidSpan) = if len(declared_effs) == 0 {
   ()
 } else {
   let has_pure = has_pure_declared(declared_effs)
@@ -720,7 +720,7 @@ fn settle_unit_writes() = match ages_group_close() {
   },
 }
 
-fn members_write_late(members: [Int]) = match members {
+fn members_write_late(members) = match members {
   [] => (),
   [d, ...more] => {
     member_writes_late(d)
@@ -761,7 +761,7 @@ fn settle_unit_guards(hs) = {
 // holds now and no later write of this group reaches it through that cell,
 // which costs nothing a member owes: each member that writes takes its late
 // Mutate here by its own claim, and a late guard is written into every member.
-fn member_takes(handle, owed, why: String) = match graph_node_body(handle) {
+fn member_takes(handle, owed, why) = match graph_node_body(handle) {
   NStmt(FnStmt(name, _, _, effs, _)) => match graph_chase(handle) {
     GNode(NBound(TFun(_, _, frow, _)), _) => match frow {
       EfRow(_, _, EtOpen([e])) => if row_holds_names(resolve_row_compress(mk_ef_open([], edge_cell(e))), owed) {
@@ -782,7 +782,7 @@ fn member_takes(handle, owed, why: String) = match graph_node_body(handle) {
 // A member's declaration judged again after its row grew past its exit; the
 // refusal carries the chain to where the late effect entered, as the gate
 // at the exit does (`mismatch_reason`).
-fn declared_holds(decl, name: String, effs, row_handle, span: ValidSpan) = if len(effs) == 0 {
+fn declared_holds(decl, name, effs, row_handle, span: ValidSpan) = if len(effs) == 0 {
   ()
 } else {
   let declared_row = build_declared_row(resolve_declared_instances(effs))

@@ -28,7 +28,7 @@ fn predates_any(targets) = any(target_predates, targets)
 
 // The fresh target a claim's answer adds where it says the answer may be
 // memory fresh at the call.
-fn fresh_targets(fresh: Freshness) = if fresh_is_any(fresh) { [TgFresh(0)] } else { [] }
+fn fresh_targets(fresh) = if fresh_is_any(fresh) { [TgFresh(0)] } else { [] }
 
 // Whether a target is a parameter's memory: the parameter or a part of it.
 fn target_is_param(t) = match t {
@@ -104,7 +104,7 @@ fn scope_holds_arenas(scope) = match scope {
   AgeScope(r) => len(r.arenas) > 0,
 }
 
-fn ages_settle_list(site, scope, cells, ts: [StoreTarget]) = match ts {
+fn ages_settle_list(site, scope, cells, ts) = match ts {
   [] => (),
   [t, ...more] => {
     ages_settle(site, scope, cells, t)
@@ -112,7 +112,7 @@ fn ages_settle_list(site, scope, cells, ts: [StoreTarget]) = match ts {
   },
 }
 
-fn commit_settle_list(site, scope, cells, ts: [StoreTarget]) = match ts {
+fn commit_settle_list(site, scope, cells, ts) = match ts {
   [] => (),
   [t, ...more] => {
     commit_settle(site, scope, cells, t)
@@ -120,7 +120,7 @@ fn commit_settle_list(site, scope, cells, ts: [StoreTarget]) = match ts {
   },
 }
 
-fn demand_moves(cells: [Int]) = match cells {
+fn demand_moves(cells) = match cells {
   [] => (),
   [c, ...more] => {
     demand_move(c)
@@ -140,7 +140,7 @@ fn reach_targets(h, reach, scope, view) = match reach {
 // at most once via `visit_memo`), plus a part of any non-fresh target.
 fn with_reachable_in(scope, view, ts) = reachable_walk(scope, view, dedup_targets(ts), [])
 
-fn reachable_walk(scope, view, work: [StoreTarget], acc: [StoreTarget]) = match work {
+fn reachable_walk(scope, view, work, acc) = match work {
   [] => acc,
   [t, ...more] => {
     let acc1 = add_target(acc, t)

@@ -85,27 +85,12 @@ fn infer_var_ref(name, handle, span: ValidSpan, use) = match ref_resolve(name, h
     // keeps every consumer silent: one miss, one diagnostic.
     graph_bind_hole(handle, Located(span, MissingVar(name)))
   },
-  Some(decl) => {
-    // F0b (2026-09-27): a name that resolves only because the whole link
-    // carries it — declared in a module this reference's module never
-    // imports — refuses HERE, at the reference. The declarer is the module
-    // its declaration was born in; a local binder is born in the
-    // reference's own module, and a primitive in the prelude, which every
-    // module reaches.
-    let rm = graph_module_of(handle)
-    let dm = graph_module_of(decl)
-    if dm != rm && !inf_module_reaches(rm, dm) {
-      report(EMissingImport(name, module_name_of_handle(rm), module_name_of_handle(dm), span))
-    } else {
-      ()
-    }
-    match graph_published(decl) {
-      Some((scheme, reason, kind)) => {
-        note_reentry(decl, handle, use, kind)
-        judge_reference(name, handle, span, use, scheme, reason, kind)
-      },
-      None => graph_bind_hole(handle, Located(span, MissingVar(name))),
-    }
+  Some(decl) => match graph_published(decl) {
+    Some((scheme, reason, kind)) => {
+      note_reentry(decl, handle, use, kind)
+      judge_reference(name, handle, span, use, scheme, reason, kind)
+    },
+    None => graph_bind_hole(handle, Located(span, MissingVar(name))),
   },
 }
 
@@ -122,13 +107,13 @@ fn note_reentry(decl, site, use, kind) = match kind {
 
 // Why a name was linked to nothing: no declaration carries it, or the one
 // that does is a module value that reads the value the reference stands in.
-fn unresolved(name: String, handle, span: ValidSpan) = match env_resolve(name) {
+fn unresolved(name, handle, span: ValidSpan) = match env_resolve(name) {
   Some(decl) => EModuleValueCycle(decl_names_of(value_cycle(handle, decl), []), span),
   None => EMissingVariable(name, span),
 }
 
 // A resolved reference judged against what its declaration published.
-fn judge_reference(name: String, handle, span: ValidSpan, use, scheme, reason, kind) = {
+fn judge_reference(name, handle, span: ValidSpan, use, scheme, reason, kind) = {
   // A seq-op MENTION types as its FACE, never the raw body's scheme (the
   // substrate boundary: list_set's `l + 8` types l Int, and only the op's
   // own body may read that; the saturated and holed CALL paths already
@@ -164,7 +149,7 @@ fn judge_reference(name: String, handle, span: ValidSpan, use, scheme, reason, k
 
 // A callee's fold is charged by its call (`infer_seq_op`), so only a face
 // held or staged carries the fold's cost in its row.
-fn seq_face_ty(name: String, scheme, use, at) = {
+fn seq_face_ty(name, scheme, use, at) = {
   let elem = TVar(mint(Inferred("sequence element")))
   match seq_op_sig(name, elem) {
     Some(sig) => match sig {
@@ -258,7 +243,7 @@ fn seq_force(ah, i, ty, span: ValidSpan) = if len(ah) > i {
 // every `|> list_set(??, …)` pipe mismatched — 14 wheel sites). A
 // position typed by a fresh var (seq_unconstrained) is deliberately
 // unconstrained: the presence test (slot_present) reads any slot's word.
-fn seq_op_sig(cname: String, elem) = match cname {
+fn seq_op_sig(cname, elem) = match cname {
   "slot_present" => Some(([seq_unconstrained()], TName("Bool", [], place_none))),
   "to_string" => Some(([seq_read_whole()], ty_string)),
   "hash" => Some(([seq_read_whole()], TInt)),
@@ -280,7 +265,7 @@ fn seq_read_whole() = {
 // carries what the fold over its operand costs; a call charges where it
 // stands (`fold_spill_charge`). The show builds the string it answers, which
 // its declared row says.
-fn fold_face_value_row(cname: String, ptys) = match ptys {
+fn fold_face_value_row(cname, ptys) = match ptys {
   [operand] => if cname == "hash" { spill_value_row(operand) } else { mk_ef_pure() },
   [] | [_, _, ..._] => mk_ef_pure(),
 }
@@ -362,12 +347,12 @@ fn infer_seq_op(cname, fh, args, handle, answer, span: ValidSpan) = {
 // the primitive, the primitive's own declared row carries the `Trap`, and the
 // claim is owed at the call, where `mentl check` prints it and the settle
 // asks it again (`owe_face_claim`).
-fn proven_form(cname: String, args, call, span: ValidSpan) = match face_claim(cname, args) {
+fn proven_form(cname, args, call, span: ValidSpan) = match face_claim(cname, args) {
   Some(pred) => face_form(cname, pred, call, span) ~> noting_stood,
   None => None,
 }
 
-fn face_form(cname: String, pred, call, span: ValidSpan) = match predicate_decide(pred) {
+fn face_form(cname, pred, call, span: ValidSpan) = match predicate_decide(pred) {
   Some(true) => {
     // The Trap stays where the proof stood, as a proven division's does
     // (`trap_where_stood`).
@@ -393,7 +378,7 @@ fn owe_face_claim(pred, call, span: ValidSpan) = {
 // The claim a primitive's face states of the arguments of a call with every
 // argument in place: a read's bounds, a cut's bounds. A primitive whose face
 // states no claim, or a call of another shape, claims nothing here.
-fn face_claim(cname: String, args) = match cname {
+fn face_claim(cname, args) = match cname {
   "list_index" | "byte_at" => match args {
     [xs, i] => Some(PInBounds(xs, i)),
     [] | [_] | [_, _, _, ..._] => None,
@@ -567,7 +552,7 @@ fn record_ctor_type(scheme, declared, at) = match record_at_use(scheme, declared
 
 // The type a record's name is applied at, in a cell of its own, where the
 // callee's edge reaches a declared record.
-fn record_ctor_arrow_view(func, cname: String, span: ValidSpan) = match callee_binding(func) {
+fn record_ctor_arrow_view(func, cname, span: ValidSpan) = match callee_binding(func) {
   Some((scheme, reason, RecordSchemeKind(declared))) => {
     let vh = mint(Inferred("record-ctor arrow view of '{cname}'"))
     graph_bind(vh, record_ctor_type(scheme, declared, func), Located(span, VarLookup(cname, reason)))
@@ -930,9 +915,9 @@ fn row_severs_replay(row) = match chase_row_deep(row, 0) {
 fn absent_severs(absent) = absent_forbids(absent, "WASI") && absent_forbids(absent, "Filesystem")
 
 // The negation gates at a terminal, read as one forbidden set.
-fn gates_sever(gs: [Gate]) = absent_severs(gates_forbidden(gs))
+fn gates_sever(gs) = absent_severs(gates_forbidden(gs))
 
-fn gates_forbidden(gs: [Gate]) = match gs {
+fn gates_forbidden(gs) = match gs {
   [] => [],
   [g, ...rest] => match gate_row(g) {
     EfRow(_, a, EtAll) => name_set_union(a, gates_forbidden(rest)),
@@ -940,7 +925,7 @@ fn gates_forbidden(gs: [Gate]) = match gs {
   },
 }
 
-fn absent_forbids(ref absent, target: String) = any((e) => eff_name_str(e) == target, absent)
+fn absent_forbids(ref absent, target) = any((e) => eff_name_str(e) == target, absent)
 
 fn report_owns_across(ref owns, frees, span: ValidSpan) = each(
   (name) => if string_in_list(frees, name) { report(TOwnAcrossReplay(across_replay_msg(name), span)) },

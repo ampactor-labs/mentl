@@ -191,7 +191,7 @@ fn handle_of_cursor(cursor) = match cursor {
 // name it writes the answer the position decides, and lists them all where
 // the program decides none. With a name it writes the answer whose text is
 // that name. Answers whether anything was written.
-fn accept_at(handle, view, named: Option(String)) = match offered_at(view) {
+fn accept_at(handle, view, named) = match offered_at(view) {
   NoEdit(why) => unwritten("mentl accept: {why}\n"),
   Decided(answer) => match named {
     None => answer_written(handle, answer),
@@ -236,7 +236,7 @@ fn suggestion_answer(s) = match s {
 // The answer a person named by its text. The search behind the answers is
 // bounded and another text may fit too, so the message says what is offered
 // and never that the name is wrong.
-fn named_written(handle, name: String, answers) = match answers |> find(answer_named(name, ??)) {
+fn named_written(handle, name, answers) = match answers |> find(answer_named(name, ??)) {
   Some(answer) => answer_written(handle, answer),
   None => {
     said("mentl accept: `{name}` is not offered at {typed_address(handle)}. Offered there:\n")
@@ -245,7 +245,7 @@ fn named_written(handle, name: String, answers) = match answers |> find(answer_n
   },
 }
 
-fn answer_named(name: String, answer: Answer) = answer.source == name
+fn answer_named(name, answer: Answer) = answer.source == name
 
 fn answer_listed(answer) = said("  {answer_text(answer)}\n")
 
@@ -264,7 +264,7 @@ fn answer_written(handle, answer: Answer) = match answer.edit {
 }
 
 // Says why nothing was written.
-fn unwritten(text: String) = {
+fn unwritten(text) = {
   said(text)
   false
 }
@@ -279,7 +279,7 @@ fn typed_address(handle) = match graph_span_of(handle) {
 // the proposal carried. The splice then judges the module again, and the node
 // read at that extent takes its reason wrapped in `Accepted`, so its Why
 // walks from the value to the proposal that proved it.
-fn accept_fill(handle, text: String, proof) with !Mutate = {
+fn accept_fill(handle, text, proof) with !Mutate = {
   let span = graph_span_of(handle)
   let module = module_name_of_handle(graph_module_of(handle))
   match driver_module_path(module) {
@@ -334,7 +334,7 @@ fn lifted_module_text(handle, lifts) = match graph_node_body(handle) {
 // A head spliced into the text of the file its declaration's module resolves
 // to: the module and the text, or none, said aloud, where the module has no
 // file or the head would not render conserved.
-fn head_module_text(handle, name: String, body, head: String, stated) = {
+fn head_module_text(handle, name: String, body, head, stated) = {
   let module = module_name_of_handle(graph_module_of(handle))
   match driver_module_path(module) {
     None => {
@@ -364,7 +364,7 @@ fn written(edit) = match edit {
 // clause joined to its row, a parameter's type set to the alias, or the
 // return set to it. `ret` is the declaration's return annotation itself,
 // and a return contract writes the alias as the annotation in its place.
-fn annotated_head(ann, name: String, params, ret, effs) with !Mutate = match ann {
+fn annotated_head(ann, name, params, ret, effs) with !Mutate = match ann {
   APure(_) => render_fn_head(name, params, ret, effs ++ [(RtEff(EPure, None), false, EcUnion)]),
   ANotEffect(n, _) => render_fn_head(name, params, ret, effs ++ [(RtEff(ENamed(intern_str(n)), None), true, EcUnion)]),
   ARefined(r) => fn_head_text(name, join(", ", map(restated_param(r.param, r.alias, ??), params)), ret, effs),
@@ -373,7 +373,7 @@ fn annotated_head(ann, name: String, params, ret, effs) with !Mutate = match ann
 
 // The parameter the refinement restates renders with the alias as its
 // annotation; every other renders as written.
-fn restated_param(pname: String, alias: String, p) with !Mutate = if param_binder(p) == pname {
+fn restated_param(pname, alias: String, p) with !Mutate = if param_binder(p) == pname {
   render_param_typed(param_of(p), ": {alias}")
 } else {
   render_one_param(p)
@@ -391,7 +391,7 @@ fn stated_by(ann, params) = match ann {
   AReturns(_) => [],
 }
 
-fn written_base(pname: String, contract, p) = match param_ann(p) {
+fn written_base(pname, contract, p) = match param_ann(p) {
   Some(a) => {
     let ty = ann_ty_of(a)
     if param_binder(p) == pname && is_word_base(ty) && same_base(base_of(contract), ty) {
@@ -407,7 +407,7 @@ fn written_base(pname: String, contract, p) = match param_ann(p) {
 // the piece written at the hole, which may open with a parenthesis, and the
 // text's width past that. Every candidate renders on one line, so the end line
 // is the start line.
-fn accepted_extent(span, piece: String, text: String) = match span {
+fn accepted_extent(span, piece, text) = match span {
   Span(sl, sc, _, _) => {
     let start = sc + index_of(piece, text)
     Span(sl, start, sl, start + byte_len(text))
@@ -483,13 +483,13 @@ handler patch_to_file {
 // A module's new text, written to the file its name resolves to. A module
 // that resolves to no file is never given one: the write is refused aloud,
 // because the path a missing module would get is a guess.
-fn module_write(module: String, text: String) = match driver_module_path(module) {
+fn module_write(module, text) = match driver_module_path(module) {
   Some(path) => fs_write_file(path, text),
   None => said("mentl: `{module}` resolves to no file — nothing written\n"),
 }
 
 // Replace the byte range a source span covers.
-fn splice_span(source, span, text: String) = match span_bytes(source, span) {
+fn splice_span(source, span, text) = match span_bytes(source, span) {
   (start, end) => spliced(source, start, end, text),
 }
 

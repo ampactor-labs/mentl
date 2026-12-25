@@ -210,7 +210,7 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
 // the cell of the value at its position: a sub-pattern's node is that cell
 // itself, and a pattern a match or a let holds names the value it is handed
 // whole, whose cell it publishes.
-fn declare_binder(name: String, pat, handle, why) = {
+fn declare_binder(name, pat, handle, why) = {
   env_extend(
     name,
     Frozen([], TVar(handle)),
@@ -308,7 +308,7 @@ fn note_pat_bounds(pat) = match pat_of(pat) {
   },
 }
 
-fn note_pats_bounds(pats: [Int]) = match pats {
+fn note_pats_bounds(pats) = match pats {
   [] => (),
   [p, ...more] => {
     note_pat_bounds(p)
@@ -643,7 +643,7 @@ fn build_param_types_loop(params, qmap, i) = if i >= len(params) {
 // of two parameters of one name the later is read, then the parts each
 // destructuring pattern takes apart where the body begins, which hide a
 // whole of their name.
-fn declare_param_binders(params, owner: String) = {
+fn declare_param_binders(params, owner) = {
   binders_once(flat_map({ p => pat_binders(param_pat(p)) }, params))
   params |> enumerate |> each(declare_param_whole(owner, ??))
   each(declare_param_parts, params)
@@ -665,7 +665,7 @@ fn binder_once(binders, ib) = match ib {
 // A parameter's whole is declared under the parameter's own reason, at the
 // name: its binder is the cell of the argument, and the Why at a use and at
 // the binder both name the parameter.
-fn declare_param_whole(owner: String, ip) = match ip {
+fn declare_param_whole(owner, ip) = match ip {
   (i, p) => {
     let pat = param_pat(p)
     match pat_of(pat) {
@@ -736,7 +736,7 @@ fn apply_let_annotation(ann, ann_ty, value_handle, span: ValidSpan) = match quan
 // install's argument fills: its name is declared where it is written, and
 // its references link there. The cells come back in order, for the arms'
 // age scope.
-fn bind_handler_config_params(config, hname: String) = {
+fn bind_handler_config_params(config, hname) = {
   declare_param_binders(config, hname)
   config
 }

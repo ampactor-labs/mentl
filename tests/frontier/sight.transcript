@@ -1,0 +1,70 @@
+$ mentl check tests/frontier/sight-demo/main.mn
+! infer: E_MissingImport error: `leaf_fn` is declared in `leaf`, which `tests/frontier/sight-demo/main` does not import, and a file sees no file through another file's import lines. Add `import leaf` to `tests/frontier/sight-demo/main`, or let `mentl tighten` write the line at tests/frontier/sight-demo/main:3:24-3:31
+[exit 1]
+$ mentl tighten tests/frontier/sight-demo/main.mn
+! infer: E_MissingImport error: `leaf_fn` is declared in `leaf`, which `tests/frontier/sight-demo/main` does not import, and a file sees no file through another file's import lines. Add `import leaf` to `tests/frontier/sight-demo/main`, or let `mentl tighten` write the line at tests/frontier/sight-demo/main:3:24-3:31
+  tighten: tests/frontier/sight-demo/main.mn gains 1 import line(s): leaf
+  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 1 of 1 file(s) given the import lines they lacked. Run `mentl check` on what was written
+[wrote tests/frontier/sight-demo/main.mn]
+> import mid
+>
+> import leaf
+>
+> fn main() = mid_fn() + leaf_fn() - 12
+$ mentl check tests/frontier/sight-demo/main.mn
+$ mentl check tests/frontier/sight-demo/kinds.mn
+! infer: E_MissingImport error: `ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:6:3-6:6
+! infer: E_MissingImport error: `Dot` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:10:3-10:6
+! infer: E_MissingImport error: `Line` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:11:3-11:10
+! infer: E_MissingImport error: `Small` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:14:13-14:18
+! infer: E_MissingImport error: `Ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:16:18-16:21
+! infer: E_MissingImport error: `Dot` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:18:49-18:52
+! infer: E_MissingImport error: `ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:18:78-18:81
+! infer: E_MissingImport error: `asks` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:18:87-18:91
+! infer: E_MissingImport error: `ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:18:96-18:99
+! infer: E_MissingImport error: `Spot` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:20:16-20:20
+! infer: E_MissingImport error: `ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:22:16-22:19
+! infer: E_MissingImport error: `both` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:22:25-22:29
+[exit 1]
+$ mentl tighten tests/frontier/sight-demo/kinds.mn
+! infer: E_MissingImport error: `ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:6:3-6:6
+! infer: E_MissingImport error: `Dot` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:10:3-10:6
+! infer: E_MissingImport error: `Line` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:11:3-11:10
+! infer: E_MissingImport error: `Small` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:14:13-14:18
+! infer: E_MissingImport error: `Ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:16:18-16:21
+! infer: E_MissingImport error: `Dot` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:18:49-18:52
+! infer: E_MissingImport error: `ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:18:78-18:81
+! infer: E_MissingImport error: `asks` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:18:87-18:91
+! infer: E_MissingImport error: `ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:18:96-18:99
+! infer: E_MissingImport error: `Spot` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:20:16-20:20
+! infer: E_MissingImport error: `ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:22:16-22:19
+! infer: E_MissingImport error: `both` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:22:25-22:29
+  tighten: tests/frontier/sight-demo/kinds.mn gains 1 import line(s): far
+  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 1 of 1 file(s) given the import lines they lacked. Run `mentl check` on what was written
+[wrote tests/frontier/sight-demo/kinds.mn]
+> // Every kind of name that a file can write: each one below stands in far.mn,
+> // which this file reaches only through near.mn.
+> import near
+>
+> import far
+>
+> handler twos {
+>   ask() => resume(2),
+> }
+>
+> fn length_of(s) = match s {
+>   Dot => 0,
+>   Line(n) => n,
+> }
+>
+> fn small(n: Small) = n
+>
+> fn quiet() with !Ask = 1
+>
+> fn main() = length_of(near_shape()) + length_of(Dot) + small(2) + quiet() + (ask() ~> asks) + (ask() ~> twos) + spot_x() + chained() - 11
+>
+> fn spot_x() = (Spot{x: 1, y: 2}).x
+>
+> fn chained() = ask() ~> both
+$ mentl check tests/frontier/sight-demo/kinds.mn
+$ mentl check tests/frontier/sight-demo/through/main.mn

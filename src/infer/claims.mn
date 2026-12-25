@@ -292,7 +292,7 @@ fn part_is_refined(part) = match part {
 
 // The fields that a declared type's arguments reach, of its constructors or of
 // its record.
-fn fields_reached(n: String, args) =
+fn fields_reached(n, args) =
   (zip(declared_variants(n, []), declared_variants(n, args)) |> flat_map(argument_fields)) ++ record_fields_reached(n, args)
 
 // A constructor's fields its type's arguments reach: those whose declared
@@ -305,14 +305,14 @@ fn argument_fields(pair) = match pair {
   },
 }
 
-fn argument_field(cname: String, slot) = match slot {
+fn argument_field(cname, slot) = match slot {
   (i, pair) => match pair {
     (d, g) => if d == g { [] } else { [(PartCtor(cname, i), g)] },
   },
 }
 
 // A declared record's fields its type's arguments reach, each at its grounded type.
-fn record_fields_reached(n: String, args) = match (declared_record(n, []), declared_record(n, args)) {
+fn record_fields_reached(n, args) = match (declared_record(n, []), declared_record(n, args)) {
   (Some(declared), Some(grounded)) => zip(declared, grounded) |> flat_map({ ((name, d), (_, g)) => if d == g { [] } else { [(PartField(name), g)] } }),
   (_, _) => [],
 }
@@ -708,7 +708,7 @@ fn cross_result_source(kps, kret, value_handle, said_at, src) = match src {
 
 // Does `ty` carry the named refinement? An unnamed one is never provably the
 // same claim, so it answers false — debt, never a silent pass.
-fn refined_as(ty, name: String) = match surface_refinement(ty) {
+fn refined_as(ty, name) = match surface_refinement(ty) {
   Some((n, _)) => name != "" && n == name,
   None => false,
 }

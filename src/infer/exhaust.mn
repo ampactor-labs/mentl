@@ -116,7 +116,7 @@ fn uncovered_list(rs, n) = match uncovered(flat_map(list_nil_row, rs), n - 1) {
   },
 }
 
-fn witness_list(h: String, t: String) = if t == "[]" { "[{h}]" } else { "[{h}, ...]" }
+fn witness_list(h: String, t) = if t == "[]" { "[{h}]" } else { "[{h}, ...]" }
 
 fn row_list_at_front(row) = match row {
   [PList(_, _), ..._] => true,
@@ -209,7 +209,7 @@ fn first_uncovered(roster, rs, n) = match roster {
 // The row under constructor `cname` of arity `k`: its payload patterns in
 // place of the constructor, a wildcard's `k` wildcards, another
 // constructor's row gone.
-fn specialize_row(cname: String, k, row) = match row {
+fn specialize_row(cname, k, row) = match row {
   [PCon(c, ps), ...tail] => if c == cname {
     if len(ps) == k { [map(pat_of, ps) ++ tail] } else { [wildcards(k) ++ tail] }
   } else {
@@ -362,5 +362,5 @@ fn witness_tuple(k, w) = match w {
   None => None,
 }
 
-fn witness_ctor(cname: String, payload) =
+fn witness_ctor(cname, payload) =
   if len(payload) == 0 { cname } else { "{cname}({join(", ", payload)})" }

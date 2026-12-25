@@ -114,7 +114,7 @@ fn verdicts_below(h) = graph_verdicts_of(h) ++ (node_children(h) |> flat_map(ver
 // seed below it, each level one column read. The picker names the column
 // of a version (`version_nodes` and its siblings), so one read serves every
 // column.
-fn col_get(h, col, seed: Version, pick) = {
+fn col_get(h, col, seed, pick) = {
   let c = pt_get(col, h)
   if slot_present(c) { c } else { col_get_in(h, seed, pick) }
 }
@@ -131,7 +131,7 @@ fn col_get_in(h, v: Version, pick) = {
   }
 }
 
-fn sp_col_get(h, col, seed: Version, pick) = {
+fn sp_col_get(h, col, seed, pick) = {
   let c = sp_get(col, h)
   if slot_present(c) { c } else { sp_col_get_in(h, seed, pick) }
 }
@@ -152,25 +152,24 @@ fn sp_col_get_in(h, v: Version, pick) = {
 // the order entered, the newest last, and a key nothing entered holds none.
 // A push reads the list through the versions below and writes the longer one
 // into the instance's own column, so the version below keeps the list it had.
-fn col_all(h, col, seed: Version, pick) = {
+fn col_all(h, col, seed, pick) = {
   let c = col_get(h, col, seed, pick)
   if slot_present(c) { c } else { [] }
 }
 
-fn col_push(h, col, seed: Version, pick, v) = pt_set(col, h, push(col_all(h, col, seed, pick), v))
+fn col_push(h, col, seed, pick, v) = pt_set(col, h, push(col_all(h, col, seed, pick), v))
 
-fn sp_col_all(h, col, seed: Version, pick) = {
+fn sp_col_all(h, col, seed, pick) = {
   let c = sp_col_get(h, col, seed, pick)
   if slot_present(c) { c } else { [] }
 }
 
-fn sp_col_push(h, col, seed: Version, pick, v) =
-  sp_set(col, h, push(sp_col_all(h, col, seed, pick), v))
+fn sp_col_push(h, col, seed, pick, v) = sp_set(col, h, push(sp_col_all(h, col, seed, pick), v))
 
 // A claim's verdict, at the node it was said at, in place of the one written
 // before for the same claim (of the same node, claiming the same), so a reader
 // meets one verdict for each claim.
-fn col_put_verdict(col, seed: Version, decided: (ClaimAt, ClaimVerdict)) = match decided {
+fn col_put_verdict(col, seed, decided: (ClaimAt, ClaimVerdict)) = match decided {
   (claim, _) => sp_set(
     col,
     claim.said_at,
@@ -188,7 +187,7 @@ fn other_claim(claim: ClaimAt, noted: (ClaimAt, ClaimVerdict)) = match noted {
 
 // The nodes that hold a verdict, this instance's own or those of the versions
 // below it, each once and in order.
-fn verdict_nodes(col, seed: Version, next) = match verdict_nodes_in(seed, next) {
+fn verdict_nodes(col, seed, next) = match verdict_nodes_in(seed, next) {
   [] => sp_keys_below(col, next),
   below => below ++ sp_keys_below(col, next) |> distinct_handles |> sort,
 }
@@ -201,26 +200,26 @@ fn verdict_nodes_in(v: Version, next) = sp_keys_below(v.verdicts, next) ++ match
 // The verdicts this instance wrote at a node. Its cell carries on the ones a
 // version below holds there, so a claim that version decided the same way is
 // left out.
-fn verdicts_added(col, seed: Version, h) = {
+fn verdicts_added(col, seed, h) = {
   let below = sp_col_get_in(h, seed, version_verdicts)
   let noted = sp_get(col, h)
   if slot_present(below) { filter(new_to(below, ??), noted) } else { noted }
 }
 
-fn new_to(below, noted: (ClaimAt, ClaimVerdict)) = !any(same_verdict(noted, ??), below)
+fn new_to(below, noted) = !any(same_verdict(noted, ??), below)
 
-fn same_verdict(noted: (ClaimAt, ClaimVerdict), was: (ClaimAt, ClaimVerdict)) = match noted {
+fn same_verdict(noted, was) = match noted {
   (claim, verdict) => match was {
     (_, before) => before == verdict && !other_claim(claim, was),
   },
 }
 
-fn col_opt(h, col, seed: Version, pick) = {
+fn col_opt(h, col, seed, pick) = {
   let c = col_get(h, col, seed, pick)
   if slot_present(c) { Some(c) } else { None }
 }
 
-fn row_is_empty(r: EffRow) = match r {
+fn row_is_empty(r) = match r {
   EfRow(p, a, EtClosed) => len(p) == 0 && len(a) == 0,
   EfRow(_, _, EtOpen(_) | EtAll) => false,
 }
@@ -424,15 +423,15 @@ fn handle_set(n) = wmap_new(buckets_for(n, 4))
 
 fn buckets_for(n, size) = if size >= n { size } else { buckets_for(n, size * 2) }
 
-fn mark_handle(set, h: Int) = wmap_add(set, h, 1)
+fn mark_handle(set, h) = wmap_add(set, h, 1)
 
-fn unmarked(set, h: Int) = match wmap_get(set, h) {
+fn unmarked(set, h) = match wmap_get(set, h) {
   Some(_) => false,
   None => true,
 }
 
 // Whether a handle is met for the first time. The set holds it from then on.
-fn first_met(set, h: Int) = if unmarked(set, h) {
+fn first_met(set, h) = if unmarked(set, h) {
   mark_handle(set, h)
   true
 } else {
@@ -454,7 +453,7 @@ fn unsuperseded(superseded, seed, h) =
 
 // The purge's question at a supersession: was the node at `handle` born
 // anywhere but in the module node being superseded?
-fn born_outside(module, seed, m: Int, handle) = module_at(module, seed, handle) != m
+fn born_outside(module, seed, m, handle) = module_at(module, seed, handle) != m
 
 // The tree's own edge, child to parent: drawn here, where a parent's body
 // registers, for every node that body holds — a module's declarations, the
@@ -467,7 +466,7 @@ fn born_outside(module, seed, m: Int, handle) = module_at(module, seed, handle) 
 // edge when its own parent registers.
 fn put_parents(parent, p, body) = put_parents_list(parent, p, body_children_for_parent(body))
 
-fn put_parents_list(parent, p, hs: [Int]) = match hs {
+fn put_parents_list(parent, p, hs) = match hs {
   [] => parent,
   [h, ...more] => put_parents_list(pt_set(parent, h, p + 1), p, more),
 }
@@ -913,7 +912,7 @@ fn partial_completed(sh, applied) = match graph_node_body(sh) {
 // argument was written first.
 fn product_filled(nodes, open, values) = product_fill(nodes, open, values, [])
 
-fn product_fill(nodes: [Int], open: [Int], left: [Int], filled: [Int]) -> [Int] = match nodes {
+fn product_fill(nodes, open, left, filled) = match nodes {
   [] => filled ++ left,
   [n, ...more] => if handles_contain(open, n) {
     match left {
@@ -953,7 +952,7 @@ fn host_calls(d) = match env_resolve("main") {
   None => at_module_level(d),
 }
 
-fn handed_walk(i: Int, refs: [Int], found: [Int]) -> Option([Int]) = match refs {
+fn handed_walk(i, refs, found: [Int]) = match refs {
   [] => Some(found),
   [r, ...more] => match applied_in_sight(r) {
     None => None,
@@ -1135,7 +1134,7 @@ fn accepted_reason(accepted, spans, module, program, seed, handle, reason) = if 
 // `p: String` pins the compare: two module paths minted by different
 // parses are byte-equal and pointer-distinct, the class a bare `==` on
 // names falls to (PLAN §9's pointer-eq lesson).
-fn accepted_here(p: String, path: String, asp, sp) = p == path && span_eq(asp, sp)
+fn accepted_here(p, path: String, asp, sp) = p == path && span_eq(asp, sp)
 
 fn accept_wrap(reason, text, proof) = match reason {
   Located(sp, inner) => match inner {
@@ -1166,18 +1165,18 @@ fn supersede_one(gone, s) = sp_set(gone, s, 1)
 // The module node a path holds now. Each path has one entry in the list an
 // instance continues from its seed, so a fork's entry stands in a longer
 // list of its own and the version below keeps the list it had.
-fn module_at_path(modules: [(String, Int)], file: String) = match modules |> find(path_is(file, ??)) {
+fn module_at_path(modules, file) = match modules |> find(path_is(file, ??)) {
   Some((_, h)) => Some(h),
   None => None,
 }
 
-fn path_is(file: String, entry: (String, Int)) = match entry {
+fn path_is(file, entry: (String, Int)) = match entry {
   (path, _) => path == file,
 }
 
 // The list with `handle` as the node of `file`, in place of the node the
 // path held.
-fn module_put_at_path(modules: [(String, Int)], file: String, handle: Int) =
+fn module_put_at_path(modules, file, handle) =
   modules |> filter({ entry => !path_is(file, entry) }) |> push(??, (file, handle))
 
 // graph_handler — the substrate handler
@@ -1927,7 +1926,7 @@ fn flatten_row_stored(ref nodes, seed, row, written) with !Mutate = match row {
   },
 }
 
-fn flatten_row_edges(ref nodes, seed, ref vs: [RowEdge], acc, written) with !Mutate = match vs {
+fn flatten_row_edges(ref nodes, seed, ref vs, acc, written) with !Mutate = match vs {
   [] => acc,
   [e, ...rest] => match acc {
     (p, am, res, saw_all) => {
@@ -2131,7 +2130,7 @@ fn occurs_in_row_seen(nodes, seed, handle, eff, seen) = match eff {
   },
 }
 
-fn occurs_in_edges(nodes, seed, handle, ref vs: [RowEdge], seen) = match vs {
+fn occurs_in_edges(nodes, seed, handle, ref vs, seen) = match vs {
   [] => false,
   [e, ...rest] => {
     let v = edge_cell(e)
@@ -2539,7 +2538,7 @@ fn option_nodes(rest) = match rest {
 //
 // Whether a declaration's clause negates the named effect (`!Thread`) —
 // the authored negation, read off the FnStmt it stands on.
-fn declares_absent(clause, ename: String) =
+fn declares_absent(clause, ename) =
   any({ (t, negated, _) => negated && term_spells(t, ename) }, clause)
 
 // ONE ASK of the rule with the answers settled across asks carried in
@@ -2548,7 +2547,7 @@ fn declares_absent(clause, ename: String) =
 // (`fanout_reach_settle`), the root's reach being whole. The emit's spec
 // registry and `where`'s demand walk both ask through here, each holding
 // its own table.
-fn fanout_reach_ask(memo, decl: Int) = match fanout_reach_of(memo, wmap_new(64), [], decl) {
+fn fanout_reach_ask(memo, decl) = match fanout_reach_of(memo, wmap_new(64), [], decl) {
   (found, entered) => {
     if found { memo } else { fold(memo, fanout_reach_settle, entered) }
     found
@@ -2594,19 +2593,19 @@ fn fanout_reach_of(memo, seen, entered, decl: Int) = match wmap_get(memo, decl) 
 
 // The table takes the verdict for the declaration; the walk's entered list
 // passes through.
-fn settled(table, decl: Int, verdict: Int, entered) = {
+fn settled(table, decl, verdict: Int, entered) = {
   wmap_add(table, decl, verdict)
   entered
 }
 
-fn fanout_reach_callee(memo, seen, acc, callee: Int) = match acc {
+fn fanout_reach_callee(memo, seen, acc, callee) = match acc {
   (true, _) => acc,
   (false, entered) => fanout_reach_of(memo, seen, entered, callee),
 }
 
 // An ask that found no fanout from its root settles every declaration it
 // entered.
-fn fanout_reach_settle(memo, decl: Int) = wmap_add(memo, decl, 0)
+fn fanout_reach_settle(memo, decl) = wmap_add(memo, decl, 0)
 
 // ONE pass over a body: whether it holds a fanout of its own and the
 // declarations it calls directly, both at its own frame — a lambda or a
@@ -2860,9 +2859,9 @@ fn link_prelude() with !Mutate = match graph_link() {
 
 // The module of the program that was read from a file, and none where the
 // program holds no such module.
-fn link_module_at(file: String) = link_modules() |> find(module_read_from(file, ??))
+fn link_module_at(file) = link_modules() |> find(module_read_from(file, ??))
 
-fn module_read_from(file: String, mh) with !Mutate = module_of(mh).file == file
+fn module_read_from(file, mh) with !Mutate = module_of(mh).file == file
 
 // The link's record at its handle; a handle the graph holds as its link is a
 // link.
@@ -2903,7 +2902,7 @@ fn let_stmt_parts(h) with !Mutate = match stmt_at(h) {
 }
 
 // The op an arm serves, as written at its node.
-fn handler_arm_op_name(a: {args: [Node], body: Node, op: Node}) -> String = match graph_node_body(a.op) {
+fn handler_arm_op_name(a: {args: [Node], body: Node, op: Node}) = match graph_node_body(a.op) {
   NName(ArmOp(name)) => name,
   NName(RowEffect(_)) | NName(StateWrite(_)) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_)
   | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => trap(),
@@ -2911,7 +2910,7 @@ fn handler_arm_op_name(a: {args: [Node], body: Node, op: Node}) -> String = matc
 
 // The effect an op name performs; None for a name that is not an op (a
 // pipe or fanout boundary stages under its own operator's name).
-fn op_effect_of(cname: String) = match env_lookup(cname) {
+fn op_effect_of(cname) = match env_lookup(cname) {
   Some(entry) => match entry {
     (_, _, kind) => match kind {
       EffectOpScheme(en, _, _) => Some(en),
@@ -3091,61 +3090,45 @@ fn program_reports() = match graph_link() {
 // what they stand in the way of.
 fn standing_errors() = program_reports() |> filter(report_is_error) |> map(banked_line)
 
-// ─── Import reachability — can module A see module B's names? ────────
+// Which files a file sees. A file sees its own declarations, those of the files
+// its own import lines name, and those of the prelude's files, which every file
+// sees with no import line. It sees nothing through another file's import
+// lines. The judgment asks this where a name is linked to its declaration, and
+// where a comment cites one. It stands here because every reader imports this
+// file.
 //
-// THE ONE HOME for a question two readers ask of the same edges: the
-// cursor's proximity rank (is the target's module depended on by the
-// caret's?) and the comment-reference gate (may this prose name that
-// decl?). It lived in cursor.mn, which imports infer, so the gate could
-// not reach it — and a gate that cannot ask the question answers the
-// wrong one: resolution fell back to the whole link's FLATTENED env,
-// where a name resolves whether or not the module writing it can reach
-// that name. Measured 2026-09-20: 0 unresolved on the entry link against
-// 57 per module. It is homed in graph.mn because graph.mn is the DAG
-// bottom, so every reader imports it.
-//
-// Every reader asks it as HANDLES: the judgment's (the comment-reference
-// gate, the F0b import check) through infer_ctx's cached table below, the
-// cursor's proximity and the proposer's rank through one module's row of
-// it (`module_reach_of`). The by-path walk the proximity rank used per call
-// is deleted with the span-read decay it served (2026-10-01).
-//
-// The whole module DAG's reachability in ONE graph walk (F0b, 2026-09-27):
-// every module of the link and its closure along the import edges its node
-// holds. Built once per judgment (infer_ctx caches it) so the per-reference
-// import check is a table read, never a graph scan per VarRef.
-fn module_reach_table() = {
-  let ambient = ambient_closure()
-  fold(wmap_new(64), reach_table_add(ambient), link_modules())
+// The answer is read off the index each file's node holds of the files its
+// import lines reached (`sight_of`). It is asked for every name that crosses
+// two files, so it costs a probe and builds nothing.
+fn module_sees(from, to) with !Mutate = from == to || in_sight(from, to) || prelude_brings(to)
+
+// Whether one of a file's own import lines reached another file.
+fn in_sight(from, to) with !Mutate =
+  is_module(from) && slot_present(sp_get(module_of(from).sight, to))
+
+// Whether a file is one of the prelude's: the prelude, or a file that one of
+// the prelude's own import lines names. A program with no prelude has none.
+fn prelude_brings(to) with !Mutate = match link_prelude() {
+  Some(p) => p == to || in_sight(p, to),
+  None => false,
 }
 
-// The prelude is linked into every compile unasked (the link's prelude
-// edge), so its closure is every module's — the ambient world, absent only
-// where no prelude resolves.
-fn ambient_closure() = match link_prelude() {
-  None => [],
-  Some(p) => module_closure(p),
+// The index of the files that a file's import lines reached, each at its
+// handle. A line whose name no file answered reaches none. The driver writes
+// the index on the file's node with the lines.
+fn sight_of(imports) = fold(sp_empty(), line_seen, imports)
+
+fn line_seen(sight, line) = match line {
+  (_, Some(reached)) => sp_set(sight, reached, 1),
+  (_, None) => sight,
 }
 
-// One module's row of the table: the modules it reaches through import
-// edges, the ambient world included — for a reader asking of one module,
-// which builds no table for the rest.
-fn module_reach_of(mh: Int) with !Mutate = module_closure(mh) ++ ambient_closure()
+// The prelude's files, the prelude first.
+fn prelude_files() with !Mutate =
+  option_list(link_prelude()) |> flat_map({ p => [p] ++ imports_reached(p) })
 
-fn reach_table_add(ambient, table, mh: Int) = wmap_add(table, mh, module_closure(mh) ++ ambient)
-
-fn module_closure(mh: Int) = closure_walk([mh], [])
-
-// The walk along the import edges each module node holds, which the driver
-// drew where it resolved each name, so no name is matched here.
-fn closure_walk(frontier, seen) = match frontier {
-  [] => seen,
-  [m, ...rest] => if handles_contain(seen, m) {
-    closure_walk(rest, seen)
-  } else {
-    closure_walk(rest ++ imports_reached(m), push(seen, m))
-  },
-}
+// The files a file sees, itself first.
+fn module_reach_of(mh) with !Mutate = [mh] ++ imports_reached(mh) ++ prelude_files()
 
 // The modules a module's import lines reach. A line whose name no file
 // answered reaches none.
@@ -3156,11 +3139,6 @@ fn import_reached(line) = match line {
 }
 
 fn handles_contain(xs, h: Int) = any({ x => x == h }, xs)
-
-fn reach_table_has(table, from: Int, to: Int) = match wmap_get(table, from) {
-  None => false,
-  Some(closure) => handles_contain(closure, to),
-}
 
 // The total source the medium processed for this entry — the SUM of every
 // module's own extent. A graph read, so it is DETERMINISTIC: unlike a wall

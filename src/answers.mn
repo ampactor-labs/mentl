@@ -45,7 +45,7 @@ type OpenHole = {choice: Span, file: String, foot: String, head: String, lead: S
 // there is nothing to build, stderr says why, and then each error the program
 // has as it stands. It says none of them before that, since an answer can be
 // what mends one.
-fn answers_at(target: String, line, col, named: [String]) = match address_node(driver_link_at_scoped(target, Unheard), target, line, col) {
+fn answers_at(target, line, col, named) = match address_node(driver_link_at_scoped(target, Unheard), target, line, col) {
   None => {
     said(str_concat_all(standing_errors()))
     None
@@ -63,7 +63,7 @@ fn answers_at(target: String, line, col, named: [String]) = match address_node(d
   },
 }
 
-fn nothing_built(why: String, errors: [String]) = {
+fn nothing_built(why: String, errors) = {
   said("mentl compile: {why}\n{str_concat_all(errors)}")
   None
 }
@@ -104,7 +104,7 @@ fn choice_place(body) = match body {
 
 // The text of one module that runs each of these answers, or None. A second
 // `??` that a run would read refuses the program whatever stands at the first.
-fn answers_built(open, trials: [Trial]) = match judged_with(open, trials) {
+fn answers_built(open, trials) = match judged_with(open, trials) {
   AttemptBuilt(built) => {
     claims_said(trials, built.pending)
     Some(built.module)
@@ -117,7 +117,7 @@ fn answers_built(open, trials: [Trial]) = match judged_with(open, trials) {
 // with the answer written in, so each claim is said at its line, as `mentl
 // check` says it. A line of a program that holds a choice is nobody's, so one
 // sentence says how to see them.
-fn claims_said(trials: [Trial], pending: [String]) = match pending {
+fn claims_said(trials: [Trial], pending) = match pending {
   [] => (),
   [_, ..._] => if len(trials) == 1 {
     said(str_concat_all(pending))
@@ -128,7 +128,7 @@ fn claims_said(trials: [Trial], pending: [String]) = match pending {
 
 // The answers that stand, built, once the program is refused with all of them in
 // it. Each is judged alone, and the ones it is refused with are left out.
-fn standing_built(open, trials: [Trial]) = {
+fn standing_built(open, trials) = {
   let (standing, refused) = trials |> map({ trial => (trial, errors_alone(open, trial)) }) |> partition({ (_, errors) => len(errors) == 0 })
   refusals_said(refused)
   if len(refused) == 0 {
@@ -147,13 +147,13 @@ fn tried(entry: (Trial, [String])) = match entry {
   (trial, _) => trial,
 }
 
-fn errors_alone(open, trial: Trial) = match judged_with(open, [trial]) {
+fn errors_alone(open, trial) = match judged_with(open, [trial]) {
   AttemptBuilt(_) | AttemptOpen(_) => [],
   AttemptRefused(errors) => errors,
 }
 
 // Each refusal is said once, with every answer it refuses.
-fn refusals_said(refused: [(Trial, [String])]) = match refused {
+fn refusals_said(refused) = match refused {
   [] => (),
   [(_, errors), ..._] => {
     let words = str_concat_all(errors)
@@ -163,7 +163,7 @@ fn refusals_said(refused: [(Trial, [String])]) = match refused {
   },
 }
 
-fn refused_with(trials: [Trial], errors: [String]) = {
+fn refused_with(trials: [Trial], errors) = {
   let answers = trials |> map({ trial => "`{trial.answer}`" }) |> join(", ", ??)
   nothing_built("the program is refused with {answers} at the `??`:", errors)
 }
@@ -179,7 +179,7 @@ type Attempt
 // The program judged and gated with these answers in it, in a fork of the
 // program held: what the changed text moves is judged again there, its reports
 // are said by nobody, and the fork ends with its module written.
-fn judged_with(open, trials: [Trial]) = {
+fn judged_with(open, trials) = {
   file_changed(open.file, text_with(open, trials))
   in_fork(attempted)
 } ~> files_kept ~> memory_files ~> holes(HoleHanded({at: handed_place(open, trials), file: open.file, trials}))
@@ -205,9 +205,9 @@ fn answers_module() = ".build/answers.wat"
 // The file with these answers in it. One stands where the hole stood. For
 // several, a match on the hole the host hands in stands over the body, and each
 // of its arms is that body, letter for letter, with one answer at the hole.
-fn text_with(open, trials: [Trial]) = "{open.head}{answered_body(open, trials)}{open.foot}"
+fn text_with(open, trials) = "{open.head}{answered_body(open, trials)}{open.foot}"
 
-fn answered_body(open, trials: [Trial]) = match trials {
+fn answered_body(open, trials) = match trials {
   [] => "{open.lead}??{open.tail}",
   [only] => body_with(open, only),
   [first, ...more] => "match ?? \{\n{more |> map(numbered_arm(open, ??)) |> str_concat_all}_ => {body_with(open, first)},\n\}",

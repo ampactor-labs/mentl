@@ -18,13 +18,19 @@
 // (`command_served`), in the words the command line would say.
 import cli
 
+import driver
+
 import fs
+
+import io
 
 import json
 
 import lists
 
 import pipeline
+
+import query
 
 import session
 
@@ -71,7 +77,7 @@ fn mcp_trap_lines(traps) = match traps {
 // A refusal writes nothing, so an artifact already at the path is the one an
 // earlier proposal left, and the headline says so. A program whose main row
 // carries `Trap` has a place that can trap, so it is never headed PROVEN.
-fn mcp_verdict_head(wat_path, left, pending: Int, traps: Int) = match left {
+fn mcp_verdict_head(wat_path, left, pending, traps) = match left {
   ArtifactRefused => "REFUSED — {int_to_str(diag_errors())} error(s), so nothing was built{mcp_earlier_build(wat_path)}\n",
   ArtifactWritten(_) => if pending == 0 && traps == 0 {
     "PROVEN — every claim in the program is proven, nothing in it can stop with a trap, and it was built to {wat_path}\n"
@@ -97,7 +103,7 @@ fn mcp_error(id, code, msg) = json_serialize(JObj([
 ])) ++ "\n"
 
 // A tool's answer, as one block of text.
-fn mcp_text(id, text: String, refused) = mcp_response(
+fn mcp_text(id, text, refused) = mcp_response(
   id,
   JObj([
     ("content", JArr([JObj([("type", JStr("text")), ("text", JStr(text))])])),
@@ -169,7 +175,7 @@ fn mcp_tools_result() = JObj([
   )
 ])
 
-fn mcp_tool(name: String, description: String, properties, required) = JObj([
+fn mcp_tool(name, description, properties, required) = JObj([
   ("name", JStr(name)),
   ("description", JStr(description)),
   (
@@ -183,8 +189,7 @@ fn mcp_required(names) = match names {
   [_, ..._] => [("required", JArr(names |> map(JStr)))],
 }
 
-fn mcp_string(description: String) =
-  JObj([("type", JStr("string")), ("description", JStr(description))])
+fn mcp_string(description) = JObj([("type", JStr("string")), ("description", JStr(description))])
 
 fn mcp_integer() = JObj([("type", JStr("integer"))])
 
@@ -195,7 +200,7 @@ type ToolAsked = AsksCommand(EntryVerb) | AsksProposal(String) | LacksArgument(S
 // A tool's name and arguments, as the command they stand for over the server's
 // own program. No tool has an empty name, so a call that names none is refused
 // with the rest.
-fn tool_asked(entry: String, params) = match json_text_at(params, "name", "") {
+fn tool_asked(entry, params) = match json_text_at(params, "name", "") {
   "propose" => match mcp_argument(params, "source") {
     Some(JStr(source)) => AsksProposal(source),
     None | Some(_) => LacksArgument("propose needs arguments.source — a string of Mentl source\n"),
@@ -227,7 +232,7 @@ fn mcp_section(params) = match mcp_argument(params, "section") {
 }
 
 // A tool's argument by its name, read from the call's `arguments`.
-fn mcp_argument(params, key: String) = match json_obj_get(params, "arguments") {
+fn mcp_argument(params, key) = match json_obj_get(params, "arguments") {
   Some(args) => json_obj_get(args, key),
   None => None,
 }

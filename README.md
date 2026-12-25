@@ -2,7 +2,7 @@
 
 Mentl closes the gap between what a person means and what they are forced to write. You usually know what a piece of code must never do: the frame that renders each block of audio must never allocate memory, and the decision a grid controller makes must never wait on the network. Most languages give you no way to write that down, and make you write everything else instead: types, borrows, lifetimes and error plumbing that a compiler could work out for itself. In Mentl you write three things: the shape of each flow, with five operators named for what they do (pipe, share, split, install and feedback); the rules each part keeps, such as `with !Alloc` or the range a number stays in; and the handlers that say what each effect does. The compiler works out the rest, every type, effect, ownership and width. It checks each rule through every function the code calls, on every build, and a version that breaks a rule does not build. So nobody reviews the code for that rule again, whoever or whatever edits it next.
 
-The programs in this repository show it working today: a course of twelve audio lessons that build one signal chain, two complete pieces rendered from code, a controller for a model flywheel and battery on the power grid, and the compiler itself, which is written in Mentl and compiles itself to the same bytes. Every output on this page is what the pinned compiler, `boot/mentl.wasm` (pin 709 · `24827912810f`, recorded in `boot/PROVENANCE.md`), printed when each command was run again on 2026-12-25.
+The programs in this repository show it working today: a course of twelve audio lessons that build one signal chain, two complete pieces rendered from code, a controller for a model flywheel and battery on the power grid, and the compiler itself, which is written in Mentl and compiles itself to the same bytes. Every output on this page is what the pinned compiler, `boot/mentl.wasm` (pin 710 · `a4637406b315`, recorded in `boot/PROVENANCE.md`), printed when each command was run again on 2026-12-25.
 
 ## Start with nothing
 
@@ -11,7 +11,7 @@ A program needs no annotations to run. The compiler infers every type, every eff
 ```
 $ mentl teach examples/pulse/course/07-bounds.mn
 frames_per: → `notes: Rate` or `notes: Positive` — either way the division cannot fail, which unlocks trap-free (nothing it reaches can stop with an error; that it always finishes is not proven); they mean different things, so which is meant?
-cutoff_at: → `t` must make -9.007199254740992e15 < self && self < 9.007199254740992e15 hold (line 53), and no refinement in reach states it — declare one and annotate `t`
+cutoff_at: → `t` must make -9.007199254740992e15 < self && self < 9.007199254740992e15 hold (line 57), and no refinement in reach states it — declare one and annotate `t`
 note_hz: → add `with !Alloc` — unlocks real-time safe (it never allocates memory); `frame` stands on it
 frame: → `per_note: Rate` or `per_note: Positive` — either way the division cannot fail, which unlocks trap-free (nothing it reaches can stop with an error; that it always finishes is not proven); they mean different things, so which is meant?
 nothing to unlock in seconds, build_rig, main
@@ -171,10 +171,10 @@ The compiler keeps one graph of facts about the program. Type inference is the o
 ```
 $ mentl query examples/pulse/course/07-bounds.mn traps
 → 4 place(s) where the program can stop with a trap
-  examples/pulse/course/07-bounds:76:15-76:60: no claim is checked here; inside the library, wav_header uses Trap: wav_header calls `store_tag` at audio/wav:39:3 → store_tag calls `byte_at` at audio/wav:57:15 → byte_at calls `list_index` at strings:44:20 → list_index calls `trap` at lists:234:37 → `trap` is an operation of Trap, declared at memory:233:1
-  examples/pulse/course/07-bounds:48:24-48:52: its claim is pending
-  examples/pulse/course/07-bounds:64:11-64:23: its claim is pending
-  examples/pulse/course/07-bounds:68:3-68:26: no claim is checked here; inside the library, wav_frame uses Trap: wav_frame calls `pcm16` at audio/wav:88:18 → at audio/wav:75:30, `float_to_int`'s precondition, open at its argument
+  examples/pulse/course/07-bounds:80:15-80:60: no claim is checked here; inside the library, wav_header uses Trap: wav_header calls `store_tag` at audio/wav:39:3 → store_tag calls `byte_at` at audio/wav:57:15 → byte_at calls `list_index` at strings:44:20 → list_index calls `trap` at lists:234:37 → `trap` is an operation of Trap, declared at memory:233:1
+  examples/pulse/course/07-bounds:52:24-52:52: its claim is pending
+  examples/pulse/course/07-bounds:68:11-68:23: its claim is pending
+  examples/pulse/course/07-bounds:72:3-72:26: no claim is checked here; inside the library, wav_frame uses Trap: wav_frame calls `pcm16` at audio/wav:88:18 → at audio/wav:75:30, `float_to_int`'s precondition, open at its argument
 4 place(s) can trap: 0 proven by their operands, 0 proven only through the program's calls, 2 pending, 0 refused, 2 with no claim
 ```
 

@@ -180,7 +180,7 @@ fn chase_row_changes(eff, d) = match eff {
 // arm folds bindings by recursion, freshening nested frees at any
 // depth; answering false shared whole chains, the window-8 race).
 // Structural walk, the row walks' discipline.
-fn edges_any_bound(vs: [RowEdge]) = match vs {
+fn edges_any_bound(vs) = match vs {
   [] => false,
   [e, ...rest] => match graph_chase(edge_cell(e)) {
     GNode(NRowBound(_), _) => true,
@@ -474,7 +474,7 @@ fn free_in_row_seen(eff, seen) = match eff {
 // collection must reach the same leaves: the inner row's payload vars
 // are this row's free vars (the trio law — free/occurs/subst agree
 // over rows, here through every edge's binding).
-fn free_in_edges(vs: [RowEdge], seen) = match vs {
+fn free_in_edges(vs, seen) = match vs {
   [] => [],
   [e, ...rest] => {
     let r = graph_chase_handle(edge_cell(e))

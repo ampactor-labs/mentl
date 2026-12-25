@@ -18,6 +18,8 @@
 // judged where the caller hands one in.
 import dsp/signal
 
+import math
+
 // The one-pole coefficient for a cutoff at a sample rate:
 // α = 1 − e^(−2π·fc/sr). Pure arithmetic; the `Hz` bound is what keeps it a
 // valid pole (a cutoff at or past Nyquist is not a low-pass).

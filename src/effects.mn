@@ -103,7 +103,7 @@ fn bare_edge(v) = row_edge(v, no_mask)
 // One cell reached on two paths keeps what BOTH subtract: the names one
 // path lets through reach the row, so only a name masked on every path
 // stays masked.
-fn tail_set_insert(ref vs: [RowEdge], e) = match vs {
+fn tail_set_insert(ref vs, e) = match vs {
   [] => [e],
   [h, ...rest] => if edge_cell(e) < edge_cell(h) {
     [e] ++ vs
@@ -129,17 +129,17 @@ fn edge_meet(h, e) = if len(edge_mask(h)) == 0 {
   )
 }
 
-fn tail_set_union(ref vs: [RowEdge], ref ws: [RowEdge]) = match ws {
+fn tail_set_union(ref vs, ref ws) = match ws {
   [] => vs,
   [h, ...rest] => tail_set_union(tail_set_insert(vs, h), rest),
 }
 
-fn tail_set_has(ref vs: [RowEdge], v: Int) with !Alloc + !Mutate = tail_set_has_from(vs, v, 0)
+fn tail_set_has(ref vs, v) with !Alloc + !Mutate = tail_set_has_from(vs, v, 0)
 
 fn tail_set_has_from(vs, v, i) =
   i < len(vs) && (edge_cell(list_index(vs, i)) == v || tail_set_has_from(vs, v, i + 1))
 
-fn tail_set_diff(ref vs: [RowEdge], ref ws: [RowEdge]) = match vs {
+fn tail_set_diff(ref vs, ref ws) = match vs {
   [] => [],
   [h, ...rest] => if tail_set_has(ws, edge_cell(h)) {
     tail_set_diff(rest, ws)
@@ -152,9 +152,9 @@ fn tail_set_diff(ref vs: [RowEdge], ref ws: [RowEdge]) = match vs {
 // push of a row-level absent onto the edges it filters. An edge's mask and
 // `m` can each be a list the chase or a substitution renamed, which may
 // repeat a name, so both are made sets before the union.
-fn edges_masked(es: [RowEdge], m) = if len(m) == 0 { es } else { edges_masked_walk(es, m) }
+fn edges_masked(es, m) = if len(m) == 0 { es } else { edges_masked_walk(es, m) }
 
-fn edges_masked_walk(es: [RowEdge], m) = match es {
+fn edges_masked_walk(es, m) = match es {
   [] => [],
   [e, ...rest] => [
     row_edge(
@@ -166,7 +166,7 @@ fn edges_masked_walk(es: [RowEdge], m) = match es {
 
 // Two edge sets over the same cells, whatever their masks — the unify
 // arm's "one tail" test.
-fn edges_same_cells(es: [RowEdge], fs: [RowEdge]) = match es {
+fn edges_same_cells(es, fs) = match es {
   [] => len(fs) == 0,
   [e, ...rest] => match fs {
     [] => false,
@@ -177,19 +177,19 @@ fn edges_same_cells(es: [RowEdge], fs: [RowEdge]) = match es {
 // Whether every cell the edges chase to is one the judgment keeps from a
 // use's bind (`keeps`, its own test: a declaration's live row, or the row of
 // a frame still open).
-fn edges_kept(es: [RowEdge], keeps) = match es {
+fn edges_kept(es, keeps) = match es {
   [] => true,
   [e, ...rest] => keeps(graph_chase_handle(edge_cell(e))) && edges_kept(rest, keeps),
 }
 
 // Whether no cell the edges chase to is one the judgment keeps.
-fn edges_bindable(es: [RowEdge], keeps) = match es {
+fn edges_bindable(es, keeps) = match es {
   [] => true,
   [e, ...rest] => !keeps(graph_chase_handle(edge_cell(e))) && edges_bindable(rest, keeps),
 }
 
 // No path subtracts anything — every edge reads its cell whole.
-fn edges_unmasked(es: [RowEdge]) = match es {
+fn edges_unmasked(es) = match es {
   [] => true,
   [e, ...rest] => len(edge_mask(e)) == 0 && edges_unmasked(rest),
 }
@@ -197,7 +197,7 @@ fn edges_unmasked(es: [RowEdge]) = match es {
 // What every edge still subtracts, starting from `acc` — the universe
 // fold's bound: (ALL ∖ X) ∪ ⋃ (v ∖ m) ⊆ ALL ∖ (X ∩ ⋂ m). `acc` is a set;
 // each mask is made one, since a renamed mask can repeat a name.
-fn edges_mask_meet(es: [RowEdge], acc) = match es {
+fn edges_mask_meet(es, acc) = match es {
   [] => acc,
   [e, ...rest] => edges_mask_meet(rest, name_set_intersect(acc, name_set_canonicalize(edge_mask(e)))),
 }
@@ -211,7 +211,7 @@ fn edges_mask_meet(es: [RowEdge], acc) = match es {
 // The presents are deduped here: the chase face and the substitution start
 // the fold from names they rewrote, and two rewritten entries can name one
 // member. The universe mask is a set already, an intersection of masks.
-fn row_of_fold(p, am, res: [RowEdge], saw_all) = if saw_all {
+fn row_of_fold(p, am, res, saw_all) = if saw_all {
   ef_make(name_set_canonicalize(p), edges_mask_meet(res, am), EtAll)
 } else {
   ef_make(name_set_canonicalize(p), [], EtOpen(res))
@@ -308,7 +308,7 @@ fn term_is_pure(t) = match t {
 // that holds it (`type Outside = Net + Disk`), or a group that adds it. A
 // named row met again on its own path names nothing more; its cycle is
 // refused where the row is declared.
-fn term_spells(t, ename: String) = term_spells_past(t, ename, [])
+fn term_spells(t, ename) = term_spells_past(t, ename, [])
 
 fn term_spells_past(t, ename: String, seen) = match t {
   RtEff(n, _) => eff_name_str(n) == ename || named_row_spells(n, ename, seen),
@@ -319,7 +319,7 @@ fn member_spells(ename: String, seen, member) = match member {
   (u, neg, conn) => !neg && conn == EcUnion && term_spells_past(u, ename, seen),
 }
 
-fn named_row_spells(n, ename: String, seen) = match row_alias_triples(n) {
+fn named_row_spells(n, ename, seen) = match row_alias_triples(n) {
   Some(triples) => !row_name_seen(seen, n) && any(member_spells(ename, seen ++ [eff_name_str(n)], ??), triples),
   None => false,
 }
@@ -485,7 +485,7 @@ fn neg_names_of(name, seen) = match row_alias_triples(name) {
 
 // A negated reference is sound only over a positive closed row: its present
 // names join the forbidden set; anything richer refuses the shorthand.
-fn positive_closed_names(row, label: String) = match row {
+fn positive_closed_names(row, label) = match row {
   EfRow(pp, pa, pt) => if len(pa) == 0 && row_tail_closed(pt) {
     pp
   } else {
@@ -514,7 +514,7 @@ fn row_tail_closed(t) with Pure = match t {
 // records refused to unify ({ w, tier } vs { w, tier }, the rp2 pin).
 // One home for the compare; every record-field walk routes through it.
 // Dissolves with band D (== reads the operand proof at the eq-fold).
-fn field_name_eq(a: String, b: String) with Pure = a == b
+fn field_name_eq(a, b: String) with Pure = a == b
 
 // ─── the triple algebra — fieldwise, canonical, no rewrite passes ──
 //
@@ -957,7 +957,7 @@ fn row_without_self(row, self_h) = match resolve_row(row) {
   },
 }
 
-fn edges_without_self(ref vs: [RowEdge], self_root: Int) = match vs {
+fn edges_without_self(ref vs, self_root) = match vs {
   [] => [],
   [e, ...rest] => if graph_chase_handle(edge_cell(e)) == self_root {
     edges_without_self(rest, self_root)
@@ -978,7 +978,7 @@ fn edges_without_self(ref vs: [RowEdge], self_root: Int) = match vs {
 // `keeps` answers for, such as one a parameter's type reaches, without which
 // `run(f) = f()` would be published as performing nothing. A ceiling of 0
 // means that none was set, and drops nothing.
-fn row_keep_completion(row, ceiling: Int, keeps) = if ceiling == 0 {
+fn row_keep_completion(row, ceiling, keeps) = if ceiling == 0 {
   row
 } else {
   match row {
@@ -992,7 +992,7 @@ fn row_keep_completion(row, ceiling: Int, keeps) = if ceiling == 0 {
   }
 }
 
-fn edges_keep_completion(ref vs: [RowEdge], ceiling: Int, keeps) = match vs {
+fn edges_keep_completion(ref vs, ceiling, keeps) = match vs {
   [] => [],
   [e, ...rest] => match graph_chase(edge_cell(e)) {
     // "A bound edge is a content link — KEPT (reads fold it)" holds for
@@ -1165,7 +1165,7 @@ fn gates_at(cell) = {
 // coincide on the parameter's cell). The first declaring Reason is the
 // bound's; a second witness of the same bound would refuse the same edge
 // twice for one violation (the noisy hof-gate face measured two).
-fn gate_present(gs: [Gate], g: Gate) = match gs {
+fn gate_present(gs, g) = match gs {
   [] => false,
   [h, ...rest] => if gate_row(h) == gate_row(g) { true } else { gate_present(rest, g) },
 }
@@ -1176,7 +1176,7 @@ fn gate_present(gs: [Gate], g: Gate) = match gs {
 // satisfied by the mask alone and pushes nothing. The mask can be one the
 // chase or a substitution renamed, which may repeat a name, so it is made a
 // set before the algebra reads it.
-fn gate_through_mask(g: Gate, m) = match gate_row(g) {
+fn gate_through_mask(g, m) = match gate_row(g) {
   EfRow(p, a, t) => match t {
     EtAll => {
       let a2 = name_set_diff(a, name_set_canonicalize(m))
@@ -1196,7 +1196,7 @@ fn gate_through_mask(g: Gate, m) = match gate_row(g) {
 
 // Judge a FOLDED value against one gate — the ground half; the refusal
 // carries the gate's own reason so it names the declaration it violates.
-fn gate_judge(g: Gate, v, span) = if row_subsumes(v, gate_row(g)) {
+fn gate_judge(g, v, span) = if row_subsumes(v, gate_row(g)) {
   ()
 } else {
   report_effect_mismatch(gate_row(g), v, span, gate_reason(g))
@@ -1222,12 +1222,12 @@ fn gate_push_edges(g: Gate, vs: [RowEdge], span) = match vs {
   },
 }
 
-fn gate_judge_push(g: Gate, v, span) = {
+fn gate_judge_push(g, v, span) = {
   gate_judge(g, v, span)
   gate_push(g, v, span)
 }
 
-fn gates_judge_push(gs: [Gate], v, span) = match gs {
+fn gates_judge_push(gs, v, span) = match gs {
   [] => (),
   [g, ...rest] => {
     gate_judge_push(g, v, span)
@@ -1268,7 +1268,7 @@ fn bound_at(cell, span) = match reason_place(graph_reason_at(graph_chase_handle(
   None => span,
 }
 
-fn gate_install_instances(is, g: Gate, span) = match is {
+fn gate_install_instances(is, g, span) = match is {
   [] => (),
   [i, ...rest] => {
     gate_install(i, g, span)
@@ -1309,7 +1309,7 @@ fn notes_follow(notes, v) = match v {
   },
 }
 
-fn notes_follow_edges(notes, vs: [RowEdge]) = match vs {
+fn notes_follow_edges(notes, vs) = match vs {
   [] => (),
   [e, ...rest] => {
     notes_enter(graph_chase_handle(edge_cell(e)), notes)
@@ -1328,7 +1328,7 @@ fn notes_enter(root, notes) = match notes {
 // One row bound into every edge of a set, for each arm of the unify that
 // binds more than one. The handler every judgment runs under checks the
 // write (the judgment's row_gate), so nothing is checked here.
-fn bind_edges_to(ref ws: [RowEdge], row, ref span, ref reason) = match ws {
+fn bind_edges_to(ref ws, row, ref span, ref reason) = match ws {
   [] => (),
   [w, ...rest] => {
     graph_bind_row(edge_cell(w), row, Located(span, reason))
@@ -1344,7 +1344,7 @@ fn bind_edges_to(ref ws: [RowEdge], row, ref span, ref reason) = match ws {
 // (`fn both(f: () -> Int with !E, g) with !F = f() + g()` refused
 // `!F + Any vs Any` for a g that performed nothing forbidden — measured
 // 2026-09-27). The cell stays free; the constraint is the gate.
-fn bind_edges_neg(ws: [RowEdge], forbidden, span, reason) = match ws {
+fn bind_edges_neg(ws, forbidden, span, reason) = match ws {
   [] => (),
   [w, ...rest] => {
     let f2 = name_set_diff(forbidden, name_set_canonicalize(edge_mask(w)))
@@ -1359,12 +1359,12 @@ fn bind_edges_neg(ws: [RowEdge], forbidden, span, reason) = match ws {
 
 // Each name must reach the row through SOME edge whose mask lets it pass:
 // a name every edge's path subtracts cannot be delivered by the tail at all.
-fn names_deliverable(names, ws: [RowEdge]) = match names {
+fn names_deliverable(names, ws) = match names {
   [] => true,
   [n, ...rest] => edges_admit_name(ws, n) && names_deliverable(rest, ws),
 }
 
-fn edges_admit_name(ws: [RowEdge], n) = match ws {
+fn edges_admit_name(ws, n) = match ws {
   [] => false,
   [w, ...rest] => forbidden_names_disjoint([n], edge_mask(w)) || edges_admit_name(rest, n),
 }
@@ -1494,7 +1494,7 @@ fn row_is_ground(ref row) with Pure = match row {
 // by the same word compare (instance-precise negation stays the named
 // follow-on, Hβ.effects.parameterized-negation-instance). EPure carries
 // the reserved absent handle 0 and never matches a named effect.
-fn eff_name_handle(name: EffName) -> Int with Pure = match name {
+fn eff_name_handle(name) with Pure = match name {
   ENamed(h) => h,
   EParameterized(h, _) => h,
   EPure => 0,
@@ -1503,7 +1503,7 @@ fn eff_name_handle(name: EffName) -> Int with Pure = match name {
 // The RENDER projection — handle → canonical spelling, read live from the
 // intern table. Comparisons never come here (eff_name_handle is the key);
 // diagnostics, show, and lower's ename extraction do.
-fn eff_name_str(name: EffName) -> String = match name {
+fn eff_name_str(name) = match name {
   ENamed(h) => intern_name_of(h),
   EParameterized(h, _) => intern_name_of(h),
   EPure => "",
@@ -1617,7 +1617,7 @@ fn name_in_forbidden(ref forbidden, present, i, n) = if i >= n {
 // absent-minus-present — so `Sample(48000) + !Sample(44100)` holds the
 // severance it declares instead of the by-name dedup silently deleting
 // it at row construction.
-fn eff_forbids(forbidden: EffName, present: EffName) = if eff_name_handle(forbidden) != eff_name_handle(present) {
+fn eff_forbids(forbidden, present) = if eff_name_handle(forbidden) != eff_name_handle(present) {
   false
 } else {
   match forbidden {
@@ -1641,7 +1641,7 @@ fn eff_forbids(forbidden: EffName, present: EffName) = if eff_name_handle(forbid
 // difference IS a different instance — and
 // refuses a bare charge (it could be any instance; conservative, the
 // same frame eff_forbids holds on the negation side).
-fn eff_admits(gate_name: EffName, body_name: EffName) = if eff_name_handle(gate_name) != eff_name_handle(body_name) {
+fn eff_admits(gate_name, body_name) = if eff_name_handle(gate_name) != eff_name_handle(body_name) {
   false
 } else {
   match gate_name {
@@ -1679,7 +1679,7 @@ fn pins_name_of(b, g) = match g {
 // says the operand evaluates to that rate. Only an instance variable still
 // free may be any instance; a type dimension is the install flow's and keys
 // nothing here.
-fn route_distinct(a: EffName, b: EffName) = match a {
+fn route_distinct(a, b) = match a {
   EParameterized(_, xa) => match b {
     EParameterized(_, xb) => all(route_known, xa) && all(route_known, xb) && !values_alike(xa, xb, 0),
     ENamed(_) | EPure => false,
@@ -1698,7 +1698,7 @@ fn route_known(a) with Pure = match a {
 // names none, or only some, serves every instance and pins nothing.
 fn config_pins_dims(config, dims) = len(dims) > 0 && all(config_names_dim(config, ??), dims)
 
-fn config_names_dim(config, d: String) = any({ p => param_name(p) == d }, config)
+fn config_names_dim(config, d) = any({ p => param_name(p) == d }, config)
 
 fn eff_args_provably_distinct(ref a, ref b, i) = if len(a) != len(b) {
   // Differing arity never proves distinctness — an effect has ONE
@@ -1752,9 +1752,9 @@ fn eff_arg_scalar_unequal(fa, pa) with Pure = match fa {
 // types, so they get different comparisons. The elements are words
 // (list_index erases the type), so str_eq explicitly — a bare `==` would
 // floor to the same pointer-eq name_set_contains just shed.
-fn string_in_list(ref lst, s: String) = string_in_list_loop(lst, s, 0, len(lst))
+fn string_in_list(ref lst, s) = string_in_list_loop(lst, s, 0, len(lst))
 
-fn string_in_list_loop(ref lst, s: String, i, n) = if i >= n {
+fn string_in_list_loop(ref lst, s, i, n) = if i >= n {
   false
 }
 // drift-audit: ignore — the String case of ==; nameable-sequence leaf, band D
@@ -1904,7 +1904,7 @@ fn name_set_prefix_index_loop(ref buf, ref name, i, n) = if i >= n {
 // over schemes settles. Nested matches, never a pair scrutinee: this runs
 // for every entry pair every row operation meets, and a tuple is a heap
 // record per call.
-fn row_entry_collides(a: EffName, b: EffName) = if eff_name_handle(a) != eff_name_handle(b) {
+fn row_entry_collides(a, b) = if eff_name_handle(a) != eff_name_handle(b) {
   false
 } else {
   match a {
@@ -1937,7 +1937,7 @@ fn value_alike(a, b) = match a {
 // loops) — and of two instances not provably distinct, one with an argument
 // nothing grounds stands for both: keeping the ground one would let a
 // negation prove distinct what the other may equal.
-fn collision_upgrades(held: EffName, x: EffName) = match held {
+fn collision_upgrades(held, x) = match held {
   ENamed(_) => match x {
     EParameterized(_, _) => true,
     ENamed(_) | EPure => false,
@@ -2111,7 +2111,7 @@ else if eff_name_handle(list_index(set, i)) == eff_name_handle(name) {
 // types, so the effect answers where a type shares its name (`effect Sample`
 // beside `type Sample`); a name no effect declares has no ops, which is the
 // honest answer, never a fabricated list.
-fn effect_op_names(en: String) = match env_lookup(en) {
+fn effect_op_names(en) = match env_lookup(en) {
   Some(entry) => match entry {
     (_, _, EffectDeclKind(ops, _)) => ops,
     _ => [],
@@ -2128,15 +2128,15 @@ fn effect_op_names(en: String) = match env_lookup(en) {
 // handler does not ground: the perform's singleton tier direct-calls it, but
 // a stateful default with no live install reads its zero state global, the
 // silent wrong the runtime guard refuses.
-fn effect_ops_substrate_grounded(ename: String) = all(substrate_projected, effect_op_names(ename))
+fn effect_ops_substrate_grounded(ename) = all(substrate_projected, effect_op_names(ename))
 
-fn substrate_projected(op: String) =
+fn substrate_projected(op) =
   is_substrate_mem_op(op) || is_wasi_import_op(op) || is_cast_erased_op(op)
 
 // The substrate ops memory.mn declares — the boundary where the language
 // meets the instruction set (the wasi-import list's sibling; the op names
 // ARE the identity, declared in one home).
-fn is_substrate_mem_op(name: String) with Pure =
+fn is_substrate_mem_op(name) with Pure =
   name == "store_i32" || name == "trap" || name == "load_i32" || name == "store_i8" || name == "load_i8" || name == "store_f64" || name == "load_f64" || name == "mem_copy" || name == "addr_at" || name == "addr_diff" || name == "load_addr" || name == "store_addr" || name == "null_addr" || name == "addr_word" || name == "word_addr" || name == "alloc" || name == "heap_mark" || name == "exhausted" || name == "world_top" || name == "world_restore" || name == "image_key" || name == "globals_area" || name == "globals_save" || name == "image_restore" || name == "arena_stat" || name == "memory_pages"
 
 // The Cast capability's one op — erased at lower to its operand (the
@@ -2150,7 +2150,7 @@ fn is_cast_erased_op(name) with Pure = name == "addr"
 // a real handler arm routes through the perform dispatch; listing one here
 // bridges it to a dangling `(call $<op>)` with no import and no arm. The
 // preview1 imports are read off their one home, `wasi_import_reprs`.
-fn is_wasi_import_op(name: String) = name == "spawn_task" || name == "join_task" || name == "thread_id" || is_shared_memory_op(name) || match wasi_import_reprs(name) {
+fn is_wasi_import_op(name) = name == "spawn_task" || name == "join_task" || name == "thread_id" || is_shared_memory_op(name) || match wasi_import_reprs(name) {
   Some(_) => true,
   None => false,
 }
@@ -2161,7 +2161,7 @@ fn is_wasi_import_op(name: String) = name == "spawn_task" || name == "join_task"
 // none and starts no thread owns an unshared memory, which any engine runs
 // without the threads feature. An atomic wait on unshared memory stops the
 // program, which is why this list, and not the spawn alone, decides.
-fn is_shared_memory_op(name: String) =
+fn is_shared_memory_op(name) =
   name == "atomic_load_i32" || name == "atomic_store_i32" || name == "atomic_rmw" || name == "atomic_cmpxchg" || name == "wait_i32" || name == "notify" || name == "fence"
 
 // The WASI preview1 ABI signatures — the FFI boundary's external facts as
@@ -2170,7 +2170,7 @@ fn is_shared_memory_op(name: String) =
 // widths (emit_wasi_args_at_widths — a word arg filling an i64 param extends
 // at the boundary), and which ops bridge to an import at all
 // (`is_wasi_import_op`). None = not a preview1 import.
-fn wasi_import_reprs(op: String) = if op == "proc_exit" {
+fn wasi_import_reprs(op) = if op == "proc_exit" {
   Some(([RI32], None))
 } else if op == "fd_write" {
   Some(([RI32, RI32, RI32, RI32], Some(RI32)))

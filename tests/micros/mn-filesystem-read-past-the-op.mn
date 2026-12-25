@@ -4,6 +4,8 @@
 // wire through the implementation function, past the Filesystem op, and this
 // declaration checked clean: the negation proved the absence of the file
 // read the function makes.
+import fs
+
 import persist
 
 fn warm(path) with !Filesystem = image_resume(path)

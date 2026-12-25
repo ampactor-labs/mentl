@@ -8,6 +8,8 @@
 // law), so the whole checkpoint+run+join loop still runs.
 import io
 
+import fs
+
 import persist
 
 fn risky(own buf) = {

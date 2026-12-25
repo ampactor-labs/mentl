@@ -1,7 +1,7 @@
 $ mentl tighten tests/frontier/tighten-demo/over.mn
 ! infer: T_OverDeclared Warning: 'helper' names Memory + Alloc in its clause, but its body performs only Pure. A clause states decisions (a negation, an instance pin, a claim or Pure), so a bare name decides nothing; `mentl tighten` removes it at tests/frontier/tighten-demo/over:5:1-5:37
   tighten: helper (tests/frontier/tighten-demo/over.mn:5)  with Memory + Alloc  →  (no clause — the row is projected)
-  tighten: 1 of 1 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for — the medium authored these; verify with a fresh check + the gates
+  tighten: 1 of 1 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 0 of 0 file(s) given the import lines they lacked. Run `mentl check` on what was written
 [wrote tests/frontier/tighten-demo/over.mn]
 > // The tighten fixture: helper reserves Memory + Alloc while its body
 > // performs nothing, so T_OverDeclared carries the proven Pure row and
@@ -12,7 +12,7 @@ $ mentl tighten tests/frontier/tighten-demo/over.mn
 > fn main() = helper()
 $ mentl check tests/frontier/tighten-demo/over.mn
 $ mentl tighten tests/frontier/tighten-demo/over.mn
-  mentl tighten: nothing to tighten — no declared row is an inventory or over-declared, no `own` is refuted, no head writes a type the judgment derives, and no catch-all stands over a sum
+  mentl tighten: nothing to tighten. No clause lists effects the compiler infers, no `own` marker is refuted, no head writes a type the judgment derives, no catch-all arm stands over a sum, and no file lacks an import line
 $ mentl check tests/frontier/tighten-demo/wild.mn
 ! infer: E_CatchAllOverSum error: the catch-all stands for `Box(_, _) | Blob` — a constructor declared later would join it unread; write the roster (`mentl tighten` writes it) at tests/frontier/tighten-demo/wild:13:3-13:4
 ! infer: E_CatchAllOverSum error: the catch-all stands for `other @ (Line(_) | Box(_, _) | Blob)` — a constructor declared later would join it unread; write the roster (`mentl tighten` writes it) at tests/frontier/tighten-demo/wild:18:3-18:8
@@ -22,7 +22,7 @@ $ mentl tighten tests/frontier/tighten-demo/wild.mn
 ! infer: E_CatchAllOverSum error: the catch-all stands for `other @ (Line(_) | Box(_, _) | Blob)` — a constructor declared later would join it unread; write the roster (`mentl tighten` writes it) at tests/frontier/tighten-demo/wild:18:3-18:8
   fmt: wrote tests/frontier/tighten-demo/wild.mn
   tighten: tests/frontier/tighten-demo/wild.mn — 2 catch-all arm(s) written as the roster each stood for
-  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 2 of 2 catch-all arm(s) written as the roster each stood for — the medium authored these; verify with a fresh check + the gates
+  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 2 of 2 catch-all arm(s) written as the roster each stood for, 0 of 0 file(s) given the import lines they lacked. Run `mentl check` on what was written
 [wrote tests/frontier/tighten-demo/wild.mn]
 > // The catch-all fixture: a `_` or a bare binder over a SUM is the roster the
 > // author declined to write (Morgan, 2026-10-13). The judgment refuses each
@@ -52,5 +52,5 @@ $ mentl tighten tests/frontier/tighten-demo/wild.mn
 > fn main() = sides(Box(2, 3)) + sign(len(named(Blob)))
 $ mentl check tests/frontier/tighten-demo/wild.mn
 $ mentl tighten tests/frontier/tighten-demo/wild.mn
-  mentl tighten: nothing to tighten — no declared row is an inventory or over-declared, no `own` is refuted, no head writes a type the judgment derives, and no catch-all stands over a sum
+  mentl tighten: nothing to tighten. No clause lists effects the compiler infers, no `own` marker is refuted, no head writes a type the judgment derives, no catch-all arm stands over a sum, and no file lacks an import line
 $ mentl fmt --check tests/frontier/tighten-demo/wild.mn

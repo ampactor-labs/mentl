@@ -23,7 +23,7 @@ let ty_string = TAlias("String", TList(TByte, place_none))
 // byte_len IS len, str_concat IS list_concat — the same projections over a
 // different element. The by-name table dissolves into each primitive's own
 // signature, its body typed through it (Hβ.infer.seq-op-signature-driven).
-fn is_seq_op(cname: String) with Pure = cname == "len" || cname == "list_index" || cname == "last" || cname == "drop_last" || cname == "list_set" || cname == "list_concat" || cname == "list_to_flat" || cname == "make_list" || cname == "slice" || cname == "push" ||
+fn is_seq_op(cname) with Pure = cname == "len" || cname == "list_index" || cname == "last" || cname == "drop_last" || cname == "list_set" || cname == "list_concat" || cname == "list_to_flat" || cname == "make_list" || cname == "slice" || cname == "push" ||
 // The String-builder half of the same boundary: int_to_str assembles a
 // [len][bytes] record by address arithmetic (a word), and the table
 // projects the String its consumers read — the §4① seam at the text face.
@@ -50,13 +50,13 @@ cname == "str_slice" || cname == "str_concat" || cname == "str_of_single_byte" |
 // The two faces whose raw bodies never run: a call is the structural show or
 // hash, so a reference to either as a value is the partial whose body folds,
 // as a primitive's value is, never the raw body's symbol.
-fn is_fold_face(cname: String) with Pure = cname == "to_string" || cname == "hash"
+fn is_fold_face(cname) with Pure = cname == "to_string" || cname == "hash"
 
 // The faces typed over the element var alone, minting nothing: the judgment
 // reads them beside the three faces whose operand is minted per call, and
 // the value walk reads which slot a writer stores — the one typed by the
 // element alone.
-fn seq_face(cname: String, elem) = match cname {
+fn seq_face(cname, elem) = match cname {
   "slot_absent" => Some(([], elem)),
   "last" => Some(([TList(elem, place_none)], elem)),
   "list_index" => Some(([TList(elem, place_none), TInt], elem)),

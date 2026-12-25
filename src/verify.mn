@@ -40,7 +40,7 @@ fn decide_noting(predicate) = {
 // the only kind the settle's re-ask reads. A claim naming a label is the flow
 // settle's, which decides every such claim once the program is judged, so it
 // is written open.
-fn left_open(claim: ClaimAt, met) = if any(unfinished, met) && !claim_names_label(claim) {
+fn left_open(claim, met) = if any(unfinished, met) && !claim_names_label(claim) {
   graph_verdict_note((claim, ClaimUnsettled))
 } else {
   verdict_noted(claim, ClaimOpen, met)
@@ -50,7 +50,7 @@ fn left_open(claim: ClaimAt, met) = if any(unfinished, met) && !claim_names_labe
 // read through. It stands until one of them changes: an answer
 // fills a hole, an edit calls a declaration from a new place or no longer calls
 // it (`calls_reasked`), or an edit changes a handler of an operation.
-fn verdict_noted(claim: ClaimAt, verdict, met) = {
+fn verdict_noted(claim, verdict, met) = {
   graph_verdict_note((claim, verdict))
   met |> each(graph_await_note(??, claim))
 }
@@ -85,7 +85,7 @@ fn is_owed(noted: (ClaimAt, ClaimVerdict)) = match noted {
 // through what this program's calls hand a parameter, which another caller
 // may not hand. Teach reads these, since a precondition or a stated return
 // makes such a claim hold for every caller.
-fn face_owes(noted: (ClaimAt, ClaimVerdict)) = match noted {
+fn face_owes(noted) = match noted {
   (_, verdict) => verdict == ClaimHanded || is_owed(noted),
 }
 
@@ -121,7 +121,7 @@ fn claim_place(claim: ClaimAt) =
   (module_name_of_handle(graph_module_of(claim.said_at)), graph_span_of(claim.said_at))
 
 // A claim and where it stands, in one line.
-fn claim_text(claim: ClaimAt) = match claim_place(claim) {
+fn claim_text(claim) = match claim_place(claim) {
   (module, span) => "{show_predicate(claim.pred)} at {module}:{show_span(span)}",
 }
 
@@ -190,7 +190,7 @@ fn conjunct_asked(claim: ClaimAt, h, c) = {
 // the lets a reference reaches.
 fn values_under(h) = values_reached([], h) |> filter({ v => len(value_is(v)) == 0 })
 
-fn values_reached(seen: [Int], h) =
+fn values_reached(seen, h) =
   if ints_has(seen, h) { seen } else { value_is(h) |> fold(seen ++ [h], values_reached) }
 
 // What a value is, one step on: a join's branch ends, or the let a reference
@@ -234,7 +234,7 @@ fn claimed_below(below, claims) =
 
 fn reask_one(claim: ClaimAt) = reasked_noted(claim, reasked_apart(claim.pred))
 
-fn reasked_noted(claim: ClaimAt, asked) = match asked {
+fn reasked_noted(claim, asked) = match asked {
   (verdict, met) => {
     verdict_noted(claim, verdict, met)
     if verdict == ClaimRefused {
@@ -1132,7 +1132,7 @@ fn compare_hyps(op, lt, rt) = match lt {
 // first revisit.
 fn term_of(h, bind) = term_of_in(h, bind, [])
 
-fn term_of_in(h, bind, seen: [Int]) = match node_const_at(h, bind) {
+fn term_of_in(h, bind, seen) = match node_const_at(h, bind) {
   Some(v) => match v {
     LVInt(k) => point_term(k),
     LVFloat(_) | LVString(_) | LVBool(_) => None,
@@ -1161,7 +1161,7 @@ fn term_of_in(h, bind, seen: [Int]) = match node_const_at(h, bind) {
   },
 }
 
-fn self_term(bind, seen: [Int]) = match bind {
+fn self_term(bind, seen) = match bind {
   SelfNode(sh) => term_of_in(sh, NoSelf, seen),
   SelfVal(v) => match v {
     LVInt(k) => point_term(k),
@@ -1173,7 +1173,7 @@ fn self_term(bind, seen: [Int]) = match bind {
 // A parameter and a destructured part are their binder; a let is its value's
 // term, or its binder where the value is no term; a handler's state is no
 // term, since a resume rebinds it.
-fn binder_term(b, seen: [Int]) = match graph_binder_of(b) {
+fn binder_term(b, seen) = match graph_binder_of(b) {
   Some(fact) => match fact {
     ParamFact(_) => Some(TermAt(MBinder(b), 0)),
     PartFact(_) => Some(TermAt(MBinder(b), 0)),
@@ -1247,7 +1247,7 @@ fn append_measure_gap(m, acc) = match m {
   MZero | MBinder(_) => acc,
 }
 
-fn collect_hyp_binders(admit_owed, hs, acc: [Int]) -> [Int] = match hs {
+fn collect_hyp_binders(admit_owed, hs, acc) = match hs {
   [] => acc,
   [Holds(_, TermAt(a, _), TermAt(b, _)), ...more] => collect_hyp_binders(
     admit_owed,
@@ -1256,12 +1256,12 @@ fn collect_hyp_binders(admit_owed, hs, acc: [Int]) -> [Int] = match hs {
   ),
 }
 
-fn append_assumed_binder(admit_owed, m, acc: [Int]) -> [Int] = match m {
+fn append_assumed_binder(admit_owed, m, acc) = match m {
   MBinder(b) => if !ints_has(acc, b) && len(binder_gaps(b, m, admit_owed)) > 0 { push(acc, b) } else { acc },
   MZero | MLength(_) => acc,
 }
 
-fn ints_has(xs: [Int], target: Int) -> Bool = match xs {
+fn ints_has(xs, target: Int) = match xs {
   [] => false,
   [x, ...more] => x == target || ints_has(more, target),
 }
@@ -1280,14 +1280,14 @@ fn gaps_prove(hyps, goal, base) = {
 // does not hold without (`binder_stands`), so the row the claim guards goes
 // to the parameters whose preconditions the proof needed (or pays at the site
 // where a bound stood on an owed claim).
-fn assumed_prove(hyps, goal, facts, binders: [Int], admit_owed) = if len(binders) > 0 && holds_with(hyps, goal, facts, binders, admit_owed) {
+fn assumed_prove(hyps, goal, facts, binders, admit_owed) = if len(binders) > 0 && holds_with(hyps, goal, facts, binders, admit_owed) {
   stands_binders(needed_binders(hyps, goal, facts, admit_owed, binders, binders))
   true
 } else {
   false
 }
 
-fn needed_binders(hyps, goal, facts, admit_owed, kept: [Int], check: [Int]) -> [Int] = match check {
+fn needed_binders(hyps, goal, facts, admit_owed, kept, check) = match check {
   [] => kept,
   [b, ...more] => {
     let rest = ints_without(kept, b, [])
@@ -1302,12 +1302,12 @@ fn needed_binders(hyps, goal, facts, admit_owed, kept: [Int], check: [Int]) -> [
   },
 }
 
-fn ints_without(xs: [Int], drop_b: Int, acc: [Int]) -> [Int] = match xs {
+fn ints_without(xs, drop_b, acc) -> [Int] = match xs {
   [] => acc,
   [x, ...more] => ints_without(more, drop_b, if x == drop_b { acc } else { push(acc, x) }),
 }
 
-fn stands_binders(bs: [Int]) = match bs {
+fn stands_binders(bs) = match bs {
   [] => (),
   [b, ...more] => {
     binder_stands(b)
@@ -1316,10 +1316,10 @@ fn stands_binders(bs: [Int]) = match bs {
 }
 
 // Whether the claim holds with those binders' bounds admitted.
-fn holds_with(hyps, goal, facts, binders: [Int], admit_owed) =
+fn holds_with(hyps, goal, facts, binders, admit_owed) =
   gaps_prove(hyps, goal, collect_binder_gaps(admit_owed, binders, facts))
 
-fn collect_binder_gaps(admit_owed, bs: [Int], acc) = match bs {
+fn collect_binder_gaps(admit_owed, bs, acc) = match bs {
   [] => acc,
   [b, ...more] => collect_binder_gaps(admit_owed, more, acc ++ binder_gaps(b, MBinder(b), admit_owed)),
 }
@@ -1356,7 +1356,7 @@ fn binder_stands(b) = match graph_binder_of(b) {
   },
 }
 
-fn stands_on_each(ps: [Int]) = match ps {
+fn stands_on_each(ps) = match ps {
   [] => (),
   [p, ...more] => {
     stands_on(p)
@@ -1374,7 +1374,7 @@ fn binder_bounds_of(b) = {
   if exact_offset(lo) || exact_offset(hi) { Some(bounds_stood(lo, hi, leaves)) } else { None }
 }
 
-fn bounds_stood(lo: Int, hi: Int, leaves) = {
+fn bounds_stood(lo, hi, leaves) = {
   leaves_stand_each(leaves)
   BinderBounds(lo, hi, dedup_ints(stood_params(), []), stood_owed())
 } ~> noting_stood
@@ -1387,7 +1387,7 @@ fn leaves_stand_each(leaves) = match leaves {
   },
 }
 
-fn dedup_ints(xs: [Int], acc: [Int]) -> [Int] = match xs {
+fn dedup_ints(xs, acc) = match xs {
   [] => acc,
   [x, ...more] => dedup_ints(more, if ints_has(acc, x) { acc } else { push(acc, x) }),
 }
@@ -1405,7 +1405,7 @@ fn end_gaps(end, gap) = if exact_offset(end) { [gap] } else { [] }
 
 fn admitted(pending, gaps) = admit_split(pending, gaps, [], gaps, false)
 
-fn admit_split(pending, ref_gaps, waiting, acc_gaps, progressed: Bool) = match pending {
+fn admit_split(pending, ref_gaps, waiting, acc_gaps, progressed) = match pending {
   [] => if progressed { admit_split(waiting, acc_gaps, [], acc_gaps, false) } else { acc_gaps },
   [hyp, ...more] => if hyp_in_word(ref_gaps, hyp) {
     admit_split(more, ref_gaps, waiting, acc_gaps ++ hyp_gaps(hyp), true)
@@ -1425,7 +1425,7 @@ fn term_in_word(gaps, t) = match t {
   TermAt(m, k) => term_at_in_word(gaps, m, k),
 }
 
-fn term_at_in_word(gaps, m, k: Int) -> Bool = if k == 0 || m == MZero {
+fn term_at_in_word(gaps, m, k) = if k == 0 || m == MZero {
   true
 } else {
   let ms = gap_measures(gaps)
@@ -1436,12 +1436,12 @@ fn term_at_in_word(gaps, m, k: Int) -> Bool = if k == 0 || m == MZero {
   }
 }
 
-fn any_bounds_above(gaps, ms, m, k: Int, check) -> Bool = match check {
+fn any_bounds_above(gaps, ms, m, k, check) = match check {
   [] => false,
   [l, ...more] => l != MZero && at_most(dist(gaps, ms, l, m), 0 - k) || any_bounds_above(gaps, ms, m, k, more),
 }
 
-fn any_bounds_below(gaps, ms, m, k: Int, check) -> Bool = match check {
+fn any_bounds_below(gaps, ms, m, k, check) = match check {
   [] => false,
   [l, ...more] => l != MZero && at_most(dist(gaps, ms, m, l), k) || any_bounds_below(gaps, ms, m, k, more),
 }
@@ -1455,7 +1455,7 @@ fn hyp_gaps(hyp) = match hyp {
   Holds(op, TermAt(a, ka), TermAt(b, kb)) => hyp_gaps_of(op, a, ka, b, kb),
 }
 
-fn hyp_gaps_of(op, a, ka: Int, b, kb: Int) = match op {
+fn hyp_gaps_of(op, a, ka, b, kb) = match op {
   BLe => [AtMost(a, b, kb - ka)],
   BLt => [AtMost(a, b, kb - ka - 1)],
   BGe => [AtMost(b, a, ka - kb)],
@@ -1469,7 +1469,7 @@ fn follows(gaps, goal) = match goal {
   Holds(op, TermAt(a, ka), TermAt(b, kb)) => follows_of(gaps, op, a, ka, b, kb),
 }
 
-fn follows_of(gaps, op, a, ka: Int, b, kb: Int) -> Bool = match op {
+fn follows_of(gaps, op, a, ka, b, kb) = match op {
   BLe => implied(gaps, a, b, kb - ka),
   BLt => implied(gaps, a, b, kb - ka - 1),
   BGe => implied(gaps, b, a, ka - kb),
@@ -1479,18 +1479,17 @@ fn follows_of(gaps, op, a, ka: Int, b, kb: Int) -> Bool = match op {
   BAdd | BSub | BMul | BDiv | BMod | BAnd | BOr | BConcat => false,
 }
 
-fn any_stated_apart(a, b, c: Int, gaps) -> Bool = match gaps {
+fn any_stated_apart(a, b, c, gaps) = match gaps {
   [] => false,
   [gap, ...more] => stated_apart(a, b, c, gap) || any_stated_apart(a, b, c, more),
 }
 
-fn stated_apart(a, b, c: Int, gap) -> Bool = match gap {
+fn stated_apart(a, b, c, gap) = match gap {
   Apart(x, y, d) => stated_apart_of(a, b, c, x, y, d),
   AtMost(_, _, _) => false,
 }
 
-fn stated_apart_of(a, b, c: Int, x, y, d: Int) -> Bool =
-  x == a && y == b && d == c || x == b && y == a && d == 0 - c
+fn stated_apart_of(a, b, c, x, y, d) = x == a && y == b && d == c || x == b && y == a && d == 0 - c
 
 // A disequation at the edge of a bound moves the bound past it: `n != 0`
 // beside `n >= 0` is `n >= 1`.
@@ -1506,7 +1505,7 @@ fn apart_tighten_into(gaps, gap, acc) = match gap {
   AtMost(_, _, _) => acc,
 }
 
-fn apart_tighten_of(gaps, a, b, c: Int, acc) = {
+fn apart_tighten_of(gaps, a, b, c, acc) = {
   let acc1 = if implied(gaps, a, b, c) { push(acc, AtMost(a, b, c - 1)) } else { acc }
   if implied(gaps, b, a, 0 - c) { push(acc1, AtMost(b, a, 0 - c - 1)) } else { acc1 }
 }
@@ -1524,7 +1523,7 @@ fn collect_gap_measures(gaps, acc) = match gaps {
 
 fn add_measure(m, acc) = if measures_has(acc, m) { acc } else { push(acc, m) }
 
-fn measures_has(ms, target) -> Bool = match ms {
+fn measures_has(ms, target) = match ms {
   [] => false,
   [m, ...more] => m == target || measures_has(more, target),
 }
@@ -1653,20 +1652,20 @@ fn leaf_is_point(lv, leaf) = match leaf {
 // A constructor pattern: every value built by it proves, one built by
 // another refutes, one not built in sight leaves it open. A type with one
 // constructor has nothing to exclude.
-fn ctor_decide(cname: String, n) = if len(ctor_roster(cname)) == 1 {
+fn ctor_decide(cname, n) = if len(ctor_roster(cname)) == 1 {
   Some(true)
 } else {
   leaves_decide(value_leaves(n, NoSelf), leaf_is_built_by(cname, ??))
 }
 
-fn leaf_is_built_by(cname: String, leaf) = match leaf {
+fn leaf_is_built_by(cname, leaf) = match leaf {
   LBuilt(made) => Some(made == cname),
   LClaimed(_, beneath) => leaf_is_built_by(cname, beneath),
   LMay(beneath) => proves_only(leaf_is_built_by(cname, beneath)),
   LPoint(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LUnknown => None,
 }
 
-fn ctor_part(cname: String, indexed) = match indexed {
+fn ctor_part(cname, indexed) = match indexed {
   (i, p) => (PartCtor(cname, i), p),
 }
 
@@ -1964,7 +1963,7 @@ fn node_const_at(handle, bind) = match graph_node_body(handle) {
 // name is a constant exactly when it is a MODULE VALUE bound to one
 // (`module_let_const`): `let lanes = 4` is a fact the graph holds at the
 // let's own node, and a division by it is total for that reason.
-fn resolve_self_operand(r, name: String, bind) = if name == "self" {
+fn resolve_self_operand(r, name, bind) = if name == "self" {
   match bind {
     NoSelf => None,
     SelfNode(h) => node_const_at(h, NoSelf),
@@ -2636,7 +2635,7 @@ fn built_part(whole, step) = match graph_node_body(whole) {
 // values are among the fields: every field, since which field a type
 // argument types is the constructor's declaration, out of this walk's reach
 // (Hβ.verify.type-arg-part-reads-every-field).
-fn construction_part(made: String, args, step) = match step {
+fn construction_part(made, args, step) = match step {
   PartCtor(cname, i) => if made == cname { nth_handle(args, i) } else { Some([]) },
   PartTypeArg(_) => Some(args),
   PartIndex(_) | PartField(_) | PartElem | PartRest => None,
@@ -2723,7 +2722,7 @@ fn contract_part(c, step) = match c {
 // of `Some` is a positive number. A value built with `Some` owes that where it
 // is claimed, and a pattern over a value under the contract may assume it. The
 // field of a declared record is read the same way (`field_contract`).
-fn ctor_field_contract(specs, cname: String, i) = match find(spec_named(cname), specs) {
+fn ctor_field_contract(specs, cname, i) = match find(spec_named(cname), specs) {
   Some(spec) => match spec {
     (_, _, tys) => if i < len(tys) { Some(list_index(tys, i)) } else { None },
   },
@@ -3047,7 +3046,7 @@ fn op_dims(op) = match graph_parent_of(op) {
 
 // The perform's instance: each dimension of its effect paired with the value
 // the row at the perform holds there, where that value is a constant.
-fn perform_instance(h, en: String, dims) = match graph_rows_at(h) {
+fn perform_instance(h, en, dims) = match graph_rows_at(h) {
   None => [],
   Some(r) => match find(entry_named(en, ??), row_present(r)) {
     Some(e) => instance_points(dims, entry_args_of(e)),
@@ -3059,7 +3058,7 @@ fn row_present(r) = match r {
   EfRow(p, _, _) => p,
 }
 
-fn entry_named(en: String, e) = eff_name_str(e) == en
+fn entry_named(en, e) = eff_name_str(e) == en
 
 fn entry_args_of(e) = match e {
   EParameterized(_, args) => args,
@@ -3183,7 +3182,7 @@ fn leaves_low(leaves) = match leaves {
   [l, ...more] => leaves_low_in(more, leaf_low(l)),
 }
 
-fn leaves_low_in(leaves, acc: Int) -> Int = match leaves {
+fn leaves_low_in(leaves, acc) = match leaves {
   [] => acc,
   [l, ...more] => leaves_low_in(more, int_min(acc, leaf_low(l))),
 }
@@ -3193,7 +3192,7 @@ fn leaves_high(leaves) = match leaves {
   [l, ...more] => leaves_high_in(more, leaf_high(l)),
 }
 
-fn leaves_high_in(leaves, acc: Int) -> Int = match leaves {
+fn leaves_high_in(leaves, acc) = match leaves {
   [] => acc,
   [l, ...more] => leaves_high_in(more, int_max(acc, leaf_high(l))),
 }
@@ -3550,7 +3549,7 @@ fn bare_var(qs, t) = match t {
   | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => None,
 }
 
-fn leaf_carries(aname: String, leaf) = match leaf {
+fn leaf_carries(aname, leaf) = match leaf {
   LParam(_, c) => ty_names_alias(c, aname),
   LPost(c) => ty_names_alias(c, aname),
   LClaimed(c, beneath) => ty_names_alias(c, aname) || leaf_carries(aname, beneath),
@@ -3558,7 +3557,7 @@ fn leaf_carries(aname: String, leaf) = match leaf {
   LPoint(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => false,
 }
 
-fn ty_names_alias(ty, aname: String) = match ty {
+fn ty_names_alias(ty, aname) = match ty {
   TAlias(n, inner) => n == aname || ty_names_alias(inner, aname),
   TRefined(base, _) => ty_names_alias(base, aname),
   TReprPin(_, base) => ty_names_alias(base, aname),
@@ -3780,7 +3779,7 @@ handler flow_walk with values = [], reaches = [], decls = [] {
   decl_met(d) => if any({ v => v == d }, decls) { resume(true) } else { resume(false) with decls = push(decls, d) },
 }
 
-fn flow_source(ctx, site, what: String) = FaSource(LabelEnters(ctx.name, site, Inferred(what)))
+fn flow_source(ctx, site, what) = FaSource(LabelEnters(ctx.name, site, Inferred(what)))
 
 // What a declared function does with the label, each read once per settle and
 // stated over its own parameters: what it answers, what it hands the function
@@ -4264,7 +4263,7 @@ fn named_field_flow(ctx, head, field) = match field {
 
 // Whether a nominal record's declaration states the label at a field, read
 // along the record's name to its declaration.
-fn declared_field_carries(ctx, head, name: String) = match graph_ref_decl(head) {
+fn declared_field_carries(ctx, head, name) = match graph_ref_decl(head) {
   Some(v) => match graph_published(v) {
     Some((_, _, RecordSchemeKind(fields))) => match find({ (n, _) => n == name }, fields) {
       Some((_, t)) => ty_carries_label(t, ctx.label),
@@ -4806,7 +4805,7 @@ fn raw_store_target(c) = match graph_ref_decl(c) {
   None => RsNone,
 }
 
-fn effect_store(en: String) = match en {
+fn effect_store(en) = match en {
   "MemoryWrite" => RsAt(0),
   "ImageSwap" => RsAll,
   _ => RsNone,
@@ -5034,12 +5033,12 @@ fn roots_join(a, b) = match a {
   },
 }
 
-fn roots_has(xs: [Int], k: Int) = match xs {
+fn roots_has(xs, k: Int) = match xs {
   [] => false,
   [x, ...more] => x == k || roots_has(more, k),
 }
 
-fn roots_union(xs: [Int], ys: [Int]) = match ys {
+fn roots_union(xs, ys) = match ys {
   [] => xs,
   [y, ...more] => roots_union(if roots_has(xs, y) { xs } else { [y] ++ xs }, more),
 }
@@ -5297,7 +5296,7 @@ fn nested_part_roots(memo, b, step, pb, pwhole) = if walking_state(pb) {
   }
 }
 
-fn part_step_nodes(memo, b, step, nodes: [Int], acc) = match acc {
+fn part_step_nodes(memo, b, step, nodes, acc) = match acc {
   RootsBeyond(_) => acc,
   RootsAt(_) => match nodes {
     [] => acc,
@@ -5384,7 +5383,7 @@ fn alloc_contents_roots_body(memo, b, alloc_h) = match graph_alloc_contents_of(a
   },
 }
 
-fn roots_of_nodes(memo, nodes: [Int], acc) = match acc {
+fn roots_of_nodes(memo, nodes, acc) = match acc {
   RootsBeyond(_) => acc,
   RootsAt(_) => match nodes {
     [] => acc,
@@ -5546,7 +5545,7 @@ fn param_part_roots(memo, b, step, pb) = if !walk_linked() || walking_state(pb) 
   }
 }
 
-fn param_part_roots_args(memo, b, step, args: [Int], acc) = match acc {
+fn param_part_roots_args(memo, b, step, args, acc) = match acc {
   RootsBeyond(_) => acc,
   RootsAt(_) => match args {
     [] => acc,
@@ -6460,7 +6459,7 @@ fn fact_line(verdict, c: ClaimAt) = {
   }
 }
 
-fn fn_label_facts(d, fname: String, op, name: String) = match published_fn_ty(d) {
+fn fn_label_facts(d, fname, op, name) = match published_fn_ty(d) {
   Some(TFun(params, ret, _, _)) => {
     let answers = match ret_states(d, op) {
       Some(true) => ["`{fname}` answers {name}"],
@@ -6474,7 +6473,7 @@ fn fn_label_facts(d, fname: String, op, name: String) = match published_fn_ty(d)
 
 // What brings the label into what a function answers, from beyond what it is
 // handed: a source its return tails reach, or the places out of sight.
-fn answer_label_facts(d, fname: String, op, name: String) = {
+fn answer_label_facts(d, fname: String, op, name) = {
   let ctx = {install: 0, label: op, name, self: 0}
   let atoms = until_settled(flow_fact(ctx, d, ??), FfAnswer) ~> flow_summaries(flow_stores())
   match first_source(atoms) {
@@ -6491,7 +6490,7 @@ fn param_label_fact(fname: String, op, name: String, p) = match ty_states(bound_
 
 fn walked_flow(ctx, h) = value_flow(ctx, h) ~> flow_walk
 
-fn value_label_facts(value, op, name: String) = {
+fn value_label_facts(value, op, name) = {
   let ctx = {install: 0, label: op, name, self: 0}
   let atoms = until_settled(walked_flow(ctx, ??), value) ~> flow_summaries(flow_stores())
   match first_source(atoms) {

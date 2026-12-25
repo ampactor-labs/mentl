@@ -262,7 +262,7 @@ fn ident_at(tokens, pos) = match kind_at(tokens, pos) {
 // The word a name spells where the grammar reads the contextual keywords as
 // names — a record field, an import segment, a parameter — or the refusal of
 // what stands there instead, saying what was expected.
-fn name_at(tokens, pos, expected: String) = match kind_at(tokens, pos) {
+fn name_at(tokens, pos, expected) = match kind_at(tokens, pos) {
   TIdent(s) => s,
   TOwn => "own",
   TRef => "ref",
@@ -462,7 +462,7 @@ fn attach_comment_weave(ref tokens, h_from, k_from) = {
 // walkers compile once; an open element row floored their field reads).
 type CwRun = {end_line: Int, run_span: Span, start_line: Int, text: String, trailing: Bool}
 
-fn cw_collect_runs(ref tokens, i, prev_line, acc) -> [CwRun] = if i >= len(tokens) {
+fn cw_collect_runs(ref tokens, i, prev_line, acc) = if i >= len(tokens) {
   acc
 } else {
   match token_kind(tokens[i]) {
@@ -527,7 +527,7 @@ fn cw_seed_slots(n, buf, i) =
 // The one walk over the span index: each entry competes for the run it
 // could serve — trailing runs keyed by their start line, leading runs by
 // nearest-preceding-run bsearch. O(N log C).
-fn cw_scan_index(ref idx, i, h_from, ref runs: [CwRun], leads, trails) = if i >= len(idx) {
+fn cw_scan_index(ref idx, i, h_from, ref runs, leads, trails) = if i >= len(idx) {
   ()
 } else {
   match idx[i] {
@@ -1214,14 +1214,14 @@ fn parse_let_head(tokens, pos) = match kind_at(tokens, pos) {
 
 // The name a let's head binds alone: a lowercase word that is no wildcard
 // and stands before no `@`.
-fn is_let_name(tokens, pos, v: String) =
+fn is_let_name(tokens, pos, v) =
   v != "_" && !upper_initial(v) && !at(tokens, skip_ws(tokens, pos + 1), TAt)
 
 fn let_head_pattern(tokens, pos) = match parse_pat(tokens, pos) {
   (pat, p) => (LhPat(pat), p),
 }
 
-fn upper_initial(v: String) = {
+fn upper_initial(v) = {
   let c = first_char_code(v)
   c >= 65 && c <= 90
 }
@@ -1376,9 +1376,9 @@ fn constructor_variant(head) = match head {
 
 // The repr pin's parse (SYNTAX §"Representation-pinned alias"): after the
 // whole base type, `repr <width>` wraps it in TReprPin — before any
-// `where` (the pin then rides the refined alias's base). `repr` is the
-// medium's own noun, never a keyword (the `handle` precedent): the peek
-// is an ident match. An unknown width reports and keeps the base.
+// `where` (the pin then rides the refined alias's base). `repr` is an
+// ordinary word and no keyword, so the peek matches an identifier. An
+// unknown width reports and keeps the base.
 fn parse_repr_pin(ref tokens, base_ty, pos) = {
   let term = skip_ws(tokens, pos)
   if at_ident_word(tokens, term, "repr") {
@@ -1407,7 +1407,7 @@ fn repr_width_at(tokens, pos) = match kind_at(tokens, pos) {
   | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => None,
 }
 
-fn at_ident_word(ref tokens, pos, w: String) = match kind_at(tokens, pos) {
+fn at_ident_word(ref tokens, pos, w) = match kind_at(tokens, pos) {
   TIdent(v) => v == w,
   TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
   | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIntLit(_) | TFloatLit(_) | TComment(_)
@@ -1417,7 +1417,7 @@ fn at_ident_word(ref tokens, pos, w: String) = match kind_at(tokens, pos) {
   | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => false,
 }
 
-fn repr_of_width_name(w: String) = if w == "i32" {
+fn repr_of_width_name(w) = if w == "i32" {
   Some(RI32)
 } else if w == "i64" {
   Some(RI64)
@@ -1685,16 +1685,16 @@ fn parse_handler_arms_decl(tokens, name, p_after_name) = match if at(tokens, p_a
 // unproven receiver's field access hits the loud emit floor; the call-site
 // unification with the declared param IS the pin. One home — the mint —
 // every consumer reads through.
-fn state_field_name(f: {init: Node, name: Node}) -> String = match graph_node_body(f.name) {
+fn state_field_name(f: {init: Node, name: Node}) = match graph_node_body(f.name) {
   NPat(PVar(n)) => n,
   NName(StateWrite(n)) => n,
   NPat(_) | NName(_) | NExpr(_) | NStmt(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_)
   | NRow(_) | NParam(_) => trap(),
 }
 
-fn state_field_node(f: {init: Node, name: Node}) -> Node = f.name
+fn state_field_node(f: {init: Node, name: Node}) = f.name
 
-fn state_field_init(f: {init: Node, name: Node}) -> Node = f.init
+fn state_field_init(f: {init: Node, name: Node}) = f.init
 
 // The handler-arm record's typed projections ({args, body, op}, minted in
 // parse_handler_arms): the arm-record type resolves only in a scope that
@@ -1705,16 +1705,16 @@ fn state_field_init(f: {init: Node, name: Node}) -> Node = f.init
 fn handler_arm_op_decl(a: {args: [Node], body: Node, op: Node}) = graph_ref_decl(a.op)
 
 // The node an arm's op name is written at.
-fn handler_arm_op(a: {args: [Node], body: Node, op: Node}) -> Node = a.op
+fn handler_arm_op(a: {args: [Node], body: Node, op: Node}) = a.op
 
-fn handler_arm_arity(a: {args: [Node], body: Node, op: Node}) -> Int = len(a.args)
+fn handler_arm_arity(a: {args: [Node], body: Node, op: Node}) = len(a.args)
 
 // The arm's body node — the typed projection draw_op_edges folds the resume
 // Usage grade over.
-fn handler_arm_body(a: {args: [Node], body: Node, op: Node}) -> Node = a.body
+fn handler_arm_body(a: {args: [Node], body: Node, op: Node}) = a.body
 
 // The arm's parameter nodes, one per argument of the op it serves.
-fn handler_arm_args(a: {args: [Node], body: Node, op: Node}) -> [Node] = a.args
+fn handler_arm_args(a: {args: [Node], body: Node, op: Node}) = a.args
 
 // A state field's name is a binder, declared where it is written.
 fn parse_handler_state_fields(ref tokens, pos) = {
@@ -1829,9 +1829,9 @@ fn parse_handler_arms(ref tokens, pos) = {
 
 // An arm's arguments: each a parameter node whose pattern binds the op's
 // argument at its position, as a function's parameter binds its argument.
-fn parse_arm_params(ref tokens, pos, owner: String) = parse_arm_params_from(tokens, pos, owner, 0)
+fn parse_arm_params(ref tokens, pos, owner) = parse_arm_params_from(tokens, pos, owner, 0)
 
-fn parse_arm_params_from(tokens, pos, owner: String, idx) = {
+fn parse_arm_params_from(tokens, pos, owner, idx) = {
   let p = skip_ws(tokens, pos)
   if at(tokens, p, TRParen) {
     ([], p + 1)
@@ -1863,7 +1863,7 @@ fn parse_arm_params_from(tokens, pos, owner: String, idx) = {
 fn parse_config_params(ref tokens, pos, owner: String) =
   parse_config_params_from(tokens, pos, owner, 0)
 
-fn parse_config_params_from(tokens, pos, owner: String, idx) = {
+fn parse_config_params_from(tokens, pos, owner, idx) = {
   let p = skip_ws(tokens, pos)
   if at(tokens, p, TRParen) {
     ([], p + 1)
@@ -1951,9 +1951,9 @@ fn import_edges(tokens) = match fold(
 // `match (Person{name: n}) { ... }` stays available by parenthesizing.
 type ExprSlot = FreeExpr | BraceHeader
 
-// The brace-header entry — the operand ladder in the BraceHeader slot.
-// `let` / `handle` top-forms are not header material (a header is a
-// plain operand chain ending at the form's `{`).
+// The brace-header entry: the operand ladder in the BraceHeader slot. A
+// `let` is no header, since a header is a plain operand chain that ends at
+// the form's `{`.
 fn parse_header_expr(ref tokens, pos) = parse_binop(tokens, skip_ws(tokens, pos), 1, BraceHeader)
 
 fn parse_expr(ref tokens, pos) = {
@@ -2412,7 +2412,7 @@ fn cover_pat(e) = {
 }
 
 // The cover's rest is the rest pattern it spells, re-registered as one.
-fn cover_rest(e, name: String) = {
+fn cover_rest(e, name) = {
   graph_register_node(e, NPat(rest_pat_named(name)))
   e
 }
@@ -2571,7 +2571,7 @@ fn splice_part(tokens, pos) = {
   }
 }
 
-fn splice_misread(tokens, pos, why: String) = {
+fn splice_misread(tokens, pos, why) = {
   let brace = span_at(tokens, pos)
   report(splice_refused(why, brace))
   (nexpr(LitString(""), brace), skip_group(tokens, pos, 0))
@@ -2813,7 +2813,7 @@ fn arm_list_of(params, body) = if len(params) != 1 {
 // Whether the parameter is read anywhere but the scrutinee: a use the
 // judgment linked to its binder, or, in text no judgment has read, a free
 // use the arms spell.
-fn read_past(scrut, binder, arms, nm: String) =
+fn read_past(scrut, binder, arms, nm) =
   any({ r => r != scrut }, graph_refs_of(binder)) || free_uses_contains(free_vars_match_arms(arms, []), nm)
 
 // What a `{` opens. Four forms, decided by a bounded lookahead that never
@@ -3429,14 +3429,14 @@ fn npat(p, span: ValidSpan) = mint_node(NPat(p), span)
 // wrote, its default and its ownership marker, minted over the parameter's
 // whole extent with the reason a parameter's cell carries — its owner and
 // its index — so a type that runs through it is named as the owner's own.
-fn mint_param(pat, ann, dflt, marker, span: ValidSpan, owner: String, idx) = mint_node_as(
+fn mint_param(pat, ann, dflt, marker, span: ValidSpan, owner, idx) = mint_node_as(
   NParam({ann, dflt, marker, pat}),
   span,
   FnParam(owner, idx, Inferred("param of '{owner}'"))
 )
 
 // A parameter that is a bare name, declared where the name is written.
-fn mint_named_param(name: String, span: ValidSpan, owner: String, idx) =
+fn mint_named_param(name, span: ValidSpan, owner, idx) =
   mint_param(npat(PVar(name), span), None, None, Unmarked, span, owner, idx)
 
 fn parse_pat(ref tokens, pos) = {
@@ -3597,7 +3597,7 @@ fn at_ellipsis(ref tokens, pos) =
 fn rest_pat_at(tokens, name_pos) =
   npat(rest_pat_named(ident_at(tokens, name_pos)), span_at(tokens, name_pos))
 
-fn rest_pat_named(name: String) = if name == "_" { PWild } else { PVar(name) }
+fn rest_pat_named(name) = if name == "_" { PWild } else { PVar(name) }
 
 // Per Hβ.first-light.first-char-code-via-byte-at: chars/char_code aren't
 // defined in the wheel runtime; byte_at is the substrate-honest primitive.
@@ -3740,7 +3740,7 @@ fn parse_type_atom(ref tokens, pos) = match kind_at(tokens, pos) {
 // TName("Int", []) that reported equal-looking `Int vs Int`. A width name is
 // the pinned spelling of its value type (SYNTAX §"The Intent Boundary Rule"
 // pt 3: `s: f32` ≡ `s: Float repr f32`).
-fn primitive_type(v: String) = if str_eq(v, "Int") {
+fn primitive_type(v) = if str_eq(v, "Int") {
   Some(TInt)
 } else if str_eq(v, "Float") {
   Some(TFloat)

@@ -34,7 +34,7 @@ fn stmt_groups(stmts) = {
 fn stmt_uses(index, stmt) =
   collect_free_vars(stmt, []) |> fold([], place_added(index, ??, ??)) |> list_to_flat
 
-fn place_added(index, places, name: String) = match smap_get(index, name) {
+fn place_added(index, places, name) = match smap_get(index, name) {
   Some(k) => places ++ [k],
   None => places,
 }
@@ -132,7 +132,7 @@ fn group_completion_fold(stmts, members, j) = if j >= len(members) {
 // that does not write back what it read visits a member once for every path
 // to it, which grows exponentially with the cycle. The fold runs after every
 // late write of the group, so no cell it compresses grows again.
-fn fold_member_cells(vs: [RowEdge], span) = match vs {
+fn fold_member_cells(vs, span) = match vs {
   [] => (),
   [e, ...rest] => {
     let v = edge_cell(e)

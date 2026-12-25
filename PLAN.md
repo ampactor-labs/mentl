@@ -30,9 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `24827912810f` (pin 709: files that import each other are told
-  as one group, once, from whichever of them a command names), on wasmtime
-  36.0.17.
+- The pin is `a4637406b315` (pin 710: a file sees only what its own import
+  lines name, with the prelude's files), on wasmtime 36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -55,10 +54,10 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now: a project becomes one graph (§4㊵). A program
-  whose files import each other is refused since pin 708. Next a file sees
-  only what its own import lines name, an import line can list the names it
-  brings, a name means the nearest declaration of it, and every command reads
-  the graph a file stands in (F5a to F5e). Then the
+  whose files import each other is refused since pin 708, and since pin 710 a
+  file sees only what its own import lines name. Next an import line can list
+  the names it brings (F5b), a name means the nearest declaration of it (F5c),
+  and every command reads the graph a file stands in (F5d, F5e). Then the
   compiler's other long files are cut up by subject with `mentl move`, which
   anyone can use on their own program (15 are left, F17d to F17f), and what a
   declared type states of a field becomes a fact of every value of the type
@@ -1330,7 +1329,8 @@ declaration) · `move` (a declaration moved to another file) · `rewrite` (an
 edit judged again before it is written, shared by the two) · `order` (the walk
 that puts what is needed before what needs it) · `groups` (which declarations
 of a file belong together, and what one file uses of another) · `rings` (files
-that import each other) · `board` (the standing bounds) · `sections` (the map that reads
+that import each other) · `imports` (a file's import lines: the ones a program
+lacks, and a file's text with lines added) · `board` (the standing bounds) · `sections` (the map that reads
 the documents by part) · `cli`, `main` (the verbs) · `session` (one process
 holds one program and answers every command from it) · `lsp`, `mcp`
 (transports) · `canon`. The runtime library is `lib/`, which never imports
@@ -2766,7 +2766,7 @@ the landing that closes it.
 
 **What a person meets.**
 
-- A module sees its whole import closure, so a user's `fn count` is
+- A function's name is one for the whole program, so a user's `fn count` is
   refused as a second declaration of the library's, and the refusal does
   not say where the first one stands. A name that two declarations share
   means the last one in the program's order, in the library as well, so where
@@ -2774,7 +2774,50 @@ the landing that closes it.
   b) = a` brings 2 errors at library lines beside its own, and `fn len(a, b) =
   a` brings 63. `let len = 4` brings 126 there and none at its own line, since
   only a second function is refused where it stands (2026-12-23, pin 702;
-  §11.4).
+  §11.B, F5c).
+- A name that reaches a file its own file does not import is refused once for
+  each place it is written, so one missing import line can bring many
+  refusals: tests/frontier/sight-demo/kinds.mn lacks one line and is told twelve
+  times (tests/frontier/sight.transcript; §11.5).
+- `mentl tighten` applies every kind of fix it has, and a person cannot ask
+  it for one kind. On 2026-12-25 a run over the compiler's own source that was
+  meant to write 13 import lines also took written types out of 1,012 of
+  its heads. It leaves a head on two lines where the shorter head fits one, so
+  `mentl fmt` had to be run behind it (13 heads). And one type it took out
+  carried a fact: with `t: StringText` gone from `text_from` (src/lexer.mn),
+  two claims that `t.from` is no less than 0 were left open, since the
+  verifier reads what a declared type states of a field only where a
+  parameter is written with that type (§11.B, T5b). The lift is judged by
+  what the declaration publishes, which was the same (§11.5).
+- The library's heads still write types the judgment derives. Lifting them
+  moves lines that fixtures cite (§11.5).
+- What one file uses of another is read by one walk (`led_to`, src/groups.mn),
+  and the walk disagrees with the rule of pin 710 about which names a file
+  writes. Three commands read it: `mentl query FILE "needs of B in A"`, `mentl
+  move` and the refusal of files that import each other. The walk reads the
+  nodes under a statement. A name written in a function's or a handler's
+  clause, in an alias or in a named row is no node there (`stmt_child_handles`,
+  src/graph.mn), so it is not read. A chain named at an install is read as the
+  chain's members, which the judgment copies for each install, and never as
+  the chain. Each of these was run on 2026-12-25 on pin 710's candidate.
+  - With `a.mn` holding `import b`, `effect Hush { hush() -> Int }`, `fn a_fn()
+    = b_fn()` and `fn main() = a_fn() - 1`, and `b.mn` holding `import a` and
+    `fn b_fn() with !Hush = 1`, `mentl check a.mn` says "b imports a and uses
+    nothing of it". With that line deleted it says that `b` lacks `import a`.
+  - With `eff.mn` holding the same effect, and `main.mn` holding `import eff`,
+    `fn quiet() with !Hush = 1` on its third line and `fn main() = quiet() -
+    1`, `mentl move main.mn:3 part` answers "nothing written — the moved
+    program would report 1 error(s)": the file it would make lacks `import
+    eff`. Pin 709 makes the move, and the file it writes has no import line.
+  - `mentl query src/main.mn "needs of io in asm"` answers 0 declarations,
+    though `assemble` is declared `with !WASI`. `"needs of infer in mentl"`
+    answers 0, though four installs name the chain `judgment_core`. `"needs of
+    own in session"` lists two declarations, which name only chains that
+    src/pipeline.mn declares.
+  The first form of pin 710 made the same mistake about a chain's members. It
+  refused them in the file that installs the chain, and `mentl tighten` then
+  wrote seven import lines into src/session.mn and src/answers.mn that bring
+  nothing those files write. The lines were taken out again (§11.B, F17d).
 - A command that names a file reads the program that file heads, where it
   should read the graph the file stands in (§4㊵). Three commands show it.
   - A rename. With `b.mn` holding `fn twice(n) = n * 2`, and `a.mn` holding
@@ -3011,7 +3054,7 @@ the landing that closes it.
 mentl land [--quick | --board]      # the landing pass: this tree's compiler judged cheapest first, stopping at the first failure — format, verify, march, every test directory beside the frontier gate, the page — every verdict kept by the bytes it judged, pinned once; --quick = where the tree stands; --board = the same board on the pinned boot
 mentl verify [path]                 # the standing bounds on the medium's own source (src/board.mn), read off one judged graph; a rise refuses
 mentl check [path]                  # every module of the link judged, no emit; no path: the project
-mentl query <entry> <question>      # type NAME · effects NAME · ownership NAME · why NAME [Effect] · flow NAME · claim NAME · where NAME · refs of NAME · provider of OP · writes of FIELD · reads of FIELD · variants TYPE · census [<shape>] · text NEEDLE · prose NEEDLE · owed <dir> · written-back · traps · decls · modules · imports · performs · env · heads · ghosts · cost · smt · reports · verification · unresolved · unreferenced · unreachable · orphan-claims · cycles · groups [N] · needs in MODULE · needs of OTHER in MODULE; `<question> in MODULE` narrows a site question to one module
+mentl query <entry> <question>      # type NAME · effects NAME · ownership NAME · why NAME [Effect] · flow NAME · claim NAME · where NAME · refs of NAME · provider of OP · writes of FIELD · reads of FIELD · variants TYPE · census [<shape>] · text NEEDLE · prose NEEDLE · owed <dir> · written-back · traps · decls · modules · imports · performs · env · heads · ghosts · cost · smt · reports · verification · unresolved · unreferenced · unreachable · orphan-claims · groups [N] · needs in MODULE · needs of OTHER in MODULE; `<question> in MODULE` narrows a site question to one module
 mentl move <file>:<line>[-<line>][,…] <module>   # the declarations on those lines moved to another file, with what only they need; the import lines follow, and a move that would make two files import each other is refused with the names that cross
 mentl why <file> <fn> [<Effect>]    # the declaration's reason, then where each effect of its row enters
 mentl where <file> <name>           # a declaration's head, row, widths and address
@@ -3209,80 +3252,13 @@ them because every landing after it reads and edits files that hold one subject
 each. On 2026-12-24 Morgan asked that a project be thought of as one graph
 (§4㊵), so F5a to F5e stand first: they decide what a file is.
 
-A module is a scope (§4㊵, §11.4) in three landings, each of which reads what
-the one before it carries: which files a file sees (F5a), which of a file's
-names an import line brings (F5b), and which declaration a name then means
-(F5c).
+A module is a scope (§4㊵, §11.4). Since pin 710 a file sees its own
+declarations, those of the files its own import lines name, and the prelude's,
+and nothing through another file's import lines (SYNTAX, "A file sees what its
+own import lines name"). Two landings follow, and each reads what the one
+before it carries: which of a file's names an import line brings (F5b), and
+which declaration a name then means (F5c).
 
-- F5a. A file sees its own declarations, those of the files its own import
-  lines name, and the prelude's. It sees nothing through another file's import
-  lines. A name that reaches a declaration of a file its own file does not see
-  is refused where it is written, with the line the file lacks
-  (`E_MissingImport`), and `mentl tighten` writes the lines a program lacks.
-  The rule holds for every kind of name: a function, a value, a handler, a
-  constructor in a pattern, an operation an arm answers, a type and an effect.
-  A comment's backticked name follows it too (`W_CommentRefUnresolved`).
-  - Fails today. `main.mn` imports `mid`, `mid.mn` imports `leaf`, and `main`
-    calls `leaf_fn()`, which `leaf.mn` declares: `mentl check main.mn` says
-    nothing and exits 0 (pin 709). The pin asks whether the import lines lead to
-    the file through any number of files, and asks it only of a function or a
-    value that is called or read (`infer_var_ref`, src/infer/calls.mn).
-  - Measured on 2026-12-25 with a probe compiler that reads every reference and
-    every citation of each file. The compiler's own source lacks 12 lines in 4
-    files: `derive` lacks `imap`; `answers` lacks `backends/wasm`, `lower` and
-    `derive`; `session` lacks `own`, `graph`, `env`, `intern` and
-    `backends/wasm`; `mcp` lacks `query`, `driver` and `io`. The library lacks
-    2 (`dsp/feedback` and `dsp/spectral` lack `math`), and lesson 12 lacks `fs`.
-    Two comments cite a file their own does not import (lib/audio/wav.mn cites
-    `fs`, and lesson 7 cites `dsp/cfc`). Of the 1,735 programs under tests/,
-    native/, examples/ and lib/, 27 change what `mentl check` exits with, 16 of
-    them through the two library files.
-  - What it reads. The file a node stands in (`graph_module_of`), a file's
-    import edges (`module_of(mh).imports`), and the prelude's files, which the
-    link's node comes to hold (`ambient`, written where the driver writes the
-    link: `commit_edits`, src/driver.mn). Whether one file sees another is one
-    function of those three, `module_sees` (src/graph.mn). The table of every
-    file's closure leaves (`module_reach_table`, `reach_table_add`,
-    `reach_table_has`), and so does the judgment's copy of it
-    (`inf_module_reaches` and the `reach` field of `CtxSeed`, src/infer/ctx.mn
-    and src/infer/fork.mn).
-  - Where it is asked. In `infer_var_ref` as today. And, new: where a pattern
-    names a constructor (`infer_pat`, src/infer/patterns.mn), where an arm names
-    its operation (`infer_one_handler_arm`, src/infer/walk.mn), where a written
-    type is linked (`resolve_written`, src/infer/register.mn, and
-    `link_written`, src/infer/instances.mn) and where a row names an effect
-    (`check_effect_name`, src/infer/instances.mn). Each asks through one
-    function, `seen_or_refused(name, at, decl)` (src/infer/ctx.mn). A comment's
-    citation asks `module_sees` (src/infer/mentions.mn).
-  - `mentl tighten` gains a step. For each file of the program's own layer it
-    finds the files that the file's references lead to and the file does not
-    see (`lines_lacking`), and writes an import line for each behind the lines
-    the file has. The code that writes a file's import lines leaves src/move.mn
-    for a file of its own, src/imports.mn, which `mentl move` makes. `mentl
-    move` and `mentl tighten` both call it.
-  - Edge cases. A file's own names and a local binder are seen. A primitive is
-    the prelude's. The prelude's files see each other. A file of a session
-    whose import lines an edit changes is read whole again already
-    (`edges_moved`, src/driver.mn), so a line that is added or taken out is
-    judged in every statement of the file. Two kinds of reference are not
-    asked: one that a handler chain copies into an install (`chain_instance`),
-    which was asked where the chain is declared, and a form's own call of the
-    library (`sugar_calls`), which is the prelude's.
-  - What it leaves alone. Which declaration a name means: the newest in the
-    program still wins (F5c). A list of names behind an import line (F5b). An
-    import line that brings nothing. The proposals at a hole, each of which is
-    judged with the program and so is refused with it.
-  - What pays for it. The closure table and the judgment's copy of it leave.
-    The count of places that can trap with no claim is read on the candidate
-    before the landing pass.
-  - Its landing deletes the `cycles` question and the board's count of ring
-    lines, which stands at 0: the refusal of files that import each other
-    carries their fact, and the commit gate lets a bound leave only once its
-    ceiling is 0.
-  - Proved by tests/frontier/sight-demo and its transcript (the refusal, what
-    `mentl tighten` writes, and the check after it), a session's transcript in
-    which one edit adds the line and another takes it out, a fixture for each
-    kind of name, and `mentl land`.
 - F5b. A selective import brings only the names it lists: `import io
   {print_string}`. Today the list is read and dropped. The program checks with
   nothing said and sees the whole file, and `mentl fmt` deletes the list (§7,
@@ -3430,7 +3406,10 @@ names an import line brings (F5b), and which declaration a name then means
     move` take a whole plan, several destinations judged once, and answer a plan
     that cannot stand with the declarations that must stand elsewhere. Not yet
     known: the form a person writes a plan in. Two defects of the verb, found
-    on 2026-12-24, are F17d's as well. Text moved to a file that ends in a
+    on 2026-12-24, are F17d's as well, and so is a third, found on 2026-12-25:
+    the walk that says what a file uses of another does not read every name a
+    file writes, so since pin 710 the verb refuses some moves it should make
+    (§7, "What a person meets"). Text moved to a file that ends in a
     comment no declaration follows takes that comment for its own, and the
     refusal names a place far from it. With `low.mn` holding `fn one() = 1`
     and, below it, such a comment, and `main.mn` holding `import low`, a
@@ -4301,7 +4280,13 @@ These share no reads with the chain, so each lands when its box is exact.
   that leave the program with no error are shown, or the one question that
   separates them. Red today: a program that calls `print_string` without
   `import io` is told `E_MissingVariable error: print_string` and nothing
-  else (§11.5).
+  else (§11.5). An import line is part of a proposal too. Since pin 710 the
+  medium offers only names the asking file sees, at a hole and as a
+  refinement on a parameter. Lesson 7 imports dsp/cfc for that reason alone:
+  without the line, `mentl teach` offers `notes: Rate` there and asks nothing,
+  where with it the medium asks whether `Rate` or `Positive` is meant. A name
+  that another file of the program declares is to be offered with the import
+  line it needs, and `mentl accept` is to write both.
 - L3. The answer says what was searched: how many candidates were tried and
   how many proved, a question asked at the outermost place the proven ones
   differ and in the program's own names, and a refusal that names the
@@ -5094,8 +5079,13 @@ the caret, teach, audit and smt (smt asserts the negation along with its
 declarations). A declaration's Why is its signature's, and a module gets a
 lede of its own. The step also covers the self-proposal benchmark,
 topology proposed under the race rule's proof, and removing from the
-wheel's own heads the types the judgment derives, as was done for the
-course's (`mentl tighten`). The Why walk's thin hops name a call argument's
+library's heads the types the judgment derives, as was done for the
+course's and, on 2026-12-25, for the compiler's own (`mentl tighten`).
+The library's wait, since a head that comes to fit one line moves every line
+below it, and fixtures cite library lines. A lift is judged by what the
+declaration publishes, and it has to ask the verifier too (§7). The verb
+takes one kind of fix where a person asks for one, and it writes a head on
+one line where it comes to fit. The Why walk's thin hops name a call argument's
 flow (`Hβ.why.flow-naming-at-call`) and a refined alias's provenance
 (`Hβ.why.refinement-provenance`), and the trivial hops are left out
 (`Hβ.viz.why-walk-elides-trivial-hops`).
@@ -5412,14 +5402,14 @@ four have left: `StateWalk` with the verifier's ledger (2026-11-13), and
 `Fail` with L7, since a fork keeps new words of its own and asks the table
 below for none. The parallel run has not been repeated since. The other two
 stand. `Progress`: `forked` installs `graph_handler`, whose arm calls `said`.
-`Mutate`: `forked` installs `infer_ctx`, whose `module_reach_table` builds a table
-by a fold over `reach_table_add`, `wmap_add` and `list_set`. The table is
-memory that function allocated, but its store claim is lost at the
-partial application handed to `fold`: `mentl query src/main.mn "claim of
-fold"` says `fold` applies its second parameter and hands it nothing
-known. So a fork on a second thread needs an owner inside the fork for
-`Progress`, and a store walk that follows a partial application into the
-stage that applies it. A fork
+`Mutate`: `forked` installs `region_tracker`, whose arm stores into its own
+table with `pt_set` (src/own.mn; pin 710). `mentl why` names the first chain
+it finds, so others may stand behind this one: until pin 710 the chain it
+named was a table of the files each file reaches, built again in every fork.
+It left when each file's node came to hold an index of the files its own
+import lines reach (`sight_of`, src/graph.mn). K7c deletes `region_tracker`. So a fork on
+a second thread needs an owner inside the fork for `Progress`, and no store
+left that the judgment places in older memory. A fork
 itself is cheap (§11.B, the oracle's measurements), so proposals that are
 whole expressions come before forks on every core.
 

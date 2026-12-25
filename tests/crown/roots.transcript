@@ -14,6 +14,6 @@ $ mentl query examples/pulse/course/10-voices.mn census root-instance
     at examples/pulse/course/10-voices:83:1-91:2  main() -> Int with Alloc + MemoryWrite + Address + Memory + Trap + Diverge + WasiThreads(a, e) + WASI
 $ mentl query examples/pulse/course/12-resume.mn census root-param
   → 1 root(s) the judgment accepts with a parameter whose type it never decided
-    at examples/pulse/course/12-resume:124:1-127:91  main(ref argv: [a]) -> Int with Alloc + Memory + Mutate + Address + MemoryWrite + Diverge + ImageSwap + Cast(Addr) + Arena + Trap + WASI
+    at examples/pulse/course/12-resume:126:1-129:91  main(ref argv: [a]) -> Int with Alloc + Memory + Mutate + Address + MemoryWrite + Diverge + ImageSwap + Cast(Addr) + Arena + Trap + WASI
 $ mentl query examples/pulse/course/12-resume.mn census root-result
   → 0 root(s) the judgment accepts with a result it never decided

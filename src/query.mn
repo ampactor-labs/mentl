@@ -366,8 +366,6 @@ type Question
   // "groups [LINES]" — which declarations of a file belong together: the parts
   // that a file longer than so many lines comes apart into (`file_parts_said`)
   | QGroups(Int)
-  // "cycles" — the files that import each other (`module_cycles`)
-  | QCycles
   // "needs in MODULE" — what each declaration of one file needs of that file
   // (`file_needs_said`)
   | QNeeds
@@ -653,7 +651,6 @@ fn query_answer(q) = match q {
     Some(mh) => QRWhere(file_parts_said(most, mh), []),
     None => QRError("no module `{m}` in the link"),
   },
-  QCycles => QRCensus("import line(s) between files that import each other", module_cycles()),
   QNeeds => QRError("ask it of one file: `needs in MODULE`"),
   QIn(QNeeds, m) => match find({ mh => module_of(mh).path == m }, link_modules()) {
     Some(mh) => QRWhere(file_needs_said(mh), []),
@@ -670,7 +667,7 @@ fn query_answer(q) = match q {
 }
 
 // The module of the program held that a name is known by.
-fn module_named(name: String) = find({ mh => module_of(mh).path == name }, link_modules())
+fn module_named(name) = find({ mh => module_of(mh).path == name }, link_modules())
 
 // Where an `in` keeps the sites of an answer: a module of the link, by its
 // name, or one top-level declaration of it, written `module.name`, by its
@@ -681,7 +678,7 @@ type Place = PlaceModule(String) | PlaceDecl(String, Span)
 // nothing, which the query answers as its error in place of an empty list.
 type PlaceRead = PlaceFound(Place) | PlaceMissing(String)
 
-fn place_named(arg: String) = match split(".", arg) {
+fn place_named(arg) = match split(".", arg) {
   [m] => if module_held(m) {
     PlaceFound(PlaceModule(m))
   } else {
@@ -691,7 +688,7 @@ fn place_named(arg: String) = match split(".", arg) {
   _ => PlaceMissing("`{arg}` names neither a module nor `module.name`, one of its declarations"),
 }
 
-fn module_held(m: String) = any({ p => p == m }, module_paths())
+fn module_held(m) = any({ p => p == m }, module_paths())
 
 // A module of the link as the modules answer prints it: its path, then its
 // layer.
@@ -700,7 +697,7 @@ fn module_line(mh) = {
   "{m.path}  {layer_word(m.layer)}"
 }
 
-fn layer_word(layer: Layer) with Pure = match layer {
+fn layer_word(layer) with Pure = match layer {
   User => "user",
   Lib => "library",
   Compiler => "compiler",
@@ -708,7 +705,7 @@ fn layer_word(layer: Layer) with Pure = match layer {
 
 // A top-level declaration of a module, by the name a person typed: the scope
 // resolves it, and its node says the module it was born in and its extent.
-fn decl_place(m: String, name: String) = if !module_held(m) {
+fn decl_place(m, name) = if !module_held(m) {
   PlaceMissing("no module `{m}` in the link")
 } else {
   match name_decl(name) {
@@ -953,7 +950,7 @@ fn import_rows_for(cell, cells) with !Mutate = match cell {
 
 // The per-edge verdict: the importing module, the path it names, and whether
 // anything that path brings is referenced here.
-fn import_verdict(path: String, importer: Int, cells, imported) with !Mutate =
+fn import_verdict(path: String, importer, cells, imported) with !Mutate =
   (path, imported, import_is_used(imported, importer, cells, 0))
 
 // Does the named module declare anything a reference standing in the
@@ -962,7 +959,7 @@ fn import_verdict(path: String, importer: Int, cells, imported) with !Mutate =
 // reference's own module is the read, never a span compared without its
 // module (the span test it replaced answered "used" for spans that overlapped
 // in another file until the link, 2026-10-14).
-fn import_is_used(imported: String, importer: Int, cells, i) with !Mutate = if i >= len(cells) {
+fn import_is_used(imported, importer, cells, i) with !Mutate = if i >= len(cells) {
   false
 } else {
   match cells[i] {
@@ -978,10 +975,10 @@ fn import_is_used(imported: String, importer: Int, cells, i) with !Mutate = if i
 // The modules that see module `x` through an import edge of `importer`: the
 // importer itself, and, where the importer is the link's prelude, every
 // module of the link that sees `x` only because the prelude imports it. The
-// prelude's closure is every module's (`ambient_closure`), so a list module
+// prelude's files are every module's (`prelude_brings`), so a list module
 // that calls memory's operations without importing memory reaches them
 // through the prelude's import.
-fn import_seers(importer: Int, x: Int) with !Mutate = match link_prelude() {
+fn import_seers(importer: Int, x) with !Mutate = match link_prelude() {
   Some(p) => if p == importer {
     [importer] ++ (link_modules() |> filter(sees_only_through_prelude(x, ??)))
   } else {
@@ -990,7 +987,7 @@ fn import_seers(importer: Int, x: Int) with !Mutate = match link_prelude() {
   None => [importer],
 }
 
-fn sees_only_through_prelude(x: Int, m: Int) with !Mutate = !handles_contain(module_closure(m), x)
+fn sees_only_through_prelude(x, m) with !Mutate = m != x && !in_sight(m, x)
 
 // Whether a reference to the declaration, or a backticked mention of it in a
 // comment, stands in one of the modules. A mention resolves through the
@@ -1001,9 +998,9 @@ fn referenced_from(modules, d) with !Mutate =
 
 // An import names a PATH (`dsp/signal`); a module cell names its resolved
 // file. They agree on the last segment, which is the module's identity.
-fn module_tail_eq(a: String, b: String) = last_segment(a) == last_segment(b)
+fn module_tail_eq(a, b) = last_segment(a) == last_segment(b)
 
-fn last_segment(s: String) = match split("/", s) {
+fn last_segment(s) = match split("/", s) {
   segs => if len(segs) == 0 { s } else { last(list_to_flat(segs)) },
 }
 
@@ -1066,7 +1063,7 @@ fn decl_ref_rows_for(cell) with !Mutate = match cell {
   (_h, path, _, decls) => fold([], decl_ref_row_join(path), decls),
 }
 
-fn decl_ref_row_join(path: String, acc, d) with !Mutate =
+fn decl_ref_row_join(path, acc, d) with !Mutate =
   acc ++ map(decl_ref_verdict(path, d), named_once(d, decl_links_of(d)))
 
 // A statement's names, each once: a constructor named for the type it builds
@@ -1263,7 +1260,7 @@ fn orphan_rows_for(cell) with !Mutate = match cell {
   (_h, path, _, decls) => fold([], orphan_row_join(path), decls),
 }
 
-fn orphan_row_join(path: String, acc, d) with !Mutate = {
+fn orphan_row_join(path, acc, d) with !Mutate = {
   let prose = graph_comment_at(d)
   if byte_len(prose) < orphan_prose_floor() {
     acc
@@ -1393,12 +1390,12 @@ fn unwind_row(ename: String, op) with !Mutate = match op {
 
 // Each arm the handler `hd` declares for the op at `op_decl`, found by the
 // arm's op edge, as the handler's name, the arm's own mark and its address.
-fn provider_arm_lines(op_decl: Int, hd) with !Mutate = match decl_spelling(hd) {
+fn provider_arm_lines(op_decl, hd) with !Mutate = match decl_spelling(hd) {
   Some(hname) => handler_arms_of(hd) |> filter(arm_serves(op_decl, ??)) |> map(arm_line(hname, ??)),
   None => [],
 }
 
-fn arm_serves(op_decl: Int, arm) with !Mutate = graph_ref_decl(handler_arm_op(arm)) == Some(op_decl)
+fn arm_serves(op_decl, arm) with !Mutate = graph_ref_decl(handler_arm_op(arm)) == Some(op_decl)
 
 fn arm_line(hname: String, arm) with !Mutate =
   (hname, arm_mark(arm), decl_at(handler_arm_body(arm)))
@@ -1573,9 +1570,9 @@ fn roster_row_at(place, row) = match row {
 
 // A shape by the name a question asks it with: the roster read, never a
 // second spelling of it.
-fn census_shape_named(arg: String) = find(census_named(arg), census_roster())
+fn census_shape_named(arg) = find(census_named(arg), census_roster())
 
-fn census_named(arg: String, shape) = census_name(shape) == arg
+fn census_named(arg, shape) = census_name(shape) == arg
 
 // A NOTED answer: the label and the (module, span, note) sites of a question
 // the medium answers by place, each site with what stands there when the
@@ -1713,7 +1710,7 @@ fn root_sites(shape) with !Mutate = match root_read() {
   None => [],
 }
 
-fn root_site_in(shape, r: RootRead) =
+fn root_site_in(shape, r) =
   if root_marked(shape, r) { [(r.module, r.at, Some(r.head))] } else { [] }
 
 fn root_marked(shape, r: RootRead) = if shape == CsRootOpen {
@@ -1740,12 +1737,12 @@ fn catch_all_refusal_of(acc, report) = match report {
 // read off the bank: each refusal carries the chain from the declaration,
 // through the arm that answers one of its performs, to the operation the
 // arm uses.
-fn answered_breaches(name: String, e: String) = match name_decl(name) {
+fn answered_breaches(name, e) = match name_decl(name) {
   Some(d) => program_reports() |> fold([], answered_breach_of(d, e, ??, ??)),
   None => [],
 }
 
-fn answered_breach_of(d, e: String, acc, report) = match report {
+fn answered_breach_of(d, e, acc, report) = match report {
   (EEffectMismatch(_, _, chain @ EffectEnters(eff, site, _), _), _) => if site == d && eff == e { push(acc, chain) } else { acc },
   _ => acc,
 }
@@ -1881,7 +1878,7 @@ fn unplaced_cause_sites() with !Mutate = match graph_snapshot() {
   },
 }
 
-fn unplaced_causes_walk(memo, hs: [Int], acc) = match hs {
+fn unplaced_causes_walk(memo, hs, acc) = match hs {
   [] => acc,
   [h, ...more] => unplaced_causes_walk(memo, more, unplaced_cause_add(memo, acc, h)),
 }
@@ -1907,22 +1904,22 @@ fn unplaced_cause_add(memo, acc, h) = match graph_node_body(h) {
   NParam(_) => acc,
 }
 
-fn tally_inc(col, k: Int) = {
+fn tally_inc(col, k) = {
   let cur = sp_get(col, k)
   (sp_set(col, k, cur + 1), cur == 0)
 }
 
-fn tally_cat(col, k: Int) = match tally_inc(col, k) {
+fn tally_cat(col, k) = match tally_inc(col, k) {
   (col2, _) => col2,
 }
 
-fn tally_int(st, k: Int) = match st {
+fn tally_int(st, k) = match st {
   (col, ks) => match tally_inc(col, k) {
     (col2, fresh) => (col2, if fresh { ks ++ [k] } else { ks }),
   },
 }
 
-fn tally_op(st, name: String) = match st {
+fn tally_op(st, name) = match st {
   (col, ks) => {
     let id = intern_str(name)
     match tally_inc(col, id) {
@@ -1982,7 +1979,7 @@ fn collect_cat_rows(cats, specs, acc) = match specs {
   },
 }
 
-fn collect_fn_rows(col, ks: [Int], acc) = match ks {
+fn collect_fn_rows(col, ks, acc) = match ks {
   [] => acc,
   [d, ...more] => collect_fn_rows(col, more, acc ++ [(unplaced_member(d), sp_get(col, d))]),
 }
@@ -2101,7 +2098,7 @@ fn applied_position(h) = match graph_parent_of(h) {
   None => false,
 }
 
-fn census_matches(memo, shape: CensusShape, h, body: NodeBody) = match shape {
+fn census_matches(memo, shape, h, body) = match shape {
   CsAnonymous => match body {
     NExpr(LambdaExpr(params, lbody)) => lambda_is_written_as_a_mint(params, lbody),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -2453,35 +2450,34 @@ fn op_of_read_effect(op_ref) with !Mutate = match graph_ref_decl(op_ref) {
   None => false,
 }
 
-fn names_a_read(name: String) with !Mutate =
+fn names_a_read(name) with !Mutate =
   byte_len(name) >= 4 && str_slice(name, byte_len(name) - 4, byte_len(name)) == "Read"
 
 // A node with no comment holds no prose, so an empty needle lists every
 // comment and never every node.
-fn prose_holds(t: String, needle: String) =
-  byte_len(t) > 0 && (byte_len(needle) == 0 || holds_token(t, needle))
+fn prose_holds(t, needle) = byte_len(t) > 0 && (byte_len(needle) == 0 || holds_token(t, needle))
 
 // THE TOKEN-BOUNDED READ: some occurrence of the needle whose word-byte ends
 // meet non-word bytes. The comment split at the needle puts each occurrence
 // between two neighbouring parts, so the boundary test reads the part before
 // it and the part after it — no index walked.
-fn holds_token(t: String, needle: String) = {
+fn holds_token(t, needle) = {
   let parts = split(needle, t)
   zip(parts, rest(parts)) |> any(bounded_between(needle))
 }
 
-fn bounded_between(needle: String, pair) = match pair {
+fn bounded_between(needle, pair) = match pair {
   (before, after) => start_bounded(needle, before) && end_bounded(needle, after),
 }
 
-fn start_bounded(needle: String, before: String) =
+fn start_bounded(needle, before) =
   !is_alnum(byte_at(needle, 0)) || byte_len(before) == 0 || !is_alnum(byte_at(before, byte_len(before) - 1))
 
-fn end_bounded(needle: String, after: String) =
+fn end_bounded(needle, after) =
   !is_alnum(byte_at(needle, byte_len(needle) - 1)) || byte_len(after) == 0 || !is_alnum(byte_at(after, 0))
 
 // A class's read of one comment.
-fn prose_class_holds(c, t: String) = byte_len(t) > 0 && match c {
+fn prose_class_holds(c, t) = byte_len(t) > 0 && match c {
   PcCoordinate => holds_followed_by_digit(t, ".mn:"),
   PcPathNoFile => comment_tokens(t) |> any(names_no_file),
   PcCommit => comment_tokens(t) |> any(is_commit_token),
@@ -2494,20 +2490,20 @@ fn prose_class_holds(c, t: String) = byte_len(t) > 0 && match c {
 
 // An occurrence, start-bounded, that a digit follows: a coordinate's line, a
 // spec's number, a year.
-fn holds_followed_by_digit(t: String, needle: String) = {
+fn holds_followed_by_digit(t, needle) = {
   let parts = split(needle, t)
   zip(parts, rest(parts)) |> any(digit_follows(needle))
 }
 
-fn digit_follows(needle: String, pair) = match pair {
+fn digit_follows(needle, pair) = match pair {
   (before, after) => start_bounded(needle, before) && byte_len(after) > 0 && is_digit(byte_at(after, 0)),
 }
 
 // The comment's whitespace-separated words, each trimmed of the punctuation
 // prose wraps around a token — a backtick, a paren, a trailing comma.
-fn comment_tokens(t: String) = t |> words |> map(token_core)
+fn comment_tokens(t) = t |> words |> map(token_core)
 
-fn token_core(w: String) = if byte_len(w) == 0 {
+fn token_core(w) = if byte_len(w) == 0 {
   w
 } else if !is_alnum(byte_at(w, 0)) {
   token_core(str_slice(w, 1, byte_len(w)))
@@ -2519,7 +2515,7 @@ fn token_core(w: String) = if byte_len(w) == 0 {
 
 // A commit token: seven to forty lowercase hex bytes, with a digit and a
 // letter both — a count is all digits and a word is all letters.
-fn is_commit_token(w: String) =
+fn is_commit_token(w) =
   byte_len(w) >= 7 && byte_len(w) <= 40 && all(is_hex_lower, w) && any(is_digit, w) && any(is_hex_letter, w)
 
 fn is_hex_lower(b) with Pure = is_digit(b) || is_hex_letter(b)
@@ -2530,15 +2526,14 @@ fn is_hex_letter(b) with Pure = b >= 97 && b <= 102
 // and ending in a file extension; it names no file when the filesystem the
 // question runs over holds none at it. A glob or a template (a placeholder in
 // braces or angle brackets) names a pattern, never a file.
-fn names_no_file(w: String) =
-  repo_rooted(w) && has_extension(w) && !names_a_pattern(w) && !fs_exists(w)
+fn names_no_file(w) = repo_rooted(w) && has_extension(w) && !names_a_pattern(w) && !fs_exists(w)
 
-fn names_a_pattern(w: String) = any(contains(w), ["*", "\{", "<", ">"])
+fn names_a_pattern(w) = any(contains(w), ["*", "\{", "<", ">"])
 
-fn repo_rooted(w: String) =
+fn repo_rooted(w) =
   any(starts_with(w), ["src/", "lib/", "tools/", "tests/", "docs/", "ide/", "examples/", "boot/"])
 
-fn has_extension(w: String) = any(
+fn has_extension(w) = any(
   ends_with(w),
   [
     ".mn",
@@ -2873,7 +2868,7 @@ fn recursion_shape_of(fn_handle) = match graph_node_body(fn_handle) {
 // body_is_var — is this body exactly a VarRef of `name`? The counting
 // walk's leaf test as its own projection (a non-VarRef body is simply
 // not the name — the false arm is the predicate's definition).
-fn body_is_var(body, name: String) with Pure = match body {
+fn body_is_var(body, name) with Pure = match body {
   NExpr(VarRef(n)) => n == name,
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => false,
@@ -2882,7 +2877,7 @@ fn body_is_var(body, name: String) with Pure = match body {
 // count_var_uses — VarRef occurrences of `name` in the subtree at h.
 // An inner rebinding shadows and over-counts toward "more than one
 // use", which only SUPPRESSES an invite — conservative by construction.
-fn count_var_uses(h, name: String) = {
+fn count_var_uses(h, name) = {
   let body = graph_node_body(h)
   let here = if body_is_var(body, name) { 1 } else { 0 }
   here + (body_child_handles(body) |> map((c) => count_var_uses(c, name)) |> fold(0, (a, x) => a + x))
@@ -2922,15 +2917,14 @@ fn chain_links(nodes) = if len(nodes) < 2 {
   })
 }
 
-fn let_feeds_next(name: String, nodes, i) =
+fn let_feeds_next(name, nodes, i) =
   count_var_uses(nodes[i + 1], name) == 1 && rest_uses(name, nodes, i + 2) == 0
 
 // The suffix's total use-count — a `|>` chain over the tail, not an
 // index threaded through a self-call (iteration is topology; this is
 // the tier's own neighbour, convicted by the tier it sits four lines
 // above).
-fn rest_uses(name: String, nodes, j) =
-  nodes |> drop(j) |> map((n) => count_var_uses(n, name)) |> sum
+fn rest_uses(name, nodes, j) = nodes |> drop(j) |> map((n) => count_var_uses(n, name)) |> sum
 
 // pipe_shape_of — the verb-shape read over a fn's body spine, the
 // audit tier's entry (build_audit_report reads it per fn).
@@ -2982,7 +2976,7 @@ fn classify_lambda(h, params, lbody, acc) with !Mutate = match acc {
   },
 }
 
-fn self_call_increments(h, name: String, pnames) = {
+fn self_call_increments(h, name, pnames) = {
   let body = graph_node_body(h)
   let here = match body {
     NExpr(CallExpr(callee, args)) => callee_names(callee, name) && (args |> any((a) => arg_is_increment(a, pnames))),
@@ -2992,7 +2986,7 @@ fn self_call_increments(h, name: String, pnames) = {
   here || (body_child_handles(body) |> any((c) => self_call_increments(c, name, pnames)))
 }
 
-fn callee_names(callee, name: String) = match graph_node_body(callee) {
+fn callee_names(callee, name) = match graph_node_body(callee) {
   NExpr(VarRef(n)) => n == name,
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => false,
@@ -3051,7 +3045,7 @@ fn lambda_is_eta(params, lbody) = match graph_node_body(lbody) {
 fn args_mirror_params(args, pnames) =
   len(args) == len(pnames) && (range(0, len(args)) |> all((i) => arg_is_var(args[i], pnames[i])))
 
-fn arg_is_var(a, n: String) = match graph_node_body(a) {
+fn arg_is_var(a, n) = match graph_node_body(a) {
   NExpr(VarRef(v)) => v == n,
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => false,
@@ -3087,7 +3081,7 @@ fn lambda_carries_row(h) with !Mutate = match graph_chase(h) {
 // declares a type and an effect both named Sample — so the answer is every
 // one of them, each at its address; a name no type-level declaration
 // claims answers as a value or a binder.
-fn where_badges(name: String, scope: String) with !Mutate + !GraphWrite + !RowWrite = match decl_handles() |> filter(decl_is_named(name, ??)) |> flat_map(type_level_lines) {
+fn where_badges(name, scope) with !Mutate + !GraphWrite + !RowWrite = match decl_handles() |> filter(decl_is_named(name, ??)) |> flat_map(type_level_lines) {
   [] => value_where(name, scope),
   lines => QRWhere(lines, []),
 }
@@ -3194,7 +3188,7 @@ fn head_failures(decl) = match decl {
 
 // The head parsed as the declaration it spells, then rendered by the
 // formatter: empty when it comes back as itself.
-fn round_trip_failure(face: String, head: String) = match sole_decl_body("{head} 0" |> lex |> parse_program ~> diag_quiet) {
+fn round_trip_failure(face: String, head) = match sole_decl_body("{head} 0" |> lex |> parse_program ~> diag_quiet) {
   Some(NStmt(FnStmt(n, ps, r, es, _))) => {
     let back = render_fn_head(n, ps, graph_node_body(r), es)
     if back == head { [] } else { ["{face}: {head}  ⇢  {back}"] }
@@ -3231,7 +3225,7 @@ fn op_badge(op) with !Mutate = match op {
 fn effect_params_text(params) with !Mutate =
   if len(params) == 0 { "" } else { "({join(", ", map(render_tparam, params))})" ~> var_names }
 
-fn value_where(name: String, scope: String) with !Mutate = match env_lookup(name) {
+fn value_where(name, scope) with !Mutate = match env_lookup(name) {
   None => binder_badges(name, scope),
   Some(entry) => match entry {
     (scheme, _, kind) => match kind {
@@ -3260,7 +3254,7 @@ fn value_where(name: String, scope: String) with !Mutate = match env_lookup(name
 // the handler answers, and every fanout site with its schedule. A
 // function value with no declaration body (a module let holding a
 // closure, a constructor) answers its head, parameters and return.
-fn decl_badges(name: String, params, ret, row) with !Mutate = {
+fn decl_badges(name, params, ret, row) with !Mutate = {
   let decl = name_decl(name)
   let body = decl_body(decl)
   // One naming for the head, every badge and every install: the variables a
@@ -3320,13 +3314,13 @@ fn decl_address(decl) with !Mutate = match decl {
 // An op stands where its effect is declared — the effect declaration of that
 // name, never a type that shares it (lib/dsp declares a type and an effect
 // both named Sample).
-fn effect_address(ename: String) with !Mutate = match find(declares_effect(ename, ??), graph_decls_at()) {
+fn effect_address(ename) with !Mutate = match find(declares_effect(ename, ??), graph_decls_at()) {
   Some(h) => decl_at(h),
   // drift-audit: ignore — an effect the substrate registers with no declaration node has no address
   None => "",
 }
 
-fn declares_effect(ename: String, h) = match graph_node_body(h) {
+fn declares_effect(ename, h) = match graph_node_body(h) {
   NStmt(EffectDeclStmt(n, _, _)) => n == ename,
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => false,
@@ -3383,7 +3377,7 @@ fn decl_body(decl) with !Mutate = match decl {
 // answers its badge alone; several, each with where it is first read,
 // which is what tells them apart on the page. A binder nothing reads has
 // no edge to follow and is not listed.
-fn binder_badges(name: String, scope: String) with !Mutate = {
+fn binder_badges(name, scope) with !Mutate = {
   let reads = spelled_reads(name, scope) |> flat_map(linked_read)
   match unique(map(read_binder, reads)) {
     [] => QRError("not found: {name} — no declaration of it, and no binder of it read in {scope}"),
@@ -3394,19 +3388,19 @@ fn binder_badges(name: String, scope: String) with !Mutate = {
 
 // One binder's badge with its own variables named: binders of one name in
 // different scopes share no variables, so each line names its own.
-fn named_badge(name: String, b) with !Mutate = value_badge(name, TVar(b)) ~> var_names
+fn named_badge(name, b) with !Mutate = value_badge(name, TVar(b)) ~> var_names
 
-fn read_in(scope: String, r) with !Mutate =
+fn read_in(scope, r) with !Mutate =
   byte_len(scope) == 0 || module_name_of_handle(graph_module_of(r)) == scope
 
 // Every current reference spelled `name` in the scope's module, in the order
 // the parse minted them — the span index read once, since a question asked by
 // spelling is the one place a name is the key.
-fn spelled_reads(name: String, scope: String) with !Mutate = match graph_snapshot() {
+fn spelled_reads(name, scope) with !Mutate = match graph_snapshot() {
   Graph(_, span_index) => span_index |> filter(spelled_in(name, scope, ??)) |> map({ (_, h) => h }) |> unique,
 }
 
-fn spelled_in(name: String, scope: String, entry) with !Mutate = match entry {
+fn spelled_in(name, scope, entry) with !Mutate = match entry {
   (_, h) => match graph_node_body(h) {
     NExpr(VarRef(n)) => n == name && graph_node_current(h) && read_in(scope, h),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -3425,7 +3419,7 @@ fn read_binder(read) = match read {
 
 // The reads arrive in parse order, so a binder's first read is the first of
 // its reads.
-fn binder_line(name: String, reads, b) with !Mutate = match reads |> filter(read_of(b, ??)) |> head {
+fn binder_line(name, reads, b) with !Mutate = match reads |> filter(read_of(b, ??)) |> head {
   (_, r) => "{named_badge(name, b)} — first read at {show_span(span_of_node_raw(r))}",
 }
 
@@ -3464,7 +3458,7 @@ fn scheme_result_is(type_name, ty) with Pure = match ty {
   | TValue(_) => false,
 }
 
-fn variants_of(tname: String) = match env_snapshot() {
+fn variants_of(tname) = match env_snapshot() {
   Env(entries) => {
     let lines = variant_lines(entries, tname, 0, len(entries), [])
     if len(lines) == 0 {
@@ -3475,7 +3469,7 @@ fn variants_of(tname: String) = match env_snapshot() {
   },
 }
 
-fn variant_lines(entries, tname: String, i, n, acc) = if i >= n {
+fn variant_lines(entries, tname, i, n, acc) = if i >= n {
   acc
 } else {
   match list_index(entries, i) {
@@ -3582,7 +3576,7 @@ fn fan_site_shape(h) with !Mutate = match graph_boundary_at(h) {
 // (`fanout_reach_ask`, graph.mn — the one home of that rule) hands the
 // demand to its direct callees in turn. The seeds are read off the decls
 // column; each caller's demand is walked once per fn it reaches.
-fn demanded_vias(decl: Int) with !Mutate = {
+fn demanded_vias(decl) with !Mutate = {
   let seeds = decl_handles() |> fold([], decl_seeds)
   seeds |> map(seed_via) |> unique |> filter(demand_reaches(seeds, decl, ??)) |> map(stmt_decl_name)
 }
@@ -3624,7 +3618,7 @@ fn seed_via(seed) = match seed {
 // every callee not yet walked, the ones whose reach holds a fanout hand the
 // demand to their direct callees, and the walk ends when a round meets
 // `target` or adds nothing new.
-fn demand_reaches(seeds, target: Int, via: Int) with !Mutate = {
+fn demand_reaches(seeds, target, via: Int) with !Mutate = {
   let memo = wmap_new(64)
   let walked = wmap_new(64)
   demand_round(target, seeds |> filter({ (_, v) => v == via }) |> map(seed_callee), memo, walked)
@@ -3636,13 +3630,13 @@ fn seed_callee(seed) = match seed {
 
 // The two tables — the reach rule's answers and the callees walked — are the
 // walk's own, written in place by every round.
-fn demand_round(target: Int, frontier, memo, walked) = match fold((false, []), demand_step(target, memo, walked, ??, ??), frontier) {
+fn demand_round(target, frontier, memo, walked) = match fold((false, []), demand_step(target, memo, walked, ??, ??), frontier) {
   (true, _) => true,
   (false, []) => false,
   (false, next) => demand_round(target, next, memo, walked),
 }
 
-fn demand_step(target: Int, memo, walked, acc, callee: Int) = match acc {
+fn demand_step(target, memo, walked, acc, callee) = match acc {
   (true, _) => acc,
   (false, next) => match wmap_get(walked, callee) {
     Some(_) => acc,
@@ -3662,7 +3656,7 @@ fn demand_step(target: Int, memo, walked, acc, callee: Int) = match acc {
 
 // The declarations a declaration calls directly, at its own frame
 // (`fanout_fact`, the pass the reach rule itself reads).
-fn direct_callees(decl: Int) with !Mutate = match graph_node_body(decl) {
+fn direct_callees(decl) with !Mutate = match graph_node_body(decl) {
   NStmt(FnStmt(_, _, _, _, body)) => match fanout_fact((false, []), body) {
     (_, callees) => callees,
   },
@@ -3698,7 +3692,7 @@ fn handler_line(name: String, arms, h) with !Mutate = {
   "handler {name} absorbs {absorbed}{answer}{decl_at(h)}"
 }
 
-fn pinned_spelling(pinned, en: String) = match pinned {
+fn pinned_spelling(pinned, en) = match pinned {
   Some(p) => if str_eq(p, en) { "{en}({join(", ", effect_dim_names(en))})" } else { en },
   None => en,
 }
@@ -3729,7 +3723,7 @@ fn tee_served(r) = match handler_e_r(tee_handler_decl(r), r) {
   None => None,
 }
 
-fn served_spelling(served, en: String) = match served {
+fn served_spelling(served, en) = match served {
   Some(s) => if str_eq(eff_name_str(s), en) { show_eff_name(s) } else { en },
   None => en,
 }
@@ -3802,7 +3796,7 @@ fn literal_first_arg(args) = match args {
 // recursion from walking itself.
 fn serving_installs(en: String, h, seen) = serving_up(en, h, graph_parent_of(h), seen)
 
-fn serving_up(en: String, child, parent, seen) = match parent {
+fn serving_up(en, child, parent, seen) = match parent {
   None => [],
   Some(p) => match graph_node_body(p) {
     NModule(_) => match graph_node_body(child) {
@@ -3826,7 +3820,7 @@ fn serving_up(en: String, child, parent, seen) = match parent {
   },
 }
 
-fn handler_answers_effect(d, en: String) = match handler_arms_at(d) {
+fn handler_answers_effect(d, en) = match handler_arms_at(d) {
   Some(arms) => string_in_list(handler_effect_names(arms), en),
   None => false,
 }
@@ -3928,16 +3922,16 @@ fn op_decl_name(op) = match op {
 // (`decl_handles`), and its arms name the ops it answers. The answer is
 // every declaration with an arm for OP, at the arm's own line; which install
 // serves a given perform is the caret's Handler facet.
-fn handlers_providing_op(op_name: String) with !Mutate =
+fn handlers_providing_op(op_name) with !Mutate =
   decl_handles() |> flat_map(arms_for_op(op_name, ??))
 
-fn arms_for_op(op_name: String, h) with !Mutate = match graph_node_body(h) {
+fn arms_for_op(op_name, h) with !Mutate = match graph_node_body(h) {
   NStmt(HandlerDeclStmt(hname, _, _, _, arms, _)) => arms |> filter(arm_answers(op_name, ??)) |> map(arm_site(hname, ??)),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => [],
 }
 
-fn arm_answers(op_name: String, arm) = handler_arm_op_name(arm) == op_name
+fn arm_answers(op_name, arm) = handler_arm_op_name(arm) == op_name
 
 fn arm_site(hname: String, arm) with !Mutate = (hname, decl_at(arm.body))
 
@@ -3948,16 +3942,15 @@ fn arm_site(hname: String, arm) with !Mutate = (hname, decl_at(arm.body))
 // field — and every value an arm stores into it in place. The facet reads
 // that fact for every handler declaring a field of the name, each writer as
 // its first source line at its address.
-fn state_write_lines(field: String) with !Mutate =
-  decl_handles() |> flat_map(field_write_lines(field, ??))
+fn state_write_lines(field) with !Mutate = decl_handles() |> flat_map(field_write_lines(field, ??))
 
-fn field_write_lines(field: String, h) with !Mutate = match graph_node_body(h) {
+fn field_write_lines(field, h) with !Mutate = match graph_node_body(h) {
   NStmt(HandlerDeclStmt(hname, _, _, states, _, _)) => states |> filter(state_named(field, ??)) |> flat_map(state_writes(hname, ??)),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => [],
 }
 
-fn state_named(field: String, st) = state_field_name(st) == field
+fn state_named(field, st) = state_field_name(st) == field
 
 fn state_writes(hname: String, st) with !Mutate = match graph_binder_of(st.init) {
   Some(StateFact(f)) => [
@@ -4048,12 +4041,12 @@ fn why_expand(reason, depth) = if depth > 20 {
 
 // The entry chains of the declaration a global name names — one per effect
 // its row carries — and whether a chain is the named effect's.
-fn decl_effect_chains(name: String) = match name_decl(name) {
+fn decl_effect_chains(name) = match name_decl(name) {
   Some(dh) => effect_entries_of(dh),
   None => [],
 }
 
-fn chain_enters(e: String, chain) = match chain {
+fn chain_enters(e, chain) = match chain {
   EffectEnters(eff, _, _) => eff == e,
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
@@ -4283,7 +4276,7 @@ fn raised_at_a_call(claim: ClaimAt) = match claim.pred {
   | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) => false,
 }
 
-fn raised_beside_a_call(claim: ClaimAt) = !raised_at_a_call(claim)
+fn raised_beside_a_call(claim) = !raised_at_a_call(claim)
 
 // Fill a typed hole with THE sole proven survivor from the Synth chain,
 // returned WITH its Reason. The allowed row is the Context's — the
