@@ -3,6 +3,8 @@
 // A program's declarations enter the scope first, in an order that lets one
 // type name another: aliases, types, effects, handlers, and the signatures of
 // functions.
+import arena
+
 import effects
 
 import graph
@@ -201,10 +203,13 @@ fn pre_register_effect(node) = match graph_node_body(node) {
   | NRow(_) | NParam(_) => (),
 }
 
+// Registers one statement inside its own module. It does so in an arena, so what is
+// computed on the way, and written into neither the graph nor the scope, is given
+// back before the next.
 fn pre_register_stmt(seen, ref node) = {
   enter_module_of(node)
   pre_register_declared(seen, node)
-}
+} ~> arena
 
 fn pre_register_declared(seen, node) = match graph_node_body(node) {
   NStmt(FnStmt(name, _, _, _, _)) => {

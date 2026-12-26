@@ -1,0 +1,7 @@
+type Count = Int where 0 < self
+
+type Size = Count
+
+fn share(n: Size) = 100 / n
+
+fn main() = share(5) - 20

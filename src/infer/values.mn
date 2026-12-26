@@ -72,17 +72,23 @@ fn all_handles_in(xs, seen) = match xs {
 fn value_let_direct(d) = match let_stmt_parts(d) {
   Some((_, val)) => match init_kind(val) {
     InitLambda | InitFnRef => [],
-    InitEval => ur_targets(d, val),
+    InitEval => ur_targets(is_code, d, val),
   },
   None => [],
 }
+
+// Whether a node is code, which a run can reach. What a type or a row writes is
+// read when the program is judged, and no run computes what a name there means. So
+// a value named in a clause (`with !Rate(speed)`) or in a type's rule is not read
+// there, and may be computed by the very function that names it.
+fn is_code(h) = !is_written_type(h) && is_none(written_name_at(h))
 
 // A module value beside those of the program's that its initializer reads,
 // itself or through what it calls.
 fn value_let_reads(lets, d) = match value_let_direct(d) {
   [] => (d, []),
   direct => {
-    let reached = ur_walk(direct, wmap_new(64), wmap_new(16))
+    let reached = ur_walk(is_code, direct, wmap_new(64), wmap_new(16))
     (d, lets |> filter({ v => is_some(wmap_get(reached, v)) }))
   },
 }
@@ -108,7 +114,7 @@ fn pick_ready_let(remaining, done, skipped) = match remaining {
   },
 }
 
-fn cycle_step_edges(d) = match ur_decl_edges(d, None) {
+fn cycle_step_edges(d) = match ur_decl_edges(is_code, d, None) {
   (now, _) => now,
 }
 
@@ -171,7 +177,8 @@ fn value_around(n) = match enclosing_decl(n) {
 }
 
 // The module values whose initializers read the module value `d`.
-fn value_readers(d) = refs_to(d) |> flat_map({ r => option_list(value_around(r)) })
+fn value_readers(d) =
+  refs_to(d) |> filter(is_code) |> flat_map({ r => option_list(value_around(r)) })
 
 // The references that read a declaration: a let's are those of the names its
 // pattern binds, and any other declaration's are its own.

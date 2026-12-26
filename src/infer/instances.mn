@@ -18,6 +18,8 @@ import infer/schemes
 
 import infer/unify
 
+import parser
+
 import types
 
 // The declared row's INSTANCE — a constraint the inferred is verified
@@ -127,107 +129,10 @@ fn callee_binding(h) = match tee_handler_decl(h) {
   None => None,
 }
 
-// H4 alloc-region tracking (region_enter/region_exit) opened a region
-// when a block of the old install keyword absorbed Alloc. With that keyword
-// dissolved into `~>` (the one install verb), region-opening belongs on the PTee
-// install when the installed handler absorbs Alloc — the cursor reads
-// the handler's HandlerKind row live and opens a region iff Alloc ∈ E.
-// Positive-form peer: Hβ.infer.region-on-tee-alloc-absorb. Until then the
-// region effect + own.mn handler stand as dormant capability surface.
-//
-// Build an `EffRow` from the authored effect terms — each (EffName,
-// negated, EConn). The with-clause is a SIGNED SET, not a running union:
-// positive terms name what the body may perform (composed by the authored
-// connective via the effects.mn algebra); negated terms name what it
-// provably must NOT (one forbidden set — complements compose by
-// intersection). The row is their meet:
-//
-//   P only       → Closed[P]
-//   !N only      → ¬Closed[N]                       (the universe-minus stance)
-//   P + !N mixed → Closed[P] ∩ ¬Closed[N] = Closed[P ∖ N]
-//
-// A raw union would collapse `Cursor + IC + !Mutate` to ¬Mutate — set-true
-// but contract-false: the positives ARE the published API (callers thread
-// evidence from them); the negation is the GATE. An authored `Pure` is
-// absolute (D3) and dominates the clause at every caller, not only those
-// that pre-check has_pure_declared. A name both admitted and forbidden
-// drops out of the meet, so the body's own perform fails the subsumption
-// gate LOUDLY (E_EffectMismatch) — never a silent contradiction.
-//
-// Each authored instance in a with-clause judges against the effect's
-// registered signature — the TTuple scheme register_effect_ops
-// publishes (the one home). Arity disagreement reports as the
-// constructor-arity class at the declaration; a scalar-literal arg
-// whose ground type disagrees with the declared param reports the
-// mismatch. Type- and node-shaped args carry the instance-unification
-// flow (the modal frontier's admit-through-instantiation face) and
-// pass this ground check.
-// Every name a clause or a named row writes RESOLVES — to an effect the link
-// declares or to a row alias — or the declaration refuses. A lowercase name is
-// a row variable (SYNTAX's case rule) and `Pure` is the identity; anything
-// else that the env does not hold as an effect is a word the program
-// invented, and a negation of it constrains nothing: `with !Network` over a
-// link that declares no Network checked clean and proved nothing until
-// 2026-10-12 (lib/persist.mn carried one). The refusal is E_MissingVariable,
-// the same class a reference to an undeclared name takes, with the term
-// named as an effect.
-fn check_effect_names(effs, span: ValidSpan) = each(
-  {
-    (RtGroup(ts), _negated, _conn) => check_effect_names(ts, span),
-    (RtEff(ename, at), _negated, _conn) => check_effect_name(ename, at, span),
-  },
-  effs
-)
-
-// One name of a row, resolved: a row variable, `Pure`, an effect the env
-// declares or a row alias; anything else is refused at the span given. A
-// name an author wrote is linked, at the node it is written at, to the
-// declaration it names, so `refs of` an effect answers the rows that name it.
-fn check_effect_name(ename, at, span: ValidSpan) = if row_var_spelled(ename) || is_pure_eff_name(ename) {
-  ()
-} else {
-  match env_resolve(eff_name_str(ename)) {
-    Some(d) => match graph_published(d) {
-      Some((_, _, kind)) => match kind {
-        EffectDeclKind(_, _) | RowAliasKind(_) => match at {
-          Some(n) => linked_in_sight(eff_name_str(ename), n, d),
-          None => (),
-        },
-        FnScheme | ValueScheme | ParamScheme(_) | EffectOpScheme(_, _, _) | HandlerKind(_, _, _, _, _)
-        | HandlerChainKind(_) | ConstructorScheme(_, _) | RecordSchemeKind(_) | TypeVariants(_)
-        | PrimitiveKind(_) => report(EMissingVariable("effect: {eff_name_str(ename)}", span)),
-      },
-      None => report(EMissingVariable("effect: {eff_name_str(ename)}", span)),
-    },
-    None => report(EMissingVariable("effect: {eff_name_str(ename)}", span)),
-  }
-}
-
-// An op's signature, its names linked where the link is whole: the return
-// its node holds, and each parameter's type.
-fn link_op_written(op) = match op {
-  (_, op_params, _, op_node) => {
-    link_written(op_node)
-    each(link_param_written, op_params)
-  },
-}
-
-// A parameter's written type, each name in it linked where the link is
-// whole: an op's parameter, or an effect's instance parameter.
-fn link_param_written(p) = each(link_written, written_cells(param_ty(p)))
-
-// A parameter list's written annotations, each name linked where the link is
-// whole.
-fn link_params_written(params) = each(
-  {
-    p => match param_ann(p) {
-      Some(a) => link_written(a),
-      None => (),
-    },
-  },
-  params
-)
-
+// Each instance that a clause or a named row writes, as `Sample(48000)`, held to
+// what its effect declares: it gives as many arguments as the effect has places, and
+// an argument that is a number or a text is of its place's type. An argument that is
+// a name or a type is not held to its place here.
 fn check_instance_args(effs, span: ValidSpan) = each(
   {
     (RtGroup(ts), _negated, _conn) => check_instance_args(ts, span),
@@ -255,6 +160,54 @@ fn check_instance_args(effs, span: ValidSpan) = each(
     },
   },
   effs
+)
+
+// The names an effect's declaration writes, each linked. A type there may name a
+// parameter of the effect, and an operation's may name one of its own, so each is
+// in scope where the types of its head are read.
+fn link_effect_written(params, ops) = {
+  let types = param_type_cells(params)
+  env_scope_enter()
+  head_params_bound(params, types ++ map({ (_, _, _, node) => node }, ops))
+  each(link_written, types)
+  each(link_op_written, ops)
+  env_scope_exit()
+}
+
+fn link_op_written(op) = match op {
+  (_, params, _, node) => {
+    env_scope_enter()
+    head_params_bound(params, [node])
+    link_written(node)
+    env_scope_exit()
+  },
+}
+
+// Each parameter of a head that an effect's argument in the head's types names, in
+// scope under its name.
+fn head_params_bound(params, types) = {
+  let named = types |> flat_map(nodes_under) |> flat_map({ h => option_list(argument_name(h)) })
+  params |> filter({ p => any({ name => name == param_name(p) }, named) }) |> each(head_param_bound)
+}
+
+// A parameter that is no node of its own, in scope under its name: a cell of its
+// own stands for it.
+fn head_param_bound(p) = {
+  let name = param_name(p)
+  let why = Declared(name)
+  env_extend(name, Frozen([], param_ty(p)), why, ValueScheme, mint(why))
+}
+
+// A parameter list's written annotations, each name linked where the link is
+// whole.
+fn link_params_written(params) = each(
+  {
+    p => match param_ann(p) {
+      Some(a) => link_written(a),
+      None => (),
+    },
+  },
+  params
 )
 
 // A string literal's type is the String sequence, which is no ground scalar,
@@ -437,22 +390,75 @@ fn ty_arg_handle(ty) = match ty {
   },
 }
 
-// A written name linked where every declaration of the link is registered,
-// then the names its children write: a type name to the type it denotes, and
-// an effect name in a function type's row to the effect or named row it
-// denotes. A name that denotes nothing is refused where it is written. A
-// constructor's fields and an op's signature are read when their declarations
-// register, before a type declared later in the link, or the declaring type
-// itself, has a declaration to link to.
+// The names at a node of a written type or row and below it, each linked to the
+// declaration it means, or refused where it stands when it means none. It is asked
+// once every declaration of the program is registered, since a type may name one
+// that stands below it.
 fn link_written(c) = {
   match graph_node_body(c) {
-    NTypeAnn(TName(name, _, _)) => match type_decl_named(name) {
-      Some(d) => linked_in_sight(name, c, d),
-      None => if is_type_name(name) { report(EMissingVariable("type: {name}", graph_span_of(c))) },
-    },
-    NName(RowEffect(ename)) => check_effect_name(ename, Some(c), graph_span_of(c)),
-    NTypeAnn(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(ArmOp(_))
-    | NName(StateWrite(_)) | NName(ListedName(_)) | NRow(_) | NParam(_) => (),
+    NTypeAnn(TName(name, _, _)) => link_type_name(name, c),
+    NName(RowEffect(name)) => link_effect_name(name, c),
+    NTypeAnn(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_)
+    | NRow(_) | NParam(_) => (),
   }
-  each(link_written, body_child_handles(graph_node_body(c)))
+  each(link_written, node_children(c))
+}
+
+// A type's name. A type that the language builds in, such as `Int`, has no
+// declaration to link to, and neither has a type parameter.
+fn link_type_name(name, n) = match type_decl_named(name) {
+  Some(d) => linked_in_sight(name, n, d),
+  None => if is_type_name(name) && is_none(primitive_type(name)) {
+    report(EMissingVariable("type: {name}", graph_span_of(n)))
+  },
+}
+
+// The name of an effect or of a named row, and then the names among its arguments,
+// whose meaning depends on their place. A named row has no place for one.
+fn link_effect_name(name, n) = {
+  let called = eff_name_str(name)
+  let args = instance_args(name)
+  match effect_decl_named(called) {
+    Some((d, places)) => {
+      linked_in_sight(called, n, d)
+      match places {
+        Some(values) => args |> enumerate |> each(link_argument(values, ??)),
+        None => if len(args) > 0 { report(EConstructorArity(called, 0, len(args), graph_span_of(n))) },
+      }
+    },
+    None => report(EMissingVariable("effect: {called}", graph_span_of(n))),
+  }
+}
+
+// The effect or the named row that a name means, with how many of its places hold
+// values. A named row has no places.
+fn effect_decl_named(name) = {
+  let decl = env_resolve(name)
+  match (decl, published_at(decl)) {
+    (Some(d), Some((_, _, EffectDeclKind(_, values)))) => Some((d, Some(len(values)))),
+    (Some(d), Some((_, _, RowAliasKind(_)))) => Some((d, None)),
+    _ => None,
+  }
+}
+
+// An effect's argument that is one name. The values an effect states come first
+// among its places (`effect Sample(rate: Int)`), so a name in one of those is a
+// value's, a constructor's or an effect's. A place behind them holds a type, or the
+// row of a function that an operation is handed, so a name there is a type's or an
+// effect's.
+fn link_argument(values: Int, placed) = match placed {
+  (place, EANode(n)) => match argument_name(n) {
+    Some(name) => if place < values || is_some(effect_decl_named(name)) {
+      link_value_name(name, n)
+    } else {
+      link_type_name(name, n)
+    },
+    None => (),
+  },
+  _ => (),
+}
+
+fn link_value_name(name, n) = match env_resolve(name) {
+  Some(d) => linked_in_sight(name, n, d),
+  None => report(EMissingVariable(name, graph_span_of(n))),
 }

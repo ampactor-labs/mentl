@@ -1,0 +1,66 @@
+// Every place where a declaration writes a name outside an expression. A name here
+// that begins with miss or Miss is declared nowhere, and is refused where it
+// stands.
+effect Rate(hz: Int) {
+  rate() -> Int
+}
+
+effect Hush {
+  hush() -> Int
+}
+
+effect Gives {
+  give() -> () -> Int with !Rate(miss_op_answer)
+  hold(f: () -> Int with !Rate(miss_op_param))
+}
+
+effect Shaped(x: MissDim) {
+  shaped() -> Int
+}
+
+type Quiet = !Hush + !Rate(miss_row)
+
+type Holds = Holds(() -> Int with !Rate(miss_field))
+
+type Thunk = () -> Int with !Rate(miss_alias)
+
+type Small = MissBase where 0 < 1
+
+handler hushes {
+  hush() => resume(1),
+}
+
+handler configured(n: MissConfig) with !Rate(miss_handler_clause) {
+  hush() => resume(1),
+}
+
+handler stated(run: () -> Int with !Rate(miss_config_row)) {
+  hush() => resume(1),
+}
+
+fn nested() = {
+  fn g() with !Rate(miss_nested) = 0
+  g()
+}
+
+fn listed(xs: [() -> Int with !Rate(miss_in_list)]) = 0
+
+fn annotated() = {
+  let f: () -> Int with !Rate(miss_let) = () => 0
+  f()
+}
+
+fn answers() -> () -> Int with !Rate(miss_answer) = () => 0
+
+fn grouped() with !(Hush + Rate(miss_group)) = 0
+
+fn effect_in_type_argument(x: Option(() -> Int with !MissEffect)) = 0
+
+let held: () -> Int with !Rate(miss_module_let) = () => 0
+
+// A named row has no place for an argument.
+fn named_row_given_a_name() with Quiet(miss_argument) = 0
+
+fn named_row_given_a_number() with Quiet(3) = 0
+
+fn main() = 0

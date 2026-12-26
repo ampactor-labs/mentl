@@ -1736,6 +1736,12 @@ type EffName
   // absent 0.
   | EPure
 
+// The arguments of an effect's instance, in the order of its places.
+fn instance_args(name) = match name {
+  EParameterized(_, args) => args,
+  ENamed(_) | EPure => [],
+}
+
 type EffArg
   = EAInt(Int)
   | EAFloat(Float)
@@ -3467,11 +3473,16 @@ type NodeBody
   // built from these nodes at the judgment.
   | NParam({ann: Option(Node), dflt: Option(Node), marker: Ownership, pat: Node})
 
-// What a name written outside an expression names: an effect or a named row
-// in an authored row (`with !Alloc`), the op a handler arm serves, the state
-// field a `resume … with` update writes, or a declaration an import line
-// lists.
-type WrittenName = RowEffect(EffName) | ArmOp(String) | StateWrite(String) | ListedName(String)
+// What a name written outside an expression names: an effect or a named row in a
+// written row (`with !Alloc`), what an effect's argument is where the argument is
+// one name (`with Sample(rate)`), the op a handler's arm serves, the state field a
+// `resume … with` update writes, or a declaration that an import line lists.
+type WrittenName
+  = RowEffect(EffName)
+  | InstanceArg(String)
+  | ArmOp(String)
+  | StateWrite(String)
+  | ListedName(String)
 
 // An import line as its file writes it: the name of the file it brings, and the
 // names its list holds, in order and each once, or none where the line has no

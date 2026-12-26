@@ -1,0 +1,11 @@
+type Count = Int where 0 < self
+
+effect Keep {
+  keep(n: Count) -> Int
+}
+
+handler shares {
+  keep(n) => resume(100 / n),
+}
+
+fn main() = (keep(5) ~> shares) - 20

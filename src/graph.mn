@@ -454,15 +454,11 @@ fn unsuperseded(superseded, seed, h) =
 // Whether the node an in-edge arrives from was born anywhere but in module `m`.
 fn born_outside(module, seed, m, e) = module_at(module, seed, edge_from(e)) != m
 
-// The tree's own edge, child to parent: drawn here, where a parent's body
-// registers, for every node that body holds — a module's declarations, the
-// link's modules, and the names a declaration's clause or a named row
-// writes included, so a name in a clause reaches the declaration whose
-// decision it is. The last registration wins, which is the
-// tree a desugaring leaves (a `let`'s value is a child of the match its
-// block becomes); a candidate a restored version minted held only nodes
-// minted in that version, and a re-mint at the same handle redraws its
-// edge when its own parent registers.
+// The edge from a node to the node that holds it. It is drawn where the holder's
+// body is registered, to every node of that body, a module's declarations and the
+// link's modules among them. Where two bodies hold one node, the edge is the one
+// that was registered last. So a `let`'s value, once its block is rewritten,
+// stands under the match that the block became.
 fn put_parents(parent, p, body) = put_parents_list(parent, p, body_children_for_parent(body))
 
 fn put_parents_list(parent, p, hs) = match hs {
@@ -473,8 +469,6 @@ fn put_parents_list(parent, p, hs) = match hs {
 fn body_children_for_parent(body) = match body {
   NModule(m) => decls_of(m),
   NLink(l) => l.modules,
-  NStmt(FnStmt(_, _, _, clause, _)) => body_child_handles(body) ++ written_row_nodes(clause),
-  NStmt(RowAliasStmt(_, terms)) => written_row_nodes(terms),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => body_child_handles(body),
 }
 
@@ -2299,38 +2293,38 @@ fn tuple_field_handle(field) with Pure = match field {
   (_, v) => v,
 }
 
-// stmt_child_handles — expr_child_handles' Stmt sibling (the projection
-// made TOTAL, Hβ.cursor.enclosing-decl-edge's dep): the child nodes of a
-// statement. An import and an alias hold none.
+// The nodes a statement holds, in the order of its text, each name it writes
+// among them: in its parameters' types, its clause, the type or the row it names.
+// So whatever a declaration names is found below it, and from the name the walk up
+// reaches the declaration. No node's body is read here, since the graph draws the
+// edges up from this list while it registers the statement.
 fn stmt_child_handles(s) = match s {
-  // the annotation channel is a child only when it IS one: an absent
-  // annotation IS the value node (the parser's sentinel at every LetStmt
-  // mint; its module-scope let reads the same identity), so listing it would
-  // double-visit every unannotated let's value subtree — measured as
-  // count_var_uses doubling through statement-position lets. The alias is
-  // a fact of the HANDLES, so no body is read: the register arm draws its
-  // parent edges through this projection, and an arm's performs resolve
-  // outside its own install.
+  // A `let` with no annotation holds its value's node in the annotation's place,
+  // and a function with no written return type its body's, so each is listed once.
   LetStmt(pat, value, ann) => if ann == value { [pat, value] } else { [pat, ann, value] },
-  // a declaration's parameters and its return annotation are nodes of its
-  // own, before its body; an absent annotation IS the body, as a let's is
-  // its value
-  FnStmt(_name, params, ret, _effs, body) => if ret == body { params ++ [body] } else { params ++ [ret, body] },
+  FnStmt(_, params, ret, clause, body) => {
+    let answer = if ret == body { [] } else { [ret] }
+    params ++ answer ++ written_row_nodes(clause) ++ [body]
+  },
   ExprStmt(e) => [e],
-  HandlerDeclStmt(_hname, _ename, config, states, arms, _effs) => config ++ flat_map(state_field_children, states) ++ flat_map(arm_children, arms),
+  HandlerDeclStmt(_, _, config, states, arms, clause) => handler_head_nodes(config, states, clause) ++ flat_map(arm_children, arms),
   HandlerChainStmt(_, chain) => [chain],
-  // A type's variants and an effect's ops are its parts: each is a node the
-  // parse minted, its parent the declaration that holds it, so an op reaches
-  // its effect and a variant its type by the edge, never by a name.
+  // A type's variants and an effect's operations are nodes of their own, each
+  // holding the types it writes, so an operation reaches its effect and a
+  // variant its type by the edge up.
   TypeDefStmt(_, variants) => map(variant_node, variants),
-  EffectDeclStmt(_, _, ops) => map(op_node, ops),
+  EffectDeclStmt(_, params, ops) => param_type_cells(params) ++ map(op_node, ops),
   // the entries of an import line's list
   ImportStmt(_, listed) => unwrap_or(listed, []),
-  // A refinement's predicate is an expression over `self`, its child.
-  RefineStmt(_, _, pred) => [pred],
-  AliasStmt(_, _) => [],
-  RowAliasStmt(_, _) => [],
+  RefineStmt(_, base, pred) => written_cells(base) ++ [pred],
+  AliasStmt(_, ty) => written_cells(ty),
+  RowAliasStmt(_, terms) => written_row_nodes(terms),
 }
+
+// What a handler's declaration holds before its arms: its configuration, its
+// clause and its state.
+fn handler_head_nodes(config, states, clause) =
+  config ++ written_row_nodes(clause) ++ flat_map(state_field_children, states)
 
 // An arm's op name, its parameter nodes, then its body. The op name is a
 // reference to the op it serves, so it is a node of the arm: the walk up from
@@ -2428,7 +2422,8 @@ fn row_of_child(acc, c) = match acc {
   },
 }
 
-// A node's children: the handles its body holds.
+// The nodes a node holds as the program is judged. `written_children` answers them
+// as its text writes them.
 fn node_children(h) = body_child_handles(graph_node_body(h))
 
 // Every node that was minted at a place in a text, behind its span, in the order
@@ -2439,8 +2434,53 @@ fn graph_spans() = {
   spans
 }
 
-// A node and every node below it, in the walk's order.
-fn nodes_under(h) = [h] ++ flat_map(nodes_under, node_children(h))
+// A node and every node below it, in the order of the text that writes them.
+fn nodes_under(h) = [h] ++ flat_map(nodes_under, written_children(h))
+
+// A node and every node below it as the program is judged.
+fn nodes_judged(h) = [h] ++ flat_map(nodes_judged, node_children(h))
+
+// The nodes a node holds as its text writes them.
+fn written_children(h) = body_child_handles(written_body(h))
+
+// What a node holds as its text writes it. In place of `body ~> NAME`, where the
+// name is a chain's, the judgment puts an install of each member. There the text
+// holds the body and the name, and everywhere else a node holds what was written.
+fn written_body(h) = {
+  let body = graph_node_body(h)
+  match expr_of(body) {
+    Some(PipeExpr(PTee, l, _)) => match chain_installed(h) {
+      Some((name, n)) => NExpr(PipeExpr(PTee, chain_body(l, n - 1), name)),
+      None => body,
+    },
+    Some(_) | None => body,
+  }
+}
+
+// Where the judgment installed a chain's members at a node: the node that names
+// the chain, and how many members there are.
+fn chain_installed(h) = chain_of_reason(graph_reason_at(h))
+
+fn chain_of_reason(reason) = match reason {
+  ChainInstall(r, n) => Some((r, n)),
+  Located(_, inner) => chain_of_reason(inner),
+  Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | StateBinding(_, _) => None,
+}
+
+// The body under some installs that stand one over another: what is left of the
+// left side once that many are taken off.
+fn chain_body(l, k) = if k <= 0 {
+  l
+} else {
+  match expr_at(l) {
+    Some(PipeExpr(PTee, inner, _)) => chain_body(inner, k - 1),
+    Some(_) | None => l,
+  }
+}
 
 // What a top-level statement declares: each name, with the node that a reference
 // to it links to. A head's name stands for the statement, a constructor's or an
@@ -2495,10 +2535,12 @@ fn body_child_handles(body) = match body {
   NModule(_) => [],
   NLink(_) => [],
   NTypeAnn(ty) => written_cells(ty),
-  NName(_) => [],
+  // an effect's name holds the names that its arguments write
+  NName(RowEffect(name)) => written_args(name),
+  NName(InstanceArg(_)) | NName(ArmOp(_)) | NName(StateWrite(_)) | NName(ListedName(_)) => [],
   NRow(terms) => written_row_nodes(terms),
   // a parameter's pattern, then the annotation and the default it carries
-  NParam(p) => [p.pat] ++ option_nodes(p.ann) ++ option_nodes(p.dflt),
+  NParam(p) => [p.pat] ++ option_list(p.ann) ++ option_list(p.dflt),
 }
 
 // A function type's row cells: every open edge of its row, the written
@@ -2524,6 +2566,16 @@ fn term_nodes(t) = match t {
   RtGroup(ts) => written_row_nodes(ts),
 }
 
+// The nodes that an effect's arguments write: an argument that is one name is a
+// node, and one that is a type holds the names of the type.
+fn written_args(name) = name |> instance_args |> flat_map(arg_nodes)
+
+fn arg_nodes(arg) = match arg {
+  EANode(n) => [n],
+  EAType(ty) => written_cells(ty),
+  EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EAVar(_) => [],
+}
+
 // A type annotation's children: the names it writes. Every variable a type
 // holds as written is a name's cell (the parse's written_type_name), and a
 // name's own arguments are its children in turn.
@@ -2531,7 +2583,7 @@ fn written_cells(ty) = match ty {
   TVar(h) => [h],
   TList(elem, _) => written_cells(elem),
   TTuple(elems, _) => flat_map(written_cells, elems),
-  TFun(params, ret, row, _) => flat_map({ p => written_cells(param_ty(p)) }, params) ++ written_cells(ret) ++ row_cells(row),
+  TFun(params, ret, row, _) => param_type_cells(params) ++ written_cells(ret) ++ row_cells(row),
   TName(_, args, _) => flat_map(written_cells, args),
   TRecord(fields, _) => flat_map({ (_, fty) => written_cells(fty) }, fields),
   TRecordOpen(fields, _, _) => flat_map({ (_, fty) => written_cells(fty) }, fields),
@@ -2542,20 +2594,18 @@ fn written_cells(ty) = match ty {
   TInt | TFloat | TUnit | TByte | TAddr(_) | TValue(_) => [],
 }
 
+// The names that the types of some parameters write.
+fn param_type_cells(params) = flat_map({ p => written_cells(param_ty(p)) }, params)
+
 // A pattern's sub-patterns, each a node of its own, a rest among them.
 fn pat_child_handles(p) = match p {
   PCon(_, ps) => ps,
   PTuple(ps) => ps,
-  PList(ps, rest) => ps ++ option_nodes(rest),
-  PRecord(fields, rest) => map({ (_, f) => f }, fields) ++ option_nodes(rest),
+  PList(ps, rest) => ps ++ option_list(rest),
+  PRecord(fields, rest) => map({ (_, f) => f }, fields) ++ option_list(rest),
   PAlt(ps) => ps,
   PAs(_, inner) => [inner],
   PVar(_) | PWild | PLit(_) => [],
-}
-
-fn option_nodes(rest) = match rest {
-  Some(r) => [r],
-  None => [],
 }
 
 // ── THE FANOUT REACH — one rule, asked one name at a time ────────────
@@ -2897,7 +2947,9 @@ fn module_of(mh) with !Mutate = match graph_node_body(mh) {
 // The expression a node holds, and nothing where the node is of another
 // kind. A reader that asks about one or two forms of expression reads the
 // node through here, so the kinds that are not expressions are listed once.
-fn expr_at(h) with !Mutate = match graph_node_body(h) {
+fn expr_at(h) with !Mutate = h |> graph_node_body |> expr_of
+
+fn expr_of(body) = match body {
   NExpr(e) => Some(e),
   NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
 }
@@ -2906,6 +2958,26 @@ fn expr_at(h) with !Mutate = match graph_node_body(h) {
 fn stmt_at(h) with !Mutate = match graph_node_body(h) {
   NStmt(s) => Some(s),
   NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
+}
+
+// The name a node writes outside an expression, and nothing where the node is of
+// another kind: an effect in a row, an effect's argument, the operation an arm
+// answers, a state field that a resume writes, or an entry of an import's list.
+fn written_name_at(h) = match graph_node_body(h) {
+  NName(name) => Some(name),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => None,
+}
+
+// The name that an effect's argument writes, and nothing for any other node.
+fn argument_name(h) = match written_name_at(h) {
+  Some(InstanceArg(name)) => Some(name),
+  Some(_) | None => None,
+}
+
+// Whether a node writes a type, or the row of a function type.
+fn is_written_type(h) = match graph_node_body(h) {
+  NTypeAnn(_) | NRow(_) => true,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NParam(_) => false,
 }
 
 // The pattern and initializer expression of a let statement, or None for any
@@ -2919,10 +2991,9 @@ fn let_stmt_parts(h) with !Mutate = match stmt_at(h) {
 }
 
 // The op an arm serves, as written at its node.
-fn handler_arm_op_name(a: {args: [Node], body: Node, op: Node}) = match graph_node_body(a.op) {
-  NName(ArmOp(name)) => name,
-  NName(RowEffect(_)) | NName(StateWrite(_)) | NName(ListedName(_)) | NExpr(_) | NStmt(_) | NPat(_)
-  | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => trap(),
+fn handler_arm_op_name(a: {args: [Node], body: Node, op: Node}) = match written_name_at(a.op) {
+  Some(ArmOp(name)) => name,
+  Some(_) | None => trap(),
 }
 
 // The effect an op name performs; None for a name that is not an op (a
@@ -2958,24 +3029,24 @@ fn handler_effect_names_walk(arms, acc) = match arms {
   },
 }
 
-// The worklist: pop a declaration, mark it, push what its references reach —
-// except a DISPATCHED handler's arms, which run only when something reached
-// performs their operation: each arm's reach parks under its op's declaration
-// and is released when a reached reference performs that op. Walking every
-// arm of a reached handler kept two Format operations nothing performs alive,
-// with the whole-graph parent scan one of them carried (measured 2026-10-02).
-// A schedule class's arms stay reached with the handler — the lowering
-// performs them on a fanout's behalf, and no source name ever does — read off
-// the one roster the judgment and the lowering classify an install by.
-fn ur_walk(work, reached, parked) = match work {
+// Every declaration that the ones in `work` reach by the names they write, those
+// among them. `followed` says at which nodes a name is read and gone below: a
+// caller that asks what the program names follows every node, and one that asks
+// what a run computes follows its code alone.
+//
+// An arm of a handler runs only where something performs its operation, so what an
+// arm reaches waits under the operation (`parked`) until a name that is reached
+// performs it. The arms of a schedule, of a derivative reading and of an arena wait
+// for nothing, since the lowering performs them where no name does.
+fn ur_walk(followed, work, reached, parked) = match work {
   [] => reached,
   [d, ...more] => match wmap_get(reached, d) {
-    Some(_) => ur_walk(more, reached, parked),
+    Some(_) => ur_walk(followed, more, reached, parked),
     None => {
       wmap_add(reached, d, 1)
       let released = ur_flatten(wmap_get_all(parked, d), [])
-      match ur_decl_edges(d, Some(reached)) {
-        (now, park) => ur_walk(more ++ released ++ now, reached, ur_park_all(parked, park)),
+      match ur_decl_edges(followed, d, Some(reached)) {
+        (now, park) => ur_walk(followed, more ++ released ++ now, reached, ur_park_all(parked, park)),
       }
     },
   },
@@ -2986,52 +3057,37 @@ fn ur_flatten(xss, acc) = match xss {
   [xs, ...more] => ur_flatten(more, acc ++ xs),
 }
 
-// A declaration's reach to walk now, and the arms it parks as (op, reach).
-// When REACHED is None (cycle-path search), every arm of a handler walks now.
-// A parameter's default and a handler's config default are its parts though
-// no child projection holds them.
-fn ur_decl_edges(d, reached) = match graph_node_body(d) {
-  NStmt(HandlerDeclStmt(_, _, config, state, arms, _)) => match reached {
-    Some(seen) => match projection_of_effects(handler_effect_names(arms)) {
-      PDispatch => ur_arms(seen, d, arms, ur_targets_each(d, ur_defaults(config) ++ ur_state_inits(state, []), []), []),
-      PSchedule(_) | PDerivative | PArena => (ur_targets(d, d) ++ ur_targets_each(d, ur_defaults(config), []), []),
+// What a declaration reaches at once, and what each arm that waits would reach,
+// behind its operation. Where nothing is given as reached, every arm of a handler
+// is walked at once.
+fn ur_decl_edges(followed, d, reached) = match graph_node_body(d) {
+  NStmt(HandlerDeclStmt(_, _, config, state, arms, clause)) => match (reached, projection_of_effects(handler_effect_names(arms))) {
+    (Some(seen), PDispatch) => {
+      let head = ur_targets_each(followed, d, handler_head_nodes(config, state, clause), [])
+      ur_arms(followed, seen, d, arms, head, [])
     },
-    None => (ur_targets(d, d) ++ ur_targets_each(d, ur_defaults(config), []), []),
+    _ => (ur_targets(followed, d, d), []),
   },
-  NStmt(FnStmt(_, params, _, _, _)) => (ur_targets(d, d) ++ ur_targets_each(d, ur_defaults(params), []), []),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => (ur_targets(d, d), []),
+  | NRow(_) | NParam(_) => (ur_targets(followed, d, d), []),
 }
 
-fn ur_defaults(params) = match params {
-  [] => [],
-  [p, ...more] => match param_dflt(p) {
-    Some(n) => [n] ++ ur_defaults(more),
-    None => ur_defaults(more),
-  },
-}
-
-fn ur_state_inits(state, acc) = match state {
+fn ur_targets_each(followed, self, hs, acc) = match hs {
   [] => acc,
-  [st, ...more] => ur_state_inits(more, acc ++ [st.init]),
-}
-
-fn ur_targets_each(self, hs, acc) = match hs {
-  [] => acc,
-  [h, ...more] => ur_targets_each(self, more, acc ++ ur_targets(self, h)),
+  [h, ...more] => ur_targets_each(followed, self, more, acc ++ ur_targets(followed, self, h)),
 }
 
 // A handler's arms, each waiting for the operation it answers to be reached.
-fn ur_arms(reached, self, arms, now, park) = match arms {
+fn ur_arms(followed, reached, self, arms, now, park) = match arms {
   [] => (now, park),
   [arm, ...more] => {
-    let reach = ur_targets(self, arm.body)
+    let reach = ur_targets(followed, self, arm.body)
     match graph_ref_decl(arm.op) {
       Some(op) => match wmap_get(reached, op) {
-        Some(_) => ur_arms(reached, self, more, now ++ reach, park),
-        None => ur_arms(reached, self, more, now, park ++ [(op, reach)]),
+        Some(_) => ur_arms(followed, reached, self, more, now ++ reach, park),
+        None => ur_arms(followed, reached, self, more, now, park ++ [(op, reach)]),
       },
-      None => ur_arms(reached, self, more, now ++ reach, park),
+      None => ur_arms(followed, reached, self, more, now ++ reach, park),
     }
   },
 }
@@ -3041,12 +3097,11 @@ fn ur_park_all(parked, park) = match park {
   [(op, reach), ...more] => ur_park_all(wmap_add(parked, op, reach), more),
 }
 
-// What the references under H reach, past SELF's own declarations: a perform
-// reaches its op's declaration, which releases the arms parked under it, and
-// every other reference the top-level declaration holding what it names. A
-// binder no module holds (a lambda's parameter, an arm's argument) reaches
-// nothing to walk.
-fn ur_targets(self, h) = {
+// What the names at a node and below it reach outside the declaration `self`. An
+// operation's name reaches the operation, which releases the arms that wait for it,
+// and every other name the top-level declaration that holds what it names. A name
+// of a binder that no module holds, such as a lambda's parameter, reaches nothing.
+fn ur_targets(followed, self, h) = if followed(h) {
   let here = match graph_ref_decl(h) {
     Some(t) => match ref_op_effect(h) {
       Some(_) => [t],
@@ -3054,7 +3109,9 @@ fn ur_targets(self, h) = {
     },
     None => [],
   }
-  ur_targets_each(self, body_child_handles(graph_node_body(h)), here)
+  ur_targets_each(followed, self, node_children(h), here)
+} else {
+  []
 }
 
 fn ur_holder(self, t) = match enclosing_decl(t) {
@@ -3171,10 +3228,9 @@ fn import_name(s) = import_parts(s) |> map({ (name, _) => name })
 
 // The name an entry of an import line's list writes, and nothing for any other
 // node.
-fn entry_name(entry) = match graph_node_body(entry) {
-  NName(ListedName(name)) => [name],
-  NName(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_)
-  | NRow(_) | NParam(_) => [],
+fn entry_name(entry) = match written_name_at(entry) {
+  Some(ListedName(name)) => [name],
+  Some(_) | None => [],
 }
 
 // Whether the prelude brings a declaration: it is the prelude's own, or one of

@@ -202,7 +202,7 @@ fn board_bounds() = [
   // arguments (`mentl query src/main.mn "census wildcard-roster"`). A constructor
   // added to a sum must be added to each of them. A default that answers the empty
   // value (PLAN §4⑪), a record or an edge takes their place.
-  Bound({ceiling: 1269, question: QCensus(CsWildcardRoster)}),
+  Bound({ceiling: 1266, question: QCensus(CsWildcardRoster)}),
   // The files longer than a reader takes in one go (`file_lines_most`). `mentl
   // query src/main.mn groups` says how each comes apart, and `mentl move` parts
   // it. A new subject is a new file.
@@ -233,9 +233,9 @@ fn board_bounds() = [
   // How something was, where a comment says how it is.
   Bound({ceiling: 26, question: QCensus(CsProseClass(PcLifecycle))}),
   // The words of the compiler that first built this one.
-  Bound({ceiling: 45, question: QCensus(CsProseClass(PcArchaeology))}),
+  Bound({ceiling: 44, question: QCensus(CsProseClass(PcArchaeology))}),
   // A drawn line. `mentl fmt` is to remove them (PLAN §11.5).
-  Bound({ceiling: 180, question: QCensus(CsProseClass(PcBanner))}),
+  Bound({ceiling: 178, question: QCensus(CsProseClass(PcBanner))}),
   // A marker that keeps the drift check from reading the line below it. One leaves
   // when the check reads the shape of the code where it reads its text today.
   Bound({ceiling: 73, question: QCensus(CsProseClass(PcSilencer))}),

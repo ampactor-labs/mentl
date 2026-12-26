@@ -117,7 +117,7 @@ fn diag_message(d) with !Mutate = match d {
   WCommentRefUnresolved(owner, name, _) => "comment on `{owner}` references `{name}`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks",
   ETypeMismatch(a, b, reason, _) => "{render_ty(a)} vs {render_ty(b)} — {reason_line(reason)}" ~> var_names,
   ETypeArityMismatch(a, b, _) => "type list arity mismatch: {int_to_str(a)} vs {int_to_str(b)}",
-  EConstructorArity(name, declared, got, _) => "constructor {name} takes {int_to_str(declared)} fields; the pattern binds {int_to_str(got)}",
+  EConstructorArity(name, declared, got, _) => "`{name}` takes {declared} argument(s), not {got}",
   EHandlerArmArity(name, declared, got, _) => "op {name} declares {int_to_str(declared)} params; the arm binds {int_to_str(got)}",
   EFnArityMismatch(a, b, _) => "function arity mismatch: {int_to_str(a)} param(s) vs {int_to_str(b)} param(s)",
   EOccursCheck(h, ty, _) => "infinite type: {render_var(h)} occurs in {render_ty(ty)}" ~> var_names,
@@ -667,14 +667,11 @@ fn render_eff_arg(arg) with !Mutate = match arg {
   // old opaque marker hid the exact instance the diagnostic exists to
   // teach (!Cast vs Cast(<type>) named the class live, 2026-07-24).
   EAType(t) => render_ty(t),
-  // The operand node's own source spelling — the row render is the
-  // developer's surface, and the debug form broke fmt's render→re-parse
-  // fixpoint the day an EANode instance reached a with-clause (measured
-  // 2026-08-08: `Sample(rate)` rendered `Sample(<operand #N>)`, which
-  // the canonical render's own re-parse refused). A shape beyond a bare
-  // name keeps the honest placeholder (display totality).
+  // A name prints as what it names is spelled now, read through its edge, whether
+  // a clause writes it or a perform hands it over. An argument computed by any other
+  // expression has no name, so its node's number stands for it.
   EANode(h) => match graph_node_body(h) {
-    NExpr(VarRef(name)) => name,
+    NExpr(VarRef(name)) | NName(InstanceArg(name)) => ref_spelling(h, name),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => "<operand #{int_to_str(h)}>",
   },

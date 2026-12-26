@@ -158,12 +158,19 @@ fn member_declared(chain: String, d) = report(EHandlerChainShape(
 //
 // A name means in the copy what it means where the chain is declared, whatever the
 // function around the install calls its own (`named_outside`).
+//
+// The names in a written type are read and never judged, so the copy holds the
+// member's own. A node stands under the last body registered that holds it, so the
+// member is registered again: an edit then finds these names under the chain that
+// writes them, and through the chain every install of it.
 fn chain_instance(chain: String, h, span: ValidSpan) = {
   let copy = fresh_handle_as(
     span,
     Located(span, Inferred("a member of the handler chain {chain}, instantiated at this install"))
   )
-  graph_register_node(copy, instance_body(chain, graph_node_body(h), copy, span))
+  let body = graph_node_body(h)
+  graph_register_node(copy, instance_body(chain, body, copy, span))
+  graph_register_node(h, body)
   named_outside(h) |> each(graph_ref_link(copy, ??))
   // A destructuring `let` stays one in the copy: its birth is a fact of the
   // node, read by the judgment (a shape claim, not a dispatch) and the render.

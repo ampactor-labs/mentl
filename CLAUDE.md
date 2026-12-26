@@ -630,7 +630,10 @@ Each rule here was paid for by a stop or a wrong answer.
   text as a transcript's contract. On 2026-12-05 two fixtures that test a
   handed function's precondition had passed since 2026-10-22 on the trap
   of the library's own list walk, never naming the handed function, and
-  the wrong proof they were written to catch stood all that time.
+  the wrong proof they were written to catch stood all that time. A test
+  that compares two answers passes the same way when both are one mistake,
+  so read the first answer. On 2026-12-26 two lists of edits agreed because
+  their program did not parse, and found their bug once it did.
 - A step that adds work per claim, per node or per call runs the
   self-compile by hand and reads its arena line before the landing pass.
 - Before a failing gate is fixed, name the design that owns its mechanism.

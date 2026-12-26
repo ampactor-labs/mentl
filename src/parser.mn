@@ -929,15 +929,10 @@ fn parse_one_eff_arg(ref tokens, pos) = match kind_at(tokens, pos) {
   TIntLit(n) => (EAInt(n), pos + 1),
   TFloatLit(f) => (EAFloat(f), pos + 1),
   TStringPart(s) => (EAString(s), plain_text_end(tokens, pos + 1)),
-  // A non-literal argument (`Clock(monotonic)`, `Sample(rate)`) is an operand
-  // Node — minted into the one graph as a VarRef and carried by HANDLE
-  // (EANode), resolved live via graph_node_body (the PExpr-dissolution
-  // precedent). The old EEffArgNotLiteral surrender is DELETED: a parameterized
-  // effect over a bound name is first-class, not an error.
-  TIdent(name) => {
-    let sp = span_at(tokens, pos)
-    (EANode(nexpr(VarRef(name), sp)), pos + 1)
-  },
+  // An argument that is one name (`Clock(monotonic)`, `Sample(rate)`) is a written
+  // name, as the effect's own name before it is. The judgment links it to what it
+  // names.
+  TIdent(name) => (EANode(mint_node(NName(InstanceArg(name)), span_at(tokens, pos))), pos + 1),
   // A compound type is a TYPE argument (`Cast(() -> a with e)`, `Box([Int])`):
   // no value spells with these openers at an argument's head.
   TLParen => type_eff_arg(tokens, pos),
@@ -1338,7 +1333,9 @@ fn parse_effect_ops(ref tokens, pos) = {
         let p4 = skip_ws(tokens, p3)
         match if at(tokens, p4, TArrow) { parse_type_ty(tokens, skip_ws(tokens, p4 + 1)) } else { (TUnit, p3) } {
           (ret_ty, p5) => {
-            let cnode = mint_node(NTypeAnn(ret_ty), op_span)
+            // The operation's node holds its whole written type, so every name
+            // the type writes stands under the operation.
+            let cnode = mint_node(NTypeAnn(TFun(params, ret_ty, mk_ef_pure(), place_none)), op_span)
             match parse_effect_ops(tokens, skip_sep(tokens, p5)) {
               (rest, p7) => ([(op_name, params, ret_ty, cnode)] ++ rest, p7),
             }

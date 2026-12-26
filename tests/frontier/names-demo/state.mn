@@ -1,0 +1,10 @@
+effect State {
+  get() -> s
+  set(v: s)
+}
+
+// `Int` is built into the language, so the name in the clause has no declaration to
+// be linked to.
+fn quiet(f: () -> Int with !State(Int)) = f()
+
+fn main() = quiet(() => 0)

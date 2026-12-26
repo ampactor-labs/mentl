@@ -30,8 +30,9 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `747f9314d4e2` (pin 711: an import line can list the declarations
-  it brings), on wasmtime 36.0.17.
+- The pin is `9d9139ab88b6` (pin 712: after an edit, a session answers what a
+  fresh check answers, wherever the edited name is written), on wasmtime
+  36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -54,16 +55,17 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now: what a program does not use stops being able to
-  change it (§4㊷, Morgan's rule since 2026-12-26). First every name a declaration
-  writes becomes a part of it (F5j), since today a session calls an edited program
-  proven where a fresh check does not (§7). Then what `main` reaches is one fact,
-  which says which values are computed and which mistakes stop a build (F5k), and
-  who calls a function (F5l). Then Mentl writes each file's import lists (F5i), a
-  name means the nearest declaration of it (F5c), a list may give a declaration
-  another name (F5g), every command reads the graph its file stands in (F5d, F5e),
-  and a name or an effect with nothing behind it is offered its fix (L2). So a
-  first program, `fn main() = print("Hello\n")`, needs no other line from the
-  person who writes it.
+  change it (§4㊷, Morgan's rule since 2026-12-26). Every name a declaration writes
+  is a part of it since pin 712, so an edit finds every reader of what it changes.
+  Next, a type built on another type's rule owes both rules (T5c), since a division
+  by zero gets past `!Trap` that way today (§7). Then what `main` reaches is one
+  fact, which says which values are computed and which mistakes stop a build (F5k),
+  who calls a function (F5l) and which missing case refuses a program (F5m). Then
+  Mentl writes each file's import lists (F5i), a name means the nearest declaration
+  of it (F5c), a list may give a declaration another name (F5g), every command reads
+  the graph its file stands in (F5d, F5e), and a name or an effect with nothing
+  behind it is offered its fix (L2). So a first program, `fn main() =
+  print("Hello\n")`, needs no other line from the person who writes it.
 - After that the compiler's other long files are cut up by subject with `mentl
   move`, which anyone can use on their own program (15 are left, F17d to F17f),
   and what a declared type states of a field becomes a fact of every value of the
@@ -79,9 +81,6 @@ Every landing's commit keeps this screen current.
   the Daisy Seed and its probe are on the desk (§11.B, N0 to N4).
 - Open decisions of Morgan's:
   - the one-line license statement;
-  - whether a missing case may wait until something builds the value. The builder
-    drew that from the rule Morgan accepted (§4㊷, "Missing cases"), and he
-    reverses it by saying so;
   - whether an alias that names itself, `type Tree = [Tree]`, means a
     recursive type. It is refused as an infinite type until he says
     (tests/micros/mn-alias-names-itself.mn);
@@ -1204,9 +1203,15 @@ what stands between them.
   value that nothing builds is never met. So a constructor added to a type is told at
   each match without an arm for it, and refuses the program once something `main`
   reaches builds one, naming where. An operation added to an effect is the same at a
-  handler, once something performs it. The cost: where one person builds a `Box` and
-  another, elsewhere, writes a match without an arm for it, each of their programs
-  builds, and the two together do not. Today the second is stopped at once (F5m).
+  handler, once something performs it. Morgan asked on 2026-12-26 which is the more
+  Mentl in design, this or the refusal at once that stands today, and the builder
+  answered this. A person who is made to write an arm for a case that is never met
+  writes a made-up value in it. And a missing case is a hole in the match, so it is
+  asked about as every other hole is. In a file with no `main`, whose callers may
+  build any constructor, every constructor counts as built. The cost: where one person
+  builds a `Box` and another, elsewhere, writes a match without an arm for it, each of
+  their programs builds, and the two together do not. Today the second is stopped at
+  once (F5m).
 One gate at the root asks one question: can `main` get there? It refuses a mistake, a
 `??`, an open claim (⑮), a row nobody decided (㉛), an effect nobody answers and a
 missing case.
@@ -1454,6 +1459,23 @@ it was last run on and what closes it. Where a program was not kept, the
 entry describes it well enough to write it again as the failing test of
 the landing that closes it.
 
+- A type built on another type's rule does not ask for the inner rule. The whole
+  program, on pins 711 and 712 (2026-12-26):
+
+  ```
+  type Positive = Int where 0 < self
+
+  type Small = Positive where self < 10
+
+  fn share(n: Small) with !Trap = 100 / n
+
+  fn main() with !Trap = share(0)
+  ```
+
+  It checks clean, and `mentl run` stops with "integer divide by zero" (exit 134).
+  With 12 in place of the 0 it is refused, since 12 is not less than 10. The body of
+  `share` relies on both rules, and a value handed to it is asked for the outer one
+  alone (`apply_refinement_constraint`, src/infer/claims.mn; §11.B, T5c).
 - What a function asks of a part of its argument is not asked where the function
   is handed to another one. The whole program, on pin 704 (2026-12-24):
 
@@ -2927,47 +2949,36 @@ the landing that closes it.
     `main` is refused with "Int vs [Byte]" (F5f). And over `type Holds = Holds(() ->
     Int)` and `fn run_it(h) = match h { Holds(f) => f(), }`, `fn unused() = Holds(()
     => ask())` has `fn quiet() with !Ask = run_it(Holds(() => 1))` refused (F9d).
-- A session calls an edited program proven where a fresh check does not. The whole
-  program, on pin 711 (2026-12-26):
-
-  ```
-  type Count = Int where 0 < self
-
-  type Size = Count
-
-  fn share(n: Size) = 100 / n
-
-  fn main() = share(5) - 20
-  ```
-
-  In a session, `Count`'s rule is edited to `0 <= self`, and `check` then prints
-  nothing. A fresh `mentl check` of the same text prints "verify: pending partiality
-  n != 0" at the division, and says that one place can stop the program. The page and
-  the gate an agent calls hold a program the same way. The cause is that `Count`,
-  written inside another type, stands under no declaration in the graph, so the edit
-  finds nobody who reads it. An operation's parameter (`keep(n: Count) -> Int`)
-  loses the claim of its arm the same way, and after an edit takes `with !Quiet` out
-  of a handler's head, `refs of Quiet` still lists the place (§11.B, F5j).
-- A name written as an effect's argument is never looked up. `fn quiet(n) with
-  !Rate(nowhere) = n` and `with !Keep([Nowhere])` check with no error where nothing
-  declares `nowhere` or `Nowhere`, so a misspelled negation proves nothing and says
-  so nowhere (pin 711, 2026-12-26; §11.B, F5j).
 - An effect's argument is known by the place it is written at and not by what it
-  names, so a correct program is refused and told to write the line it holds. With
-  `let speed = 48000`, `effect Rate(hz: Int) { rate() -> Int }` and `handler
-  at_rate(hz) { rate() => resume(hz), }`, the program `fn half() with Rate(speed) =
-  rate() / 2` and `fn main() = (half() ~> at_rate(speed)) - 24000` is told "nothing
-  handles Rate(speed) … Install one around the code that uses it: ~>
-  at_rate(speed)" (pin 711, 2026-12-26; §11.B, K4).
+  names (pins 711 and 712, 2026-12-26; §11.B, K4). Four programs show it.
+  - With `let speed = 48000`, `effect Rate(hz: Int) { rate() -> Int }` and `handler
+    at_rate(hz) { rate() => resume(hz), }`, the right program `fn half() with
+    Rate(speed) = rate() / 2` and `fn main() = (half() ~> at_rate(speed)) - 24000` is
+    told to write the line it holds: "nothing handles Rate(speed) … Install one around
+    the code that uses it: ~> at_rate(speed)".
+  - Over `type Kind = Loud | Soft` and `effect Say(kind: Kind) { say(kind: Kind) ->
+    Int }`, `fn f() with !Say(Loud) = say(Soft)` is right and is refused: its clause
+    "does not allow Say(Soft), and f uses Say(Soft)".
+  - One clause is read in two ways. Where the operation is `say(n: Int) -> Int` and
+    `fn soft() with Say(Soft) = say(1)`, `fn f() with !Say(Loud) = soft()` is accepted.
+    With the clause given a name, `type Calm = !Say(Loud)` and `fn f() with Calm =
+    soft()`, the same function is refused. So is `soft` where it is handed to `fn
+    calls(f: () -> Int with !Say(Loud)) = f()`.
+  - Where an operation of `Rate(hz: Int)` is `under(f: () -> Int with !Rate(hz)) ->
+    Int`, and `calm(hz)` answers both, `under(() => rate()) ~> calm(5)` is refused, as
+    it should be. The first of its three messages says that nothing handles `Rate(a,
+    e)`, though `calm` is installed.
 - An effect's argument is not held to its parameter's type, and a type cannot be
-  named as one (pin 711, 2026-12-26; §11.B, K4). With `effect Sample(rate: Int) {
-  tick() -> Int }` and `let rate = "fast"`, `fn inner() with !Sample(rate) = 3` checks
-  clean, and so does `fn inner(f: () -> Int with !Sample("fast")) = f()`. Over
+  named as one (pins 711 and 712, 2026-12-26; §11.B, K4). With `effect Sample(rate:
+  Int) { tick() -> Int }` and `let rate = "fast"`, `fn inner() with !Sample(rate) = 3`
+  checks clean, and so does `fn inner(f: () -> Int with !Sample("fast")) = f()`. Over
   `effect State { get() -> s, set(v: s) }`, whose instance the medium prints as
-  `State(Int)`, a function declared `with State(Int)` is told "constructor State
-  takes 0 fields; the pattern binds 1". A parameter `f: () -> Int with State(Int)`
-  handed `() => swap(5)` is told "the declaration says `with State(Int)`, and the code
-  here uses State(Int), which that clause does not allow".
+  `State(Int)`, a function declared `with State(Int)` is told "`State` takes 0
+  argument(s), not 1", and then that its clause "does not allow State(Int), and swap
+  uses State(Int)". A parameter `f: () -> Int with State(Int)` handed `() => swap(5)`
+  is told "the declaration says `with State(Int)`, and the code here uses State(Int),
+  which that clause does not allow". Over `effect Run { run_it(f: () -> Int) -> Int }`,
+  `with !Run(Ask)` is accepted in a parameter's type and refused on a declaration.
 - A first program meets three errors in a row (pin 711, 2026-12-26). `fn main() =
   print("Hello\n")` is told "E_MissingVariable error: print", with no word of `io`.
   With `import io` it is told that nothing handles Console. With `~> stdout_console`
@@ -3028,33 +3039,6 @@ the landing that closes it.
   what the declaration publishes, which was the same (§11.5).
 - The library's heads still write types the judgment derives. Lifting them
   moves lines that fixtures cite (§11.5).
-- What one file uses of another is read by one walk (`led_to`, src/groups.mn),
-  and the walk disagrees with the rule of pin 710 about which names a file
-  writes. Three commands read it: `mentl query FILE "needs of B in A"`, `mentl
-  move` and the refusal of files that import each other. The walk reads the
-  nodes under a statement. A name written in a function's or a handler's
-  clause, in an alias or in a named row is no node there (`stmt_child_handles`,
-  src/graph.mn), so it is not read. A chain named at an install is read as the
-  chain's members, which the judgment copies for each install, and never as
-  the chain. Each of these was run on 2026-12-25 on pin 710's candidate.
-  - With `a.mn` holding `import b`, `effect Hush { hush() -> Int }`, `fn a_fn()
-    = b_fn()` and `fn main() = a_fn() - 1`, and `b.mn` holding `import a` and
-    `fn b_fn() with !Hush = 1`, `mentl check a.mn` says "b imports a and uses
-    nothing of it". With that line deleted it says that `b` lacks `import a`.
-  - With `eff.mn` holding the same effect, and `main.mn` holding `import eff`,
-    `fn quiet() with !Hush = 1` on its third line and `fn main() = quiet() -
-    1`, `mentl move main.mn:3 part` answers "nothing written — the moved
-    program would report 1 error(s)": the file it would make lacks `import
-    eff`. Pin 709 makes the move, and the file it writes has no import line.
-  - `mentl query src/main.mn "needs of io in asm"` answers 0 declarations,
-    though `assemble` is declared `with !WASI`. `"needs of infer in mentl"`
-    answers 0, though four installs name the chain `judgment_core`. `"needs of
-    own in session"` lists two declarations, which name only chains that
-    src/pipeline.mn declares.
-  The first form of pin 710 made the same mistake about a chain's members. It
-  refused them in the file that installs the chain, and `mentl tighten` then
-  wrote seven import lines into src/session.mn and src/answers.mn that bring
-  nothing those files write. The lines were taken out again (§11.B, F5j).
 - A command that names a file reads the program that file heads, where it
   should read the graph the file stands in (§4㊵). Three commands show it.
   - A rename. With `b.mn` holding `fn twice(n) = n * 2`, and `a.mn` holding
@@ -3517,8 +3501,10 @@ stand before the landings that edit the same lines by hand. F17 stands before
 them because every landing after it reads and edits files that hold one subject
 each. On 2026-12-24 Morgan asked that a project be thought of as one graph
 (§4㊵), so F5a to F5e decide what a file is. On 2026-12-26 he accepted the rule that
-what a program does not use cannot change it (§4㊷). F5j and F5k build the two facts
-it reads, so they stand first.
+what a program does not use cannot change it (§4㊷). The rule reads two facts. One is
+built: every name that a declaration writes is a node below it, linked to what it
+means (pin 712), so a walk from `main` along names misses nothing. F5k builds the
+other. T5c stands before it, since it closes a false proof.
 
 A module is a scope (§4㊵, §11.4). Since pin 710 a file sees its own
 declarations, those of the files its own import lines name, and the prelude's,
@@ -3527,55 +3513,32 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- F5j. Every name a declaration writes is a part of it. The law: a name written
-  anywhere in a declaration is a node below it, linked to what it means. The graph
-  finds who reads a declaration by climbing from each name to the declaration that
-  holds it, so a name that nothing holds is a reader nobody finds.
-  - What a person sees. After an edit, a session, the page and the gate an agent
-    calls answer what a fresh check answers. `mentl move` and `needs of B in A` read
-    every name a file writes. A misspelled name in an effect's argument is refused
-    where it stands.
-  - Fails today on pin 711 (§7): the session that calls an edited program proven,
-    `refs of` after a clause is edited away, the three readings of `led_to`, and
-    `with !Rate(nowhere)`. In the compiler's own source 149,618 names are linked.
-    129 of them stand under no declaration, and a walk down from each declaration
-    misses 677 (a counting build of pin 711's source, 2026-12-26).
-  - What it changes.
-    1. `stmt_child_handles` (src/graph.mn) lists every node a statement holds, in
-       the order of its text: the names in a function's and a handler's clause, an
-       alias's type, a refinement's base, a named row's terms and an effect's
-       parameters. An operation's node holds its whole written type, as a
-       constructor's node holds its fields; today it holds the answer's type alone.
-       `body_children_for_parent` keeps a module's and a link's declarations alone.
-    2. The node that writes an effect's name holds the nodes of its arguments
-       (`body_child_handles`), and `link_written` (src/infer/instances.mn) links each
-       to what it names or refuses it. That one function then links the names of a
-       clause, of a named row and of a function type, and `check_effect_names`
-       leaves. A clause's unknown name is refused at the name, where it was refused
-       at the declaration. The effect's declaration says which of its arguments are
-       values. A name in such a place is a value, a constructor or an effect, and one
-       that nothing declares is refused. A name in a later place is a type's, where a
-       lowercase one is a type variable. The names of a clause are linked once the
-       declaration's parameters, or a handler's configuration, are in scope, so
-       `fn half(hz: Int) with Rate(hz)` names its own parameter.
-    3. `written_children` (new, src/graph.mn) answers the tree as its author wrote
-       it. At an install of a chain that is the body and the chain's name, where
-       `node_children` answers the members the judgment copied. `nodes_under`, the
-       formatter and the two walks of src/rewrite.mn read it.
-    4. The writer of a name's link (`first_link`, src/infer/ctx.mn) reports a name
-       that stands under nothing as the compiler's own mistake, so a form that the
-       language gains later cannot lose a name in silence.
-  - What it reads: the tree that the parser registers, and the links that the
-    judgment writes (`mentl query src/main.mn "refs of graph_ref_link"`).
-  - What it leaves alone. A name the judgment copied for an install of a chain stays
-    a use of what it names, so `mentl move` of a chain does not take along a member
-    that only the chain names. How two arguments are compared, whether an argument
-    is of its parameter's type, and what a type in a later place means are K4's (§7).
-    A name in a clause is no use that the function's body makes, so it changes no
-    parameter's ownership.
-  - Proved by §7's sessions as a transcript in tests/frontier, the programs of
-    `led_to`'s entry, a refusal of each kind of unknown argument, the 129 and the
-    677 both at 0 in the same counting build, and `mentl land`.
+- T5c. A value of a type that is built on another type's rule owes both rules. §7's
+  first program checks clean and divides by zero.
+  - What a person sees. Over `type Small = Positive where self < 10`, `share(0)` is
+    refused at the `0`, and the refusal names the rule that the 0 breaks.
+  - Fails today on pins 711 and 712: §7's program, and `f(5)` over `type A = Int
+    where 6 < self`, `type B = A`, `type Top = B where self < 10` and `fn f(n: Top) =
+    n`. `g(5)` over `fn g(n: B) = n` is refused, as it should be.
+  - The cause. A function's body relies on every rule down the type. A value handed to
+    it is asked for the outermost rule and for what the base states of its parts
+    (`apply_refinement_constraint`, src/infer/claims.mn), and nothing asks it for the
+    base's own rule. Two more places ask for the outermost rule alone, through
+    `demand_refinement`: a part of a value that was built out of sight
+    (`opaque_surface`), and a function handed to another one (`provision_verdict`).
+  - The form. What a type states of a value is said in one place: its own rule and
+    those of the types it is built on. What a body relies on and what a value owes are
+    both read there.
+  - Programs to break it with, one for each way a value comes to have such a type: an
+    argument, a constructor's field, a record's field, a declared answer, an
+    operation's parameter, what an arm resumes with, a `let`, a handler's
+    configuration, a list's element and a function handed across. Then three types
+    deep, a label below a range (`type Cmd = Trusted where len(self) < 10`), and a
+    value already proven, which owes nothing a second time.
+  - Not yet known: which types in src/, lib/ and examples/ are built on another
+    type's rule; whether the one place reads the type each time, or the alias is
+    registered with both rules as one; and how the refusal says which of the two types
+    states the rule.
 - F5k. What `main` reaches is one fact, written when the judgment ends. The gate
   that lets a program be built reads it, and so does the program's start.
   - What a person sees. A function half written stops nobody. `mentl run main.mn`
@@ -3586,6 +3549,15 @@ then means.
   - The fact. The walk behind `unreachable` (`ur_walk`, src/graph.mn) runs once where
     the program is settled, and what it reached is written beside the order of the
     module values (`graph_let_order_note`). `unreachable` then reads it.
+  - It says two things of a declaration, and one walk writes both. The first is whether
+    the program's text names it: in a type, a rule, a clause or code. A mistake in one
+    that is named stops the build, and `unreachable` does not list it. The second is
+    whether the program's code runs it, which says what is computed, and which arms and
+    calls count. A rule, an annotation and a clause are read while the program is
+    judged, so a module value that only they name is not computed. From a declaration
+    that runs, a name in code leads to one that runs, and any other name to one that is
+    named. From one that is only named, every name leads to one that is named.
+    `is_code` (src/infer/values.mn) tells the two kinds of name apart.
   - Values. The module values that are computed, ordered, held to `main`'s clause and
     asked for an unhandled effect are the ones reached. One that performs something
     and that nothing reads is told, since its author meant it to run. A discard or an
@@ -4627,10 +4599,16 @@ F11. A list's facts are stated once, where they are formed, so the
     answers what the handlers installed over it say, so `with !Alloc` on a
     function that performs one is asked at the install that answers it, and is
     refused there when that handler keeps the continuation;
-  - `half() ~> at_rate(speed)`: two arguments that name one declaration are one
-    argument, wherever each is written;
+  - `half() ~> at_rate(speed)` and `fn f() with !Say(Loud) = say(Soft)`: two
+    arguments that name one declaration are one argument, and two that name two
+    constructors are two, wherever each is written and whether the clause is written
+    out, named by an alias or part of a function's type;
+  - `under(() => rate()) ~> calm(5)`: in the type of an operation, a name that is a
+    parameter of its effect, or its own, means the instance at hand;
   - `with !Sample(rate)` over a `rate` that holds text, which is refused, and
-    `with State(Int)`, which means what the medium means when it prints it.
+    `with State(Int)`, which means what the medium means when it prints it. A type in
+    an effect's argument is read as a type is anywhere else (`frag_arg_same`,
+    src/effects.mn, compares such arguments by where they stand).
 - K7's own label tests: K1d, a handler's state that starts as its
   configuration or as a call (`binder_flow`, src/verify.mn, marks the binder
   met before it reads its writes); K1e, a pair nested in a pair
@@ -4734,7 +4712,7 @@ These share no reads with the chain, so each lands when its box is exact.
   warm image, the terminal's live line or an LSP exchange; and, for the
   relocation pins, K1 and K3. A transcript of a session also states how many
   bytes the session kept, to the byte. That number moves with the compiler's own
-  node numbers, so the nine transcripts that state it (pin 711) are written again
+  node numbers, so the ten transcripts that state it (pin 712) are written again
   at most landings, and the box says how the line is held without its number.
 - P4. A document's quoted output is run again by a command that fails when
   the pin prints something else and rewrites the quote on request (§11.5). The
@@ -5610,7 +5588,9 @@ it does a printing of a type still open. And `mentl fmt` leaves a correct file
 unwritten where each branch of an alternation gives the value one name, `x @ 1.0
 | x @ 2.0 => x + 0.5`: it writes the group, `x @ (1.0 | 2.0)`, which means the
 same, and then counts the second `x` as a name it lost
-(tests/micros/mn-alternation-binds-a-float.mn).
+(tests/micros/mn-alternation-binds-a-float.mn). A third was found on 2026-12-26:
+over `let p = (1, 2)`, `p[5]` is told "`tuple index` takes 2 argument(s), not 5",
+where it should say that `p` has two parts and no part 5.
 A dropped value
 is reported (`Hβ.infer.statement-value-is-dropped-silently`). A block's
 non-final statement whose value is a function is refused

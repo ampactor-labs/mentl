@@ -161,34 +161,6 @@ fn render_fanout_vertical(branches) = match branches {
   [h, ...t] => "{parenthesize(render_tokens_for(h))}\n{spaces(indented_center())}><\n{render_fanout_vertical(t)}",
 }
 
-// An install node the judgment bound `ChainInstall`: the node its author
-// wrote the chain's name at and how many members it became (the judgment's
-// infer_chain_install). A parse-only render never meets one — the rewrite is
-// the judgment's — so `mentl fmt` reads the authored reference as written.
-fn chain_installed(h) = chain_of_reason(graph_reason_at(h))
-
-fn chain_of_reason(reason) = match reason {
-  ChainInstall(r, n) => Some((r, n)),
-  Located(_, inner) => chain_of_reason(inner),
-  Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
-  | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | StateBinding(_, _) => None,
-}
-
-// The body under a chain's installs: `k` nested member installs unwrapped
-// from the install node's left side.
-fn chain_body(l, k) = if k <= 0 {
-  l
-} else {
-  match graph_node_body(l) {
-    NExpr(PipeExpr(PTee, inner, _)) => chain_body(inner, k - 1),
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => l,
-  }
-}
-
 // A chain declaration's members on one line, joined by ` ~> `.
 fn render_chain_members(h) with !Mutate = match graph_node_body(h) {
   NExpr(PipeExpr(PTee, l, r)) => "{render_chain_members(l)} ~> {render_tokens_for(r)}",
@@ -220,20 +192,7 @@ fn render_tokens_for(node) with !Mutate = {
   let lead = if c == "" { "" } else { "//{replace(c, "\n", "\n//")}\n" }
   match let_born(node) {
     Some((scrut, pat, rest)) => "{lead}\{\n{indent_block(render_let_chain(scrut, pat, rest))}\n\}",
-    None => "{lead}{line_text(node, render_installed_tokens(node))}",
-  }
-}
-
-// A judged install of a named chain renders as the author wrote it — the
-// body under the chain's member installs, then `~> NAME` — wherever the
-// node stands: a statement, an operand, an argument. The check read the
-// handle only on the chain-render route until 2026-10-14, so every
-// `body ~> infer_context` in a judged module rendered as its members.
-fn render_installed_tokens(node) with !Mutate = {
-  let body = graph_node_body(node)
-  match (chain_installed(node), body) {
-    (Some((r, n)), NExpr(PipeExpr(PTee, l, _))) => "{render_operand(chain_body(l, n - 1), pipe_prec(PTee), false)} ~> {render_tokens_for(r)}",
-    _ => render_body_tokens(node, body),
+    None => "{lead}{line_text(node, render_body_tokens(node, written_body(node)))}",
   }
 }
 
@@ -289,6 +248,7 @@ fn render_body_tokens(node, body) with !Mutate = match body {
   NTypeAnn(ty) => render_type_tokens(ty),
   NName(written) => match written {
     RowEffect(name) => render_authored_eff_name(term_spelled(name, Some(node))),
+    InstanceArg(name) => ref_spelling(node, name),
     ArmOp(op) => ref_spelling(node, op),
     StateWrite(field) => ref_spelling(node, field),
     ListedName(name) => ref_spelling(node, name),

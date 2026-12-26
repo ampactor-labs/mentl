@@ -178,11 +178,29 @@ fn first_link(name, at, decl) = {
   }
 }
 
-// A written name linked to its declaration unless it is linked already: a name
-// that is read again, as a type in a signature is, is asked no second time.
+// A name written in a type, in a row or at the head of an arm, linked to its
+// declaration unless it is linked already: a name that is read again, as a type in
+// a signature is, is asked no second time.
+//
+// An edit finds who reads a declaration by climbing from each name to the
+// declaration that holds it. The walk that judges an expression comes down to its
+// names through that same tree. A type or a row is read off its statement, so here
+// a name is asked whether the tree holds it. One that stands in no declaration is
+// the compiler's own mistake, and is said to be.
 fn linked_in_sight(name, at, decl) = match graph_ref_decl(at) {
   Some(_) => (),
-  None => first_link(name, at, decl),
+  None => {
+    first_link(name, at, decl)
+    if is_none(enclosing_decl(at)) {
+      report_at(
+        at,
+        EInternalInvariant(
+          "`{name}` stands in no declaration, so an edit of what it names would not judge it again",
+          graph_span_of(at)
+        )
+      )
+    }
+  },
 }
 
 fn stmt_decl_name(ref node) = node |> graph_node_body |> body_decl_name

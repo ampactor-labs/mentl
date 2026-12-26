@@ -275,16 +275,15 @@ fn infer_stmt(node) = {
     // are declarations a name names, so `mentl where` finds them where it
     // finds a function — by what they declare, in the column — and the
     // decls facet lists them.
-    NStmt(TypeDefStmt(name, variants)) => {
-      each({ (_, _, vnode) => link_written(vnode) }, variants)
+    //
+    // The names that each of these writes are linked here, once every declaration
+    // of the program is registered, so one may name another that stands below it.
+    NStmt(TypeDefStmt(name, _)) | NStmt(AliasStmt(name, _)) => {
+      node |> node_children |> each(link_written)
       declaration_noted(node, name)
     },
     NStmt(EffectDeclStmt(name, params, ops)) => {
-      // Every name an op's signature writes resolves, judged HERE — after
-      // every declaration of the link is registered — so an op naming an
-      // effect declared below it in source is not refused for the order.
-      each(link_param_written, params)
-      each(link_op_written, ops)
+      link_effect_written(params, ops)
       declaration_noted(node, name)
     },
     NStmt(HandlerDeclStmt(hname, ename, config, state, arms, effs)) => {
@@ -294,7 +293,6 @@ fn infer_stmt(node) = {
       // where the decl is judged. A handler declares a value, as a fn
       // does, so its node carries the handler's type once registered.
       note_decl(node)
-      link_params_written(config)
       register_handler(hname, ename, config, state, arms, effs, span, node)
       match graph_published(node) {
         Some((Frozen(_, ty), _, _)) => bind_declared(node, ty, hname),
@@ -333,24 +331,13 @@ fn infer_stmt(node) = {
       judge_predicate(name, base_ty, pred)
       declaration_noted(node, name)
     },
-    // Transparent alias `type X = T`: registered with every name its type
-    // writes already read as what the name denotes (`alias_registered`).
-    // It has no predicate, which is the whole difference from a
-    // refinement (SYNTAX.md §«Type aliases»). Here each name it writes is
-    // linked to the declaration the name denotes.
-    NStmt(AliasStmt(name, ty)) => {
-      each(link_written, written_cells(ty))
-      declaration_noted(node, name)
-    },
+    // A named row's terms are judged where they are written, as a clause's are at
+    // its declaration: each names an effect, a named row or a row variable, and an
+    // instance's arguments meet its effect's parameters. A signature that names the
+    // row reads its terms.
     NStmt(RowAliasStmt(name, effs)) => {
-      // A named row's terms are judged where they are written, as a
-      // clause's are at its declaration: each names an effect, a row alias
-      // or a row variable, and an instance's arguments meet its effect's
-      // parameters. Registered where the type declarations claim their
-      // names (`type_decl_claimed`); expanded where a signature reads it.
-      let resolved = resolve_declared_instances(effs)
-      check_effect_names(resolved, span)
-      check_instance_args(resolved, span)
+      node |> node_children |> each(link_written)
+      effs |> resolve_declared_instances |> check_instance_args(??, span)
       declaration_noted(node, name)
     },
     NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => (),
@@ -530,13 +517,12 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
   // One scope per signature: a lowercase name means one variable in every
   // parameter, the return and the clause (SYNTAX's case rule).
   let (param_tys, sig_scope) = build_param_scope(params)
-  // A `with` row inside a parameter's or the return's type names effects the
-  // link declares, or the declaration refuses (check_effect_names's law, at
-  // the function-type altitude: `f: () -> a with !Network` constrained
-  // nothing while no Network existed).
+  declare_param_binders(params, name)
+  // The names that the head writes are linked before anything reads it, and with its
+  // parameters in scope, since `fn half(hz: Int) with Rate(hz)` names its own.
   link_params_written(params)
   if ret_ann != body_node { link_written(ret_ann) }
-  declare_param_binders(params, name)
+  effs |> written_row_nodes |> each(link_written)
   let resolved_params = declare_params(params, param_tys, judged_guards(handle, params, name))
   // THE ASSUMED SIGNATURE RIDES THE SLOT AS A VALUE — prereg's own law
   // (pre_register_fn_sig: "a value inside the record cannot be
@@ -685,31 +671,18 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
   // frame's own declaration, so a nested fn can never clobber this one's.
   join_free_instances(row_handle, span)
   if len(declared_effs) > 0 {
-    // D3 — `with Pure` is absolute: body row must be the pure row (not
-    // merely ⊆ some sugar row named Pure). When Pure appears
-    // anywhere in declared_effs, the declared row collapses to
-    // the pure row and any other declared names are a contradiction (a
-    // single warning surfaces them precisely in the contradiction
-    // diagnostic).
+    // A clause that says `Pure` anywhere asks for a body that performs nothing,
+    // whatever else it names.
     let has_pure = has_pure_declared(declared_effs)
-    // The registration fold runs FIRST, so the instance typing,
-    // the signed fold's meet (absent_contradicted_by), and the
-    // pin all judge the value-distinct forms — resolution
-    // happens once, at the one env-whole point, never inside
-    // the row algebra's compares.
+    // An effect's argument that is one name is read as what the name means before
+    // anything compares two instances: the check of the arguments, the refusal of a
+    // clause that allows and forbids one instance, and the gate.
     let resolved_effs = resolve_declared_instances(declared_effs)
-    check_effect_names(resolved_effs, span)
     check_instance_args(resolved_effs, span)
     let declared_row = build_declared_row_in(resolved_effs, sig_scope)
-    // THE GATE RUNS ON THE RESOLVED ROW, at every exit — a cycle
-    // member's, a HOF's, a solo's alike. It used to PARK a cycle
-    // member's gate until the group's chains closed, because the
-    // exit check was vacuous over a free edge and had to be re-run
-    // once the co-member resolved it (a deferral channel, a group
-    // drain, a pass-tail drain, and the signature-frees partition
-    // that decided which parks could ever resolve). With the gate
-    // carried BY the free edge, the write that resolves it is the
-    // check: the exit installs unconditionally and nothing parks.
+    // The clause is held to the body's row here, for a member of a cycle as for any
+    // other function. Where the row still waits for another member's, the clause is
+    // left on the edge between them, and the write that settles the edge asks it.
     enforce_row_gate(name, declared_row, has_pure, row_handle, span, Some(handle))
   }
   env_scope_exit()
@@ -2380,6 +2353,10 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   // for every arm; per-arm scopes isolate only the op params.
   env_scope_enter()
   let config_cells = bind_handler_config_params(config, hname)
+  // The names of its head are linked with its configuration in scope, as a function's
+  // are with its parameters.
+  link_params_written(config)
+  effs |> written_row_nodes |> each(link_written)
   // Accumulate the arms' residual row R into r_handle: inferring each arm
   // body under this row scope routes every effect it performs (incl. a call
   // to a function-valued config arg) into r_handle via inf_add_effect/

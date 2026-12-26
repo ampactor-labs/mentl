@@ -1,0 +1,11 @@
+import clock {Rate, speed}
+
+import hands {both}
+
+fn quiet(n) with !Rate(speed) = n
+
+type Calm = !Rate(speed)
+
+fn calm(f: () -> Int with !Rate(speed)) with Calm = f()
+
+fn main() = quiet(0) + calm(() => 0) ~> both

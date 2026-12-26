@@ -1,0 +1,10 @@
+// The rate that the program runs at.
+let speed = 48000
+
+effect Rate(hz: Int) {
+  rate() -> Int
+}
+
+handler ticks {
+  rate() => resume(1),
+}

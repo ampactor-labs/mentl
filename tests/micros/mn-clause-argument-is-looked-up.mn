@@ -1,0 +1,54 @@
+// expect: 42
+// A name written as an effect's argument is looked up as any other name is. It can
+// be the function's own parameter, one of the function around it, a handler's
+// configuration, a `let` above it, a module value that stands above or below, a
+// constructor, or an effect.
+type Kind = Loud | Soft
+
+effect Rate(hz: Int) {
+  rate() -> Int
+}
+
+effect Say(kind: Kind) {
+  say(n: Int) -> Int
+}
+
+effect Ask {
+  ask() -> Int
+}
+
+effect Run {
+  run_it(f: () -> Int) -> Int
+}
+
+let fast = 48000
+
+fn own_parameter(hz) with !Rate(hz) = hz
+
+fn outer_parameter(hz) = {
+  fn inner() with !Rate(hz) = hz
+  inner()
+}
+
+handler configured(hz) with !Rate(hz) {
+  ask() => resume(hz),
+}
+
+fn let_above() = {
+  let hz = 5
+  let run: () -> Int with !Rate(hz) = () => hz
+  run()
+}
+
+fn value_above() with !Rate(fast) = 4
+
+fn value_below() with !Rate(slow) = 4
+
+fn constructor_named() with !Say(Loud) = 5
+
+fn effect_named(f: () -> Int with !Run(Ask)) = f()
+
+let slow = 750
+
+fn main() =
+  own_parameter(8) + outer_parameter(7) + (ask() ~> configured(3)) + let_above() + value_above() + value_below() + constructor_named() + effect_named(() => 6)

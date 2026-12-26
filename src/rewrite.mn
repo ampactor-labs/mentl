@@ -70,10 +70,10 @@ fn cites_a_text(edge) = edge.named == in_a_text
 fn names_a_node(edge) = !cites_a_text(edge)
 
 fn placed_node(acc, h) = match acc {
-  (at, j) => fold((placed_at(j, at, h), j + 1), placed_node, node_children(h)),
+  (at, j) => fold((placed_at(j, at, h), j + 1), placed_node, written_children(h)),
 }
 
-fn subtree_edges(at, h) = node_edges(at, h) ++ flat_map(subtree_edges(at, ??), node_children(h))
+fn subtree_edges(at, h) = node_edges(at, h) ++ flat_map(subtree_edges(at, ??), written_children(h))
 
 fn node_edges(at, h) = {
   let k = place_of(at, h)

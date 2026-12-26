@@ -1,0 +1,12 @@
+import clock
+
+effect Ask {
+  ask() -> Int
+}
+
+handler answers {
+  ask() => resume(7),
+}
+
+// The two handlers that a program here runs under.
+handler both = answers ~> ticks

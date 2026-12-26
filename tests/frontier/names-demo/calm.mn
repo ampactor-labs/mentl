@@ -1,0 +1,15 @@
+effect Hush {
+  hush() -> Int
+}
+
+effect Ask {
+  ask() -> Int
+}
+
+type Quiet = Hush + Ask
+
+handler answers with !Quiet {
+  ask() => resume(7),
+}
+
+fn main() = (ask() ~> answers) - 7

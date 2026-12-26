@@ -1,0 +1,9 @@
+import b
+
+effect Hush {
+  hush() -> Int
+}
+
+fn a_fn() = b_fn()
+
+fn main() = a_fn() - 1

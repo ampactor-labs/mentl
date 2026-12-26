@@ -1,0 +1,27 @@
+// expect: 42
+// An operation's type may name a parameter of its effect, as `under` names `hz`, or
+// one of its own, as `run_at` names `speed`. Either is meant before a module value
+// of that name.
+let hz = 7
+
+let speed = 9
+
+effect Rate(hz: Int) {
+  rate() -> Int
+  under(f: () -> Int with !Rate(hz)) -> Int
+}
+
+effect Run {
+  run_at(speed: Int, f: () -> Int with !Rate(speed)) -> Int
+}
+
+handler calm(hz) {
+  rate() => resume(hz),
+  under(f) => resume(f()),
+}
+
+handler runs {
+  run_at(speed, f) => resume(f() + speed),
+}
+
+fn main() = (under(() => 3) ~> calm(5)) + (run_at(20, () => 3) ~> runs) + hz + speed

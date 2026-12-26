@@ -666,17 +666,15 @@ fn report_answer_breach(gname: String, decl, clause, hname, breach, span) = {
   ))
 }
 
-// The handler's authored row at its exit — the fn path's own steps (the
-// pure collapse, the instance resolution and its argument check, the
-// declared row, the gate on the arms' row) — then the NEGATION half stored
-// on the residual cell itself, so every install reads it against its own
-// remainder (remainder_gates_check).
+// A handler's own clause, asked once its arms are judged. The row its arms perform is
+// held to the clause as a function's body is to its own. What the clause forbids is
+// then left on that row's cell, where each install reads it and asks it of the rest
+// of the body that the arms resume.
 fn enforce_handler_clause(hname, declared_effs, r_handle, span: ValidSpan) = if len(declared_effs) == 0 {
   ()
 } else {
   let has_pure = has_pure_declared(declared_effs)
   let resolved_effs = resolve_declared_instances(declared_effs)
-  check_effect_names(resolved_effs, span)
   check_instance_args(resolved_effs, span)
   let declared_row = build_declared_row(resolved_effs)
   enforce_row_gate(hname, declared_row, has_pure, r_handle, span, None)

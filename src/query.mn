@@ -835,13 +835,13 @@ fn name_decls(name) with !Mutate = match (name_decl(name), type_decl_named(name)
 }
 
 // What stands at a reference: a pattern taking the value apart, a type an
-// annotation names, an effect a row names, the op an arm serves, a name an
-// import line lists, the callee of a call or a sugar calling its primitive, or
-// a value.
+// annotation names, an effect or an effect's argument that a row names, the op an
+// arm serves, a name an import line lists, the callee of a call or a sugar calling
+// its primitive, or a value.
 fn ref_role(h) with !Mutate = match graph_node_body(h) {
   NPat(_) => "pattern",
   NTypeAnn(_) => "annotation",
-  NName(RowEffect(_)) | NRow(_) => "row",
+  NName(RowEffect(_)) | NName(InstanceArg(_)) | NRow(_) => "row",
   NName(ArmOp(_)) => "arm",
   NName(StateWrite(_)) => "write",
   NName(ListedName(_)) => "import",
@@ -1013,17 +1013,13 @@ fn decl_ref_verdict(path: String, stmt, link) with !Mutate = match link {
   (name, _) => (path, name, len(name_outside_refs(stmt, link))),
 }
 
-// ─── unreachable — unreferenced's transitive face ───────────────────
-//
-// UNREFERENCED is one hop: a fn kept alive only by other dead fns reads
-// referenced. This walks the reference edges the judgment drew, from `main`
-// and from every module value let — each runs before `main` — and a module
-// without main is the library path, where every decl is a root and nothing
-// is unreachable. Rows are the fn decls of the entry's own LAYER: the
-// program a person asks about, never the library beneath it, which is a
-// surface every program calls and whose runtime the emit calls by spelling.
-// A type reached only through a signature draws no reference edge; that is
-// unreferenced's read, not this walk's.
+// The functions that nothing in the program needs. `mentl query FILE unreferenced`
+// lists the ones that nothing names, so two functions that call only each other are
+// here and not there. The walk starts at `main`, at every module value, since those
+// are computed before `main` runs, and at every refinement, and it follows each name
+// that a declaration writes. A program with no `main` is a library, whose importers
+// may call any of it, so nothing of it is listed. Neither is the library beneath a
+// program: every program calls it, and the emitter calls its runtime by spelling.
 fn reach_report(cells) = {
   let decls = list_to_flat(fold([], ur_cell_decls, cells))
   match find(ur_is_main, decls) {
@@ -1031,7 +1027,7 @@ fn reach_report(cells) = {
     Some(entry) => match entry {
       (_, main_d, layer) => {
         let roots = [main_d] ++ refine_roots(decls) ++ flat_map(ur_value_let, decls)
-        ur_rows(decls, layer, ur_walk(roots, wmap_new(4096), wmap_new(1024)))
+        ur_rows(decls, layer, ur_walk({ _ => true }, roots, wmap_new(4096), wmap_new(1024)))
       },
     },
   }
@@ -1050,25 +1046,9 @@ fn ur_value_let(entry) = match entry {
   },
 }
 
-// A REFINEMENT PREDICATE IS A ROOT. Before it was one, this walk reported
-// `span_valid` as dead code.
-//
-// MEASURED 2026-09-21, and the measurement is a warning about this whole
-// facet's genre: `mentl query src/main.mn unreachable` listed
-// `types -> span_valid`, which is the predicate of
-// `type ValidSpan = Span where span_valid(self)` — the Intent Boundary type
-// the wheel annotates with everywhere. Deleting it on this facet's word would
-// have broken every `ValidSpan` in the tree. A dead-code report is a DELETION
-// INSTRUCTION, so under-reporting reachability is the one direction it may
-// never be wrong in, and it was.
-//
-// A predicate is judged as the expression it is, so each name it calls is a
-// reference edge the walk follows from the refinement's declaration. The
-// declaration is SEEDED AS A ROOT rather than reached from the type's uses: a
-// `where` clause is discharged wherever its type is annotated, and an
-// annotation's name draws no edge yet (`Hβ.graph.positions-are-cells`).
-// Over-approximating is the safe direction for a report whose output is
-// "delete this".
+// A refinement is a root whether or not anything names its type. The report lists
+// functions alone, so it would list a function that only an unused refinement's
+// rule calls, and deleting that function would leave a rule that does not check.
 fn refine_roots(decls) = decls |> flat_map(refine_root)
 
 fn refine_root(entry) = match entry {
@@ -1163,8 +1143,11 @@ fn node_is_ghost(h) with !Mutate = match graph_node_body(h) {
   // A module and the link are the program's structure, never a value the
   // judgment binds.
   NModule(_) | NLink(_) => false,
-  // A written name is judged by the link it draws.
-  NName(_) => !is_some(graph_ref_decl(h)),
+  // A written name is judged by the link it draws. An effect's argument may mean a
+  // type that the language builds in or a type variable, which have no
+  // declaration, and it is judged where the effect's own name is.
+  NName(InstanceArg(_)) => false,
+  NName(_) => is_none(graph_ref_decl(h)),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NTypeAnn(_) | NRow(_) | NParam(_) => match graph_reason_at(h) {
     Placeholder(_) => !authored_hole(h),
     Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
@@ -1274,12 +1257,9 @@ fn op_is_unperformed(stmt, op) with !Mutate = match op {
   (_, _, _, onode) => !any(performs_at, outside_refs(stmt, onode)),
 }
 
-// A reference performs its op unless it is the name an arm serves.
-fn performs_at(r) with !Mutate = match graph_node_body(r) {
-  NName(ArmOp(_)) | NName(StateWrite(_)) | NName(ListedName(_)) => false,
-  NName(RowEffect(_)) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_)
-  | NTypeAnn(_) | NRow(_) | NParam(_) => true,
-}
+// A reference performs its op unless it is a name written outside an expression,
+// as the one an arm serves is.
+fn performs_at(r) with !Mutate = r |> written_name_at |> is_none
 
 fn op_name(op) with Pure = match op {
   (name, _, _, _) => name,

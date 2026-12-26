@@ -1,0 +1,19 @@
+// expect: 42
+// A type's rule and a function's clause are read when the program is judged, and no
+// run computes what a name there means. So `limit` may be computed by a function
+// whose parameter's rule names it, and `speed` by one whose clause does.
+effect Rate(hz: Int) {
+  rate() -> Int
+}
+
+type Small = Int where self < 10 || self < limit
+
+let limit = next(3)
+
+fn next(n: Small) = n + 1
+
+let speed = twice(19)
+
+fn twice(n) with !Rate(speed) = n * 2
+
+fn main() = limit + speed

@@ -8,6 +8,8 @@
 // states.
 import effects
 
+import graph
+
 import infer/chase
 
 import infer/ctx
@@ -20,19 +22,13 @@ import types
 
 import verify
 
-// ─── The instance-argument REGISTRATION FOLD ──
-// A bare ident at an effect-arg position parses as EANode — the parser
-// cannot resolve it (the env is infer's). HERE, at registration — the one
-// deterministic point where the env is whole — the ident's env kind folds
-// the constant cases to their value-distinct forms: an EFFECT name becomes
-// EAEffect (its intern handle), a NULLARY ctor becomes EACon (its intern
-// handle — a nullary ctor is a constant, its tag). Everything else keeps
-// the conservative EANode arm: a let/param-bound name is a genuine runtime
-// operand (leak-instance-node's contract), and a fielded ctor used bare is
-// a function value, never a constant. The fold lives here and not in
-// build_row_seen because the parser also calls that fold (fn-TYPE rows, at
-// parse time, env part-built) — an env-dependent leaf there would make the
-// row a function of parse ORDER, the decl-order disease 4.2 paid to kill.
+// The terms of a clause or a named row, with each effect's argument that is one
+// name read as what the name means where every run agrees on it: an effect, or a
+// constructor that takes no fields. Two instances are then told apart by it. Any
+// other name, a parameter's or a module value's, stands for a value that a run
+// computes, and stays the node that writes it. Each name was linked where its
+// declaration was judged, before this is asked, so what it means is read off its
+// edge.
 fn resolve_declared_instances(effs) = map(resolve_instance_triple, effs)
 
 fn resolve_instance_triple(eff) = match eff {
@@ -51,36 +47,18 @@ fn resolve_instance_name(name) = match name {
 }
 
 fn resolve_one_eff_arg(arg) = match arg {
-  EANode(nh) => match graph_node_body(nh) {
-    NExpr(VarRef(nm)) => match env_lookup(nm) {
-      Some(entry) => match entry {
-        (sch, _, kind) => match kind {
-          EffectDeclKind(_, _) => EAEffect(intern_str(nm)),
-          ConstructorScheme(_, _) => match judgment_ty(sch) {
-            // nullary ctor: the scheme's result IS the TName (fielded
-            // ctors carry TFun — scheme_result_is' own reading)
-            TName(_, _, _) => EACon(intern_str(nm)),
-            TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-            | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-            | TAlias(_, _) | TValue(_) => arg,
-          },
-          FnScheme | EffectOpScheme(_, _, _) | RecordSchemeKind(_) | HandlerKind(_, _, _, _, _)
-          | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_) | ValueScheme
-          | PrimitiveKind(_) => arg,
-        },
+  EANode(n) => match argument_name(n) {
+    Some(name) => match published_at(graph_ref_decl(n)) {
+      Some((_, _, EffectDeclKind(_, _))) => EAEffect(intern_str(name)),
+      Some((scheme, _, ConstructorScheme(_, _))) => match fun_parts(judgment_ty(scheme)) {
+        None => EACon(intern_str(name)),
+        Some(_) => arg,
       },
-      None => arg,
+      Some(_) | None => arg,
     },
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => arg,
+    None => arg,
   },
-  EAInt(_) => arg,
-  EAFloat(_) => arg,
-  EAString(_) => arg,
-  EAType(_) => arg,
-  EAEffect(_) => arg,
-  EACon(_) => arg,
-  EAVar(_) => arg,
+  EAInt(_) | EAFloat(_) | EAString(_) | EAType(_) | EAEffect(_) | EACon(_) | EAVar(_) => arg,
 }
 
 // Every parameter of a DECLARED function carries a row cell — what its

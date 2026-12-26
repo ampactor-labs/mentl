@@ -631,11 +631,12 @@ fn edit_round(walk, planned, held, left, seeds, start, counted) = {
 // Whether an edit leaves a statement of its module as it was.
 fn edit_keeps(e) = any({ seg => len(stmts_kept(seg)) > 0 }, edit_of(e).segments)
 
-// The declarations a statement refers to, other than operations, each once. An
-// edit asks thousands of statements, so the list of one's nodes is given back
-// before the next is asked.
+// The declarations a statement refers to, other than operations, each once. A chain
+// installed there counts for its members, since it is they that run. An edit asks
+// thousands of statements, so the list of one's nodes is given back before the next
+// is asked.
 fn decls_called(s) =
-  nodes_under(s) |> flat_map({ n => option_list(graph_ref_decl(n)) }) |> distinct_handles |> filter({ d => !is_an_op(d) }) ~> arena
+  nodes_judged(s) |> flat_map({ n => option_list(graph_ref_decl(n)) }) |> distinct_handles |> filter({ d => !is_an_op(d) }) ~> arena
 
 // Those that some statements refer to, each once.
 fn decls_called_by(stmts) = stmts |> flat_map(decls_called) |> distinct_handles

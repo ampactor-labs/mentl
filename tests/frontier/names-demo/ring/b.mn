@@ -1,0 +1,3 @@
+import a
+
+fn b_fn() with !Hush = 1

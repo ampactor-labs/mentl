@@ -2460,7 +2460,7 @@ fn asked_site(h) with !Mutate = match expr_at(h) {
 // for.
 fn stands_unasked(h) with !Mutate = match graph_parent_of(h) {
   None => false,
-  Some(p) => match expr_at(p) {
+  Some(p) => match p |> written_body |> expr_of {
     Some(CallExpr(callee, _)) => callee == h,
     Some(PipeExpr(kind, _, right)) => right == h && right_is_not_asked(kind),
     Some(_) | None => false,

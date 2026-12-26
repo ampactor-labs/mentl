@@ -227,14 +227,40 @@ reports it (`T_RowInventory`) and `mentl tighten` removes it, keeping the
 clause's negations (tests/micros/mn-clause-bare-name-decides-nothing.mn).
 
 **Every name in a row is a declared effect, a row alias, a row variable or
-`Pure`, or the declaration is refused.** A term that names no effect in the
-module's reach is `E_MissingVariable`. This applies in a function's clause, a
-handler's, an op signature's, inside a function type
-(`f: () -> Int with !Nowhere`) and in a named row (§«Named effect rows»). The
-error is reported at the declaration, or at the name itself when the name is
-inside a type. If an unknown name were read as an effect of that name,
+`Pure`, or the program is refused.** A term that names no effect in the
+module's reach is `E_MissingVariable`, reported where the name stands. This
+applies in a function's clause, a handler's, an op signature's, inside a
+function type (`f: () -> Int with !Nowhere`) and in a named row (§«Named effect
+rows»). If an unknown name were read as an effect of that name,
 `fn quiet() with !Nowhere = 1` would check clean and constrain nothing
 (tests/micros/mn-effect-name-resolves.mn, mn-effect-name-in-fn-type.mn).
+
+**A name written as an effect's argument means what it means anywhere else.**
+In tests/micros/mn-clause-argument-is-looked-up.mn, over
+`effect Rate(hz: Int)`, it is the function's own parameter:
+
+```
+fn own_parameter(hz) with !Rate(hz) = hz
+```
+
+In the same program it is a parameter of the function around, a handler's
+configuration, a `let` above, a module value that stands above or below, a
+constructor (`with !Say(Loud)`) and an effect (`f: () -> Int with !Run(Ask)`).
+An effect whose operations are generic takes types there (`!State(Int)`). An
+argument that names nothing is refused where it stands: for `with
+!Rate(miss_nested)`, `mentl check tests/frontier/names-demo/unknown.mn` says
+"E_MissingVariable error: miss_nested at
+tests/frontier/names-demo/unknown:42:21-42:32". A named row takes no argument
+(`E_ConstructorArity`).
+
+A name in a clause or in a type is a use of what it names, as one in an
+expression is. So `refs of` lists it, `mentl rename` writes it again, `mentl move`
+brings the import line it needs, and an edit of what it names has the
+declaration that writes it judged again (tests/frontier/names.transcript,
+names-edited.transcript). A clause, a type and a rule are read when the program is
+judged, and nothing computes them when it runs. So a module value may be made by a
+function whose clause or whose parameter's rule names that value
+(tests/micros/mn-value-named-in-a-rule.mn).
 
 **A function type's row is what calling the value performs.** A type has no
 body for the compiler to read, so its row lists every effect a call of the

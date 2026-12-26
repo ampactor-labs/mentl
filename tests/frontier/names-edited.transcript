@@ -1,0 +1,105 @@
+$ mentl session tests/frontier/names-demo/size.mn
+! mentl session: one command on each line, a tab between its words; an empty line ends it
+< query	tests/frontier/names-demo/size.mn	refs of Count
+  → 1 reference(s)
+    at tests/frontier/names-demo/size:3:13-3:18  annotation
+! session: exit 0, 2816 bytes kept
+< check	tests/frontier/names-demo/size.mn
+! session: exit 0, 1960 bytes kept
+[changed tests/frontier/names-demo/size.mn]
+> type Count = Int where 0 <= self
+>
+> type Size = Count
+>
+> fn share(n: Size) = 100 / n
+>
+> fn main() = share(5) - 20
+< check	tests/frontier/names-demo/size.mn
+! verify: pending partiality n != 0 && 100 / n fits (never INT_MIN / -1) at tests/frontier/names-demo/size:5:21-5:28
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/frontier/names-demo/size:5:21-5:28
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/names-demo/size traps` lists each with its claim
+! session: exit 0, 14936 bytes kept, 4 declaration(s) in 1 module(s) judged again
+$ mentl session tests/frontier/names-demo/keep.mn
+! mentl session: one command on each line, a tab between its words; an empty line ends it
+< check	tests/frontier/names-demo/keep.mn
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/names-demo/keep traps` lists each with its claim
+! session: exit 0, 2184 bytes kept
+[changed tests/frontier/names-demo/keep.mn]
+> type Count = Int where 0 <= self
+>
+> effect Keep {
+>   keep(n: Count) -> Int
+> }
+>
+> handler shares {
+>   keep(n) => resume(100 / n),
+> }
+>
+> fn main() = (keep(5) ~> shares) - 20
+< check	tests/frontier/names-demo/keep.mn
+! verify: pending partiality n != 0 && 100 / n fits (never INT_MIN / -1) at tests/frontier/names-demo/keep:8:21-8:28
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/frontier/names-demo/keep:8:21-8:28
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/names-demo/keep traps` lists each with its claim
+! session: exit 0, 16960 bytes kept, 4 declaration(s) in 1 module(s) judged again
+$ mentl session tests/frontier/names-demo/chained.mn
+! mentl session: one command on each line, a tab between its words; an empty line ends it
+< check	tests/frontier/names-demo/chained.mn
+! verify: pending comparison 0 < self at tests/frontier/names-demo/chained:13:16-13:21
+! verify: pending partiality parts != 0 && 100 / parts fits (never INT_MIN / -1) at tests/frontier/names-demo/chained:14:5-14:16
+! verify: pending comparison 0 < self at tests/frontier/names-demo/chained:18:23-18:29
+! verify: pending partiality parts != 0 && 100 / parts fits (never INT_MIN / -1) at tests/frontier/names-demo/chained:18:23-18:29
+! verify: V_Pending VerificationPending: 4 verification obligations pending at tests/frontier/names-demo/chained:13:16-13:21
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/names-demo/chained traps` lists each with its claim
+! session: exit 0, 4432 bytes kept
+[changed tests/frontier/names-demo/chained.mn]
+> type Count = Int where 0 <= self
+>
+> effect Ask {
+>   ask() -> Int
+> }
+>
+> handler answers(by) {
+>   ask() => resume(by(5)),
+> }
+>
+> handler shares = answers({
+>   n => {
+>     let parts: Count = n
+>     100 / parts
+>   },
+> })
+>
+> fn main() = (ask() ~> shares) - 20
+< check	tests/frontier/names-demo/chained.mn
+! verify: pending comparison 0 <= self at tests/frontier/names-demo/chained:13:16-13:21
+! verify: pending partiality parts != 0 && 100 / parts fits (never INT_MIN / -1) at tests/frontier/names-demo/chained:14:5-14:16
+! verify: pending comparison 0 <= self at tests/frontier/names-demo/chained:18:23-18:29
+! verify: pending partiality parts != 0 && 100 / parts fits (never INT_MIN / -1) at tests/frontier/names-demo/chained:18:23-18:29
+! verify: V_Pending VerificationPending: 4 verification obligations pending at tests/frontier/names-demo/chained:13:16-13:21
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/names-demo/chained traps` lists each with its claim
+! session: exit 0, 20568 bytes kept, 3 declaration(s) in 1 module(s) judged again
+$ mentl session tests/frontier/names-demo/calm.mn
+! mentl session: one command on each line, a tab between its words; an empty line ends it
+< query	tests/frontier/names-demo/calm.mn	refs of Quiet
+  → 1 reference(s)
+    at tests/frontier/names-demo/calm:11:23-11:28  row
+! session: exit 0, 2808 bytes kept
+[changed tests/frontier/names-demo/calm.mn]
+> effect Hush {
+>   hush() -> Int
+> }
+>
+> effect Ask {
+>   ask() -> Int
+> }
+>
+> type Quiet = Hush + Ask
+>
+> handler answers {
+>   ask() => resume(7),
+> }
+>
+> fn main() = (ask() ~> answers) - 7
+< query	tests/frontier/names-demo/calm.mn	refs of Quiet
+  → 0 reference(s)
+! session: exit 0, 13224 bytes kept, 2 declaration(s) in 1 module(s) judged again

@@ -1720,11 +1720,12 @@ fn node_query_line(h) = match graph_node_body(h) {
   NStmt(HandlerDeclStmt(name, _, _, state, arms, _)) => "handler {name} — {int_to_str(len(arms))} arm(s), {int_to_str(len(state))} state field(s)",
   NStmt(RowAliasStmt(name, _)) => "{name} — a named effect row",
   NName(written) => match (written, graph_ref_decl(h)) {
-    (RowEffect(_), Some(d)) => node_query_line(d),
+    (RowEffect(_) | InstanceArg(_) | ListedName(_), Some(d)) => node_query_line(d),
     (ArmOp(op), Some(d)) => "the op {op} : {show_type(lookup_ty(d))}",
     (StateWrite(field), Some(d)) => "the state field {field} : {show_type(lookup_ty(d))}",
-    (ListedName(_), Some(d)) => node_query_line(d),
     (RowEffect(name), None) => "{eff_name_str(name)} — names no effect in reach",
+    // a type parameter, or a type that the language builds in
+    (InstanceArg(name), None) => name,
     (ArmOp(op), None) => "{op} — names no op in reach",
     (StateWrite(field), None) => "{field} — names no state field of its handler",
     (ListedName(name), None) => "{name} — names no declaration of the file its line imports",

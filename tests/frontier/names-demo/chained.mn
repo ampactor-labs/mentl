@@ -1,0 +1,18 @@
+type Count = Int where 0 < self
+
+effect Ask {
+  ask() -> Int
+}
+
+handler answers(by) {
+  ask() => resume(by(5)),
+}
+
+handler shares = answers({
+  n => {
+    let parts: Count = n
+    100 / parts
+  },
+})
+
+fn main() = (ask() ~> shares) - 20

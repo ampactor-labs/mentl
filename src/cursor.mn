@@ -1172,9 +1172,4 @@ fn owed_above(h, at) with !Mutate = match at {
   None => [],
 }
 
-fn is_written_type(h) = match graph_node_body(h) {
-  NTypeAnn(_) => true,
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => false,
-}
-
 fn claims_about(h, claim: ClaimAt) = inside(claim.node, h)

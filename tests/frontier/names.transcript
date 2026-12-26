@@ -1,0 +1,116 @@
+$ mentl check tests/frontier/names-demo/unknown.mn
+! infer: E_MissingVariable error: miss_op_answer at tests/frontier/names-demo/unknown:13:34-13:48
+! infer: E_MissingVariable error: miss_op_param at tests/frontier/names-demo/unknown:14:32-14:45
+! infer: E_MissingVariable error: type: MissDim at tests/frontier/names-demo/unknown:17:18-17:25
+! infer: E_MissingVariable error: miss_row at tests/frontier/names-demo/unknown:21:28-21:36
+! infer: E_MissingVariable error: miss_field at tests/frontier/names-demo/unknown:23:41-23:51
+! infer: E_MissingVariable error: miss_alias at tests/frontier/names-demo/unknown:25:35-25:45
+! infer: E_MissingVariable error: type: MissBase at tests/frontier/names-demo/unknown:27:14-27:22
+! infer: E_MissingVariable error: type: MissConfig at tests/frontier/names-demo/unknown:33:23-33:33
+! infer: E_MissingVariable error: miss_handler_clause at tests/frontier/names-demo/unknown:33:46-33:65
+! infer: E_MissingVariable error: miss_config_row at tests/frontier/names-demo/unknown:37:42-37:57
+! infer: E_MissingVariable error: miss_nested at tests/frontier/names-demo/unknown:42:21-42:32
+! infer: E_MissingVariable error: miss_in_list at tests/frontier/names-demo/unknown:46:37-46:49
+! infer: E_MissingVariable error: miss_let at tests/frontier/names-demo/unknown:49:31-49:39
+! infer: E_MissingVariable error: miss_answer at tests/frontier/names-demo/unknown:53:38-53:49
+! infer: E_MissingVariable error: miss_group at tests/frontier/names-demo/unknown:55:33-55:43
+! infer: E_MissingVariable error: effect: MissEffect at tests/frontier/names-demo/unknown:57:54-57:64
+! infer: E_MissingVariable error: miss_module_let at tests/frontier/names-demo/unknown:59:32-59:47
+! infer: E_ConstructorArity error: `Quiet` takes 0 argument(s), not 1 at tests/frontier/names-demo/unknown:62:34-62:39
+! infer: E_ConstructorArity error: `Quiet` takes 0 argument(s), not 1 at tests/frontier/names-demo/unknown:64:36-64:41
+[exit 1]
+$ mentl query tests/frontier/names-demo/state.mn ghosts
+  → 0 cell(s) minted and never judged
+$ mentl check tests/frontier/names-demo/main.mn
+$ mentl tests/frontier/names-demo/main.mn:5:24
+  Query: speed : Int
+  Effects: Pure
+  Why: declared speed, at clock:2
+$ mentl query tests/frontier/names-demo/main.mn refs of speed
+  → 4 reference(s)
+    at tests/frontier/names-demo/main:1:21-1:26  import
+    at tests/frontier/names-demo/main:5:24-5:29  row
+    at tests/frontier/names-demo/main:7:19-7:24  row
+    at tests/frontier/names-demo/main:9:33-9:38  row
+$ mentl query tests/frontier/names-demo/main.mn needs of clock in tests/frontier/names-demo/main
+  → tests/frontier/names-demo/main uses clock in 3 declaration(s), each with its lines and the names it uses there
+      quiet 4-5: Rate speed
+      Calm 6-7: Rate speed
+      calm 8-9: Rate speed
+$ mentl query tests/frontier/names-demo/main.mn needs of hands in tests/frontier/names-demo/main
+  → tests/frontier/names-demo/main uses hands in 1 declaration(s), each with its lines and the names it uses there
+      main 10-11: both
+$ mentl check tests/frontier/names-demo/unlisted.mn
+! infer: E_MissingImport error: `speed` is declared in `clock`, and the list on `import clock` in `tests/frontier/names-demo/unlisted` does not name `speed`. Add it, or let `mentl tighten` write it at tests/frontier/names-demo/unlisted:3:24-3:29
+[exit 1]
+$ mentl tighten tests/frontier/names-demo/unlisted.mn
+! infer: E_MissingImport error: `speed` is declared in `clock`, and the list on `import clock` in `tests/frontier/names-demo/unlisted` does not name `speed`. Add it, or let `mentl tighten` write it at tests/frontier/names-demo/unlisted:3:24-3:29
+  tighten: tests/frontier/names-demo/unlisted.mn lists 1 more name(s) on its import lines: speed
+  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 1 of 1 file(s) given what their import lines lacked. Run `mentl check` on what was written
+[wrote tests/frontier/names-demo/unlisted.mn]
+> import clock {Rate, speed}
+>
+> fn quiet(n) with !Rate(speed) = n
+>
+> fn main() = quiet(0)
+$ mentl check tests/frontier/names-demo/unlisted.mn
+$ mentl check tests/frontier/names-demo/ring/a.mn
+! infer: E_ImportCycle error: `b` and `tests/frontier/names-demo/ring/a` import each other: b imports tests/frontier/names-demo/ring/a for `Hush` (b:1:1); tests/frontier/names-demo/ring/a imports b for `b_fn` (tests/frontier/names-demo/ring/a:1:1). Files that import each other are one file written as two. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE "needs of B in A"` lists every use at b:1:1-1:9
+[exit 1]
+$ mentl move tests/frontier/names-demo/main.mn:5 quiet
+  move: wrote tests/frontier/names-demo/main.mn
+  move: wrote tests/frontier/names-demo/quiet.mn
+  move: 1 declaration(s) in 2 line(s) moved, 2 file(s) written; the program draws every edge it drew
+[wrote tests/frontier/names-demo/main.mn]
+> import clock {Rate, speed}
+>
+> import hands {both}
+>
+> import quiet
+>
+> type Calm = !Rate(speed)
+>
+> fn calm(f: () -> Int with !Rate(speed)) with Calm = f()
+>
+> fn main() = quiet(0) + calm(() => 0) ~> both
+[wrote tests/frontier/names-demo/quiet.mn]
+> import clock
+>
+> fn quiet(n) with !Rate(speed) = n
+$ mentl check tests/frontier/names-demo/main.mn
+$ mentl rename tests/frontier/names-demo/main.mn:1:21 pace
+  fmt: wrote tests/frontier/names-demo/clock.mn
+  rename: wrote tests/frontier/names-demo/clock.mn
+  fmt: wrote tests/frontier/names-demo/quiet.mn
+  rename: wrote tests/frontier/names-demo/quiet.mn
+  fmt: wrote tests/frontier/names-demo/main.mn
+  rename: wrote tests/frontier/names-demo/main.mn
+  rename: 5 name(s) written in 3 file(s); the program draws every edge it drew
+[wrote tests/frontier/names-demo/clock.mn]
+> // The rate that the program runs at.
+> let pace = 48000
+>
+> effect Rate(hz: Int) {
+>   rate() -> Int
+> }
+>
+> handler ticks {
+>   rate() => resume(1),
+> }
+[wrote tests/frontier/names-demo/quiet.mn]
+> import clock
+>
+> fn quiet(n) with !Rate(pace) = n
+[wrote tests/frontier/names-demo/main.mn]
+> import clock {Rate, pace}
+>
+> import hands {both}
+>
+> import quiet
+>
+> type Calm = !Rate(pace)
+>
+> fn calm(f: () -> Int with !Rate(pace)) with Calm = f()
+>
+> fn main() = quiet(0) + calm(() => 0) ~> both
+$ mentl check tests/frontier/names-demo/main.mn
