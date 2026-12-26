@@ -3359,17 +3359,27 @@ then means.
     = 2` is refused twice: `E_DuplicateFnName` at the first, and
     `E_MissingImport` inside the imported file, whose own call of `helper` was
     read as the importing file's.
+  - Measured on pin 711 (2026-12-26) with programs of two files that declare one
+    name and each use it only inside: a function, a value, a handler, a
+    constructor, a sum, an effect, an operation and a record type. All eight are
+    right and all eight are refused, and six are told to import the other file.
+    Of two aliases of one name, `type Count = Int where 0 < self` and `type Count
+    = Int where 0 <= self`, the order of the import lines decides which rule both
+    files are held to.
   - What is known of the scope (src/env.mn, read 2026-12-25). It is one buffer
     of names, each with the node that declares it, and an index by name.
     `env_resolve(name)` answers the newest entry, a local binder or a
     declaration of any file. 25 places call it and 32 call `env_lookup`, which
     reads what the judgment published there. A type's name is asked for by its
     kind (`env_resolve_type`, `env_resolve_declared`, 4 places each).
-  - The form. `env_resolve` takes the file the name is written in. A local
-    binder still answers first. Among the declarations of the name at module
-    level, the file's own answers, then one that an import line of the file brings
-    (`line_brings`, src/graph.mn), then the prelude's. Two of two imported files are the
-    collision. The index by name stays the one index, since a name has one
+  - The form. `env_resolve` takes the file the name is written in and answers the
+    nearest declaration: a local binder, then the file's own, then one that a list
+    of the file names, then one that an import line with no list brings
+    (`line_brings`, src/graph.mn), then the prelude's. A list stands nearer than a
+    whole file, since a list is how a person says which of two files' declarations
+    is meant (§4㊶). Two of two files at one step are the collision. Whether the
+    file sees the declaration is then part of the one answer, and `first_link`
+    asks nothing more. The index by name stays the one index, since a name has one
     declaration in nearly every program. A project's folder of a thousand roots
     has a thousand declarations of `main`, and F5e measures what that costs.
   - Seven places ask for `main` by name and take whichever file declares it:
@@ -3386,8 +3396,11 @@ then means.
     (`effect_refs`, src/infer/installs.mn), `map` for a sequence fanout
     (`infer_fanout_seq`, src/infer/walk.mn), and the comments' citations
     (src/infer/mentions.mn). Each reads the edge or asks in the file of its
-    node. `vocabulary_decl` asks in the prelude's own scope. `env_snapshot`,
-    which 5 places read to list what is in scope, lists one file's scope.
+    node. `vocabulary_decl` asks in the prelude's own scope. Of the 5 places that
+    read `env_snapshot`, the search at a hole wants one file's scope, `variants
+    NAME` and the search for a type's constructors want what the type's own
+    declaration holds, and the audit's effects and `unresolved` want the program's
+    declarations, which the graph's modules hold.
   - The second declaration of a function's name is refused once for each
     file, where `pre_register_fn_once` (src/infer/prereg.mn) keeps one list
     for the whole program today. A function may still not take the name of a
