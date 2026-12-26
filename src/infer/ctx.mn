@@ -151,9 +151,10 @@ type CtxSeed = {
 type RefUse = RefCalled | RefStaged | RefValued
 
 // The first link of a name written at `at` to the declaration it means. Where
-// the file it is written in does not see the declaration's file, the name is
-// refused there, with the import line the file lacks (`module_sees`). It is
-// linked all the same, so the judgment of what stands around it goes on.
+// the file it is written in does not see the declaration (`file_sees`), the
+// name is refused there, with what the file lacks: an import line, or a name in
+// the list on the line it has. It is linked all the same, so the judgment of
+// what stands around it goes on.
 //
 // The question is asked here, where the link is drawn, and nowhere else. So a
 // node that was linked when it was copied from another, as a chain's member is
@@ -162,11 +163,18 @@ type RefUse = RefCalled | RefStaged | RefValued
 fn first_link(name, at, decl) = {
   graph_ref_link(at, decl)
   let rm = graph_module_of(at)
-  let dm = graph_module_of(decl)
-  if module_sees(rm, dm) {
-    ()
-  } else {
-    report_at(at, EMissingImport(name, module_name_of_handle(rm), dm, graph_span_of(at)))
+  if !file_sees(rm, decl) {
+    let dm = graph_module_of(decl)
+    report_at(
+      at,
+      EMissingImport(
+        name,
+        module_name_of_handle(rm),
+        module_name_of_handle(dm),
+        lack_of(rm, name, decl),
+        graph_span_of(at)
+      )
+    )
   }
 }
 
@@ -188,23 +196,14 @@ fn enclosing_decl_name(h) = match enclosing_decl(h) {
   Some(d) => stmt_decl_name(d),
 }
 
-// The name a declaration's body declares — read off the body, so a reader
-// holding only a handle asks `graph_node_body` and lands here.
+// The one name a statement's body declares: its head's, or that of a `let` that
+// binds a single name. A `let` that takes a value apart, and any other body,
+// answers the empty name.
 fn body_decl_name(body) = match body {
-  NStmt(FnStmt(name, _, _, _, _)) => name,
-  NStmt(TypeDefStmt(name, _)) => name,
-  NStmt(EffectDeclStmt(name, _, _)) => name,
-  NStmt(HandlerDeclStmt(name, _, _, _, _, _)) => name,
-  NStmt(HandlerChainStmt(name, _)) => name,
-  NStmt(RefineStmt(name, _, _)) => name,
-  NStmt(AliasStmt(name, _)) => name,
-  NStmt(RowAliasStmt(name, _)) => name,
   NStmt(LetStmt(pat, _, _)) => match pat_of(pat) {
     PVar(name) => name,
-    // A destructured let declares no name and contributes no index entry.
     PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) | PAs(_, _) => "",
   },
-  // A statement that declares no name contributes no index entry.
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => "",
+  NStmt(s) => unwrap_or(head_spelling(s), ""),
+  NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => "",
 }

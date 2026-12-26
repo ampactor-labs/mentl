@@ -1,0 +1,9 @@
+// Three files whose names end alike, and the program uses one of them. A name
+// in an import's list is no use by itself.
+import consts {limit}
+
+import one/consts
+
+import two/consts
+
+fn main() = second() - 2

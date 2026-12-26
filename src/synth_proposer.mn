@@ -47,11 +47,7 @@ import infer/values
 
 import infer/walk
 
-import lower
-
 import mentl
-
-import own
 
 import parser
 
@@ -360,7 +356,7 @@ fn stmt_binders_toward(stmt, child) with !Mutate = match stmt {
     }
   },
   LetStmt(_, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _) | HandlerChainStmt(_, _)
-  | ExprStmt(_) | ImportStmt(_) | RefineStmt(_, _, _) | AliasStmt(_, _) | RowAliasStmt(_, _) => [],
+  | ExprStmt(_) | ImportStmt(_, _) | RefineStmt(_, _, _) | AliasStmt(_, _) | RowAliasStmt(_, _) => [],
 }
 
 fn state_name(field) with Pure = field.name
@@ -1077,23 +1073,19 @@ fn refusal_words(refusal) = match refusal {
   (name, why, _) => (name, why),
 }
 
-// The ring a declaration is found in, read off the module that declares it:
-// the hole's own, one the hole's module's import lines reach, or the
-// prelude — or none, for a declaration the module reaches through the link
-// alone. They are what the module SEES once a module's scope is its own
-// declarations, its direct imports' and the prelude's
-// (`Hβ.driver.per-module-env-overlay`); the import closure the judgment still
-// resolves through is not vocabulary the developer chose.
+// The ring a declaration is found in: the hole's own declaration around it, the
+// hole's file, a file that one of its import lines brings the declaration from,
+// or the prelude. None for a declaration the hole's file does not see, and for
+// what the prelude's own import lines bring, which every file sees and no
+// author chose.
 fn ring_of_decl(rings, decl) = {
   let dm = graph_module_of(decl)
   if in_scope_ring(rings.top, decl) {
     Some(Scope)
   } else if dm == rings.home {
     Some(OwnModule)
-  } else if handles_contain(rings.own, dm) {
-    Some(OwnImport)
-  } else if handles_contain(rings.imported, dm) {
-    Some(AuthoredImport)
+  } else if line_brings(rings.home, decl) {
+    Some(if module_of(dm).layer == rings.layer { OwnImport } else { AuthoredImport })
   } else if rings.prelude == Some(dm) {
     Some(Prelude)
   } else {
@@ -1105,31 +1097,16 @@ fn ring_of_decl(rings, decl) = {
 // declaration itself excepted: the binders the scope ring offers. The name a
 // module value's `let` binds is that declaration's own, and is not in scope
 // inside the value.
-fn in_scope_ring(top, decl) with !Mutate = match top {
-  None => false,
-  Some(t) => t != decl && enclosing_decl(decl) == Some(t) && module_let_of(decl) != Some(t),
-}
+fn in_scope_ring(top, decl) with !Mutate =
+  option_list(top) |> any({ t => t != decl && enclosing_decl(decl) == Some(t) && module_let_of(decl) != Some(t) })
 
-// The hole's module, the modules its import edges reach, split by whether a
-// module's layer is the hole's module's (the developer's own code) or not,
-// the link's prelude and the top-level declaration that holds the hole, read
-// once per proposal and compared by handle.
+// What the rings are read from: the hole's file, its layer, which the files of
+// the developer's own code share, the link's prelude and the top-level
+// declaration that holds the hole.
 fn vocabulary_rings(hole_h) = {
   let home = graph_module_of(hole_h)
-  let reached = imports_reached(home)
-  let layer = module_of(home).layer
-  {
-    home,
-    imported: reached |> filter(layer_differs(layer, ??)),
-    own: reached |> filter(layer_is(layer, ??)),
-    prelude: link_prelude(),
-    top: enclosing_decl(hole_h),
-  }
+  {home, layer: module_of(home).layer, prelude: link_prelude(), top: enclosing_decl(hole_h)}
 }
-
-fn layer_is(layer, mh) with !Mutate = module_of(mh).layer == layer
-
-fn layer_differs(layer, mh) with !Mutate = !layer_is(layer, mh)
 
 // Answers whether two types COULD unify, from their head constructors alone —
 // the sound index that keeps the vocabulary from judging the whole prelude at

@@ -1,0 +1,3 @@
+import checks {read_cmd, relay}
+
+fn main() = relay(read_cmd())

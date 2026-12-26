@@ -21,11 +21,11 @@ import groups
 
 import imports
 
-import pipeline
-
 import rewrite
 
 import rings
+
+import roots
 
 import strings
 
@@ -72,9 +72,9 @@ fn move_asked(named, ranges, target) = match driver_link_edited(named) {
 
 fn target_found(mh, target) = {
   let m = module_of(mh)
-  let folder = own_folder(m)
+  let folder = own_folder(m.layer, m.file)
   match driver_resolve(target, [(m.layer, folder)]) {
-    Some((_, _, path)) => match link_module_at(path) {
+    Some((_, path)) => match link_module_at(path) {
       Some(mt) => if mt == mh {
         TargetRefused("{path} is the file the declarations stand in")
       } else {
@@ -351,7 +351,7 @@ fn stmts_left(mv: Moving, f) =
 // says that a line the file needs cannot be written.
 fn file_after(mv, needs, f) = {
   let m = module_of(f)
-  let gained = lines_gained(mv, needs, f) |> map({ b => file_spelled(m, file_named(mv, b)) }) |> sort
+  let gained = lines_named(mv, needs, f, m)
   let lost = lines_lost(mv, needs, f)
   if len(gained) == 0 && len(lost) == 0 && f != mv.from && f != mv.to {
     []
@@ -359,18 +359,23 @@ fn file_after(mv, needs, f) = {
     [(m.file, "")]
   } else {
     let text =
-      text_with_imports(f, lost, gained, if f == mv.from { map(passage_cut, mv.parts) } else { [] })
+      text_with_imports(f, lost, gained, [], if f == mv.from { map(passage_cut, mv.parts) } else { [] })
     [(m.file, if f == mv.to { lines_under(text, moved_lines(mv)) } else { text })]
   }
 }
+
+// The names of the import lines a file gains, as `m`, a file of the same folder,
+// writes them. A name of no letters says that no import line of that folder can
+// name a file it needs.
+fn lines_named(mv, needs, f, m) =
+  lines_gained(mv, needs, f) |> map({ b => unwrap_or(file_spelled(m, file_named(mv, b)), "") }) |> sort
 
 // The file that is made: a line for each file the moved text needs, then the
 // text.
 fn made_file(mv: Moving, needs: Needs) = match mv.made {
   None => [],
   Some(path) => {
-    let names =
-      needed(needs.after, mv.to) |> filter({ b => !prelude_brings(b) }) |> map({ b => file_spelled(module_of(mv.from), file_named(mv, b)) }) |> sort
+    let names = lines_named(mv, needs, mv.to, module_of(mv.from))
     if any({ name => name == "" }, names) {
       [(path, "")]
     } else {

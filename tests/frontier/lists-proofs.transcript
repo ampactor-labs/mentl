@@ -1,0 +1,9 @@
+$ mentl check tests/frontier/list-demo/proofs/whole.mn
+! verify: 2 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/frontier/list-demo/proofs/whole traps` lists each with its claim
+$ mentl check tests/frontier/list-demo/proofs/listed.mn
+! verify: 2 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/frontier/list-demo/proofs/listed traps` lists each with its claim
+$ mentl check tests/frontier/list-demo/proofs/leak-listed.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !untrusted(...) — untrusted enters at tests/frontier/list-demo/proofs/leak-listed:3:19 through what `read_cmd` is declared to answer at checks:16:15-16:22
+! verify: pending partiality d != 0 && 100 / d fits (never INT_MIN / -1) at checks:20:15-20:22
+! verify: V_Pending VerificationPending: 1 verification obligations pending at checks:20:15-20:22
+[exit 1]

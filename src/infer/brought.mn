@@ -1,0 +1,48 @@
+// brought.mn — the names an import line lists
+//
+// An import line may list the declarations it brings: `import shapes {Shape,
+// area}`. Each name of the list is linked here to the declaration it names in
+// the file the line reached. So `refs of` the declaration answers the list, the
+// caret at the name answers with the declaration, and a rename writes the name
+// again. A name that is no declaration of that file is refused where it stands.
+//
+// What a line brings is known from its text, before anything is judged
+// (`ImportLine`), so whether a file sees a declaration never waits for these
+// links.
+import graph
+
+import render
+
+import types
+
+// The entries of an import line's list, each linked to the declaration of its
+// name in the file the line reached. A line that reached no file was refused
+// where the program was linked, and its entries are left as they are.
+fn listed_linked(stmt, path, listed) =
+  option_list(line_reached(graph_module_of(stmt), path)) |> each({ file => unwrap_or(listed, []) |> each(entry_linked(file, ??)) })
+
+fn entry_linked(file, entry) = entry_name(entry) |> each(name_linked(file, entry, ??))
+
+// One entry linked to the declaration that a list brings by its name: a
+// function, a value, a handler, a type or an effect. Where the file declares a
+// type and a constructor of one name, the entry is the type's. A constructor or
+// an op of another name comes with its declaration, so an entry that names one
+// is refused, with the name to write.
+fn name_linked(file, entry, name) = {
+  let there = env_declarations(name) |> filter({ d => graph_module_of(d) == file })
+  match there |> filter({ d => listed_name(d) == Some(name) }) |> sort_by({ d => !at_module_level(d) }) {
+    [d, ..._] => graph_ref_link(entry, d),
+    [] => report_at(entry, EMissingVariable(unlisted_text(file, name, there), graph_span_of(entry))),
+  }
+}
+
+// Why no list on a line that reached `file` can hold a name: it is a part of a
+// declaration there, another file declares it, or nothing does. `there` are the
+// parts of that name in the file.
+fn unlisted_text(file, name, there) = match there |> flat_map({ d => option_list(listed_name(d)) }) {
+  [whole, ..._] => listed_part_text(name, whole),
+  [] => match env_declarations(name) |> map(graph_module_of) |> filter(is_module) {
+    [other, ..._] => listed_elsewhere_text(name, module_name_of_handle(other), module_name_of_handle(file)),
+    [] => listed_nowhere_text(name, module_name_of_handle(file)),
+  },
+}

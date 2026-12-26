@@ -15,9 +15,9 @@ $ mentl session tests/frontier/ring-demo/a.mn
 ! infer: E_ImportCycle error: `b` and `tests/frontier/ring-demo/a` import each other: b imports tests/frontier/ring-demo/a for `even` (b:1:1); tests/frontier/ring-demo/a imports b for `odd` (tests/frontier/ring-demo/a:1:1). Files that import each other are one file written as two. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE "needs of B in A"` lists every use at b:1:1-1:9
   → 1 report(s)
   infer: E_ImportCycle error: `b` and `tests/frontier/ring-demo/a` import each other: b imports tests/frontier/ring-demo/a for `even` (b:1:1); tests/frontier/ring-demo/a imports b for `odd` (tests/frontier/ring-demo/a:1:1). Files that import each other are one file written as two. Move what one of them uses of another into a file that all of them import, or join them: `mentl move` makes the cut, and `mentl query FILE "needs of B in A"` lists every use at b:1:1-1:9
-! session: exit 0, 10856 bytes kept, 2 declaration(s) in 2 module(s) judged again
+! session: exit 0, 10760 bytes kept, 2 declaration(s) in 2 module(s) judged again
 [changed tests/frontier/ring-demo/b.mn]
 > fn odd(n) = if n == 0 { false } else { n == 1 }
 < query	tests/frontier/ring-demo/a.mn	reports
   → 0 report(s)
-! session: exit 0, 14472 bytes kept, 4 declaration(s) in 2 module(s) judged again
+! session: exit 0, 14464 bytes kept, 4 declaration(s) in 2 module(s) judged again

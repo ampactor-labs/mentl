@@ -1,0 +1,9 @@
+// expect: 3
+// A list on an import line brings the declarations it names. An effect brings
+// its operations, so this file performs `choose` though its list names the
+// effect alone.
+import choice {Choice, every}
+
+fn picked() with !Mutate = [choose([1, 2, 3])]
+
+fn main() = len(picked() ~> every)

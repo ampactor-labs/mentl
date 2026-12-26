@@ -11,8 +11,6 @@
 // written back into the function type for lower/query to read live.
 import types
 
-import graph
-
 import imap
 
 import strings
@@ -562,7 +560,7 @@ fn usage_of(ref binder, ref node, mode) = match graph_node_body(node) {
   NStmt(EffectDeclStmt(_, _, _)) => pair_zero(),
   NStmt(HandlerDeclStmt(_, _, _, _, _, _)) => pair_zero(),
   NStmt(HandlerChainStmt(_, _)) => pair_zero(),
-  NStmt(ImportStmt(_)) => pair_zero(),
+  NStmt(ImportStmt(_, _)) => pair_zero(),
   NStmt(RefineStmt(_, _, _)) => pair_zero(),
   NStmt(AliasStmt(_, _)) => pair_zero(),
   NStmt(RowAliasStmt(_, _)) => pair_zero(),

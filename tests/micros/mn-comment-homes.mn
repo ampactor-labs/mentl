@@ -1,0 +1,25 @@
+// transcript
+// A comment behind code belongs to the code on its line. The formatter writes
+// it above that code, once, and the caret there shows it.
+import choice {Choice, every} // how the program chooses
+
+let unit = 1 // one of them
+
+// Twice the unit.
+fn twice(n) = n * unit * 2 // doubled
+
+type Shape
+  = Dot // no size
+  | Line(Int) // one size
+
+fn size(s) = match s {
+  Dot => 0, // none
+  Line(n) => n, // its length
+} // the size
+
+fn picked() = [choose([1, 2, 3])]
+
+fn main() = {
+  let both = [twice(1), size(Dot)] // two of them
+  len(both) + len(picked() ~> every) - 5 // none left
+}

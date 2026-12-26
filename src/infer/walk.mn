@@ -19,6 +19,8 @@ import imap
 
 import infer/binding
 
+import infer/brought
+
 import infer/calls
 
 import infer/chains
@@ -315,7 +317,10 @@ fn infer_stmt(node) = {
       judge_chain(name, node, chain)
       declaration_noted(node, name)
     },
-    NStmt(ImportStmt(path)) => bind_declared(node, TUnit, path),
+    NStmt(ImportStmt(path, listed)) => {
+      listed_linked(node, path, listed)
+      bind_declared(node, TUnit, path)
+    },
     // Registered with the other aliases before any signature is read
     // (`alias_registered`), as TAlias(name, TRefined(base, pred)), so X and
     // its base unify transparently and the authored name travels in Reason

@@ -25,8 +25,6 @@ import infer/modules
 
 import infer/stages
 
-import io
-
 import lexer
 
 import parser
@@ -37,50 +35,11 @@ import render
 
 import rings
 
+import roots
+
 import strings
 
 import verify
-
-// The folders a module's file can stand in, each with the layer of a module
-// found there, in the order the name a person typed is tried: as a path from
-// the folder they are in, then the repository's `src/` (the compiler) and
-// `lib/` (the library), then the same two under `/mentl-home`, where the
-// installed command shows its own. So `mentl check foo` reads the foo.mn
-// beside the person, and a project outside the repository reaches the library
-// with nothing to configure. The layer goes with the module from here on, onto
-// its node and into every report it makes.
-fn module_roots() = [
-  (User, ""),
-  (Compiler, "src/"),
-  (Lib, "lib/"),
-  (Compiler, "/mentl-home/src/"),
-  (Lib, "/mentl-home/lib/")
-]
-
-// The folders an import line is tried in, which depend on the module that
-// writes it. A user's module reaches its own folder and the library, and a
-// library module the library alone. So the library cannot import the compiler,
-// and a user who writes `import graph` is told the places that were searched.
-// A module of the compiler reaches every folder. `None` is the module a person
-// named, which no import line led to.
-fn import_roots(importer) = match importer {
-  None => module_roots(),
-  Some((User, dir)) => [(User, dir), (Lib, "lib/"), (Lib, "/mentl-home/lib/")],
-  Some((Lib, root)) => [(Lib, root), (Lib, "lib/"), (Lib, "/mentl-home/lib/")],
-  Some((Compiler, _)) => module_roots(),
-}
-
-// The files a module's name can be under the given folders, each with the
-// layer and the folder that would have found it. The name is typed, since a
-// splice alone would leave it a value of any type.
-fn module_candidates(module_name: String, roots) =
-  roots |> map({ (layer, root) => (layer, root, "{root}{module_name}.mn") })
-
-// The paths a name a person typed is tried at, for a verb that says where it
-// searched.
-fn module_probes(module_name) = candidate_paths(module_candidates(module_name, module_roots()))
-
-fn candidate_paths(candidates) = map({ (_, _, path) => path }, candidates)
 
 // The folder a name leads to, the first that exists. A folder under `lib/`
 // reaches here by its bare name, since the command line reads the path as a
@@ -93,36 +52,26 @@ fn is_dir(path) = match fs_list_dir(path) {
   None => false,
 }
 
-// The file a module's name leads to under the given folders, with its layer
-// and the folder that found it, or None where no file answers. Each caller says
-// what the absence means.
+// The file a module's name leads to under the given folders, with its layer, or
+// None where no file answers. Each caller says what the absence means.
 fn driver_resolve(module_name, roots) =
-  find({ (_, _, path) => fs_exists(path) }, module_candidates(module_name, roots))
+  find({ (_, path) => fs_exists(path) }, module_candidates(module_name, roots))
 
 fn resolved_layer(resolved) = match resolved {
-  Some((layer, _, _)) => layer,
+  Some((layer, _)) => layer,
   None => User,
 }
 
 // What a module is known by: the path of its file, or its name where it has
 // none. A name never ends in `.mn`, so the two cannot be confused.
 fn resolved_key(module_name: String, resolved) = match resolved {
-  Some((_, _, path)) => path,
+  Some((_, path)) => path,
   None => module_name,
 }
 
 // The file the name a person typed leads to.
-fn driver_module_path(module_name) = match driver_resolve(module_name, module_roots()) {
-  Some((_, _, path)) => Some(path),
-  None => None,
-}
-
-// The folder a path stands in, with its slash, and "" for a bare name: where
-// a user module's own imports are tried first.
-fn path_dir(path) = match drop_last(split("/", path)) {
-  [] => "",
-  parts => "{join("/", parts)}/",
-}
+fn driver_module_path(module_name) =
+  driver_resolve(module_name, module_roots()) |> map_option({ (_, path) => path })
 
 // A name's file as a list, empty where it leads to none.
 fn module_path_list(module_name) = match driver_module_path(module_name) {
@@ -135,12 +84,12 @@ fn module_path_list(module_name) = match driver_module_path(module_name) {
 // it was judged from; or a text to read.
 type WalkedTo = NoFile(String) | Unchanged(Int) | NewText(String)
 
-// One module of the walk: what was found, its import lines, each the name
-// written and what that name led to, what the module itself is known by, its
-// layer, and the name that reached it first.
+// One module of the walk: what was found, its import lines, each with what its
+// name led to, what the module itself is known by, its layer, and the name that
+// reached it first.
 type ModuleEntry = {
   found: WalkedTo,
-  imports: [(String, String)],
+  imports: [(ImportLine, String)],
   key: String,
   layer: Layer,
   name: String,
@@ -185,7 +134,7 @@ fn walk_ended(done: Walk, entry, layer, prelude) =
 
 // A program on standard input, visited as a file is: the modules its import lines
 // name first, then the text itself, a module named `<stdin>`.
-fn visit_text(text, walk) = match visit_imports(names_imported(text), Some((User, "")), walk) {
+fn visit_text(text, walk) = match visit_imports(lines_imported(text), Some((User, "")), walk) {
   (after, imports, _) => {
     let itself =
       ModuleEntry{found: NewText(text), imports, key: "<stdin>", layer: User, name: "<stdin>"}
@@ -231,8 +180,8 @@ fn module_visited(name, resolved, importer, walk: Walk) with !Diagnostic = {
           ModuleEntry{found: NoFile(searched), imports: [], key, layer: importer_layer(importer), name}
         (group_ended(walk_with(met, entry), walk.pending, false), key, at)
       },
-      Some((layer, root, path)) => match module_found(path) {
-        (found, names) => match visit_imports(names, Some((layer, own_root(layer, root, path))), met) {
+      Some((layer, path)) => match module_found(path) {
+        (found, names) => match visit_imports(names, Some((layer, own_folder(layer, path))), met) {
           (after, imports, led) => {
             let visited = walk_with(after, ModuleEntry{found, imports, key, layer, name})
             if led < at {
@@ -266,15 +215,15 @@ fn group_ended(walk: Walk, before, itself) = {
   }
 }
 
-// A module's import lines visited in order. Answers the walk, each name with
-// what it led to, and the lowest place in `pending` that any of them leads back
-// to, which is the end of `pending` where none leads back.
-fn visit_imports(names, importer, walk: Walk) with !Diagnostic =
-  fold((walk, [], len(walk.pending)), visit_import(importer, ??, ??), names)
+// A module's import lines visited in order. Answers the walk, each line with
+// what its name led to, and the lowest place in `pending` that any of them
+// leads back to, which is the end of `pending` where none leads back.
+fn visit_imports(lines, importer, walk: Walk) with !Diagnostic =
+  fold((walk, [], len(walk.pending)), visit_import(importer, ??, ??), lines)
 
-fn visit_import(importer, acc, name: String) = match acc {
-  (walk, imports, back) => match module_visited(name, driver_resolve(name, import_roots(importer)), importer, walk) {
-    (walked, key, led) => (walked, push(imports, (name, key)), if led < back { led } else { back }),
+fn visit_import(importer, acc, line: ImportLine) = match acc {
+  (walk, imports, back) => match module_visited(line.name, driver_resolve(line.name, import_roots(importer)), importer, walk) {
+    (walked, key, led) => (walked, push(imports, (line, key)), if led < back { led } else { back }),
   },
 }
 
@@ -284,22 +233,14 @@ fn importer_layer(importer) = match importer {
   Some((layer, _)) => layer,
 }
 
-// Where a module's own import lines are tried first: a user's module in its own
-// folder, any other in the folder of its layer.
-fn own_root(layer, root, path) = match layer {
-  User => path_dir(path),
-  Lib => root,
-  Compiler => root,
-}
-
-// What stands in a module's file, and the names its import lines write. Where
-// the program held was judged from the same text, both are read off the module
-// it holds, and the text is not read a second time.
+// What stands in a module's file, and its import lines. Where the program held
+// was judged from the same text, both are read off the module it holds, and the
+// text is not read a second time.
 fn module_found(path) = {
   let text = fs_read_file(path)
   match find(judged_from(path, text, ??), link_modules()) {
-    Some(mh) => (Unchanged(mh), map({ (name, _) => name }, module_of(mh).imports)),
-    None => (NewText(text), names_imported(text)),
+    Some(mh) => (Unchanged(mh), map({ (line, _) => line }, module_of(mh).imports)),
+    None => (NewText(text), lines_imported(text)),
   }
 }
 
@@ -308,9 +249,9 @@ fn judged_from(path, text, mh) = {
   m.file == path && m.text == text
 }
 
-// The names a text's import lines write, read off its tokens. An import that is
-// no import is refused where the module is parsed, so nothing is said here.
-fn names_imported(text) = text |> lex |> import_edges ~> diag_quiet
+// A text's import lines, read off its tokens. An import that is no import is
+// refused where the module is parsed, so nothing is said here.
+fn lines_imported(text) = text |> lex |> import_edges ~> diag_quiet
 
 // The program a command names, held by the context when this returns, with its
 // reports said for the audience. Where the context holds it already, nothing is
@@ -574,7 +515,7 @@ type Segment = KeptPassage(Passage) | ReadLines(Int, Int) | NewPassage(Passage)
 // One module of the program as an edit leaves it: its node, the text it holds and
 // what became of that text, and the import lines a module read whole draws again.
 type ModuleEdit = {
-  imports: Option([(String, String)]),
+  imports: Option([(ImportLine, String)]),
   node: Int,
   segments: [Segment],
   text: String,
@@ -601,10 +542,10 @@ fn edit_node(e) = edit_of(e).node
 //
 // A passage that a report stands in is read again too, since a report can name
 // what moved. A module with a report that has no position is read whole once
-// anything in it is. So is a module whose import lines lead elsewhere than they
-// did, with every module that imports it, since what a name means follows the
-// import lines. A module the program no longer reaches goes with all its
-// statements.
+// anything in it is. So is a module whose import lines lead elsewhere, or list
+// other names, than they did, with every module that imports it, since what a
+// name means follows the import lines. A module the program no longer reaches
+// goes with all its statements.
 //
 // A statement that goes takes along every statement whose judgment read it: one
 // with a reference or a comment's mention into it, and the readers of that one
@@ -795,7 +736,7 @@ fn joined_downstream(cone, entry: ModuleEntry) = if module_in(cone, entry.key) |
 }
 
 // A module read whole for what its import lines say: one the program did not
-// have, and one whose lines lead elsewhere than they did.
+// have, and one whose lines lead elsewhere, or list other names, than they did.
 fn edges_moved(entry: ModuleEntry) = match entry.found {
   NoFile(_) => [],
   Unchanged(mh) => edges_changed(mh, entry),
@@ -808,13 +749,13 @@ fn edges_moved(entry: ModuleEntry) = match entry.found {
 fn edges_changed(mh, entry: ModuleEntry) =
   if edges_of(mh) == entry.imports { [] } else { [entry.key] }
 
-// A module's import lines as the walk writes them: each name, with the file of
-// the module it reached, or the name again where it reached none.
+// A module's import lines as the walk writes them: each with the file of the
+// module its name reached, or the name again where it reached none.
 fn edges_of(mh) = map(edge_written, module_of(mh).imports)
 
 fn edge_written(edge) = match edge {
-  (name, Some(reached)) => (name, module_of(reached).file),
-  (name, None) => (name, name),
+  (line, Some(reached)) => (line, module_of(reached).file),
+  (line, None) => (line, line.name),
 }
 
 // The modules of the program held that the walk did not reach.
@@ -1092,13 +1033,13 @@ fn stmts_together(undivided, e) = if any({ m => m == edit_node(e) }, undivided) 
   edit_of(e).segments |> map(stmts_kept) |> filter({ members => len(members) > 1 })
 }
 
-// The statements whose judgment read a statement: each one holding a
-// reference whose edge reaches a node under it, a comment that mentions one,
-// or a claim read through what an arm of the handler it declares answers; and
-// each one that declares a name of its own again, which is told of the other.
-// What it reads on the way is given back, as in `decls_called`.
+// The statements whose judgment read a statement: each one that names a node
+// under it (`namers_of`), or holds a claim read through what an arm of the
+// handler it declares answers; and each one that declares a name of its own
+// again, which is told of the other. What it reads on the way is given back, as
+// in `decls_called`.
 fn stmts_reading(s) = {
-  let readers = flat_map(in_edge_owners, nodes_under(s)) ++ flat_map(arm_readers, handler_arms_of(s))
+  let readers = flat_map(namers_of, nodes_under(s)) ++ flat_map(arm_readers, handler_arms_of(s))
   flat_map(owner_stmt, readers) ++ name_collisions(s) |> distinct_handles
 } ~> arena
 
@@ -1107,8 +1048,6 @@ fn stmts_read_by(s) = decls_called(s) |> flat_map(owner_stmt)
 
 fn arm_readers(arm) =
   option_list(handler_arm_op_decl(arm)) |> flat_map(graph_awaits_of) |> map({ claim => claim.said_at })
-
-fn in_edge_owners(n) = graph_refs_of(n) ++ graph_comment_refs_of(n)
 
 fn owner_stmt(o) = match enclosing_decl(o) {
   Some(t) => [t],
@@ -1123,6 +1062,6 @@ fn name_collisions(s) = stmt_names(s) |> flat_map(env_declarations) |> flat_map(
 // The statement a declaration stands in. A primitive stands in none, and the
 // statements that use it, or mention it in a comment, are answered instead.
 fn declarers(d) = match owner_stmt(d) {
-  [] => in_edge_owners(d) |> flat_map(owner_stmt),
+  [] => namers_of(d) |> flat_map(owner_stmt),
   owners => owners,
 }

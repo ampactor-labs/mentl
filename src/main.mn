@@ -74,6 +74,8 @@ import rename
 
 import render
 
+import roots
+
 import sections
 
 import session
@@ -427,60 +429,18 @@ fn render_cannot_fix(report) = match report {
   (diag, _) => diag_applicability(diag) != MachineApplicable,
 }
 
-// THE CONSERVATION GATE — the verb lexes its own render beside the source
-// and compares comment-token counts: the lexer emits one TComment per
-// authored line, so the difference IS the number of prose lines the round
-// trip loses (this absorbed the hand-run comment census — ⟳; and the LEXICAL
-// count sees lines the parse never attaches, which a weave-to-weave compare
-// was blind to). AND THE NAMES: every identifier and literal the source lexes
-// to must lex out of the render as well (`lost_atoms_beside`). A render that drops
-// one says something else — measured 2026-09-28, when the effect head's
-// parameter render deleted `rate: Int`'s annotation, the declared
-// `Sample(48000)` then refused, and this gate's sibling reported "prose
-// conserved" over the loss. A lossy render is NOT WRITTEN, prose or name:
-// the verb names what would be lost and leaves the file as authored.
-fn fmt_losses(src: String, rendered: String, stated) = {
-  let src_toks = lex(src)
-  let out_toks = lex(rendered)
-  let src_lines = count_comment_tokens(src_toks, 0, 0)
-  let out_lines = count_comment_tokens(out_toks, 0, 0)
-  let lost = lost_atoms_beside(src_toks, out_toks, stated)
-  if out_lines >= src_lines && len(lost) == 0 {
-    []
-  } else {
-    [
-      "the canonical render ({int_to_str(byte_len(rendered))} bytes beside the source's {int_to_str(byte_len(src))}) loses {int_to_str(src_lines - out_lines)} of {int_to_str(src_lines)} prose line(s) and {int_to_str(len(lost))} authored name(s) or literal(s)"
-    ] ++ lost_comment_lines(src_toks, out_toks, 0, []) ++ map(lost_atom_line, take(8, lost))
-  }
+// What a file's render would leave out of it, as the lines a refusal prints: how
+// much, then the first eight as their author wrote them. A render that leaves
+// anything out is not written.
+fn fmt_losses(src: String, rendered: String, stated) = match lost_atoms_beside(lex(src), lex(rendered), stated) {
+  [] => [],
+  lost => [
+    "the canonical render leaves out {len(lost)} of the names, literals and comment lines written here"
+  ] ++ map(lost_said(src, line_starts(src), ??), take(8, lost)),
 }
 
-fn lost_atom_line(t) = match token_span(t) {
-  Span(line, _, _, _) => match atom_key(t) {
-    Some(k) => "lost: {k} (line {int_to_str(line)})",
-    None => "lost: a token at line {int_to_str(line)}",
-  },
-}
-
-// The gate NAMES its losses: each source comment line whose text appears
-// nowhere in the render's lex, with its line number — the report that
-// retired the external diff for good (up to eight, the shape is what
-// matters).
-fn lost_comment_lines(ref src_toks, ref out_toks, i, acc) = if i >= len(src_toks) || len(acc) >= 8 {
-  acc
-} else {
-  match token_kind(src_toks[i]) {
-    TComment(t) => if comment_text_present(out_toks, t, 0) {
-      lost_comment_lines(src_toks, out_toks, i + 1, acc)
-    } else {
-      lost_comment_lines(src_toks, out_toks, i + 1, push(acc, "lost: //{t}"))
-    },
-    TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-    | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-    | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-    | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-    | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-    | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => lost_comment_lines(src_toks, out_toks, i + 1, acc),
-  }
+fn lost_said(src, starts, t) = match token_span(t) {
+  Span(line, _, _, _) => "line {line}: {token_text(src, starts, t)}",
 }
 
 // The project's verdict. A refusal anywhere writes nothing anywhere: the
@@ -649,31 +609,17 @@ fn smap_add_pair(m, pair) = match pair {
   (k, v) => smap_add(m, k, v),
 }
 
-fn comment_text_present(ref toks, t, i) = if i >= len(toks) {
-  false
-} else {
-  match token_kind(toks[i]) {
-    TComment(u) => if u == t { true } else { comment_text_present(toks, t, i + 1) },
-    TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-    | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-    | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-    | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-    | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-    | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => comment_text_present(toks, t, i + 1),
-  }
-}
-
 // What the judgment's reports can fix, written (`mentl tighten`).
 //
 // Five kinds of fix are read off one judgment. An `own` marker that no use bears
 // out is dropped. A clause that lists effects the compiler infers keeps only
 // its decisions: the negations and the pinned instances. A written type that
 // the body alone fixes leaves its head. A catch-all arm over a sum becomes the
-// roster of the constructors it stands for. A file that uses a file it does not
-// see gains the import line it lacks. A narrower clause only shrinks what
-// callers are charged, and an import line only adds what a file sees, so none
-// of these can make a program refuse, though a fresh check may offer another
-// step.
+// roster of the constructors it stands for. A file that uses a declaration it
+// does not see gains the import line it lacks, or the name in the list on the
+// line it has. A narrower clause only shrinks what callers are charged, and an
+// import line only adds what a file sees, so none of these can make a program
+// refuse, though a fresh check may offer another step.
 //
 // Every fix is read from one judgment, so their order is set by the lines they
 // move. The first three write inside one head and move none. A roster renders
@@ -692,29 +638,25 @@ fn tighten_run(target) = {
   let rostered = apply_pattern_tightenings(rosters)
   let lined = lacking |> fold(0, import_lines_applied)
   if len(cands) + len(rosters) + len(lacking) == 0 && released == 0 && lifted == 0 {
-    print("mentl tighten: nothing to tighten. No clause lists effects the compiler infers, no `own` marker is refuted, no head writes a type the judgment derives, no catch-all arm stands over a sum, and no file lacks an import line\n")
+    print("mentl tighten: nothing to tighten. No clause lists effects the compiler infers, no `own` marker is refuted, no head writes a type the judgment derives, no catch-all arm stands over a sum, and no file lacks what an import line could bring it\n")
     0
   } else {
-    print("tighten: {int_to_str(n)} of {int_to_str(len(cands))} clause(s) applied, {int_to_str(released)} ownership marker(s) released, {int_to_str(lifted)} head(s) lifted of the types the judgment derives, {int_to_str(rostered)} of {int_to_str(len(rosters))} catch-all arm(s) written as the roster each stood for, {int_to_str(lined)} of {int_to_str(len(lacking))} file(s) given the import lines they lacked. Run `mentl check` on what was written\n")
+    print("tighten: {int_to_str(n)} of {int_to_str(len(cands))} clause(s) applied, {int_to_str(released)} ownership marker(s) released, {int_to_str(lifted)} head(s) lifted of the types the judgment derives, {int_to_str(rostered)} of {int_to_str(len(rosters))} catch-all arm(s) written as the roster each stood for, {int_to_str(lined)} of {int_to_str(len(lacking))} file(s) given what their import lines lacked. Run `mentl check` on what was written\n")
     if n + released + lifted + rostered + lined > 0 { 0 } else { 1 }
   }
 } ~> mentl_default
 
-// One file given the import lines it lacks (`file_with_lacking`,
+// One file given what its import lines lack (`file_with_lacking`,
 // src/imports.mn). A file that an earlier fix of this run changed holds other
 // lines than the ones that were judged, so it waits for the next run.
-fn import_lines_applied(acc, lacking) = {
-  let (f, names, text) = lacking
-  let m = module_of(f)
-  if any({ name => name == "" }, names) {
-    print("tighten: {m.file} is not written: it uses a file that none of its import lines could name\n")
-    acc
-  } else if fs_read_file(m.file) != m.text {
+fn import_lines_applied(acc, lacked: Lacked) = {
+  let m = module_of(lacked.file)
+  if fs_read_file(m.file) != m.text {
     print("tighten: {m.file} is not written: an earlier fix changed it, so its import lines wait for the next run\n")
     acc
   } else {
-    fs_write_file(m.file, text)
-    print("tighten: {m.file} gains {int_to_str(len(names))} import line(s): {join(", ", names)}\n")
+    fs_write_file(m.file, lacked.text)
+    gained_said(lacked) |> each({ said => print("tighten: {m.file} {said}\n") })
     acc + 1
   }
 }

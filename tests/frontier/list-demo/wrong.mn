@@ -1,0 +1,5 @@
+// A list that is wrong is refused where it first goes wrong. The line then
+// brings its whole file, so nothing below is refused for the list's sake.
+import shapes {Shape area, tell}
+
+fn main() = area(Line(3)) + unit_len - 4

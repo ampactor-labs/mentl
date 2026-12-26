@@ -1,0 +1,145 @@
+$ mentl check tests/frontier/list-demo/main.mn
+$ mentl check tests/frontier/list-demo/left-out.mn
+! infer: E_MissingImport error: `area` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/left-out` does not name `area`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/left-out:6:13-6:17
+! infer: E_MissingImport error: `unit_len` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/left-out` does not name `unit_len`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/left-out:6:29-6:37
+! infer: E_MissingImport error: `tell` is an operation of `Tell`, which is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/left-out` does not name `Tell`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/left-out:6:41-6:45
+! infer: E_MissingImport error: `doubles` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/left-out` does not name `doubles`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/left-out:6:52-6:59
+! infer: W_CommentRefUnresolved Warning: comment on `length_of` references `perimeter`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/frontier/list-demo/left-out:8:1-8:63
+[exit 1]
+$ mentl tighten tests/frontier/list-demo/left-out.mn
+! infer: E_MissingImport error: `area` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/left-out` does not name `area`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/left-out:6:13-6:17
+! infer: E_MissingImport error: `unit_len` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/left-out` does not name `unit_len`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/left-out:6:29-6:37
+! infer: E_MissingImport error: `tell` is an operation of `Tell`, which is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/left-out` does not name `Tell`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/left-out:6:41-6:45
+! infer: E_MissingImport error: `doubles` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/left-out` does not name `doubles`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/left-out:6:52-6:59
+! infer: W_CommentRefUnresolved Warning: comment on `length_of` references `perimeter`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/frontier/list-demo/left-out:8:1-8:63
+  tighten: tests/frontier/list-demo/left-out.mn lists 4 more name(s) on its import lines: Tell, area, doubles, unit_len
+  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 1 of 1 file(s) given what their import lines lacked. Run `mentl check` on what was written
+[wrote tests/frontier/list-demo/left-out.mn]
+> // What a list leaves out is refused where it is written: a function, a value,
+> // a handler, and an operation, which comes with its effect. The constructors
+> // come with `Shape`.
+> import shapes {Shape, Tell, area, doubles, unit_len}
+>
+> fn main() = area(Line(3)) + unit_len + (tell(2) ~> doubles) + length_of(Dot) - 8
+>
+> // A comment follows the list too: it cannot cite `perimeter`.
+> fn length_of(s) = match s {
+>   Dot => 0,
+>   Line(n) => n,
+> }
+$ mentl check tests/frontier/list-demo/left-out.mn
+! infer: W_CommentRefUnresolved Warning: comment on `length_of` references `perimeter`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/frontier/list-demo/left-out:8:1-8:63
+$ mentl check tests/frontier/list-demo/entries.mn
+! infer: E_MissingVariable error: `Dot` is a constructor of `Shape`, and a list names declarations. Write `Shape`, which brings it at tests/frontier/list-demo/entries:4:16-4:19
+! infer: E_MissingVariable error: `map` is declared in `prelude`, not in `shapes`, and a list names declarations of the file its line names at tests/frontier/list-demo/entries:4:28-4:31
+! infer: E_MissingVariable error: `shapes` declares no `nothing_here` at tests/frontier/list-demo/entries:4:33-4:45
+! infer: E_MissingVariable error: `tell` is an operation of `Tell`, and a list names declarations. Write `Tell`, which brings it at tests/frontier/list-demo/entries:4:47-4:51
+[exit 1]
+$ mentl check tests/frontier/list-demo/wrong.mn
+! parser: P_ExpectedToken error: expected token: expected `,`, found `area` at tests/frontier/list-demo/wrong:3:22-3:26
+[exit 1]
+$ mentl fmt tests/frontier/list-demo/loose.mn
+  fmt: tests/frontier/list-demo/loose.mn:3 not canonical
+    - import wide {the_third_of_four_long_names, the_first_of_four_long_names, the_second_of_four_long_names, the_fourth_of_four_long_names}
+    + import wide {
+  fmt: wrote tests/frontier/list-demo/loose.mn
+[wrote tests/frontier/list-demo/loose.mn]
+> // A list as it was typed. The formatter writes its names in order, and one on
+> // a line where the list is wider than the page.
+> import wide {
+>   the_first_of_four_long_names,
+>   the_fourth_of_four_long_names,
+>   the_second_of_four_long_names,
+>   the_third_of_four_long_names,
+> }
+>
+> import shapes {Shape, area, unit_len}
+>
+> fn main() =
+>   the_first_of_four_long_names() + the_second_of_four_long_names() + the_third_of_four_long_names() + the_fourth_of_four_long_names() + area(Line(unit_len)) - 11
+$ mentl check tests/frontier/list-demo/loose.mn
+$ mentl check tests/frontier/list-demo/two-lines.mn
+! parser: E_DuplicateImport error: `import shapes` is written twice, and a file is named on one line. Write one that brings what both bring, or let `mentl fmt` do it at tests/frontier/list-demo/two-lines:5:1-5:31
+[exit 1]
+$ mentl fmt tests/frontier/list-demo/two-lines.mn
+! parser: E_DuplicateImport error: `import shapes` is written twice, and a file is named on one line. Write one that brings what both bring, or let `mentl fmt` do it at tests/frontier/list-demo/two-lines:5:1-5:31
+  fmt: tests/frontier/list-demo/two-lines.mn:2 not canonical
+    - import shapes {Shape, unit_len}
+    + //
+  fmt: wrote tests/frontier/list-demo/two-lines.mn
+[wrote tests/frontier/list-demo/two-lines.mn]
+> // What the shapes are.
+> //
+> // How they are measured.
+> import shapes {Shape, area, unit_len}
+>
+> fn main() = area(Line(unit_len)) - 1
+$ mentl check tests/frontier/list-demo/two-lines.mn
+$ mentl query tests/frontier/list-demo/main.mn refs of Tell
+  → 2 reference(s)
+    at tests/frontier/list-demo/main:3:29-3:33  import
+    at tests/frontier/list-demo/main:5:26-5:30  row
+$ mentl query tests/frontier/list-demo/main.mn refs of area
+  → 2 reference(s)
+    at tests/frontier/list-demo/main:3:35-3:39  import
+    at tests/frontier/list-demo/main:5:33-5:37  call
+$ mentl tests/frontier/list-demo/main.mn:3:35
+  Query: area : (ref s: Shape) -> Int
+  Effects: Pure
+  Why: declared area, at shapes:17
+$ mentl space tests/frontier/list-demo/small.mn:1:23
+  {"at":{"module":"tests/frontier/list-demo/small","line":1,"col":23,"span":{"line":1,"col":23,"end_line":1,"end_col":27}},"ring":[{"kind":"query","text":"area : (ref s: Shape) -> Int","notes":[]},{"kind":"propose","text":"","verdict":"silent","answers":[],"notes":[]},{"kind":"topology","text":"","notes":[]},{"kind":"effects","text":"Pure","notes":[]},{"kind":"ownership","text":"","grade":"inferred","notes":[]},{"kind":"verify","text":"","notes":[]},{"kind":"teach","text":"","mode":"none","notes":[]},{"kind":"why","text":"declared area, at shapes:17","notes":[]}],"field":[],"lens":[],"ledger":[{"kind":"decl","text":"() -> Int with Alloc","word":"fn","name":"main","site":{"line":3,"col":1,"end_line":3,"end_col":42},"interest":0.7}],"canvas":null,"refs":{"needle":"area","sites":[{"module":"tests/frontier/list-demo/small","site":{"line":1,"col":23,"end_line":1,"end_col":27}},{"module":"tests/frontier/list-demo/small","site":{"line":3,"col":13,"end_line":3,"end_col":17}},{"module":"tests/frontier/list-demo/small","site":{"line":3,"col":29,"end_line":3,"end_col":33}}],"texts":[]}}
+$ mentl tests/frontier/list-demo/shapes.mn:3:20
+  Query: Line : (Int) -> Shape with Alloc
+  Effects: Alloc when called
+  Why: declared Line, at tests/frontier/list-demo/shapes:3
+  Uses: 2 of Line
+    at tests/frontier/list-demo/shapes:19:3-19:10
+    at tests/frontier/list-demo/shapes:24:3-24:10
+$ mentl rename tests/frontier/list-demo/main.mn:3:35 measured
+  fmt: wrote tests/frontier/list-demo/shapes.mn
+  rename: wrote tests/frontier/list-demo/shapes.mn
+  fmt: wrote tests/frontier/list-demo/main.mn
+  rename: wrote tests/frontier/list-demo/main.mn
+  rename: 3 name(s) written in 2 file(s); the program draws every edge it drew
+[wrote tests/frontier/list-demo/shapes.mn]
+> // What the list demos name: a sum, a record, an effect with a handler of it, a
+> // value and two functions.
+> type Shape = Dot | Line(Int)
+>
+> type Spot = {x: Int, y: Int}
+>
+> effect Tell {
+>   tell(n: Int) -> Int
+> }
+>
+> handler doubles {
+>   tell(n) => resume(n * 2),
+> }
+>
+> let unit_len = 1
+>
+> fn measured(s) = match s {
+>   Dot => 0,
+>   Line(n) => n,
+> }
+>
+> fn perimeter(s) = match s {
+>   Dot => 0,
+>   Line(n) => n * 2,
+> }
+[wrote tests/frontier/list-demo/main.mn]
+> // A list brings the declarations it names: a type with its constructors, an
+> // effect with its operations, a record, a handler, a value and a function.
+> import shapes {Shape, Spot, Tell, doubles, measured, unit_len}
+>
+> fn quiet(s: Shape) with !Tell = measured(s)
+>
+> fn main() =
+>   quiet(Line(3)) + unit_len + (tell(2) ~> doubles) + length_of(Dot) + Spot{x: 1, y: 2}.x - 9
+>
+> fn length_of(s) = match s {
+>   Dot => 0,
+>   Line(n) => n,
+> }
+$ mentl check tests/frontier/list-demo/main.mn

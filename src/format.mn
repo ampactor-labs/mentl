@@ -9,8 +9,6 @@
 // canonical layout is the authority this render answers to.
 import types
 
-import effects
-
 import graph
 
 import imap
@@ -56,46 +54,20 @@ handler format_default {
 fn render_program(ast) =
   ast_top_level_stmts(ast) |> imports_in_path_order |> map(render_node_at) |> unlines
 
-// A module's imports are a set (the parse keeps one edge per module), and a
-// set has no authored order — each run of import statements renders in path
-// order, so an unrelated edit never churns the block. An import that carries
-// prose stays where its author put it — the module's header rides the first
-// statement, and a comment naming why an import is there anchors it — so a
-// commented import closes the run before it and stands on its own.
+// A file's import lines say one thing in any order, so each run of them is
+// written in the order of the names they write. A line that a comment stands at
+// keeps its place, since the comment that opens the file stands at the first line
+// and another may say why its line is there.
 fn imports_in_path_order(stmts) = match fold(([], []), import_run_step, stmts) {
-  (out, run) => out ++ imports_sorted(run),
+  (out, run) => out ++ sort_by(import_name, run),
 }
 
 fn import_run_step(acc, stmt) = match acc {
-  (out, run) => match import_path_of(stmt) {
-    Some(_) => if graph_comment_at(stmt) == "" {
-      (out, push(run, stmt))
-    } else {
-      (out ++ imports_sorted(run) ++ [stmt], [])
-    },
-    None => (out ++ imports_sorted(run) ++ [stmt], []),
+  (out, run) => if is_import(stmt) && graph_comment_at(stmt) == "" {
+    (out, push(run, stmt))
+  } else {
+    (out ++ sort_by(import_name, run) ++ [stmt], [])
   },
-}
-
-fn import_path_of(stmt) = match graph_node_body(stmt) {
-  NStmt(ImportStmt(path)) => Some(path),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => None,
-}
-
-fn imports_sorted(run) = fold([], import_inserted, run)
-
-fn import_inserted(sorted, stmt) = match import_path_of(stmt) {
-  Some(p) => {
-    let before = filter(import_before(p, ??), sorted)
-    before ++ [stmt] ++ drop(len(before), sorted)
-  },
-  None => push(sorted, stmt),
-}
-
-fn import_before(p, s) = match import_path_of(s) {
-  Some(q) => !str_lt(p, q),
-  None => true,
 }
 
 // ─── render_node_at — render one node ─────────────────────────────
@@ -319,6 +291,7 @@ fn render_body_tokens(node, body) with !Mutate = match body {
     RowEffect(name) => render_authored_eff_name(term_spelled(name, Some(node))),
     ArmOp(op) => ref_spelling(node, op),
     StateWrite(field) => ref_spelling(node, field),
+    ListedName(name) => ref_spelling(node, name),
   },
   NRow(terms) => render_authored_row(terms),
   NParam(p) => render_param_body(p),
@@ -435,7 +408,7 @@ fn render_stmt_tokens(s) with !Mutate = match s {
     Some(arms) => "let {name} = {render_arm_literal(arms)}",
     None => render_fn_decl(name, params, retty, effs, body),
   },
-  ImportStmt(path) => "import {path}",
+  ImportStmt(path, listed) => render_import(path, listed),
   // A unit expression statement is the file-tail prose CARRIER (and a
   // bare `()` statement is dead weight either way): its comment renders,
   // its tokens do not.
@@ -718,9 +691,8 @@ fn lifts_return(l) = match l {
 // The head is the source from the declaration's start to the whitespace
 // before its body; the new head replaces it and the whitespace stays, so
 // a body on the next line stays there. The splice answers None when the
-// replaced head held a comment or any name or literal the new head does
-// not and the annotation does not state — the conservation census the fmt
-// verb answers to.
+// replaced head held a comment, a name or a literal that the new head does not
+// and the annotation does not state (`lost_atoms_beside`).
 fn splice_decl_head(source, decl_sp, body_sp, head: String, stated) = match decl_sp {
   Span(dl, dc, _, _) => match body_sp {
     Span(bl, bc, _, _) => {
@@ -731,12 +703,8 @@ fn splice_decl_head(source, decl_sp, body_sp, head: String, stated) = match decl
         (e, i) => if is_space_byte(byte_at(source, i)) && i + 1 == e { i } else { e },
         reverse(range(start, body_at))
       )
-      let old_toks = lex(str_slice(source, start, head_end))
-      if count_comment_tokens(old_toks, 0, 0) > 0 || len(lost_atoms_beside(old_toks, lex(head), stated)) > 0 {
-        None
-      } else {
-        Some(spliced(source, start, head_end, head))
-      }
+      let lost = lost_atoms_beside(lex(str_slice(source, start, head_end)), lex(head), stated)
+      if len(lost) > 0 { None } else { Some(spliced(source, start, head_end, head)) }
     },
   },
 }
@@ -1123,6 +1091,38 @@ fn nominal_record_of(name, variants) = match variants {
   others => None,
 }
 
+// An import line: the file's name, and the names its list brings where it has
+// one. An entry writes the name of the declaration its link reaches, as every
+// reference does.
+fn render_import(path, listed) with !Mutate = match listed {
+  None => "import {path}",
+  Some(entries) => import_listed(path, entries |> entries_written |> map(render_tokens_for)),
+}
+
+// The entries of a list that are written: in the order of the names, and each
+// name once, by the entry with a comment where one of them has it.
+fn entries_written(entries) = {
+  let ordered = entries |> sort_by({ e => (entry_tokens(e), graph_comment_at(e) == "") })
+  ordered |> filter({ e => entry_first(ordered, e) == Some(e) })
+}
+
+fn entry_first(entries, entry) = entries |> find({ e => entry_tokens(e) == entry_tokens(entry) })
+
+fn entry_tokens(entry) with !Mutate = render_body_tokens(entry, graph_node_body(entry))
+
+// `import path {names}`, the names as given: on one line where it fits, and
+// otherwise a name on each line, each closed by its comma, as a record's
+// fields are laid out. `mentl tighten` writes a list through this too, so
+// what it writes is what the formatter would.
+fn import_listed(path, names) = {
+  let inline = "import {path} \{{join(", ", names)}\}"
+  if fits_inline(inline) {
+    inline
+  } else {
+    "import {path} \{\n{indent_block(names |> map({ name => "{name}," }) |> join("\n"))}\n\}"
+  }
+}
+
 // A record type's braces follow a record literal's law: inline when the
 // declaration fits the line, else one field per line, each closed by its
 // comma.
@@ -1416,20 +1416,23 @@ fn zero_minus_literal(op, l, r) = match op {
 fn lifts_zero_minus(op, l, r) =
   zero_minus_literal(op, l, r) && graph_comment_at(l) == "" && graph_comment_at(r) == ""
 
-// ─── The stated equivalences — what a lift removes, and what still carries it
-//
-// The census is a multiset: a canonicalization that removes an atom would
-// read as a loss — the second `import verify` leaves one `verify` unpaid, a
-// lifted `0 - 5` one `0`. Each lift therefore STATES what it removes, read off
-// the parse it was rendered from, and the census counts each stated atom as
-// present: a dropped duplicate import is carried by the import of the same
-// module the parse kept; a lifted zero by the negation it became. A real loss
-// is still a loss, since nothing else is stated. The parse's nodes are the
-// handles it minted, [from, to); `kept` is the statement list it returned.
+// What the render leaves out on purpose. The names, literals and comment lines of
+// a file are counted against those of its render (`lost_atoms_beside`), and a
+// render that lacks one is not written. A few are left out because the render says
+// them another way: a second import line for one file, or a name an import's list
+// holds twice, by the line and the entry that are written, and the zero of `0 - 5`
+// by the minus it becomes. They are read off the parse here and counted as
+// present, so any other that is missing is still found. The parse's nodes are the
+// handles from `from` up to `to`, and `kept` is the statements it returned.
 fn lifted_atoms(from, to, kept) = flat_map(lifted_at(kept, ??), range_list(from, to))
 
+// Whether the render writes an entry of an import's list.
+fn entry_stands(kept, entry) =
+  option_list(graph_parent_of(entry)) |> filter({ line => any(has_handle(line, ??), kept) }) |> flat_map({ line => line |> node_children |> entries_written }) |> any(has_handle(entry, ??))
+
 fn lifted_at(kept, h) = match graph_node_body(h) {
-  NStmt(ImportStmt(path)) => if any(has_handle(h, ??), kept) { [] } else { path_atoms(path) },
+  NStmt(ImportStmt(path, _)) => if any(has_handle(h, ??), kept) { [] } else { path_atoms(path) },
+  NName(ListedName(name)) => if entry_stands(kept, h) { [] } else { [name] },
   NExpr(BinOpExpr(op, l, r)) => if lifts_zero_minus(op, l, r) {
     match graph_node_body(l) {
       NExpr(LitInt(_)) => ["#0"],
@@ -1700,21 +1703,15 @@ fn opens_a_line(h) with !Mutate = match graph_parent_of(h) {
   },
 }
 
-// ─── The conservation census — what a render may never lose ─────────
+// The names, literals and comment lines of one text that another does not hold.
 //
-// THE NAME CENSUS a rendered text answers to: the render's identifiers and
-// literals counted, then SPENT against the source's, and every source atom
-// left unpaid is a loss. A multiset rather than a sequence, because the
-// canonical render reorders on purpose (record fields sort at parse), and a
-// count rather than a set, because a render that keeps one of two uses of a
-// name has still lost one. A literal is keyed by its VALUE — `48_000` and `48000` are
-// one atom — so a spelling the render changes is not a loss here; that one
-// is `Hβ.fmt.literal-spelling-is-intent`. Homed beside the formatter
-// because it is the formatter's law: the fmt verb's write and an accepted
-// clause's splice both answer to it. An edit that replaces a written name
-// with one that states it counts each name in `stated` as present once — an
-// accepted refinement over `n: Int` writes `n: NonZero`, and `Int` survives
-// as the base NonZero's own declaration names (D4). Nothing else is admitted.
+// A render puts a record's fields, an import's list and a file's import lines
+// into their order, so two texts are compared by how many of each they hold and
+// never by where. The formatter asks it of a file and its render, an accepted
+// answer of a head and the one written in its place, and a rename of a file
+// before and after. Each name in `stated` counts as held once more: an answer
+// that writes `n: NonZero` over `n: Int` leaves out `Int`, which the refinement's
+// own declaration says.
 fn lost_atoms_beside(src_toks, out_toks, stated: [String]) = match fold(
   (fold(fold(smap_new(), atom_counted, out_toks), key_counted, stated), []),
   atom_spent,
@@ -1745,20 +1742,24 @@ fn atom_count(counts, k) = match smap_get(counts, k) {
   None => 0,
 }
 
-// What an authored token says, as the census compares it: a name as itself,
-// a literal by its value under a kind mark, so a name and a string that spell
-// it are two atoms. Keywords and punctuation are the render's to choose.
+fn atom_keys(tokens) = tokens |> flat_map({ t => option_list(atom_key(t)) })
+
+// What a token says, as the count compares it: a name as its letters, a literal
+// by its value, so `48_000` and `48000` are one, and a comment's line as it
+// stands. The marks keep a name apart from a text that spells it. Keywords and
+// punctuation are the render's to choose.
 fn atom_key(t) = match token_kind(t) {
   TIdent(s) => Some(s),
   TIntLit(n) => Some("#{int_to_str(n)}"),
   TFloatLit(f) => Some("#{float_to_str(f)}"),
   TStringPart(s) => Some("\"{s}"),
+  TComment(line) => Some("//{line}"),
   TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-  | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TComment(_) | TStringSplice | TEqEq | TBangEq
-  | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde
-  | TAndAnd | TOrOr | TLParen | TRParen | TLBrace | TRBrace | TLBracket | TRBracket | TComma | TDot
-  | TColon | TSemicolon | TPlus | TMinus | TStar | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp
-  | TPipe | TAt | THole | TNewline | TEof => None,
+  | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq
+  | TArrow | TFatArrow | TPlusPlus | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr
+  | TLParen | TRParen | TLBrace | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon
+  | TSemicolon | TPlus | TMinus | TStar | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe
+  | TAt | THole | TNewline | TEof => None,
 }
 
 // ─── A literal's authored spelling — intent the source holds ─────────
@@ -1788,10 +1789,14 @@ fn respell(src, out) = {
 
 // A numeric literal token as (its census key, its byte range, its text).
 fn literal_spelled(text, starts, t) = match numeric_key(t) {
-  Some(k) => match span_range(starts, token_span(t)) {
-    (s, e) => [(k, (s, e), str_slice(text, s, e))],
-  },
+  Some(k) => [(k, span_range(starts, token_span(t)), token_text(text, starts, t))],
   None => [],
+}
+
+// A token as the author wrote it.
+fn token_text(text, starts, t) = {
+  let (s, e) = span_range(starts, token_span(t))
+  str_slice(text, s, e)
 }
 
 fn spelling_queued(m, lit) = match lit {
@@ -1852,20 +1857,4 @@ fn splice_piece(out, acc, swap) = match acc {
 // and the end column is one past the last byte.
 fn span_range(starts, sp) = match sp {
   Span(l, c, el, ec) => (starts[l - 1] + c - 1, starts[el - 1] + ec - 1),
-}
-
-// One TComment token per authored prose line — the lexical census the
-// conservation gate reads on both sides of a round trip.
-fn count_comment_tokens(tokens, i, acc) = if i >= len(tokens) {
-  acc
-} else {
-  match token_kind(tokens[i]) {
-    TComment(_) => count_comment_tokens(tokens, i + 1, acc + 1),
-    TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-    | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-    | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-    | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-    | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-    | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => count_comment_tokens(tokens, i + 1, acc),
-  }
 }

@@ -1,0 +1,51 @@
+$ mentl tests/micros/mn-comment-homes.mn:6
+  Lede: one of them
+  Query: let unit = 1 : Int
+  Effects: Pure
+  Why: let statement carries its value, at tests/micros/mn-comment-homes:6
+       its type: int literal, at tests/micros/mn-comment-homes:6
+$ mentl fmt tests/micros/mn-comment-homes.mn
+  fmt: tests/micros/mn-comment-homes.mn:4 not canonical
+    - import choice {Choice, every} // how the program chooses
+    + //
+  fmt: wrote tests/micros/mn-comment-homes.mn
+[wrote tests/micros/mn-comment-homes.mn]
+> // transcript
+> // A comment behind code belongs to the code on its line. The formatter writes
+> // it above that code, once, and the caret there shows it.
+> //
+> // how the program chooses
+> import choice {Choice, every}
+>
+> // one of them
+> let unit = 1
+>
+> // Twice the unit.
+> //
+> // doubled
+> fn twice(n) = n * unit * 2
+>
+> type Shape
+>   // no size
+>   = Dot
+>   // one size
+>   | Line(Int)
+>
+> // the size
+> fn size(s) = match s {
+>   // none
+>   Dot => 0,
+>   // its length
+>   Line(n) => n,
+> }
+>
+> fn picked() = [choose([1, 2, 3])]
+>
+> fn main() = {
+>   // two of them
+>   let both = [twice(1), size(Dot)]
+>   // none left
+>   len(both) + len(picked() ~> every) - 5
+> }
+$ mentl fmt tests/micros/mn-comment-homes.mn
+$ mentl check tests/micros/mn-comment-homes.mn

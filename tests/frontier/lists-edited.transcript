@@ -1,0 +1,39 @@
+$ mentl session tests/frontier/list-demo/small.mn
+! mentl session: one command on each line, a tab between its words; an empty line ends it
+< query	tests/frontier/list-demo/small.mn	reports
+  → 0 report(s)
+! session: exit 0, 2440 bytes kept
+[changed tests/frontier/list-demo/small.mn]
+> import shapes {Shape}
+>
+> fn main() = area(Line(3)) + area(Dot) - 3
+< query	tests/frontier/list-demo/small.mn	reports
+! infer: E_MissingImport error: `area` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/small` does not name `area`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/small:3:13-3:17
+! infer: E_MissingImport error: `area` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/small` does not name `area`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/small:3:29-3:33
+  → 2 report(s)
+  infer: E_MissingImport error: `area` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/small` does not name `area`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/small:3:13-3:17
+  infer: E_MissingImport error: `area` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/small` does not name `area`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/small:3:29-3:33
+! session: exit 0, 12088 bytes kept, 2 declaration(s) in 1 module(s) judged again
+[changed tests/frontier/list-demo/small.mn]
+> import shapes {area, Shape,}
+>
+> fn main() = area(Line(3)) + area(Dot) - 3
+< query	tests/frontier/list-demo/small.mn	reports
+  → 0 report(s)
+! session: exit 0, 9376 bytes kept, 2 declaration(s) in 1 module(s) judged again
+[changed tests/frontier/list-demo/shapes.mn]
+> type Shape = Dot | Line(Int)
+>
+> fn size(s) = match s {
+>   Dot => 0,
+>   Line(n) => n,
+> }
+< query	tests/frontier/list-demo/small.mn	reports
+! infer: E_MissingVariable error: `shapes` declares no `area` at tests/frontier/list-demo/small:1:16-1:20
+! infer: E_MissingVariable error: area at tests/frontier/list-demo/small:3:13-3:17
+! infer: E_MissingVariable error: area at tests/frontier/list-demo/small:3:29-3:33
+  → 3 report(s)
+  infer: E_MissingVariable error: `shapes` declares no `area` at tests/frontier/list-demo/small:1:16-1:20
+  infer: E_MissingVariable error: area at tests/frontier/list-demo/small:3:13-3:17
+  infer: E_MissingVariable error: area at tests/frontier/list-demo/small:3:29-3:33
+! session: exit 0, 14232 bytes kept, 4 declaration(s) in 2 module(s) judged again

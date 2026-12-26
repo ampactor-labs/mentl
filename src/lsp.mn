@@ -4,32 +4,26 @@
 // A frame becomes a JsonValue, an LspMessage and an LspMethodKind at the
 // boundary. A request finds the node under its caret as the caret at the
 // command line does (`address_node`), and its answer follows that node's own
-// facts: its type, the declaration its name reaches, and that declaration's
-// uses. A document's diagnostics are the reports made in its module and the
-// claims it still owes.
+// facts: what stands there, the declaration its name means, and the places that
+// name the declaration. A document's diagnostics are the reports made in its
+// module and the claims it still owes.
 import types
 
 import cursor
 
 import driver
 
-import egraph
-
 import graph
-
-import infer/chase
-
-import io
 
 import json
 
 import lsp_frame
 
-import mentl
-
 import query
 
 import render
+
+import roots
 
 import space
 
@@ -204,15 +198,9 @@ fn node_asked(params) = match lsp_extract_position(params) {
   },
 }
 
-// The declaration of the name under the caret: the one its edge reaches, or the
-// node itself where the name is declared there.
-fn declaration_asked(params) = match node_asked(params) {
-  None => None,
-  Some(h) => match graph_ref_decl(h) {
-    Some(d) => Some(d),
-    None => map_option({ _ => h }, declared_at(h)),
-  },
-}
+// The declaration of the name under the caret.
+fn declaration_asked(params) =
+  node_asked(params) |> and_then(named_by) |> map_option({ (_, d) => d })
 
 // Where a node stands, as an editor opens it: at the path of its file, where the
 // file is the program's own. A library's file is read at a path of the
@@ -243,10 +231,10 @@ fn handle_initialize(_params) = {
   LspInitializeResp(result)
 }
 
-// The type of the node under the caret.
+// What stands under the caret, as the page and the terminal say it.
 fn handle_hover(params) = LspHoverResp(map_option(hover_of, node_asked(params)))
 
-fn hover_of(h) = HoverContent("`{show_type(chase_deep(TVar(h)))}`")
+fn hover_of(h) = HoverContent("`{node_query_line(h)}`")
 
 // What the program is told in the document's module: every report made there,
 // then every claim it still owes.
@@ -309,10 +297,7 @@ fn handle_did_open(params) = {
 
 // The name a document's module goes by here: its path without `.mn`, which leads
 // to the file from any folder, as a path given to `mentl check` does.
-fn uri_to_module(uri) = {
-  let p = uri_to_path(uri)
-  if ends_with(p, ".mn") { str_slice(p, 0, byte_len(p) - 3) } else { p }
-}
+fn uri_to_module(uri) = uri |> uri_to_path |> without_extension
 
 // The path that a file: URI names. Any other URI is answered as it is.
 fn uri_to_path(uri) = {

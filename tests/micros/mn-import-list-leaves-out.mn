@@ -1,0 +1,8 @@
+// expect: refuse E_MissingImport
+// The list leaves out the handler that stops at the first answer, so the file
+// does not see it, though the line names the file that declares it.
+import choice {Choice, every}
+
+fn picked() = Some(choose([1, 2, 3]))
+
+fn main() = unwrap_or(picked() ~> first, 0)

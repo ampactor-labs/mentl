@@ -2722,7 +2722,8 @@ binders (tests/micros/mn-duplicate-binder-head.mn,
 mn-duplicate-binder-pattern.mn).
 
 **A rename is one write at the declaration.** Every reference prints the name
-its edge reaches, a label prints the name of the parameter its slot fills,
+its edge reaches, a label prints the name of the parameter its slot fills, a
+name in an import's list is written again in its place in the order of names,
 and a backticked mention in a comment is an edge as well. So
 `mentl rename <file>:<line>:<col> <name>` writes the new name where the
 declaration holds it (a binder, a declaration's head, a constructor's entry
@@ -2872,6 +2873,10 @@ infer: E_MissingImport error: `leaf_fn` is declared in `leaf`, which `tests/fron
 `mentl tighten tests/frontier/sight-demo/main.mn` writes `import leaf` behind
 the file's import lines, and the program then checks clean
 (tests/frontier/sight.transcript holds the refusal, the line and the check).
+The line is spelled as the refused file itself would write it, since a file's
+imports are searched from its own folder: one file is `deep` to its neighbour
+in `sub` and `sub/deep` to the program above it
+(tests/frontier/lists-nested.transcript).
 The rule holds for every kind of name a file writes: a function, a value, a
 handler or a chain of them, a constructor in a pattern, a declared record's
 name, an operation an arm answers, a type and an effect
@@ -2930,11 +2935,60 @@ after the files it imports (`PLAN.md` §4㊵).
 
 ### Selective import
 
+tests/frontier/list-demo/main.mn opens with an import line that lists names:
+
 ```
-import path/to/module {name_a, name_b, name_c}
+import shapes {Shape, Spot, Tell, area, doubles, unit_len}
+
+fn quiet(s: Shape) with !Tell = area(s)
+
+fn main() =
+  quiet(Line(3)) + unit_len + (tell(2) ~> doubles) + length_of(Dot) + Spot{x: 1, y: 2}.x - 9
 ```
 
-The line brings the declarations its list names and nothing else of the file. A type brings its constructors and an effect its operations, since each is one declaration, so a list names no constructor and no operation alone (`PLAN.md` §4㊶; decided, not built: F5b). The list is the record pattern read over a file, as in `let {name, age} = user`: each name is written once, and the formatter lays the list out as it lays out a record, in the order of its names. A list is a decision. Which names a file uses of another is a fact the medium prints (`mentl query FILE "needs of B in A"`), so nothing writes a list unasked.
+The line brings the declarations its list names, and nothing else of the file.
+A type brings its constructors and an effect its operations, since each is one
+declaration: `Line`, `Dot` and `tell` are used here and stand in no list.
+`mentl check` prints nothing, and the program runs to 0. left-out.mn beside it
+says `import shapes {Shape}` and calls `area`, and is refused:
+
+```
+infer: E_MissingImport error: `area` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/left-out` does not name `area`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/left-out:6:13-6:17
+```
+
+`mentl tighten` adds the names a list lacks (tests/frontier/lists.transcript).
+The rule holds wherever a file's names are read or offered: a comment cannot
+cite a declaration the list leaves out, and neither a `??` nor `mentl teach`
+offers one.
+
+**A list names declarations alone.** An entry that is a constructor, an
+operation, a declaration of another file or no declaration is refused where it
+stands, with the name to write: "`Dot` is a constructor of `Shape`, and a list
+names declarations. Write `Shape`, which brings it"
+(tests/frontier/list-demo/entries.mn).
+
+**An entry is a written name, linked to its declaration as every name is.** The
+caret there says what the declaration is and where it stands (`area : (ref s:
+Shape) -> Int`, `declared area, at shapes:17`), `refs of area` lists the entry,
+and a rename writes it again, in its new place in the order of names and with
+the comment beside it (tests/frontier/lists-renamed.transcript). An entry is no
+use of the declaration, so writing a list changes nothing that is proven
+(tests/frontier/lists-proofs.transcript).
+
+The list is the record pattern read over a file, as in `let {name, age} =
+user`. Each name is written once, and the formatter writes them in order, one
+on a line where the line would be too long. Import lines only add to what a
+file sees, so a list takes away nothing of the prelude. A list is a decision
+(`PLAN.md` §4㊶). Which names a file uses of another is a fact the medium prints
+(`mentl query FILE "needs of B in A"`), so nothing writes a list unasked.
+
+**A file is named on one import line.** A second line for it is refused once,
+where it stands (`E_DuplicateImport`), and the program is judged as if one line
+brought what both bring. `mentl fmt` writes that line. two-lines.mn beside
+main.mn says `import shapes {Shape, unit_len}` and then `import shapes {area,
+unit_len}`, and the formatter leaves `import shapes {Shape, area, unit_len}`
+under the comments of both. A line with no list brings the whole file, and so
+does what it is joined with.
 
 A name that two imports bring is settled at the import edge (decided, not built: F5c, `Hβ.driver.per-module-env-overlay`). Until then a link is one namespace, so a program's `fn count` beside the library's is refused across the whole link (`E_DuplicateFnName`, tests/micros/mn-link-name-collision-refuses.mn).
 
@@ -2961,7 +3015,7 @@ import vendor/json with !Network + !Filesystem
 
 **An import performs `resolve(path)`, and the handler installed over the link answers it.** Today two handlers answer it, the project's folder and the library; a content-addressed store or a registry is one more handler beside them. So a version is that handler's configuration, the lock is the set of hashes that the link's import edges resolved to, and there is no package manager apart from the medium. **Compatibility is computed, never declared**: every declaration publishes a face, which is its type, its row and its contract. An upgrade whose exported faces are unchanged, or only widen what callers may rely on, is accepted. An upgrade that breaks a caller's use is refused at that call. A package carries what the judgment decided about it, and the kernel checks its faces wherever it does not trust them.
 
-The negation at an import, the selective set and the resolve handler are decided and not built: F5 (`PLAN.md` §11, a module is a scope).
+The negation at an import and the resolve handler are decided and not built (`PLAN.md` §11.4).
 
 ---
 
@@ -2971,13 +3025,11 @@ Comments are the syntax of primitive #8 (HM with Reasons): each comment is a
 Reason edge.
 
 There is one comment form, `//`, and every comment is graph content: the
-medium never ignores prose. The lexer emits a comment token. The parser
-attaches each comment to the node it precedes (the following declaration or,
-when there is none, the enclosing block or the file's synthetic `Module`
-handle) as a `CommentReason(text, span)` edge. The Why engine walks that
-edge, and the explanations Mentl prints show the comment. "Lossless intent"
-(`PLAN.md §0`) means a `// HACK: …` is intent the graph carries, never noise
-the lexer drops.
+medium never ignores prose. The lexer keeps a comment as a token, and the
+parser attaches its text and its place to one node (§«What a comment IS»). The
+caret at the node shows the comment, and so does the Why of a value that a
+commented `let` bound. "Lossless intent" (`PLAN.md §0`) means a `// HACK: …`
+is intent the graph carries, never noise the lexer drops.
 
 ```
 // Single-pole IIR low-pass, sample-rate-parameterized. Real-time-safe.
@@ -2990,7 +3042,7 @@ fn lowpass_filter(samples: [Sample]) -> [Sample] with !Alloc =
 
 ### What a comment IS
 
-- **Pure prose, attached to the graph.** Contiguous `//` lines join into one String, and a blank `//` line is a paragraph break. The comment attaches to the declaration that immediately follows it (`fn`/`type`/`effect`/`handler`/`let`), or, when there is none, to the enclosing block or the file's `Module` handle. A comment at a declaration boundary is never dropped: a run of comments at the end of the file, with no declaration after it, attaches to a unit carrier that renders as that prose alone. An interior comment (inside a `{ }` body) attaches to the most specific node that follows it: the next statement, the final expression, or the block's own unit node when nothing follows. A trailing comment on the same line attaches backward to the node whose line it shares. Being on the same line is a structural fact: the comment token comes before any newline, which the parser detects with one token of lookahead. Interior and trailing comments are graph content in the same weave that the declaration comment fills, they are checked by the same backtick gate, and the address surface renders the first line of the attached prose as the `Lede:` facet. A match arm's pattern is a node, so a comment above an arm, or trailing its `=>`, attaches to the pattern, and `mentl fmt` writes it above the arm. **Attachment is by span, so an anonymous node can hold a comment like any other node.** A comment above a lambda inside an argument list attaches to the lambda: its `Lede:` appears at the lambda's address, and its backticked parameters resolve through the enclosing declaration's binders. A lambda's span is its whole extent, from head through body, so `mentl <file:line>` on the lambda's line reaches it. The address rule and the weave's rule answer the same question, and both read the same fact, the span. Comments inside other expressions (inside parentheses or match-arm headers) attach by the same span rule (`Hβ.parser.expr-interior-comment-attach` names what the gate has not measured there).
+- **Pure prose, attached to the graph.** `//` lines that follow each other are one text, and a blank `//` line is a paragraph break. Each comment belongs to one node, found by where the two stand (`comments_placed`, src/parser.mn), so any node can hold one: a declaration, a statement, a match arm's pattern, a constructor, a name in an import's list, a function literal among a call's arguments. A comment behind code belongs to the widest node that starts on its line, or, where none starts there, to the widest that ends where the comment begins, as the function does in `} // the size`. Any other comment belongs to the first node that starts below it, the widest there. Comments that nothing follows, as at the end of a file, stand by themselves. `mentl fmt` writes a comment above its node, once, so `let unit = 1 // one of them` becomes the comment and then the `let`, and the caret there opens with `Lede: one of them` (tests/micros/mn-comment-homes.transcript). A name in backticks is checked in every comment alike, and can cite the binders of the declaration around it. A comment that ends an inner block belongs to that block, and is written at the next node outside it today (`PLAN.md` §7; §11.B, R12).
 - **No comment stands inside an operator chain.** A comment between two stages of a `|>`, between two branches of a `><`, or among the stages of a `<|` is refused where it stands (`P_CommentInChain`, tests/micros/mn-comment-in-chain-refuses.mn). A stage's intent belongs on its own declaration, whose first line the caret shows wherever the stage is used, and a comment about the chain as a whole goes above its statement. Layout is a projection (§«Layout is projection, never contract»), so a chain carries no prose the formatter would have to place. A `~>` chain of installs and a `<~` take comments as statements do.
 - **How much of a comment is shown is a projection.** The gradient reads the comment's relevance at the cursor (the same gradient that drives every projection) and selects the one-line lede or the full body. The author does not pick an audience with a `//`-vs-`///` split. The author writes prose, and the cursor determines what is shown. The first sentence is the lede.
 - **Stored verbatim, rendered for each target.** The substrate stores the raw String, and render handlers decide how it is presented: HTML `<code>` for `` `backticks` ``, terminal ANSI, markdown fence. `` `backticks` `` cross-reference identifiers; the author writes the reference, the handler resolves it — **among what the comment's own file sees** (§«A file sees what its own import lines name»): a declaration of its own file, of a file its own import lines name or of the prelude, a binder of the commented node, a keyword, a type the language has built in (`Int`, `Float`, `String`, `Byte`, `Addr`; tests/micros/mn-comment-cites-a-built-in-type.mn) or another surface word, or a word that a string literal of a file it sees writes (the WAT and WASI vocabulary the emitter's literals write resolves in the emitter and in the files that import it). A resolved reference is a mention edge to what it names — a binder's as much as a declaration's — so a rename rewrites the mention along it. A name declared in a file that the comment's file does not see is no edge the file can draw, so it does not resolve: `W_CommentRefUnresolved`. The author then points the reference at something that resolves, or writes the word as plain prose.
@@ -3911,9 +3963,10 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 | `E_ThreadedBranchEffect` | under a threaded schedule, a branch's row carries an effect whose covering handler writes its state (`resume … with`), lies beyond the frame fence with no demand reaching it, or reaches such a handler through its own arms (§`><`). The covering handler is the one at the fanout's frame or, for a fanout that a caller's schedule demands, the one along the demand's chain of installs, with the callback parameter's row read at the instantiating site. The class also covers a branch that stores into memory older than itself, or reaches code that writes memory older than its own frame (`Mutate`); a sequence fanout's function is read as every branch's function | `MaybeIncorrect` | install a handler that writes no state at the fanout's frame, or install the handler inside the branch; give each branch memory it allocates |
 | `E_DerivativeUnreachable` | a `d(v)` under a derivative reading whose argument's tangent was lost: into an aggregate, across a multi-shot perform, off a line ticked by forward code or a line a closure record owns, or through another `d`. The class also covers a mint, an install or a state write under the reading that would store a lost tangent into a record, and a reading whose seed is not a Float variable in scope (§`~>`). The message names the loss site | `Unspecified` | keep the value out of the aggregate until it is asked for, or seed the reading at a Float variable |
 | `E_EnvNameUngrounded` | a required environment read (`env`, lib/environ.mn) whose name is not a literal at the read. The program's requirement on its host could not be stated before it runs, so its launch gate could not check it (§«Configuration — the environment is an effect») | `MaybeIncorrect` | write the variable's name at the read, or ask `env_opt` and decide what an absent value means |
-| `E_MissingVariable`   | name not in scope                             | `MaybeIncorrect`     | check spelling; check imports                  |
+| `E_MissingVariable`   | name not in scope. In an import's list, an entry that names no declaration of the file its line names: a constructor or an operation, a declaration of another file, or nothing (tests/frontier/list-demo/entries.mn) | `MaybeIncorrect`     | check spelling; check imports; in a list, write the type or the effect |
 | `E_ImportCycle`       | files whose import lines lead to each other, or a file that imports itself (§«Imports form no ring»). It is reported once for each ring, at the first import line of the ring's first file by name, and names every import line between the ring's files with what crosses it (tests/frontier/rings.transcript) | `MaybeIncorrect` | move what one file uses of another into a file that both import (`mentl move`), delete a line that brings nothing, or join the files |
-| `E_MissingImport`     | a name whose declaration stands in a file that the file it is written in does not see (§«A file sees what its own import lines name»): a function, a value, a handler, a constructor in a pattern, an operation an arm answers, a type or an effect. It is reported at each such name, and the message names both files and the line to add (tests/frontier/sight.transcript) | `MachineApplicable` | add `import <declaring file>` to the file; `mentl tighten` writes each line a program lacks |
+| `E_DuplicateImport`   | an import line for a file that an earlier line of the same file names (§«Selective import»). The two are judged as one line that brings what both bring, so nothing else is refused because of them (tests/frontier/list-demo/two-lines.mn) | `MachineApplicable` | `mentl fmt` writes the one line |
+| `E_MissingImport`     | a name whose declaration the file it is written in does not see: no import line of the file names the declaring file, or the line's list leaves the declaration out (§«A file sees what its own import lines name», §«Selective import»). It can be a function, a value, a handler, a constructor in a pattern, an operation an arm answers, a type or an effect. It is reported at each such name, and the message names both files and what to add: the line, as this file would spell it, or the name for the list, which for a constructor or an operation is its type's or its effect's. Where no line of this file can reach the other, the message says so (tests/frontier/sight.transcript, lists.transcript, lists-nested.transcript) | `MachineApplicable` | add the line or the name; `mentl tighten` writes both |
 | `E_UnknownArgLabel`   | a labeled arg names no declared parameter     | `MaybeIncorrect`     | check the label against the parameter names    |
 | `E_TypeMismatch`      | unification failed. The message carries the Reason the unification was asked with, beyond the diagnostic's own span (`Int vs [Byte] — ~> pipe → at 15:13-15:27: inferred from the arm bail of handler h`). Three shapes belong to this class, each with its own Reason. A pipe into a stage with no hole (`x \|> f(a, b)` over two parameters) and a pipe into a stage with two holes, neither marked (`x \|> g(a)` over three), are each refused where the stage meets the pipe's one-parameter function. A `++` whose operands' element types do not unify (`[1] ++ [true]`) has a Reason naming the `++` (tests/micros/mn-pipe-into-complete-refuses.mn, mn-pipe-hole-ambiguous-refuses.mn, mn-concat-type-mismatch-refuses.mn) | `Unspecified`        | adjust types; widen / narrow; leave a stage one hole, marking it `??` where it is not the last field |
 | `E_OccursCheck`       | infinite type                                 | `Unspecified`        | restructure to break cycle                     |

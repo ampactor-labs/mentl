@@ -3938,7 +3938,7 @@ fn lower_stmt_body(s, handle, span) = match s {
   // became its members' installs at the judgment, and the members' arms are
   // lowered at their own declarations.
   HandlerChainStmt(_, _) => LConst(handle, LInt(0)),
-  ImportStmt(_module) => LConst(handle, LInt(0)),
+  ImportStmt(_module, _) => LConst(handle, LInt(0)),
   RefineStmt(_name, _ty, _pred) => LConst(handle, LInt(0)),
   // Transparent alias: type-level only, no runtime presence — the alias
   // and its underlying type unify at infer; emit erases (like RefineStmt).
@@ -6655,7 +6655,7 @@ fn reach_stmt_defers(node) = match graph_node_body(node) {
     LetStmt(_, _, _) => false,
     TypeDefStmt(_, _) => false,
     EffectDeclStmt(_, _, _) => false,
-    ImportStmt(_) => false,
+    ImportStmt(_, _) => false,
     RefineStmt(_, _, _) => false,
     AliasStmt(_, _) => false,
     RowAliasStmt(_, _) => false,

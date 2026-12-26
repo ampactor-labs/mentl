@@ -45,8 +45,6 @@ import egraph
 
 import env
 
-import format
-
 import fs
 
 import groups
@@ -67,21 +65,19 @@ import intern
 
 import io
 
-import lexer
-
 import lower
 
 import mentl
 
 import own
 
-import parser
-
 import persist
 
 import query
 
 import render
+
+import roots
 
 import synth_proposer
 
@@ -468,10 +464,8 @@ fn files_ending(root, suffix, reach) = match fs_list_dir(root) {
 
 // A walked path's own name without its `.mn` — the stem a fixture's
 // verdict line and its artifact are filed under.
-fn path_stem(path) = {
-  let leaf = str_slice(path, after_last_slash(path, 0, 0), byte_len(path))
-  if ends_with(leaf, ".mn") { str_slice(leaf, 0, byte_len(leaf) - 3) } else { leaf }
-}
+fn path_stem(path) =
+  str_slice(path, after_last_slash(path, 0, 0), byte_len(path)) |> without_extension
 
 fn mn_walk(dir, reach, suffix, names, i, acc) = if i >= len(names) {
   acc
@@ -1231,24 +1225,16 @@ fn render_smt_line(claim) = match claim_place(claim) {
   (module, span) => "\n; {module}:{show_span(span)}\n{predicate_to_smt_lib(claim.pred)}",
 }
 
-// The import edges rendered as a verdict per edge. DEAD means the imported
-// module brings no name this one references — measured off the refs column,
-// not guessed from text, which is the whole reason the facet exists: a grep
-// cannot tell a used name from one mentioned in a comment, and 52 of these
-// sat unseen behind exactly that.
-fn render_import_row(row) = match row {
-  (m, imported, used) => {
-    let mark = if used { "used" } else { "DEAD" }
-    "  {mark}  {m} -> import {imported}"
-  },
-}
-
-fn import_row_is_dead(row) with Pure = match row {
-  (_, _, used) => !used,
+// One line for each import line of the program. A dead one brings nothing its file
+// names, so it can be deleted, and its line says where it stands.
+fn render_import_row(row: ImportRow) = if row.used {
+  "  used  {row.file} -> import {row.name}"
+} else {
+  "  DEAD  {row.file} -> import {row.name}  at {row.file}:{show_span(row.span)}"
 }
 
 fn render_import_rows(rows) =
-  "→ {int_to_str(len(rows))} import edge(s); {int_to_str(count(import_row_is_dead, rows))} bring nothing the importing module references\n{str_join_indented(map(render_import_row, rows))}"
+  "→ {len(rows)} import line(s); {rows |> count(brings_nothing)} bring nothing their file names\n{rows |> map(render_import_row) |> str_join_indented}"
 
 // The declared names rendered as the roster's dead half. The header states
 // the whole roster so the count reads against it; the body names only what

@@ -695,7 +695,7 @@ fn stmt_arm(s, perform) = match s {
     None => None,
   },
   LetStmt(_, _, _) | FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _)
-  | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_) | RefineStmt(_, _, _) | AliasStmt(_, _)
+  | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_, _) | RefineStmt(_, _, _) | AliasStmt(_, _)
   | RowAliasStmt(_, _) => None,
 }
 

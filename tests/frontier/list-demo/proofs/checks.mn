@@ -1,0 +1,20 @@
+// What the four programs beside this file import. Whether `walk` stays inside
+// its list, whether `tenth` divides by 0 and whether `relay` hands on an
+// untrusted text are each decided by what the program's calls hand them.
+effect Trust {
+  untrusted(v: String) -> Bool
+}
+
+type Untrusted = String where untrusted(self)
+
+type Trusted = String where !untrusted(self)
+
+fn read_cmd() -> Untrusted = "rm -rf /"
+
+fn exec(cmd: Trusted) = len(cmd)
+
+fn relay(s) = exec(s)
+
+fn walk(xs, i) = if i >= len(xs) { 0 } else { xs[i] + walk(xs, i + 1) }
+
+fn tenth(d) = 100 / d

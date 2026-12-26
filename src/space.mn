@@ -24,8 +24,6 @@ import cursor
 
 import cursor_transport
 
-import driver
-
 import effects
 
 import graph
@@ -47,8 +45,6 @@ import json
 import lexer
 
 import lists
-
-import lower
 
 import mentl
 
@@ -93,7 +89,7 @@ fn viewed(found, target: String) = match found {
     Some(Viewed({
       name: m.path,
       node: mh,
-      spans: spans_of_module(span_index_of_snapshot(), mh),
+      spans: spans_of_module(mh),
       text: m.text,
       tights: module_tightenings(m.path),
     }))
@@ -114,7 +110,7 @@ fn space_view(v, h, pspan, line, col, needle) = View({
   lens: lens_of(v.node),
   refs: match needle {
     Some(n) => found_needle(v.name, n),
-    None => refs_at(h, v),
+    None => refs_at(h),
   },
   ring: ring_of(cursor_at_handle(h), h, pspan, v),
 })
@@ -428,9 +424,7 @@ fn node_cells(v, h) = {
   let body = graph_node_body(h)
   let sp = graph_span_of(h)
   let decl = if is_top_decl(h) || is_nested_fn(body) {
-    match graph_chase(h) {
-      GNode(kind, _) => [cell_at(OnQuery, CellProven, decl_word(body), sp, node_query_line(h, kind))],
-    }
+    [cell_at(OnQuery, CellProven, decl_word(body), sp, node_query_line(h))]
   } else {
     []
   }
@@ -708,53 +702,13 @@ fn trace_cells(t) = match t {
   ],
 }
 
-// ── Find by edge: what the node at the caret names, followed along its
-// edge. A reference answers every reference to the declaration it links —
-// a parameter, a local and a module's function alike, each the node that
-// declares it — and a declaration answers its own: the in-edges that are
-// uses (`graph_refs_of`). A pattern's binder is a declaration, and its
-// constructor a reference.
-fn refs_at(h, v) = match declared_at(h) {
-  Some(name) => FoundRefs(name, uses_of(h), []),
-  None => match graph_node_body(h) {
-    NExpr(VarRef(name)) => linked_refs(name, h),
-    NPat(PCon(name, _)) => linked_refs(name, h),
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => FoundNothing,
-  },
-}
-
-fn linked_refs(name, h) = match graph_ref_decl(h) {
-  Some(d) => FoundRefs(name, uses_of(d), []),
+// Every place that names what the node at the caret names (`named_by`).
+fn refs_at(h) = match named_by(h) {
+  Some((name, d)) => FoundRefs(name, uses_of(d), []),
   None => FoundNothing,
 }
 
 fn uses_of(d) = refs_of_decl(d) |> map(noted_address)
-
-// The name the node declares: a declaration's own, or the binder a pattern
-// writes. A let declares through its binder.
-fn declared_at(h) = match graph_node_body(h) {
-  NStmt(s) => stmt_declared_name(s),
-  NPat(p) => match p {
-    PVar(name) | PAs(name, _) => Some(name),
-    PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) => None,
-  },
-  NExpr(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
-}
-
-fn stmt_declared_name(s) = match s {
-  FnStmt(name, _, _, _, _) => Some(name),
-  TypeDefStmt(name, _) => Some(name),
-  EffectDeclStmt(name, _, _) => Some(name),
-  HandlerDeclStmt(name, _, _, _, _, _) => Some(name),
-  HandlerChainStmt(name, _) => Some(name),
-  RefineStmt(name, _, _) => Some(name),
-  AliasStmt(name, _) => Some(name),
-  RowAliasStmt(name, _) => Some(name),
-  LetStmt(_, _, _) => None,
-  ImportStmt(_) => None,
-  ExprStmt(_) => None,
-}
 
 // A needle a find typed: the references the graph noted under it, and the
 // string literals holding it — the medium's own `refs of` and `text`
@@ -788,8 +742,8 @@ fn field_gradient(v, ranked) = match ranked {
 // refusals, the install that serves a perform, each open obligation, the
 // hops of the Why.
 fn ring_of(view, h, pspan, v) = match view {
-  CursorView(kind, propose, topology, row, trace, verify, teach, why) => [
-    query_fact(h, kind, pspan, v),
+  CursorView(_, propose, topology, row, trace, verify, teach, why) => [
+    query_fact(h, pspan, v),
     propose_fact(h, propose, v.name),
     RingFact(
       ATopology(if len(topology) > 0 { show_verb_path(topology, file_line_col(v.name, ??)) } else { "" }),
@@ -808,10 +762,10 @@ fn ring_of(view, h, pspan, v) = match view {
 // that sentence before the Query facet, the same edge the Why engine walks. The
 // query line itself is the addressed source, sliced to the node out of the
 // text the judgment read, and what is bound there.
-fn query_fact(h, kind, pspan, v) = {
+fn query_fact(h, pspan, v) = {
   let prose = graph_comment_at(h)
   let lede = if len(prose) > 0 { [NoteLede(first_sentence(prose))] } else { [] }
-  RingFact(AQuery("{source_slice(pspan, v.text)}{node_query_line(h, kind)}"), lede)
+  RingFact(AQuery("{source_slice(pspan, v.text)}{node_query_line(h)}"), lede)
 }
 
 // The Propose facet: what the compiler offers at the position, read from the
@@ -1086,7 +1040,7 @@ fn tighten_fact(entry) = match entry {
 // Ledger's.
 fn is_top_decl(h) = match graph_node_body(h) {
   NStmt(s) => match s {
-    ImportStmt(_) => false,
+    ImportStmt(_, _) => false,
     ExprStmt(_) => false,
     LetStmt(_, _, _) => at_module_level(h),
     FnStmt(_, _, _, _, _) => at_module_level(h),
@@ -1104,17 +1058,15 @@ fn is_top_decl(h) = match graph_node_body(h) {
 // One declaration of the module: its query line — the type the judgment
 // proved, with the inferred row — at its own site, as near as the gradient
 // reads it from the caret.
-fn decl_fact(dh, caret_h, reach) = match graph_chase(dh) {
-  GNode(kind, _) => {
-    let body = graph_node_body(dh)
-    LedgerDecl(
-      decl_word(body),
-      body_decl_name(body),
-      node_query_line(dh, kind),
-      graph_span_of(dh),
-      position_proximity(caret_h, dh, reach)
-    )
-  },
+fn decl_fact(dh, caret_h, reach) = {
+  let body = graph_node_body(dh)
+  LedgerDecl(
+    decl_word(body),
+    body_decl_name(body),
+    node_query_line(dh),
+    graph_span_of(dh),
+    position_proximity(caret_h, dh, reach)
+  )
 }
 
 // The declaration's kind, in the author's words.
@@ -1129,7 +1081,7 @@ fn decl_word(body) = match body {
     RefineStmt(_, _, _) => "refinement",
     AliasStmt(_, _) => "alias",
     RowAliasStmt(_, _) => "row",
-    ImportStmt(_) => "import",
+    ImportStmt(_, _) => "import",
     ExprStmt(_) => "expression",
   },
   NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => "node",
@@ -1358,7 +1310,7 @@ fn diag_lead(d, msg) = match d {
   | EOrphanHandlerAttach(_) | ENotAKeyword(_, _) | EEffArgNotLiteral(_) | EInternalInvariant(_, _)
   | WRedundantWhere(_) | WCommentRefUnresolved(_, _, _) | ETypeMismatch(_, _, _, _)
   | ETypeArityMismatch(_, _, _) | EConstructorArity(_, _, _, _) | EHandlerArmArity(_, _, _, _)
-  | EFnArityMismatch(_, _, _) | EOccursCheck(_, _, _) | EMissingImport(_, _, _, _)
+  | EFnArityMismatch(_, _, _) | EOccursCheck(_, _, _) | EMissingImport(_, _, _, _, _)
   | EDuplicateImport(_, _) | ENotARecordType(_, _) | EResumeOutsideArm(_)
   | EResumeWorldMismatch(_, _, _) | EUnknownArgLabel(_, _) | EZeroDelayFeedback(_)
   | EInitPerformsOwnOp(_, _, _, _) | EHandlerInexhaustive(_, _, _, _) | EResumeOfNever(_, _, _)
@@ -1486,7 +1438,7 @@ fn address_project(found, target, line, col) = match address_locate(found, targe
 // At a declaration the terminal says where it is used, the sites the page's
 // find draws at the same caret; at a reference the Why names the declaration
 // it links.
-fn uses_text(h) = match declared_at(h) {
+fn uses_text(h) = match decl_spelling(h) {
   Some(name) => {
     let sites = uses_of(h)
     print("Uses: {int_to_str(len(sites))} of {name}\n")
@@ -1602,10 +1554,6 @@ fn tighten_line(name: String, declared, used) = match declared_bare_row(declared
   None => "{name} declares {show_effrow(declared)} — the body proves {show_effrow(used)}",
 }
 
-fn span_index_of_snapshot() = match graph_snapshot() {
-  Graph(_x, spans) => spans,
-}
-
 // The spans of one module's own nodes, in the order they were made, read once
 // for each View and then by every address in it. A span counts lines from the
 // start of its own file, so a line number picks out a node only among the nodes
@@ -1615,7 +1563,7 @@ fn span_index_of_snapshot() = match graph_snapshot() {
 // answer at every line that no declaration covers. So is every node of a
 // statement that an edit replaced, since its span is one of the text before the
 // edit.
-fn spans_of_module(spans, mh) = filter(span_in_module(mh), spans)
+fn spans_of_module(mh) = graph_spans() |> filter(span_in_module(mh))
 
 fn span_in_module(mh, e) = match e {
   (_s, h) => h != mh && graph_module_of(h) == mh && graph_node_current(h),
@@ -1750,29 +1698,20 @@ fn line_distance(s, gline) = match s {
   Span(sl, _, _, _) => if sl > gline { sl - gline } else { gline - sl },
 }
 
-// The query line's type: a declaration node's own graph cell is a free var (the scheme lives in
-// the env — read it there, never render the raw t-var); every other node
-// shows its inferred type. Both are read through `chase_deep`, which folds a
-// row cell bound after the type was written: a constructor's function field
+// What stands at a node, in one line: what the page and the terminal say at a
+// caret, and an editor's hover. A function says the type it is published with. A
+// type, an effect, a handler or a named row says what it is made of, since a
+// declaration of these has no type of its own. A name that stands for a
+// declaration, as one in an import's list does, says what the declaration says.
+// Every other node says its type, read through `chase_deep`, which folds a row
+// that was decided after the type was written: a constructor's function field
 // takes its row only once the whole program is judged (`field_rows_close`).
-//
-// EVERY declaration kind, not just the fn (2026-08-16). The law above was
-// written for FnStmt and the other six fell to the catch-all, which is
-// exactly the raw t-var the law forbids: a cursor on `handler counter`
-// answered `counter : t24295@e21654`, and one on `type Gain = Float where
-// self >= 0.0` or `type Coeff = Float repr f64` answered nothing at all.
-// Those are the authoring sites of arms 2, 6 and 7, so three of the eight
-// could not be read where a developer writes them (PLAN §2 says the eight
-// ARE the aspects of one read; PLAN §0 pt 5 says systems explain
-// themselves). Each arm below reads the declaration's OWN node — the
-// refinement's base and predicate, the alias's target, the handler's
-// effect and arm count — never a re-derivation.
-fn node_query_line(h, kind) = match graph_node_body(h) {
+fn node_query_line(h) = match graph_node_body(h) {
   NStmt(FnStmt(name, _, _, _, _)) => match env_lookup(name) {
     Some(entry) => match entry {
       (scheme, _, _) => scheme |> judgment_ty |> chase_deep |> show_type,
     },
-    None => ty_of_kind(h, kind) |> chase_deep |> show_type,
+    None => node_type_said(h),
   },
   NStmt(RefineStmt(name, base, pred)) => "{name} = {show_type(base)} where {show_predicate(node_to_predicate(pred))}",
   NStmt(AliasStmt(name, ty)) => "{name} = {show_type(ty)}",
@@ -1780,17 +1719,15 @@ fn node_query_line(h, kind) = match graph_node_body(h) {
   NStmt(EffectDeclStmt(name, _, ops)) => "effect {name} — {int_to_str(len(ops))} op(s)",
   NStmt(HandlerDeclStmt(name, _, _, state, arms, _)) => "handler {name} — {int_to_str(len(arms))} arm(s), {int_to_str(len(state))} state field(s)",
   NStmt(RowAliasStmt(name, _)) => "{name} — a named effect row",
-  // A written name answers with what it denotes, read off the link the
-  // judgment drew: an effect or a named row its declaration's line, the op
-  // an arm serves its declared type, the state field an update writes its
-  // type.
   NName(written) => match (written, graph_ref_decl(h)) {
-    (RowEffect(_), Some(d)) => node_query_line(d, kind),
+    (RowEffect(_), Some(d)) => node_query_line(d),
     (ArmOp(op), Some(d)) => "the op {op} : {show_type(lookup_ty(d))}",
     (StateWrite(field), Some(d)) => "the state field {field} : {show_type(lookup_ty(d))}",
+    (ListedName(_), Some(d)) => node_query_line(d),
     (RowEffect(name), None) => "{eff_name_str(name)} — names no effect in reach",
     (ArmOp(op), None) => "{op} — names no op in reach",
     (StateWrite(field), None) => "{field} — names no state field of its handler",
+    (ListedName(name), None) => "{name} — names no declaration of the file its line imports",
   },
   // An UNDETERMINED hole never leaks the raw var — substrate
   // vocabulary at the exact moment the medium should ASK (§1's law: the
@@ -1813,8 +1750,10 @@ fn node_query_line(h, kind) = match graph_node_body(h) {
   NExpr(LitInt(_)) => "Int",
   NExpr(LitString(_)) => "String",
   NExpr(LitBool(_)) => "Bool",
-  NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => ty_of_kind(h, kind) |> chase_deep |> show_type,
+  NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => node_type_said(h),
 }
+
+fn node_type_said(h) = TVar(h) |> chase_deep |> show_type
 
 // The addressed source itself: the text the judgment read, sliced to the
 // node's span on the line the developer pointed at. Never the file on disk,

@@ -1,0 +1,55 @@
+$ mentl rename tests/micros/mn-rename-layout.mn:10:7 groceries
+  fmt: wrote tests/micros/mn-rename-layout.mn
+  rename: wrote tests/micros/mn-rename-layout.mn
+  rename: 2 name(s) written in 1 file(s); the program draws every edge it drew
+[wrote tests/micros/mn-rename-layout.mn]
+> // transcript
+> // A rename changes how long a name is and which names are spelled alike, so it
+> // can change the layout around them: a field and a value spelled alike are
+> // written once, and a line that grows past the page is broken.
+> fn cents(n) = n * 100
+>
+> fn spend(r: {food: Int, fuel: Int, rent: Int}) = r.food + r.fuel + r.rent
+>
+> fn main() = {
+>   let groceries = cents(1)
+>   let gas = cents(2) + 3
+>   spend({food: groceries, fuel: gas, rent: cents(3) + cents(4)}) - 1003
+> }
+$ mentl rename tests/micros/mn-rename-layout.mn:11:7 fuel
+  fmt: wrote tests/micros/mn-rename-layout.mn
+  rename: wrote tests/micros/mn-rename-layout.mn
+  rename: 2 name(s) written in 1 file(s); the program draws every edge it drew
+[wrote tests/micros/mn-rename-layout.mn]
+> // transcript
+> // A rename changes how long a name is and which names are spelled alike, so it
+> // can change the layout around them: a field and a value spelled alike are
+> // written once, and a line that grows past the page is broken.
+> fn cents(n) = n * 100
+>
+> fn spend(r: {food: Int, fuel: Int, rent: Int}) = r.food + r.fuel + r.rent
+>
+> fn main() = {
+>   let groceries = cents(1)
+>   let fuel = cents(2) + 3
+>   spend({food: groceries, fuel, rent: cents(3) + cents(4)}) - 1003
+> }
+$ mentl rename tests/micros/mn-rename-layout.mn:5:4 cents_of_that_many_whole_units
+  fmt: wrote tests/micros/mn-rename-layout.mn
+  rename: wrote tests/micros/mn-rename-layout.mn
+  rename: 5 name(s) written in 1 file(s); the program draws every edge it drew
+[wrote tests/micros/mn-rename-layout.mn]
+> // transcript
+> // A rename changes how long a name is and which names are spelled alike, so it
+> // can change the layout around them: a field and a value spelled alike are
+> // written once, and a line that grows past the page is broken.
+> fn cents_of_that_many_whole_units(n) = n * 100
+>
+> fn spend(r: {food: Int, fuel: Int, rent: Int}) = r.food + r.fuel + r.rent
+>
+> fn main() = {
+>   let groceries = cents_of_that_many_whole_units(1)
+>   let fuel = cents_of_that_many_whole_units(2) + 3
+>   spend({food: groceries, fuel, rent: cents_of_that_many_whole_units(3) + cents_of_that_many_whole_units(4)}) - 1003
+> }
+$ mentl check tests/micros/mn-rename-layout.mn

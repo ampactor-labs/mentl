@@ -54,7 +54,7 @@ fn name_into(files, f, s, name) =
 
 // Whether the import line of a file that writes `name` reaches the file `b`.
 fn import_reaches(f, name, b) =
-  any({ (written, reached) => written == name && reached == Some(b) }, module_of(f).imports)
+  any({ (line, reached) => line.name == name && reached == Some(b) }, module_of(f).imports)
 
 fn file_path(f) = module_of(f).path
 

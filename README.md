@@ -2,7 +2,7 @@
 
 Mentl closes the gap between what a person means and what they are forced to write. You usually know what a piece of code must never do: the frame that renders each block of audio must never allocate memory, and the decision a grid controller makes must never wait on the network. Most languages give you no way to write that down, and make you write everything else instead: types, borrows, lifetimes and error plumbing that a compiler could work out for itself. In Mentl you write three things: the shape of each flow, with five operators named for what they do (pipe, share, split, install and feedback); the rules each part keeps, such as `with !Alloc` or the range a number stays in; and the handlers that say what each effect does. The compiler works out the rest, every type, effect, ownership and width. It checks each rule through every function the code calls, on every build, and a version that breaks a rule does not build. So nobody reviews the code for that rule again, whoever or whatever edits it next.
 
-The programs in this repository show it working today: a course of twelve audio lessons that build one signal chain, two complete pieces rendered from code, a controller for a model flywheel and battery on the power grid, and the compiler itself, which is written in Mentl and compiles itself to the same bytes. Every output on this page is what the pinned compiler, `boot/mentl.wasm` (pin 710 · `a4637406b315`, recorded in `boot/PROVENANCE.md`), printed when each command was run again on 2026-12-25.
+The programs in this repository show it working today: a course of twelve audio lessons that build one signal chain, two complete pieces rendered from code, a controller for a model flywheel and battery on the power grid, and the compiler itself, which is written in Mentl and compiles itself to the same bytes. Every output on this page is what the pinned compiler, `boot/mentl.wasm` (pin 711 · `747f9314d4e2`, recorded in `boot/PROVENANCE.md`), printed when each command was run again on 2026-12-26.
 
 ## Start with nothing
 
@@ -186,7 +186,7 @@ A Mentl program has nothing to allocate, free, count or collect. A computation r
 
 ```
 $ mentl run examples/pulse/course/11-footprint.mn > 11.wav
-11-footprint: 290 pages of 64 KiB held; heap line 2934920 bytes before the first section, 2934920 after the last extent ended; 5 extents ended, 0 kept their memory, 0 KB reclaimed, 0 KB moved
+11-footprint: 290 pages of 64 KiB held; heap line 2934504 bytes before the first section, 2934504 after the last extent ended; 5 extents ended, 0 kept their memory, 0 KB reclaimed, 0 KB moved
 ```
 
 Where the compiler cannot see what an extent's result reaches, the extent keeps its memory instead of checking references at run time, and the count of kept extents is printed, as above. Placing each value in the extent where it will live, so that nothing moves at an exit, is open work (PLAN §11, "Forks on every core").
@@ -202,7 +202,7 @@ warm: reusing the analysis saved by the last run
 $ cmp 11.wav 12.wav
 ```
 
-`cmp` prints nothing: the two-process render is byte for byte the one-process render, both 768,044 bytes with sha256 `a2499211…`. The saved image was 2,936,252 bytes. An open file or a position in an input stream belongs to the host and does not travel, and a program is saved between two of its statements, never in the middle of a call, because a running call's frames live in the engine (PLAN §11, "The keystone: lowering is a column, and the graph gains its evaluator").
+`cmp` prints nothing: the two-process render is byte for byte the one-process render, both 768,044 bytes with sha256 `a2499211…`. The saved image was 2,935,852 bytes. An open file or a position in an input stream belongs to the host and does not travel, and a program is saved between two of its statements, never in the middle of a call, because a running call's frames live in the engine (PLAN §11, "The keystone: lowering is a column, and the graph gains its evaluator").
 
 ## A program that learns
 
@@ -219,7 +219,7 @@ fn slope(a, x, yprev, want) = {
 
 ## The compiler is the first Mentl program
 
-The compiler is written in Mentl, in `src/` and `lib/`. The pinned binary compiles that source into a second compiler, which compiles the same source again, and the two outputs must be identical byte for byte. For the current pin that self-compile took 17.85 s of wall time at a peak of 269 MB of resident memory (`boot/PROVENANCE.md`). The same holds on an engine that shares no code with wasmtime: under V8, the engine of Chrome and node, the pinned compiler compiles its own source to its own bytes (`node ide/test-shim.mjs seal`), and the ◇ button in Mentl Space does it in your browser. The hand-written seed that first built the compiler was deleted on 2026-07-10, so the pinned binary is the only way to build it, and `boot/PROVENANCE.md` records every pin with the sha256 read from the file. `mentl verify` holds the counts the compiler keeps about its own source as ceilings that only fall. On this pin 44 of them hold, among them the places in the compiler that can stop with an error and no rule guarding them (702). The values whose memory the verifier cannot place yet (30,803) are held to what the pin before counts on the same source.
+The compiler is written in Mentl, in `src/` and `lib/`. The pinned binary compiles that source into a second compiler, which compiles the same source again, and the two outputs must be identical byte for byte. For the current pin that self-compile took 11.78 s of wall time at a peak of 266 MB of resident memory (`boot/PROVENANCE.md`). The same holds on an engine that shares no code with wasmtime: under V8, the engine of Chrome and node, the pinned compiler compiles its own source to its own bytes (`node ide/test-shim.mjs seal`), and the ◇ button in Mentl Space does it in your browser. The hand-written seed that first built the compiler was deleted on 2026-07-10, so the pinned binary is the only way to build it, and `boot/PROVENANCE.md` records every pin with the sha256 read from the file. `mentl verify` holds the counts the compiler keeps about its own source as ceilings that only fall. On this pin 46 of them hold, among them the places in the compiler that can stop with an error and no rule guarding them (586). The values whose memory the verifier cannot place yet (31,293) are held to what the pin before counts on the same source.
 
 ## What is not proven
 

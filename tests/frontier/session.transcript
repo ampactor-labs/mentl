@@ -30,7 +30,7 @@ $ mentl session tests/frontier/mn-session-project.mn
 ! infer: E_TypeMismatch error: Bool vs Int — call to 'triple' → inferred from unification at tests/frontier/mn-session-project:6:13-6:25
   → 1 report(s)
   infer: E_TypeMismatch error: Bool vs Int — call to 'triple' → inferred from unification at tests/frontier/mn-session-project:6:13-6:25
-! session: exit 0, 12280 bytes kept, 2 declaration(s) in 1 module(s) judged again
+! session: exit 0, 12248 bytes kept, 2 declaration(s) in 1 module(s) judged again
 $ mentl query tests/frontier/mn-session-project.mn reports
 ! infer: E_TypeMismatch error: Bool vs Int — call to 'triple' → inferred from unification at tests/frontier/mn-session-project:6:13-6:25
   → 1 report(s)
@@ -51,7 +51,7 @@ $ mentl session tests/frontier/mn-session-hole.mn
   Effects: Pure
   Why: accepted `1` — proposed: inferred from the type's integer inhabitants, at tests/frontier/mn-session-hole:4
        int literal
-! session: exit 0, 9480 bytes kept
+! session: exit 0, 9448 bytes kept
 < tests/frontier/mn-session-hole.mn:4:27
   Query: 1 : Int
   Effects: Pure

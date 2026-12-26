@@ -4,6 +4,8 @@
 // src/main.mn's.
 import strings
 
+import roots
+
 // One command, with what it was given. A command that is about a program carries
 // the program's name, which is the project's own `main` where none was written.
 // One that needs a name and was given none is refused by the parser, so no
@@ -531,9 +533,5 @@ fn path_to_module(arg) = {
   } else {
     arg
   }
-  if ends_with(stripped_prefix, ".mn") {
-    str_slice(stripped_prefix, 0, byte_len(stripped_prefix) - 3)
-  } else {
-    stripped_prefix
-  }
+  without_extension(stripped_prefix)
 }

@@ -65,7 +65,7 @@ grid controller, and a press on run has the program compiled and assembled in
 A compiler that stops or does not answer in time is closed. The answer says so,
 and the next question starts another over the same files.
 
-The header names the compiler the page runs, as `pin 710 · a4637406b315`: its
+The header names the compiler the page runs, as `pin 711 · 747f9314d4e2`: its
 place in `boot/PROVENANCE.md`'s chain and the first 12 hex digits of its
 sha256, read from the bytes the page loaded. A compiler no pin names shows as
 `candidate · <hash>` (PLAN §4㉓).

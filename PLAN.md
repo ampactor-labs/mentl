@@ -30,8 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `a4637406b315` (pin 710: a file sees only what its own import
-  lines name, with the prelude's files), on wasmtime 36.0.17.
+- The pin is `747f9314d4e2` (pin 711: an import line can list the declarations
+  it brings), on wasmtime 36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -54,17 +54,18 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now: a project becomes one graph (§4㊵). A program
-  whose files import each other is refused since pin 708, and since pin 710 a
-  file sees only what its own import lines name. Next an import line can list
-  the names it brings (F5b), a name means the nearest declaration of it (F5c),
-  and every command reads the graph a file stands in (F5d, F5e). Then the
+  whose files import each other is refused since pin 708, since pin 710 a file
+  sees only what its own import lines name, and since pin 711 an import line may
+  list the names it brings. Next a name means the nearest declaration of it
+  (F5c), and every command reads the graph a file stands in (F5d, F5e). Then the
   compiler's other long files are cut up by subject with `mentl move`, which
   anyone can use on their own program (15 are left, F17d to F17f), and what a
   declared type states of a field becomes a fact of every value of the type
-  (T5b). Three changes to how Mentl is written follow. `match` leaves (R9), the five
-  operators share one level (R10), and one default arm replaces the long lists
-  of names (R11). Then come the memory landings K7b and K7c, and numbers that
-  never wrap (F15).
+  (T5b). The formatter keeps every comment where it stands (R12), since it then
+  writes most of the source again for three changes to how Mentl is written:
+  `match` leaves (R9), the five operators share one level (R10), and one default
+  arm replaces the long lists of names (R11). Then come the memory landings K7b
+  and K7c, and numbers that never wrap (F15).
 - Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
@@ -1130,7 +1131,8 @@ command that names a file (§7, "What a person meets"). F5a to F5e build it,
 and F5f judges a project's roots in one graph, after K4 and the face.
 
 **㊶ An import's list names declarations, and a declaration comes whole**
-(Morgan, 2026-12-25, accepting the builder's recommendation; not built: F5b).
+(Morgan, 2026-12-25, accepting the builder's recommendation; built the next
+day, pin 711).
 `import shapes {Shape, area}` brings two declarations of shapes.mn and nothing
 else of it. A type brings its constructors and an effect its operations, since
 each is one declaration: a type without its constructors could be neither
@@ -1146,7 +1148,8 @@ list never names a constructor or an operation alone.
   depend on these declarations alone, or to say which of two files'
   declarations of one name it means (F5c).
 - Import lines only add to what a file sees. A list takes nothing of the
-  prelude away, and a file is named on one import line.
+  prelude away, and a file is named on one import line: a second is refused,
+  and `mentl fmt` joins the two.
 - The five operators write the shape of a flow of values, and an import line
   writes an edge between two files, so no import is written with an operator.
   What an author states of a flow with the operators, the medium derives of
@@ -1345,7 +1348,7 @@ bootstrapping from scratch is kept at tag `first-light`.
 union-find, the forking handlers) · `types` (the metaschema: `Ty`, `Reason`,
 `NodeBody`, `DiagKind`, the compiler's effects) · `effects` (the row algebra)
 · `render` (a type, a row, a reason and a report as a person reads them)
-· `lexer`, `parser` (the text boundary) · `infer` and the 35 files under
+· `lexer`, `parser` (the text boundary) · `infer` and the 36 files under
 `infer/` (the judgment, the one writer) · `env` (the scope) · `intern` · `own`
 (ownership grades) · `verify` (refinements, the value walk, obligations) ·
 `egraph` · `derive` (derivative
@@ -1360,9 +1363,10 @@ declaration) · `move` (a declaration moved to another file) · `rewrite` (an
 edit judged again before it is written, shared by the two) · `order` (the walk
 that puts what is needed before what needs it) · `groups` (which declarations
 of a file belong together, and what one file uses of another) · `rings` (files
-that import each other) · `imports` (a file's import lines: the ones a program
-lacks, and a file's text with lines added) · `board` (the standing bounds) · `sections` (the map that reads
-the documents by part) · `cli`, `main` (the verbs) · `session` (one process
+that import each other) · `roots` (where a module's file can stand, and how one
+file names another) · `imports` (what a program's import lines lack, and a file's
+text with it added) · `board` (the standing bounds) · `sections` (the map that
+reads the documents by part) · `cli`, `main` (the verbs) · `session` (one process
 holds one program and answers every command from it) · `lsp`, `mcp`
 (transports) · `canon`. The runtime library is `lib/`, which never imports
 the compiler.
@@ -1700,8 +1704,26 @@ the landing that closes it.
   with Pure vs [a] — inferred from subscript receiver". After `let n =
   len("ab")` the same line starts a new statement and the program runs to
   2. SYNTAX says a newline separates statements and is transparent only
-  around binary operators, so the parser misses a rule (§11.6, where the
-  parser learns the rules it misses).
+  around binary operators, so the parser misses a rule (§11.B, R8). The same
+  happens below an `if` that has no `else`, with `(` as with `[`. The whole
+  program, on pin 710 (2026-12-25):
+
+  ```
+  import io
+
+  fn both(n) = {
+    if n > 1 { print_string("more\n") }
+    (n, n + 1)
+  }
+
+  fn main() = match both(2) {
+    (a, b) => a + b - 5,
+  }
+  ```
+
+  It is right and is refused: "E_TypeMismatch error: () vs (Int, Int) -> a
+  with e — call to '<expr>'". Below a `match` the same line starts a new
+  statement.
 - No type tells a byte from an `Int`, so a store into a list is checked
   while the program runs. `s[0] + 200` over a String is typed `Byte` and its
   value can be 297. So `push` and `list_set` check that what goes into a
@@ -2998,9 +3020,7 @@ the landing that closes it.
 - Forms SYNTAX states that are not built and that no §4 decision holds, each
   run on pin 699 on 2026-12-22. An ownership marker after the colon, `fn
   eat(xs: own [Int])`, is refused with seven errors, where the formatter is to
-  move it before the name (§11.5). A selective import, `import io
-  {print_string}`, checks with nothing said and brings in the whole module,
-  and `mentl fmt` deletes the list of names (§11.4). `mentl fmt` keeps the
+  move it before the name (§11.5). `mentl fmt` keeps the
   binder of `(x) => x + 1`, since the parser builds the arm list `{ x => x + 1
   }` as a `match` on a parameter of its own (§11.5). `reduce`, `scanl`, `nth`
   and `clamp` take their datum first, so none of them stands as a stage with
@@ -3066,6 +3086,37 @@ the landing that closes it.
   prose, archaeology, banners and silencers. The banners fall as F17 parts
   the files they mark. The other counts fall only where a landing happens to
   touch a comment (§11.5).
+- Some comments have no node to belong to, so `mentl fmt` refuses the file or
+  writes the comment somewhere else. Each program was run on pins 700 and 710 and
+  on the compiler that became pin 711 (2026-12-25), and all three answer alike.
+  - A comment below everything in a block. The whole program:
+
+    ```
+    fn one(c) = if c {
+      let a = 1
+      a + 1
+      // the end of the first branch
+    } else {
+      2
+    }
+
+    fn main() = one(true) - 2
+    ```
+
+    `mentl fmt` writes the comment behind the word `else`, outside the block it
+    ends. Where nothing follows the block in its declaration, as in `fn one(n) =
+    {`, `n + 1`, `// the end`, `}`, the file is refused: "the canonical render
+    leaves out 1 of the names, literals and comment lines written here". So is
+    one below the last arm of a match or of a handler, or below an effect's last
+    operation.
+  - A comment on a field of a declared record type. `type Spot = {`, `x: Int,
+    // how far along`, `y: Int,`, `}` is refused the same way.
+  - A comment behind the last stage of a chain written over several lines, as in
+    `|> fold(0, plus) // the total`. The file is refused: "the canonical render
+    does not parse — the formatter's defect, reported above".
+  - A handler arm's comment is written behind its `=>`, where a match arm's is
+    written above the arm.
+  (§11.B, R12)
 - 17 fixtures in tests/micros keep notes about a first compiler that could not
   compile the feature they are named for, and some of them work the feature's
   answer out in arithmetic and never use it, so they pass whatever it does.
@@ -3286,123 +3337,10 @@ each. On 2026-12-24 Morgan asked that a project be thought of as one graph
 A module is a scope (§4㊵, §11.4). Since pin 710 a file sees its own
 declarations, those of the files its own import lines name, and the prelude's,
 and nothing through another file's import lines (SYNTAX, "A file sees what its
-own import lines name"). Two landings follow, and each reads what the one
-before it carries: which of a file's names an import line brings (F5b), and
-which declaration a name then means (F5c).
+own import lines name"). Since pin 711 a line may list the declarations it
+brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
+then means.
 
-- F5b. An import's list brings only the declarations it names (§4㊶). Made
-  exact on 2026-12-25 from the code it touches, read on pin 710.
-  - What a person sees. tests/frontier/list-demo/main.mn opens with `import
-    shapes {Shape, Spot, Tell, area, doubles, unit_len}`. It builds a `Line`,
-    matches `Dot` and performs `tell`, which come with `Shape` and `Tell`,
-    checks clean and runs to 0. left-out.mn beside it lists `Shape` alone:
-    `mentl check` refuses `area`, `unit_len`, `doubles` and `tell` where each
-    is written, with the name to add to the list, and warns of the comment
-    that cites `perimeter`. `mentl tighten` adds the names. Of entries.mn,
-    `mentl check` refuses four entries where they stand: a constructor, an
-    operation, a name shapes.mn does not declare and a name the prelude
-    declares. `mentl fmt` writes a list in the order of its names, one on each
-    line where the line is too long (loose.mn). `mentl query FILE "refs of
-    area"` lists the entry, `mentl rename` writes it again, and a session
-    judges a file again when its list changes.
-  - Fails today (pin 710). `mentl check` of left-out.mn prints nothing, and
-    the file runs to 0. Of entries.mn it prints one error, `E_MissingVariable
-    error: nothing_here`: the parser reads the braces behind the path as a
-    record of values that never runs, which is also why `refs of area` calls
-    the entry a `value`. `mentl fmt --check` of loose.mn offers `import wide`
-    with the list gone.
-  - What it buys. src/imports.mn imports five files and writes twelve names of
-    them (`mentl query src/main.mn "needs of types in imports"`, and the same
-    for driver, graph, groups and rings). Its line `import types` brings every
-    declaration of src/types.mn, where `{DiagKind, Layer, Passage}` says what
-    the file uses, with the constructors it matches. F5c reads the list to
-    settle two files' declarations of one name.
-  - What it reads, each with what carries it and a command that shows it on
-    pin 710.
-    - The file each import line reached: the lines on the file's node, and the
-      index of them by the file reached (`sight_of`, src/graph.mn; `mentl
-      check tests/frontier/sight-demo/main.mn`).
-    - The declaration a written name means, where its link is first drawn
-      (`first_link`, src/infer/ctx.mn; the same command).
-    - The declaration that a constructor or an operation is a part of: its
-      parent edge, which a rename of a constructor reads
-      (tests/micros/mn-rename-ctor.transcript).
-    - Every declaration of a name in the scope (`env_declarations`,
-      src/env.mn), which `mentl where FILE NAME` answers from.
-    - The statements that read a declaration an edit rewrote, by the links
-      under them (`decls_called`, src/driver.mn;
-      tests/frontier/sight-edited.transcript).
-    - The refusals `mentl tighten` writes from (`imports_owed`,
-      src/imports.mn; tests/frontier/sight.transcript).
-  - The form.
-    - The statement holds the list: `ImportStmt(String, Option([Node]))`, no
-      list or its entries. An entry is a written name at a node of its own
-      (`NName(ListedName(name))`, src/types.mn), a child of the statement.
-      One function reads an import line off its tokens (`import_written`,
-      src/parser.mn): the parser mints the entries from it, and the driver's
-      walk, which parses nothing, takes the names (`import_edges`).
-    - What a line brings is written with the line, from its text: `type
-      Brings = WholeFile | NamesListed([String])`, the names in order and each
-      once. A file's node holds each line as the name written, what it
-      brings and the file reached, and the index by file reached holds the
-      same line. So the question is answered before any declaration is
-      registered, and an edit of the file the names stand in leaves it true.
-    - One question, asked where F5a asks whether a file sees a file
-      (`lacking_from(from, decl)`, src/graph.mn, in place of `module_sees`):
-      what a file lacks to see a declaration. Nothing, where the declaration
-      is its own, its line for the declaration's file brings the whole file
-      or names the declaration, or the prelude brings the file. Otherwise an
-      import line, or the declaration's name in its line's list (`type
-      Lacking = LacksLine | LacksName(String)`). A declaration is listed by
-      its own name, and a constructor or an operation by the name of the
-      declaration its parent edge leads to (`listed_name`), so a type brings
-      its constructors and an effect its operations by one rule.
-    - `first_link` and a comment's citation ask it. So do the two places that
-      choose what a hole or `mentl teach` may offer (`ring_of_decl`,
-      src/synth_proposer.mn; `aliases_in_reach`, src/mentl.mn), so nothing is
-      offered that the check would then refuse.
-    - `E_MissingImport` carries what is lacking, and says which name to add to
-      which list; for a constructor or an operation it names the type or the
-      effect to add.
-    - The judgment links each entry to the declaration of that name in the
-      file the line reached, where it judges the import statement
-      (`listed_linked`, a new file src/infer/brought.mn). An entry that names
-      a constructor, an operation, a declaration of another file or nothing
-      is refused where it stands (`E_MissingVariable`), with what to write.
-      The link is all that `refs of`, the caret and `mentl rename` need: the
-      formatter prints an entry's name through its link, as it prints every
-      reference.
-    - A file whose lists changed is read whole by an edit, with the files that
-      import it, as one whose lines lead elsewhere is (`edges_moved`,
-      src/driver.mn): the lines compared hold what each brings.
-    - `mentl fmt` writes `import path {names}` with the names in order, on one
-      line where it fits and a name on each line otherwise (`import_listed`,
-      src/format.mn). `mentl tighten` writes a list with the names it lacked
-      through the same function (`text_with_imports`, src/imports.mn), and
-      says how many names it added.
-  - Edge cases. A list with no names brings nothing. A line that names a
-    prelude file adds nothing and takes nothing away, with a list or without.
-    A second line for one file is refused as it is today (`E_DuplicateImport`),
-    and the first decides what is brought; its message says that the names it
-    lists belong in the first line's list. A name listed twice is written
-    twice and brings one declaration. The language's built-in names are
-    registered in the prelude, so no list hides one. A type and its
-    constructor of one name are brought by that name. A list entry is no use
-    of the declaration for the order statements are judged in.
-  - What it leaves alone. `mentl move` writes whole lines: a move that a
-    list would have to follow is refused, since the moved program would not
-    check, and nothing is written (F17d teaches the verb). An entry that the
-    file never uses is not reported (§11.4, `T_DeadImport`). Two lists that
-    bring one name from two files are F5c's, where two files may declare one
-    name. Whether a list may give a declaration another name in the file is
-    Morgan's to say.
-  - What pays for it. The new code is counted on the candidate before the
-    pass: the places that can trap with no claim (601), the walks by an index
-    (310) and the rosters (1,283) may not rise. The record of values that the
-    parser makes of a list today leaves with the form.
-  - Proved by tests/frontier/lists.transcript and lists-edited.transcript,
-    three fixtures in tests/micros that import lib/choice.mn with a list (one
-    runs to 3, two are refused), and `mentl land`.
 - F5c. A name means the nearest declaration of it: the file's own, then those
   of the files it imports, then the prelude's, and never the newest
   declaration in the whole program. So two files of one program may each
@@ -3429,8 +3367,8 @@ which declaration a name then means (F5c).
     kind (`env_resolve_type`, `env_resolve_declared`, 4 places each).
   - The form. `env_resolve` takes the file the name is written in. A local
     binder still answers first. Among the declarations of the name at module
-    level, the file's own answers, then one of a file it imports (`module_sees`
-    with F5b's list), then the prelude's. Two of two imported files are the
+    level, the file's own answers, then one that an import line of the file brings
+    (`line_brings`, src/graph.mn), then the prelude's. Two of two imported files are the
     collision. The index by name stays the one index, since a name has one
     declaration in nearly every program. A project's folder of a thousand roots
     has a thousand declarations of `main`, and F5e measures what that costs.
@@ -3540,7 +3478,7 @@ which declaration a name then means (F5c).
     the walk that says what a file uses of another does not read every name a
     file writes, so since pin 710 the verb refuses some moves it should make
     (§7, "What a person meets"). The verb writes whole import lines, so it
-    refuses a move that a line's list would have to follow (F5b); it is to
+    refuses a move that a line's list would have to follow; it is to
     take the name out of one list and put it into the other. Text moved to a
     file that ends in a
     comment no declaration follows takes that comment for its own, and the
@@ -3602,6 +3540,21 @@ which declaration a name then means (F5c).
   declared record handed on owes nothing. Not yet known: the size of the wider
   rule, by which every open claim pays where it is raised and every reader
   relies on it, a `let`'s and a declared return's too.
+- R12. Every comment is written back where it stands. R9 to R11 have the
+  formatter write most of the compiler's source again, and it refuses a file
+  whose comment it would lose, so this stands before them. §7 ("Comments and
+  documents") has the shapes it refuses or moves, and their programs are its
+  failing tests. The form: a comment belongs to a node of the innermost block it
+  stands in, and every place one can stand has a node. A field of a declared
+  record type has none today, since `TypeDefStmt` holds a name and a type for
+  it. Neither has the end of a block. The node is found by walking down the
+  statement's tree to where the comment stands. Today `comments_placed`
+  (src/parser.mn) compares each comment with every node made while the statement
+  was parsed, those that no tree holds among them. Not yet known: what the end
+  of a block is in the tree, since a unit statement there, as the end of a file
+  has (`comments_alone`, src/parser.mn), would change what the block answers;
+  and how a comment behind a chain's last stage is written, since none may stand
+  inside a chain (SYNTAX, "Comments").
 - R9. `match` leaves the language (§4㊴). Measured on pin 702: `s |> { Dot =>
   0, Line(n) => n }` and `match s { Dot => 0, Line(n) => n }` run to one answer
   and neither allocates, and the two compile to modules that differ. On pin 703
@@ -4392,6 +4345,8 @@ These share no reads with the chain, so each lands when its box is exact.
     its next comma or its closer.
   - Two things side by side on one line are refused at the second. An expression
     at the top of a module is refused, since it never runs.
+  - A line that opens with `(` or `[` starts a statement of its own, whatever
+    stands above it (§7 has the two programs).
   - A statement says its first mistake, and the judgment says nothing about it
     until it is repaired, as it says nothing about a statement whose text the
     lexer refused.
@@ -5022,11 +4977,11 @@ second, which names the first, whatever their kinds. Today a constructor
 that shares an effect's name shadows the effect, and every row naming the
 effect is refused as naming no effect; two effects of one name merge their
 ops; and two types' constructors of one name show up as type mismatches
-where they are used (measured 2026-10-15). The medium proposes a missing
-edge at the reference, writes a conduit as a direct import and reports a
-dead one (`T_DeadImport`); fmt removes duplicates and orders the import
-block. The facets follow: `imports` prints what crosses each edge and marks
-it `conduit`, `DEAD` or `DUPLICATE`; `importers of <module>` is added;
+where they are used (measured 2026-10-15). `mentl query FILE imports` says of
+each import line whether it brings anything its file names, and the board holds
+the compiler's own lines that bring nothing at zero (pin 711). `mentl check` is
+to report such a line, and a name in a list that the file never uses
+(`T_DeadImport`). `importers of <module>` is added;
 `where` and `query` exit nonzero on "not found"; and no two facets may give
 different answers. The compiler's vocabulary is held by declaration: the
 effects that a schedule, a derivative reading or an arena reads resolve to
@@ -5241,11 +5196,11 @@ that states mechanism from one that states intent, so each landing carries
 the rule: it applies SYNTAX's deletion test to the comments of every module
 it touches, and its commit names the projection that now answers each
 comment it deleted. Archaeology, lifecycle prose, commit hashes,
-coordinates, and ledes that repeat another comment's text fall to zero. A
-comment inside an expression attaches by the span rule that the gate
-measures (`Hβ.parser.expr-interior-comment-attach`). An unresolved mention
-is reported at its backticked word, a declaration's Why walks its comment,
-and fmt keeps a trailing comment beside its code where it fits.
+coordinates, and ledes that repeat another comment's text fall to zero. Each
+comment belongs to one node, by one rule (SYNTAX, "What a comment IS"), and the
+places where no node stands to hold one are R12's (§11.B,
+`Hβ.parser.expr-interior-comment-attach`). An unresolved mention
+is reported at its backticked word, and a declaration's Why walks its comment.
 The documents become projections that the medium holds to the code
 (`Hβ.docs.tables-are-projections`, `Hβ.docs.a-rule-has-an-id`,
 `Hβ.docs.a-name-in-a-document-is-an-edge`). Each is the medium's own

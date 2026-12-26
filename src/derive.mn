@@ -65,8 +65,6 @@ import graph
 
 import imap
 
-import io
-
 import lower
 
 // The reading's program for each install, seeded once where emit settles the

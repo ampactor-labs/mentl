@@ -11,13 +11,13 @@
 // an NHole; parsing continues. Ten syntax errors → ten holes.
 import types
 
+import arena
+
 import canon
 
 import effects
 
 import graph
-
-import imap
 
 import lexer
 
@@ -59,7 +59,7 @@ fn nstmt(s, span: ValidSpan) = {
 fn is_let_born(s) = match s {
   LetStmt(pat, _, _) => is_destructure_pat(pat),
   FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _)
-  | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_)
+  | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_, _)
   | RefineStmt(_, _, _) | AliasStmt(_, _) | RowAliasStmt(_, _) => false,
 }
 
@@ -74,7 +74,7 @@ fn stmt_birth(s, span: ValidSpan) = match s {
     Placeholder(span)
   },
   FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _)
-  | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_)
+  | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_, _)
   | RefineStmt(_, _, _) | AliasStmt(_, _) | RowAliasStmt(_, _) => Placeholder(span),
 }
 
@@ -116,9 +116,8 @@ fn kind_eq(a, b) with Pure = a == b
 // at: predicate form of kind_eq for a position-and-expected pair.
 fn at(ref tokens, pos, kind) = kind_eq(kind_at(tokens, pos), kind)
 
-// The next token past layout. A comment is layout here: every comment is attached
-// to a node once its statement is parsed, by where it stands
-// (`attach_comment_weave`).
+// The next token past layout. A comment is layout here: every comment is given to
+// a node once its statement is parsed, by where it stands (`comments_placed`).
 fn skip_ws(ref tokens, pos) =
   if is_layout(kind_at(tokens, pos)) { skip_ws(tokens, pos + 1) } else { pos }
 
@@ -412,307 +411,170 @@ fn push_node(buf, count, node) = {
   (written, count + 1)
 }
 
-// ─── THE COMMENT WEAVE, ATTACHED IN ONE PASS ─────────────────────────
+// Comments
 //
-// The lexer already knows where every comment is (one TComment per
-// authored line in the ONE stream) and the graph already knows where
-// every node is (the span index, written at birth). Per-site collection
-// made every parser skip a potential prose-eater — nine families of the
-// same bug, each hand-closed — so attachment INVERTED into this single
-// post-parse walk: comment runs resolve their home by SPAN.
+// The lexer keeps every comment as a token, and a node's span says where it
+// stands. So one look over a statement's nodes, once it is parsed, finds the node
+// that each of its comments belongs to, and no parser of a form looks for one.
 //
-// The rules: a TRAILING run (its first line shares the previous token's
-// line) attaches to the widest node STARTING on that line; a LEADING run
-// attaches to the widest node at the minimal span start past the run's
-// last line. Span ties go to the LATEST mint (the column law's tie rule)
-// — which is also why the destructure-let desugar needs no transfer: the
-// replacing match mints after the dead let at the same span and wins.
-// Runs attach in REVERSE source order so the weave's prepend-merge reads
-// source-ordered.
-fn attach_comment_weave(ref tokens, h_from, k_from) = {
-  // Flatten ONCE before the per-node bsearches (the iterate-flattens-once
-  // law): the push-built runs list is snoc-spined, so every bsearch probe's
-  // runs[mid] walked the spine — O(R) per probe, O(nodes × R log R) per
-  // parse, multiplied by every re-frontend the convergence runs (measured
-  // 2026-07-26: 98% of the WHOLE self-compile inside cw_scan_index's
-  // list_index_unchecked — the crc_scope disease at the weave layer).
-  let runs = list_to_flat(cw_collect_runs(tokens, 0, -1, make_list(0)))
-  if len(runs) == 0 {
-    ()
-  } else {
-    match graph_snapshot() {
-      // The parse's own entries are the span index past where it stood when
-      // the parse began: the walk reads those and no earlier node, so a parse
-      // costs what it read, not every node the graph holds.
-      Graph(_, span_index) => {
-        let flat_idx = list_to_flat(slice(span_index, k_from, len(span_index)))
-        let leads = cw_seed_slots(len(runs), make_list(len(runs)), 0)
-        let trails = cw_seed_slots(len(runs), make_list(len(runs)), 0)
-        cw_scan_index(flat_idx, 0, h_from, runs, leads, trails)
-        cw_attach_all(runs, leads, trails, len(runs) - 1, 0)
-      },
-    }
-  }
-}
+// The comments on lines that follow each other: their text, the lines they stand
+// on, the span of the first, and the line and column where the code before them
+// ends.
+type CommentRun = {code: (Int, Int), first: Int, last: Int, span: Span, text: String}
 
-// One run record per maximal comment block: consecutive comment lines
-// with only newlines between. prev_line tracks the last non-comment
-// token's end line for the trailing test. The run is a NOMINAL record —
-// the brand pins the element type at every generic reader (the bsearch
-// walkers compile once; an open element row floored their field reads).
-type CwRun = {end_line: Int, run_span: Span, start_line: Int, text: String, trailing: Bool}
-
-fn cw_collect_runs(ref tokens, i, prev_line, acc) = if i >= len(tokens) {
-  acc
-} else {
-  match token_kind(tokens[i]) {
-    TComment(first) => match span_at(tokens, i) {
-      Span(sl, _, _, _) => match cw_join_run(tokens, i + 1, first, sl) {
-        (text, endl, j) => {
-          let run =
-            CwRun{end_line: endl, run_span: span_at(tokens, i), start_line: sl, text, trailing: prev_line == sl}
-          cw_collect_runs(tokens, j, prev_line, push(acc, run))
-        },
-      },
-    },
-    TNewline => cw_collect_runs(tokens, i + 1, prev_line, acc),
-    TEof => acc,
-    TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-    | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-    | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-    | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-    | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-    | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole => match span_at(tokens, i) {
-      Span(_, _, el, _) => cw_collect_runs(tokens, i + 1, el, acc),
-    },
-  }
-}
-
-fn cw_join_run(ref tokens, i, own acc, last_line) = match token_kind(tokens[i]) {
-  TComment(next) => match span_at(tokens, i) {
-    Span(sl, _, _, _) => if sl <= last_line + 1 {
-      cw_join_run(tokens, i + 1, "{acc}\n{next}", sl)
-    } else {
-      (acc, last_line, i)
-    },
-  },
-  TNewline => match token_kind(tokens[i + 1]) {
-    TComment(next) => match span_at(tokens, i + 1) {
-      Span(sl, _, _, _) => if sl <= last_line + 1 {
-        cw_join_run(tokens, i + 2, "{acc}\n{next}", sl)
-      } else {
-        (acc, last_line, i)
-      },
-    },
-    TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-    | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-    | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-    | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-    | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-    | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => (acc, last_line, i),
+// The runs of comments among a text's tokens, from token `i` on. `code` is where
+// the code before token `i` ends, a comma or a `;` behind it aside.
+fn comment_runs(tokens, i, code, runs) = match kind_at(tokens, i) {
+  TEof => runs,
+  TNewline | TComma | TSemicolon => comment_runs(tokens, i + 1, code, runs),
+  TComment(opening) => {
+    let span = span_at(tokens, i)
+    let Span(first, _, _, _) = span
+    let (text, last, next) = run_joined(tokens, i + 1, opening, first)
+    comment_runs(tokens, next, code, runs ++ [CommentRun{code, first, last, span, text}])
   },
   TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
   | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
   | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
   | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-  | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-  | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TEof => (acc, last_line, i),
-}
-
-// A candidate slot: (start_line, start_col, end_line, end_col, handle).
-// handle 0 = empty (the graph's Module root is never a comment target).
-fn cw_seed_slots(n, buf, i) =
-  if i >= n { buf } else { cw_seed_slots(n, list_set(buf, i, (0, 0, 0, 0, 0)), i + 1) }
-
-// The one walk over the span index: each entry competes for the run it
-// could serve — trailing runs keyed by their start line, leading runs by
-// nearest-preceding-run bsearch. O(N log C).
-fn cw_scan_index(ref idx, i, h_from, ref runs, leads, trails) = if i >= len(idx) {
-  ()
-} else {
-  match idx[i] {
-    (span, h) => if h < h_from || written_name_at(h) {
-      cw_scan_index(idx, i + 1, h_from, runs, leads, trails)
-    } else {
-      match span {
-        Span(sl, sc, el, ec) => {
-          let tk = cw_find_run_on_line(runs, 0, len(runs) - 1, sl)
-          if tk >= 0 { cw_compete_trail(trails, tk, sl, sc, el, ec, h) } else { () }
-          let lk = cw_find_run_before(runs, 0, len(runs) - 1, sl, -1)
-          if lk >= 0 { cw_compete_lead(leads, lk, sl, sc, el, ec, h) } else { () }
-          cw_scan_index(idx, i + 1, h_from, runs, leads, trails)
-        },
-      }
-    },
-  }
-}
-
-// A name written where no expression stands is a reference, never a home for
-// prose: a comment on an arm's line belongs to the arm, not the op it names.
-fn written_name_at(h) = match graph_node_body(h) {
-  NName(_) => true,
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => false,
-}
-
-// bsearch: the run whose start_line == line (runs are token-ordered, so
-// start lines are strictly increasing).
-fn cw_find_run_on_line(ref runs: [CwRun], lo, hi, line) = if lo > hi {
-  -1
-} else {
-  let mid = (lo + hi) / 2
-  let r = runs[mid]
-  if r.start_line == line {
-    mid
-  } else if r.start_line < line {
-    cw_find_run_on_line(runs, mid + 1, hi, line)
-  } else {
-    cw_find_run_on_line(runs, lo, mid - 1, line)
-  }
-}
-
-// bsearch: the run with the largest end_line strictly below the node's
-// start line — the nearest preceding run this node could be the leading
-// target of.
-fn cw_find_run_before(ref runs: [CwRun], lo, hi, line, best) = if lo > hi {
-  best
-} else {
-  let mid = (lo + hi) / 2
-  let r = runs[mid]
-  if r.end_line < line {
-    cw_find_run_before(runs, mid + 1, hi, line, mid)
-  } else {
-    cw_find_run_before(runs, lo, mid - 1, line, best)
-  }
-}
-
-// Trailing competition: widest span starting on the line (earliest col,
-// then largest end); a full tie goes to the later mint (larger handle).
-fn cw_compete_trail(trails, k, sl, sc, el, ec, h) = match trails[k] {
-  (bsl, bsc, bel, bec, bh) => {
-    let better = if bh == 0 {
-      true
-    } else if sc != bsc {
-      sc < bsc
-    } else if el != bel {
-      el > bel
-    } else if ec != bec {
-      ec > bec
-    } else {
-      h > bh
-    }
-    if better {
-      list_set(trails, k, (sl, sc, el, ec, h))
-      ()
-    } else {
-      ()
-    }
+  | TRBrace | TLBracket | TRBracket | TDot | TColon | TPlus | TMinus | TStar | TSlash | TPercent | TEq
+  | TLt | TGt | TBang | TAmp | TPipe | TAt | THole => {
+    let Span(_, _, line, col) = span_at(tokens, i)
+    comment_runs(tokens, i + 1, (line, col), runs)
   },
 }
 
-// Leading competition: minimal start past the run (earliest line then
-// col), widest at that start, later mint on a full tie.
-fn cw_compete_lead(leads, k, sl, sc, el, ec, h) = match leads[k] {
-  (bsl, bsc, bel, bec, bh) => {
-    let better = if bh == 0 {
-      true
-    } else if sl != bsl {
-      sl < bsl
-    } else if sc != bsc {
-      sc < bsc
-    } else if el != bel {
-      el > bel
-    } else if ec != bec {
-      ec > bec
-    } else {
-      h > bh
-    }
-    if better {
-      list_set(leads, k, (sl, sc, el, ec, h))
-      ()
-    } else {
-      ()
-    }
-  },
+// A run's text with each comment that stands on the line below the one before it,
+// the line the run ends on, and the token after it.
+fn run_joined(tokens, i, text, line) = match (kind_at(tokens, i), kind_at(tokens, i + 1)) {
+  (TNewline, TComment(more)) => run_joined(tokens, i + 2, "{text}\n{more}", line + 1),
+  _ => (text, line, i),
 }
 
-fn cw_attach_all(ref runs: [CwRun], ref leads, ref trails, k, next_target) = if k < 0 {
-  ()
-} else {
-  let r = runs[k]
-  match trails[k] {
-    (_, _, _, _, th) => match leads[k] {
-      (_, _, _, _, lh) => {
-        // A trailing run whose line holds no node (the arm's body sits on
-        // another line; a type-field line mints nothing) falls back to its
-        // LEAD candidate before inheriting.
-        let own_target = if r.trailing && th != 0 { th } else { lh }
-        // Blank-separated blocks share one following declaration: each NODE
-        // competes only for its nearest preceding run, so an earlier run has
-        // no candidate of its own — it INHERITS the next run's target. The
-        // reverse walk attaches later runs first, and the weave's
-        // prepend-merge reads the stacked blocks back in source order.
-        let target = if own_target != 0 { own_target } else { next_target }
-        if target != 0 { graph_attach_comment(target, r.text, r.run_span) } else { () }
-        cw_attach_all(runs, leads, trails, k - 1, target)
-      },
-    },
+// Each run given to its home. The last run goes first, since a node that is home
+// to several holds the one it is given before those it has. `held` is how many
+// spans the graph held before the statement was parsed, so the nodes read here are
+// the statement's own.
+fn comments_placed(runs, held) = if len(runs) > 0 {
+  let homes = graph_spans() |> drop(held) |> filter({ (_, h) => carries_comment(h) })
+  runs |> reverse |> each(comment_placed(homes, ??))
+}
+
+// One run given to the node it belongs to. Behind code that is the widest node
+// that starts on the run's line, or, where none starts there, the widest that ends
+// where the comment begins, as a function does whose closing brace it stands
+// behind. Any other run belongs to the first node that starts below it, the widest
+// there.
+fn comment_placed(homes, run: CommentRun) = {
+  let (side, _, _, _, _, h) = homes |> fold((NoHome, 0, 0, 0, 0, 0), nearer_home(run, ??, ??))
+  if side != NoHome { graph_attach_comment(h, run.text, run.span) }
+}
+
+// How a node stands to a run of comments, the nearest last.
+type HomeSide = NoHome | StartsBelow | EndsBeside | StartsBeside
+
+// The nearer of two homes: the best found so far, and a node, which may be none.
+// On one side the node that starts first is nearer, then the one that ends last,
+// and of two with one span the one minted later: a `let` that takes a product
+// apart is read as a match minted after it, and the match is what is written back.
+fn nearer_home(run: CommentRun, best, node) = {
+  let (Span(sl, sc, el, ec), h) = node
+  let (code, _) = run.code
+  let side = if code == run.first && sl == code {
+    StartsBeside
+  } else if code == run.first && (el, ec) == run.code {
+    EndsBeside
+  } else if sl > run.last {
+    StartsBelow
+  } else {
+    NoHome
   }
+  max(best, (side, 0 - sl, 0 - sc, el, ec, h))
 }
 
+// Whether a comment can belong to a node. A name written where no expression
+// stands is a reference, and a comment on its line belongs to what is around it.
+// The names in an import's list are the exception: they are laid out as a
+// record's fields are, each on a line of its own under its comment.
+fn carries_comment(h) = match graph_node_body(h) {
+  NName(ListedName(_)) => true,
+  NName(_) => false,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => true,
+}
+
+// The comments of a text that holds nothing else, as the end of a file can. A unit
+// statement carries them, so they stand in the graph and are written back.
+fn comments_alone(runs: [CommentRun]) = match runs {
+  [run, ..._] => {
+    let carrier = nstmt(ExprStmt(nexpr(LitUnit, run.span)), run.span)
+    graph_attach_comment(carrier, runs |> map({ r => r.text }) |> join("\n\n"), run.span)
+    [carrier]
+  },
+  [] => [],
+}
+
+// The statements of a text, each with the comments that belong to it.
 fn parse_program(ref tokens) = {
-  let h0 = graph_next()
-  let k0 = match graph_snapshot() {
-    Graph(_, span_index) => len(span_index),
-  }
-  let buf = make_list(16)
-  match parse_stmt_list(tokens, 0, buf, 0) {
-    (final_buf, final_count, _) => {
-      attach_comment_weave(tokens, h0, k0)
-      slice(final_buf, 0, final_count)
-    },
+  let held = len(graph_spans())
+  let (stmts, count) = parse_stmt_list(tokens, 0, make_list(16), 0)
+  let runs = comment_runs(tokens, 0, (0, 0), [])
+  if count == 0 {
+    comments_alone(runs)
+  } else {
+    comments_placed(runs, held)
+    slice(stmts, 0, count)
   }
 }
 
-// A module imports another once. The first line that names a module draws the
-// edge, and each later one is reported where it stands (`E_DuplicateImport`) and
-// leaves its passage, so `mentl fmt` writes the import once.
-fn import_set(passages) = match fold((smap_new(), []), passage_kept, passages) {
-  (_, kept) => kept,
+// A module names another on one import line. The first line that does draws the
+// edge. Each later one is refused where it stands (`E_DuplicateImport`) and
+// leaves its passage, and the first takes what it lists and the comment above it.
+// So `mentl fmt` writes the one line that brings what both bring.
+fn import_set(passages) = {
+  let again = lines_again(passages)
+  again |> each({ (first, line) => line_joined(first, line) })
+  if len(again) == 0 { passages } else { passages |> map(passage_without(again, ??)) }
 }
 
-fn passage_kept(acc, p: Passage) = match acc {
-  (seen, kept) => match fold((seen, []), import_kept, p.stmts) {
-    (seen2, stmts) => (seen2, push(kept, Passage{first: p.first, last: p.last, misread: p.misread, stmts})),
+// Each import line of a module for a file that an earlier line names, behind that
+// line. Few modules have one, and what the look takes is given back.
+fn lines_again(passages) = {
+  let lines = passages |> flat_map(passage_stmts) |> filter(is_import)
+  lines |> map({ line => (line_first(lines, line), line) }) |> filter({ (first, line) => first != line })
+} ~> arena
+
+fn passage_without(again, p: Passage) =
+  {...p, stmts: p.stmts |> filter({ s => !any({ (_, line) => line == s }, again) })}
+
+// The first of a module's import lines that writes the name this one does.
+fn line_first(lines, line) =
+  lines |> find({ l => import_name(l) == import_name(line) }) |> unwrap_or(??, line)
+
+fn line_joined(first, line) = match [first, line] |> flat_map(import_parts) {
+  [(name, held), (_, more)] => {
+    report_at(line, EDuplicateImport(name, graph_span_of(line)))
+    comment_joined(first, line)
+    graph_register_node(first, NStmt(ImportStmt(name, lists_joined(held, more))))
   },
+  _ => (),
 }
 
-fn import_kept(acc, stmt) = match acc {
-  (seen, kept) => match graph_node_body(stmt) {
-    NStmt(ImportStmt(path)) => match smap_get(seen, path) {
-      Some(_) => {
-        report_at(stmt, EDuplicateImport(path, graph_span_of(stmt)))
-        acc
-      },
-      None => (smap_add(seen, path, 1), push(kept, stmt)),
-    },
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => (seen, push(kept, stmt)),
-  },
+// The comment above one statement written behind the one above another, which
+// stays.
+fn comment_joined(stays, goes) = match (graph_comment_at(stays), graph_comment_at(goes)) {
+  (_, "") => (),
+  ("", said) => graph_attach_comment(stays, said, graph_comment_span_at(goes)),
+  (above, said) => graph_reword_comment(stays, "{above}\n\n{said}"),
 }
 
 fn parse_stmt_list(ref tokens, pos, own buf, count) = {
-  // skip_seps_only (not skip_ws/skip_sep) so a leading comment reaches
-  // parse_stmt's TComment arm to be collected-and-attached — never skipped as
-  // layout at the decl boundary.
-  let p = skip_seps_only(tokens, pos)
+  let p = skip_sep(tokens, pos)
   if at(tokens, p, TEof) {
-    (buf, count, p)
+    (buf, count)
   } else {
-    match parse_stmt(tokens, p, AtModule) {
-      (stmt, next) => match push_node(buf, count, stmt) {
-        (b1, c1) => parse_stmt_list(tokens, skip_seps_only(tokens, next), b1, c1),
-      },
-    }
+    let (stmt, next) = parse_stmt(tokens, p, AtModule)
+    let (held, n) = push_node(buf, count, stmt)
+    parse_stmt_list(tokens, next, held, n)
   }
 }
 
@@ -722,57 +584,15 @@ type StmtScope = AtModule | AtBlock
 
 // Statements
 //
-// DISPATCH and MINT are separate, because only the dispatcher knows a
-// statement's EXTENT: it holds the opening token and receives the closing
-// index. Every form parser returns its Stmt and never a span, so the argument
-// nineteen mint sites each had to remember has no call site left to get wrong.
-// The whole `type` family got it wrong — all eight passed the `type` keyword's
-// own token, so a declaration could never be the widest node on its own line
-// and lost its address to its own predicate — and FnStmt was right only
-// because someone remembered span_join. Remembering is what this deletes.
-fn parse_stmt(ref tokens, pos, scope) = match kind_at(tokens, pos) {
-  // A comment is graph content (SYNTAX.md Comments): collect the contiguous
-  // // run, parse the following declaration, and attach the joined prose to
-  // that decl's handle in the comment weave (graph_attach_comment) — the Why
-  // engine / formatter / cursor project it live. No wrapper node: the comment
-  // edge holds the prose, the decl node is returned directly. With no following
-  // decl (EOF), the run attaches to a unit carrier — never discarded.
-  TComment(first_line) => {
-    let comment_span = span_at(tokens, pos)
-    match collect_comment(tokens, pos + 1, first_line) {
-      (full_text, p) => {
-        // skip_seps_only, never skip_sep: a blank-separated FOLLOWING comment
-        // block must reach the nested TComment arm and attach on its own —
-        // the weave merges blocks sharing one declaration.
-        let p2 = skip_seps_only(tokens, p)
-        if at(tokens, p2, TEof) {
-          // The file-tail block attaches to a synthetic unit carrier — never
-          // dropped (SYNTAX Comments: an orphan run binds to its enclosing
-          // node); the render emits the prose and no tokens for the carrier,
-          // so the tail round-trips.
-          let carrier = nstmt(ExprStmt(nexpr(LitUnit, comment_span)), comment_span)
-          graph_attach_comment(carrier, full_text, comment_span)
-          (carrier, p2)
-        } else {
-          // The decl parses; the weave pass attaches the run by span.
-          parse_stmt(tokens, p2, scope)
-        }
-      },
-    }
-  },
-  TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-  | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-  | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-  | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-  | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-  | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => match parse_stmt_form(tokens, pos, scope) {
-    (stmt, p) => (nstmt(stmt, upto(tokens, span_at(tokens, pos), p)), p),
-  },
+// One statement, spanned from its first token to its last. Only this function
+// knows both, so it mints the node, and the parser of each form answers the
+// statement without a span.
+fn parse_stmt(ref tokens, pos, scope) = {
+  let (stmt, p) = parse_stmt_form(tokens, pos, scope)
+  (nstmt(stmt, upto(tokens, span_at(tokens, pos), p)), p)
 }
 
-// The forms themselves: each returns its Stmt and the index one past it. A
-// comment is not among them — it is graph content the dispatcher attaches to
-// the declaration that follows, never a statement form of its own.
+// The form of a statement, by its first token, and the token after it.
 fn parse_stmt_form(ref tokens, pos, scope) = match kind_at(tokens, pos) {
   TFn => parse_fn(tokens, pos + 1),
   TLet => parse_let(tokens, pos + 1, scope),
@@ -790,36 +610,12 @@ fn parse_stmt_form(ref tokens, pos, scope) = match kind_at(tokens, pos) {
   },
 }
 
-// The next token past every newline and every `;`. It stops at a comment, for
-// whoever collects one (`collect_comment`) or refuses one where it stands
-// (`operator_comments_refused`).
+// The next token past every newline and every `;`. It stops at a comment, which is
+// refused where it stands inside an operator chain (`operator_comments_refused`).
 fn skip_seps_only(ref tokens, pos) = if at(tokens, pos, TNewline) || at(tokens, pos, TSemicolon) {
   skip_seps_only(tokens, pos + 1)
 } else {
   pos
-}
-
-// Concatenate the contiguous // run into one comment String. Exactly ONE
-// intervening newline keeps the run; a blank line (two newlines) ends the
-// block — the next block reaches the TComment arm on its own and the weave
-// merges blocks that share a following declaration.
-fn collect_comment(ref tokens, pos, own acc) = match kind_at(tokens, pos) {
-  TComment(next_line) => collect_comment(tokens, pos + 1, "{acc}\n{next_line}"),
-  TNewline => match kind_at(tokens, pos + 1) {
-    TComment(next_line) => collect_comment(tokens, pos + 2, "{acc}\n{next_line}"),
-    TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-    | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-    | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-    | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-    | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-    | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => (acc, pos),
-  },
-  TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-  | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-  | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-  | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-  | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-  | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TEof => (acc, pos),
 }
 
 // Parse `fn name(params) [-> retty] [with effects] = body`.
@@ -901,15 +697,21 @@ fn param_starts_here(ref tokens, p) = match kind_at(tokens, p) {
   | TAmp | TPipe | TAt | THole | TNewline | TEof => false,
 }
 
-// Advance to the token after the next TRParen. Param lists are flat
-// (no nested parens), so a linear scan is exact. TEof-bounded
-// (substrate-honest, TEof the one hard bound).
-fn skip_to_rparen(ref tokens, p) = if at(tokens, p, TRParen) {
+// The place past the next `closer`, or where the text is cut short before one
+// stands: how the rest of a flat list is passed over.
+fn skip_past(ref tokens, p, closer) = if at(tokens, p, closer) {
   p + 1
-} else if at(tokens, p, TEof) {
+} else if cut_short(tokens, p) {
   p
 } else {
-  skip_to_rparen(tokens, p + 1)
+  skip_past(tokens, p + 1, closer)
+}
+
+// Whether a construct that nothing closed ends before the token at `pos`: the
+// text ends there, or a line opens a declaration at its first column.
+fn cut_short(tokens, pos) = {
+  let Span(_, col, _, _) = span_at(tokens, pos)
+  at(tokens, pos, TEof) || col == 1 && opens_declaration(kind_at(tokens, pos))
 }
 
 // The parameter list of a declaration named `owner`: (params, pos), each
@@ -921,7 +723,7 @@ fn parse_fn_params(ref tokens, pos, owner: String) = {
   } else if !param_starts_here(tokens, p) {
     // Bare own/ref (no name follows) — the param-list terminates here;
     // tokens to `)` discarded, 0 params, pos past `)`.
-    ([], skip_to_rparen(tokens, p))
+    ([], skip_past(tokens, p, TRParen))
   } else {
     match parse_one_param(tokens, p, owner, 0) {
       (first, p2) => match push_node(make_list(4), 0, first) {
@@ -940,7 +742,7 @@ fn parse_params_tail(ref tokens, pos, own buf, count, owner: String) = {
     if !param_starts_here(tokens, pn) {
       // Bare own/ref after `,` — the list terminates (`fn f(a, own)` →
       // [a], the rest discarded to `)`).
-      (buf, count, skip_to_rparen(tokens, pn))
+      (buf, count, skip_past(tokens, pn, TRParen))
     } else {
       match parse_one_param(tokens, pn, owner, count) {
         (next, p2) => match push_node(buf, count, next) {
@@ -1431,9 +1233,9 @@ fn repr_of_width_name(w) = if w == "i32" {
   None
 }
 
+// A type's variants, each on a node of its own, which is what a comment beside it
+// belongs to.
 fn parse_variants(ref tokens, pos) = {
-  // Each variant row carries its own minted NTypeAnn node — its handle
-  // in the comment weave (the weave pass attaches by span).
   let p = skip_ws(tokens, pos)
   if at(tokens, p, TEof) {
     ([], unclosed_eof(tokens, p, "type-decl variants"))
@@ -1507,10 +1309,9 @@ fn parse_effect_decl(ref tokens, pos) = {
   }
 }
 
+// An effect's operations, each on a node of its own: the caret finds the operation
+// by it, and a comment beside the operation belongs to it.
 fn parse_effect_ops(ref tokens, pos) = {
-  // Each op row carries its own minted NTypeAnn node — the op's handle in
-  // the comment weave (the weave pass attaches by span) and the felt
-  // surface's address into the row.
   let p = skip_ws(tokens, pos)
   if at(tokens, p, TRBrace) {
     ([], p + 1)
@@ -1885,14 +1686,58 @@ fn parse_config_params_from(tokens, pos, owner, idx) = {
   }
 }
 
-// Parse `import path/to/module`.
-// An import segment is a TRANSPORT name (a file on disk), not an expression
-// identifier, so a contextual keyword is a legal segment: `import own` lexes
-// TImport TOwn and names src/own.mn (`name_at`).
-fn parse_import(ref tokens, pos) = match parse_import_path(tokens, pos, "") {
-  (path, p) => (ImportStmt(path), p),
+// Parse `import path/to/module`, with the names it lists where it lists any:
+// `import path/to/module {name, Type}`. Each name is written at a node of its
+// own, which the judgment links to the declaration it names.
+fn parse_import(ref tokens, pos) = {
+  let (path, listed, p) = import_written(tokens, pos)
+  (ImportStmt(path, map_option(names_minted(tokens, ??), listed)), p)
 }
 
+fn names_minted(tokens, names) =
+  names |> map({ (name, at) => mint_node(NName(ListedName(name)), span_at(tokens, at)) })
+
+// An import line read off its tokens, from the one after `import`: the file's
+// name; the names its list holds, each with the place of its token, or none
+// where the line has no list; and the place after the line. A list opens on
+// the line of the name, so a brace on a later line is no part of the import.
+fn import_written(tokens, pos) = {
+  let (path, p) = parse_import_path(tokens, pos, "")
+  if at(tokens, p, TLBrace) {
+    let (names, end) = listed_names(tokens, p + 1, [])
+    (path, names, end)
+  } else {
+    (path, None, p)
+  }
+}
+
+// The names of a list, from the token after its brace, each with the place of
+// its token, and the place after the list. A comma follows each name but the
+// last, and may follow that one too.
+fn listed_names(tokens, pos, names) = {
+  let p = skip_ws(tokens, pos)
+  let after = skip_ws(tokens, p + 1)
+  match (kind_at(tokens, p), kind_at(tokens, after)) {
+    (TRBrace, _) => (Some(names), p + 1),
+    (TIdent(name), TRBrace) => (Some(names ++ [(name, p)]), after + 1),
+    (TIdent(name), TComma) => listed_names(tokens, after + 1, names ++ [(name, p)]),
+    (TIdent(_), _) => list_wrong(tokens, after, "`,`"),
+    _ => list_wrong(tokens, p, "a name"),
+  }
+}
+
+// A list that is wrong is refused once, where it first goes wrong. The line then
+// brings its whole file, as one with no list does, so that no name written below
+// is refused for what the list fails to say.
+fn list_wrong(tokens, p, wanted) = {
+  let _ =
+    name_refused(tokens, p, if cut_short(tokens, p) { "`\}`" } else { wanted }, kind_at(tokens, p))
+  (None, skip_past(tokens, p, TRBrace))
+}
+
+// The name of a file, its folders before it. A segment names a file on disk and
+// no declaration, so a word that is a keyword elsewhere is a name here: `import
+// own` names src/own.mn (`name_at`).
 fn parse_import_path(ref tokens, pos, own acc) = {
   let name = name_at(tokens, pos, "a module name")
   let joined = acc ++ name
@@ -1900,42 +1745,17 @@ fn parse_import_path(ref tokens, pos, own acc) = {
   if at(tokens, p, TSlash) { parse_import_path(tokens, p + 1, "{joined}/") } else { (joined, p) }
 }
 
-// A module's import edges, read from the token stream alone.
-//
-// An import is a LEXICAL fact: `import a/b` is TImport followed by the path's
-// segments, and TImport appears nowhere else — the word inside a string lexes
-// as that string, inside a comment as that comment. So the driver's dep walk
-// never needed an AST. It built a full second tree per module, read the four
-// strings it wanted off the top, and dropped the rest; the module was then
-// parsed AGAIN by the pass that actually judges it. That is the carried truth
-// discarded and re-derived, and the throwaway graph instance the discovery
-// parse required existed only to contain mints this read never makes.
-// THE WALK ITSELF IS THE COST, and it is not this fold's shape. A probe that
-// replaced this body with a literal list took `fn main() = 7` from 0.78s to
-// 0.50s — the entire 0.28s discovery floor is traversing the module's tokens
-// once. Rewriting it as a position recursion, which allocates on the four hits
-// instead of a product per token, measured IDENTICAL, so the per-token cost is
-// the traversal and not the carrier. The fold stays because the law prefers it
-// (iteration is topology) and no measurement bought the index-threaded form.
-// At ~11µs a token, the 0.28s over ~25k tokens is a substrate signal about
-// traversal, not about imports.
-fn import_edges(tokens) = match fold(
-  (0, []),
-  (acc, t) => match acc {
-    (i, out) => (
-      i + 1,
-      if kind_eq(token_kind(t), TImport) {
-        match parse_import_path(tokens, i + 1, "") {
-          (path, _) => out ++ [path],
-        }
-      } else {
-        out
-      }
-    ),
-  },
-  tokens
-) {
-  (_, paths) => paths,
+// A module's import lines, read off its tokens before the module is parsed. The
+// word `import` is a token of its own kind, and inside a string or a comment it
+// is a part of that text. So the walk that links a program builds no tree to
+// learn where the lines lead, and the module is parsed once, where it is judged.
+fn import_edges(tokens) =
+  tokens |> enumerate |> filter({ (_, t) => kind_eq(token_kind(t), TImport) }) |> map({ (i, _) => import_line_at(tokens, i) })
+
+fn import_line_at(tokens, pos) = {
+  let (name, listed, _) = import_written(tokens, pos + 1)
+  let names = listed |> map_option({ entries => entries |> map({ (n, _) => n }) |> names_in_order })
+  ImportLine{listed: names, name}
 }
 
 // Expressions — precedence-climbing
@@ -1991,10 +1811,8 @@ fn parse_let_expr(ref tokens, pos, start_span) = match parse_pat(tokens, pos) {
     let p4 = expect(tokens, p3, TEq)
     match parse_expr(tokens, skip_ws(tokens, p4)) {
       (val, p5) => {
-        // The desugar reuses the value node as the absent-annotation sentinel
-        // (Hβ.parser.let-expr-annotation); the let node mints before the
-        // continuation parse (handle order is a per-compile fact, not a
-        // meaning) and the weave pass attaches any interior prose by span.
+        // A let with no annotation holds its value's node in the annotation's
+        // place (Hβ.parser.let-expr-annotation).
         let let_stmt = nstmt(LetStmt(pat, val, val), upto(tokens, start_span, p5))
         let p6 = skip_sep(tokens, p5)
         match parse_expr(tokens, p6) {
@@ -2992,35 +2810,11 @@ fn parse_block_expr(ref tokens, pos, start_span) = {
   }
 }
 
-// The position past any separator/comment mix — a plain-Int lookahead for
-// the block's is-this-the-final-expr test (the collect happens only in the
-// terminal leg, where the prose provably attaches to the final expr).
-fn peek_past_comments(ref tokens, pos) = {
-  let p = skip_seps_only(tokens, pos)
-  match kind_at(tokens, p) {
-    TComment(first) => match collect_comment(tokens, p + 1, first) {
-      (_text, p2) => peek_past_comments(tokens, p2),
-    },
-    TFn | TLet | TIf | TElse | TMatch | TType | TEffect | THandler | TWith | TResume | TImport
-    | TWhere | TOwn | TRef | TPure | TTrue | TFalse | TIdent(_) | TIntLit(_) | TFloatLit(_)
-    | TStringPart(_) | TStringSplice | TEqEq | TBangEq | TLtEq | TGtEq | TArrow | TFatArrow | TPlusPlus
-    | TPipeGt | TLtPipe | TGtLt | TTildeGt | TLtTilde | TAndAnd | TOrOr | TLParen | TRParen | TLBrace
-    | TRBrace | TLBracket | TRBracket | TComma | TDot | TColon | TSemicolon | TPlus | TMinus | TStar
-    | TSlash | TPercent | TEq | TLt | TGt | TBang | TAmp | TPipe | TAt | THole | TNewline | TEof => p,
-  }
-}
-
+// The statements of a block from `pos` to the brace that closes it, and its final
+// expression. A block that ends in none has a unit there, minted at the brace, and
+// that is also the home of a comment nothing follows.
 fn parse_block_body(ref tokens, pos, own buf, count) = {
-  // An interior comment is graph content exactly as a top-level one is
-  // (SYNTAX Comments — "never dropped"): the run before an item attaches to
-  // the finest FOLLOWING node — the next statement, the final expr, or the
-  // block's own unit node when nothing follows — and a trailing same-line
-  // comment attaches BACKWARD to the item it shares a line with. Attaching
-  // by HANDLE is what makes the comment-before-final-expr case safe: the
-  // final expr's node gains the edge without ever being wrapped as an
-  // ExprStmt. The lookahead is a plain position (peek_past_comments); the
-  // prose collects inside attach_leading_prose at each leg.
-  let p = peek_past_comments(tokens, pos)
+  let p = skip_sep(tokens, pos)
   if at(tokens, p, TRBrace) {
     let start = span_at(tokens, p)
     let fin = nexpr(LitUnit, start)
@@ -3050,7 +2844,7 @@ fn parse_block_body(ref tokens, pos, own buf, count) = {
     } else {
       match parse_expr(tokens, p) {
         (expr, p2) => {
-          let p3 = peek_past_comments(tokens, p2)
+          let p3 = skip_sep(tokens, p2)
           if at(tokens, p3, TRBrace) {
             (buf, count, expr, p3 + 1)
           } else {
@@ -3104,22 +2898,6 @@ fn desugar_block(stmts, final_e, span: ValidSpan) = match find_destructure_let(s
     if i == 0 { lh } else { nexpr(BlockExpr(slice(stmts, 0, i), lh), span) }
   },
 }
-
-// The binders a pattern writes, in source order, each its name and the node
-// it is written at: every binder under it, a rest's among them. An
-// alternation's branches bind the same names, by law, so its first branch
-// answers for it.
-fn pat_binders(pat) = match pat_of(pat) {
-  PVar(n) => [(n, pat)],
-  PAs(n, inner) => [(n, pat)] ++ pat_binders(inner),
-  PAlt(branches) => match branches {
-    [first, ..._] => pat_binders(first),
-    [] => [],
-  },
-  p @ (PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _)) => flat_map(pat_binders, pat_child_handles(p)),
-}
-
-fn pat_binder_names(pat) = pat_binders(pat) |> map({ (n, _) => n })
 
 fn find_destructure_let(stmts, i) = if i >= len(stmts) {
   None
@@ -4112,7 +3890,9 @@ fn free_vars_stmt(s, bound) = match s {
   // chain is judged after the handlers it names and an install after the
   // chain.
   HandlerChainStmt(_, chain) => collect_free_uses(chain, bound),
-  ImportStmt(_) => [],
+  // A list's names are no uses for the order statements are judged in: an
+  // import line needs nothing judged before it.
+  ImportStmt(_, _) => [],
   // A predicate's free names are a refinement's edges, `self` its own binder,
   // so a refinement is judged after the functions its predicate calls.
   RefineStmt(_, _, pred) => collect_free_uses(pred, free_vars_merge(bound, ["self"])),

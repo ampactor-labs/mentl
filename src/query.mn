@@ -51,8 +51,6 @@ import parser
 
 import render
 
-import rings
-
 import verify
 
 // The structural census (Hβ.query.structural-census — PLAN §11 Phase 0.3):
@@ -436,8 +434,7 @@ type QueryResult
   | QRDecls([(String, (String, Span))])
   // the weave's module paths, in weave order (count = len)
   | QRModules([String])
-  // (importing module, imported path, is any name it brings referenced here)
-  | QRImports([(String, String, Bool)])
+  | QRImports([ImportRow])
   | QRUnreferenced([(String, String, Int)])
   // (module, fn name, whether the entry reaches it, where it is declared)
   | QRUnreachable([(String, String, Bool, Span)])
@@ -461,6 +458,10 @@ type QueryResult
   // every value whose memory the walk cannot place, with the cause that stopped it
   | QRUnplacedCauses([(String, Span, UnplacedCause)])
   | QRError(String)
+
+// An import line: the file it stands in and where it stands there, the name it
+// writes, and whether anything it brings is named.
+type ImportRow = {file: String, name: String, span: Span, used: Bool}
 
 // What stopped the verifier's flow walk at an unplaced expression: the same
 // causes `beyond_said` names in prose, carried structurally so `unplaced-causes`
@@ -631,7 +632,7 @@ fn query_answer(q) = match q {
   // beside its name: the root that found it, the user's own folder, the
   // library or the compiler (`Layer`).
   QModules => QRModules(link_modules() |> map(module_line) |> sort),
-  QImports => QRImports(import_report(module_cells())),
+  QImports => QRImports(import_report()),
   QUnreferenced => QRUnreferenced(unreferenced_report(module_cells())),
   QUnreachable => QRUnreachable(reach_report(module_cells())),
   QPerforms => QRPerforms(effect_report(module_cells())),
@@ -735,6 +736,7 @@ fn sites_at(place, answer) = match answer {
   QRGhosts(sites) => QRGhosts(filter(site_in_place(place, ??), sites)),
   QROwed(sites) => QROwed(filter(site_in_place(place, ??), sites)),
   QRDecls(named) => QRDecls(filter(named_at_place(place, ??), named)),
+  QRImports(rows) => QRImports(rows |> filter({ r => site_in_place(place, import_site(r)) })),
   QRVerifyDebt(debt) => QRVerifyDebt(filter(obligation_at(place, ??), debt)),
   QRSmt(debt) => QRSmt(filter(obligation_at(place, ??), debt)),
   QRReports(entries) => QRReports(filter(report_at_place(place, ??), entries)),
@@ -743,10 +745,10 @@ fn sites_at(place, answer) = match answer {
   QRError(msg) => QRError(msg),
   unscoped @ (
     QRType(_, _) | QRUnresolved(_) | QREffects(_) | QROwnership(_) | QRWhy(_) | QRAbsent(_, _)
-    | QRHandlerProvider(_) | QRFlow(_, _) | QRModules(_) | QRImports(_) | QRUnreferenced(_)
-    | QRUnreachable(_) | QRPerforms(_) | QRUnwinds(_) | QREnv(_) | QROrphanClaims(_) | QRCost(_, _, _)
-    | QRWhere(_, _) | QRClaim(_, _) | QRTraps(_)
-  ) => QRError("`in` keeps a site facet's sites: refs of, reads of, census, unplaced-causes, text, prose, ghosts, owed, decls, verification, smt, reports"),
+    | QRHandlerProvider(_) | QRFlow(_, _) | QRModules(_) | QRUnreferenced(_) | QRUnreachable(_)
+    | QRPerforms(_) | QRUnwinds(_) | QREnv(_) | QROrphanClaims(_) | QRCost(_, _, _) | QRWhere(_, _)
+    | QRClaim(_, _) | QRTraps(_)
+  ) => QRError("`in` keeps the places of one module or declaration, of these questions: refs of, reads of, census, unplaced-causes, text, prose, ghosts, owed, decls, imports, verification, smt, reports"),
 }
 
 fn report_at_place(place, entry) = site_in_place(place, report_place(entry))
@@ -811,14 +813,10 @@ fn has_free_tvar_fields(ref fields) = if len(fields) == 0 {
   }
 }
 
-// ─── Live use-edge projection — refs-of (rename) ───────────────────
-//
-// Every reference the judgment linked to a declaration is among the
-// declaration's in-edges (`graph_ref_link`, the one writer). The projection
-// reads them — O(refs), never O(graph) — one site per source location, each
-// with what stands there: a pattern naming a constructor and a name written
-// in a type are nodes that draw the same edge, so a constructor's sites are
-// its patterns beside its calls and a type's are its annotations.
+// The places a declaration is named at, each with what stands there. A pattern
+// that names a constructor and a name written in a type are linked as a call is,
+// so a constructor's places are its patterns beside its calls, and a type's are
+// its annotations.
 fn refs_of_decl(d) with !Mutate =
   map({ (m, sp, h) => (m, sp, Some(ref_role(h))) }, decl_ref_sites(d))
 
@@ -837,14 +835,16 @@ fn name_decls(name) with !Mutate = match (name_decl(name), type_decl_named(name)
 }
 
 // What stands at a reference: a pattern taking the value apart, a type an
-// annotation names, an effect a row names, the op an arm serves, the callee
-// of a call or a sugar calling its primitive, or a value.
+// annotation names, an effect a row names, the op an arm serves, a name an
+// import line lists, the callee of a call or a sugar calling its primitive, or
+// a value.
 fn ref_role(h) with !Mutate = match graph_node_body(h) {
   NPat(_) => "pattern",
   NTypeAnn(_) => "annotation",
   NName(RowEffect(_)) | NRow(_) => "row",
   NName(ArmOp(_)) => "arm",
   NName(StateWrite(_)) => "write",
+  NName(ListedName(_)) => "import",
   NExpr(IndexExpr(_, _)) | NExpr(BinOpExpr(_, _, _)) | NExpr(MakeStringExpr(_)) => "call",
   NExpr(_) | NStmt(_) | NHole(_) | NModule(_) | NLink(_) | NParam(_) => if callee_of_parent(h) { "call" } else { "value" },
 }
@@ -866,17 +866,20 @@ fn noted_address(site) = match site {
   (m, sp, _) => (m, sp),
 }
 
-// A declaration's references as their HANDLES — what a reader that measures
-// nearness between positions needs (the proposer's rank), one per source
-// site.
-fn decl_ref_handles(d) with !Mutate = map({ (_m, _sp, h) => h }, decl_ref_sites(d))
+// The places a declaration is named at: where it is used, and where an import's
+// list brings it.
+fn decl_ref_sites(d) with !Mutate = graph_refs_of(d) ++ graph_listings_of(d) |> placed_once
 
-// A declaration's references, one for each place in the text and in its order.
-// A node with no span stands in no text, and of two nodes linked from one place
-// the first answers for it.
-fn decl_ref_sites(d) with !Mutate = {
+// The nodes that use a declaration, for a reader that measures how near a use
+// stands. A list's name is no use, so it is left out.
+fn decl_ref_handles(d) with !Mutate = graph_refs_of(d) |> placed_once |> map({ (_, _, h) => h })
+
+// Nodes with the place each stands at, in the order of the text and one for each
+// place. A node with no span stands in no text, and of two nodes linked from one
+// place the first answers for it.
+fn placed_once(hs) with !Mutate = {
   let placed =
-    graph_refs_of(d) |> filter({ h => graph_span_of(h) != span_zero() }) |> in_text_order(node_site) |> map(ref_placed)
+    hs |> filter({ h => graph_span_of(h) != span_zero() }) |> in_text_order(node_site) |> map(ref_placed)
   match placed |> fold((None, []), site_once) {
     (_, sites) => sites,
   }
@@ -904,109 +907,42 @@ fn applies_of_name(name) with !Mutate = match name_decl(name) {
   None => [],
 }
 
-// ─── The import edges, read for what they actually carry ────────────
-//
-// An import is DEAD when nothing the imported module declares is
-// referenced, or mentioned in a backticked comment, from inside the
-// importing one. The prelude's imports are the exception: every module sees
-// them through the prelude, so a reference from any module that sees the
-// imported module only that way counts too. Every term of that is already
-// in the graph: module_cells gives each module its path, its span and its
-// decls; an ImportStmt among those decls IS the edge; and a declaration's
-// in-edges (`graph_refs_of`) are its references, each standing in its own
-// module. So the read is a fold over edges, never a scan of text — which
-// matters, because the text answer cannot tell a used name from one
-// mentioned in a comment, and every dead import found on 2026-09-04 hid
-// behind exactly that.
-//
-// What those three lines cost while nobody could see them: lib/lists,
-// lib/strings and lib/threading each imported the compiler's own types
-// module and used nothing
-// from it, which put the compiler's own ~170 op names into the namespace
-// of every program that touches a list. A user's `effect Backtrack {
-// abort() }` lost silently to the compiler's Abort. Deleting them took
-// that module out of a bare weave and more than halved the prelude floor.
-//
-// The limit: imports are transitive, so an edge other than the prelude's
-// that carries no referenced name of its own may still be the conduit by
-// which a third module arrives. This facet reports the direct reference
-// and says nothing about such a conduit; `Hβ.driver.link-is-reachability`
-// is the judgment that decides those.
-// The whole report: every module's every import, paired with whether this
-// module references anything that import brings. One pass over the cells,
-// one O(1) refs probe per declared name.
-// Both stages take their configuration FIRST and the flowing datum last, so
-// `import_rows_join(cells)` and `import_verdict(path, extent, cells)` are
-// products with their remaining fields as holes — the fold and the map fill
-// them. The Stage Law's own payoff: no lambda to write, and none for the
-// anonymity tier to convict.
-fn import_report(cells) with !Mutate = fold([], import_rows_join(cells), cells)
+// Every import line of the program. One that brings nothing its file names can be
+// deleted.
+fn import_report() with !Mutate = link_modules() |> flat_map(imports_told)
 
-fn import_rows_join(cells, acc, cell) with !Mutate = acc ++ import_rows_for(cell, cells)
+fn imports_told(mh) with !Mutate =
+  decls_of(module_of(mh)) |> filter(is_import) |> map(import_told(mh, ??))
 
-fn import_rows_for(cell, cells) with !Mutate = match cell {
-  (h, path, _, _) => map(import_verdict(path, h, cells), import_edges_of(cell)),
-}
-
-// The per-edge verdict: the importing module, the path it names, and whether
-// anything that path brings is referenced here.
-fn import_verdict(path: String, importer, cells, imported) with !Mutate =
-  (path, imported, import_is_used(imported, importer, cells, 0))
-
-// Does the named module declare anything a reference standing in the
-// importer links to? A module the weave does not carry answers False for its
-// edge — never a fabricated True that would hide a real dead import. The
-// reference's own module is the read, never a span compared without its
-// module (the span test it replaced answered "used" for spans that overlapped
-// in another file until the link, 2026-10-14).
-fn import_is_used(imported, importer, cells, i) with !Mutate = if i >= len(cells) {
-  false
-} else {
-  match cells[i] {
-    (x, p, _, decls) => if module_tail_eq(p, imported) {
-      let seers = import_seers(importer, x)
-      decls |> flat_map(decl_links_of) |> any({ (_, d) => referenced_from(seers, d) })
-    } else {
-      import_is_used(imported, importer, cells, i + 1)
-    },
+fn import_told(mh, line) with !Mutate = {
+  let name = import_name(line) |> join("")
+  ImportRow{
+    file: module_of(mh).path,
+    name,
+    span: graph_span_of(line),
+    used: option_list(line_reached(mh, name)) |> any(line_used(mh, ??)),
   }
 }
 
-// The modules that see module `x` through an import edge of `importer`: the
-// importer itself, and, where the importer is the link's prelude, every
-// module of the link that sees `x` only because the prelude imports it. The
-// prelude's files are every module's (`prelude_brings`), so a list module
-// that calls memory's operations without importing memory reaches them
-// through the prelude's import.
-fn import_seers(importer: Int, x) with !Mutate = match link_prelude() {
-  Some(p) => if p == importer {
-    [importer] ++ (link_modules() |> filter(sees_only_through_prelude(x, ??)))
-  } else {
-    [importer]
-  },
-  None => [importer],
-}
+fn import_site(row: ImportRow) = (row.file, row.span)
 
-fn sees_only_through_prelude(x, m) with !Mutate = m != x && !in_sight(m, x)
+fn brings_nothing(row: ImportRow) = !row.used
 
-// Whether a reference to the declaration, or a backticked mention of it in a
-// comment, stands in one of the modules. A mention resolves through the
-// import edges of the module its comment stands in, so removing the edge
-// leaves it unresolved.
-fn referenced_from(modules, d) with !Mutate =
-  graph_refs_of(d) ++ graph_comment_refs_of(d) |> any({ r => handles_contain(modules, graph_module_of(r)) })
+// Whether anything declared in the file `to` is named where an import line of
+// the file `mh` brings it.
+fn line_used(mh, to) with !Mutate =
+  decls_of(module_of(to)) |> flat_map(decl_links_of) |> any({ (_, d) => brought_used(mh, d) })
 
-// An import names a PATH (`dsp/signal`); a module cell names its resolved
-// file. They agree on the last segment, which is the module's identity.
-fn module_tail_eq(a, b) = last_segment(a) == last_segment(b)
+// Whether a use of a declaration, or a comment that cites it, stands in a file
+// that an import line of `mh` brings it to. A name in an import's list is no use.
+fn brought_used(mh, d) with !Mutate =
+  graph_refs_of(d) ++ graph_comment_refs_of(d) |> map(graph_module_of) |> any(brought_by(mh, d, ??))
 
-fn last_segment(s) = match split("/", s) {
-  segs => if len(segs) == 0 { s } else { last(list_to_flat(segs)) },
-}
-
-fn import_edges_of(cell) = match cell {
-  (_, _, _, decls) => flat_map(import_name, decls),
-}
+// Whether an import line of `mh` is what brings a declaration to the file `to`. A
+// line serves its own file, and one of the prelude's serves every file that no
+// line of its own brings the declaration to.
+fn brought_by(mh, d, to) with !Mutate =
+  to == mh || link_prelude() == Some(mh) && to != graph_module_of(d) && !line_brings(to, d)
 
 // A reference stands inside a declaration when the declaration is among its
 // ancestors — the parent edge read, never a span compared without its module.
@@ -1140,7 +1076,7 @@ fn refine_root(entry) = match entry {
     NStmt(s) => match s {
       RefineStmt(_, _, _) => [d],
       LetStmt(_, _, _) | FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _)
-      | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ImportStmt(_) | AliasStmt(_, _)
+      | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ImportStmt(_, _) | AliasStmt(_, _)
       | RowAliasStmt(_, _) | ExprStmt(_) => [],
     },
     NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
@@ -1242,9 +1178,7 @@ fn node_is_ghost(h) with !Mutate = match graph_node_body(h) {
 // The ghosts facet: every current cell nothing judged, located. The caret
 // reads past them (space.mn's address_bound); this is the instrument that finds the
 // minting that makes each one.
-fn ghost_sites() with !Mutate = match graph_snapshot() {
-  Graph(_, span_index) => span_index |> filter(ghost_entry) |> map(ghost_site),
-}
+fn ghost_sites() with !Mutate = graph_spans() |> filter(ghost_entry) |> map(ghost_site)
 
 fn ghost_entry(entry) with !Mutate = match entry {
   (_, h) => graph_node_current(h) && node_is_ghost(h),
@@ -1330,7 +1264,7 @@ fn effect_decl_ops(d) with !Mutate = match graph_node_body(d) {
   NStmt(s) => match s {
     EffectDeclStmt(n, _, ops) => Some((n, ops)),
     LetStmt(_, _, _) | FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | HandlerDeclStmt(_, _, _, _, _, _)
-    | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_) | RefineStmt(_, _, _) | AliasStmt(_, _)
+    | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_, _) | RefineStmt(_, _, _) | AliasStmt(_, _)
     | RowAliasStmt(_, _) => None,
   },
   NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
@@ -1342,7 +1276,7 @@ fn op_is_unperformed(stmt, op) with !Mutate = match op {
 
 // A reference performs its op unless it is the name an arm serves.
 fn performs_at(r) with !Mutate = match graph_node_body(r) {
-  NName(ArmOp(_)) | NName(StateWrite(_)) => false,
+  NName(ArmOp(_)) | NName(StateWrite(_)) | NName(ListedName(_)) => false,
   NName(RowEffect(_)) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_)
   | NTypeAnn(_) | NRow(_) | NParam(_) => true,
 }
@@ -1601,7 +1535,10 @@ fn noted_answer(r) = match r {
   QRFlow(_, _) => None,
   QRCensusRoster(_) => None,
   QRModules(_) => None,
-  QRImports(_) => None,
+  QRImports(rows) => Some((
+    "import line(s) that bring nothing their file names",
+    rows |> filter(brings_nothing) |> map(import_site) |> map(unnoted)
+  )),
   QRUnreferenced(_) => None,
   QRUnreachable(rows) => Some(("fn decl(s) the entry cannot reach", rows |> filter(ur_row_is_dead) |> map(ur_site))),
   QRPerforms(_) => None,
@@ -3103,7 +3040,7 @@ fn type_level_lines(h) with !Mutate = match graph_node_body(h) {
     FnStmt(_, _, _, _, _) => [],
     LetStmt(_, _, _) => [],
     ExprStmt(_) => [],
-    ImportStmt(_) => [],
+    ImportStmt(_, _) => [],
   },
   NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
 }
@@ -3396,9 +3333,8 @@ fn read_in(scope, r) with !Mutate =
 // Every current reference spelled `name` in the scope's module, in the order
 // the parse minted them — the span index read once, since a question asked by
 // spelling is the one place a name is the key.
-fn spelled_reads(name, scope) with !Mutate = match graph_snapshot() {
-  Graph(_, span_index) => span_index |> filter(spelled_in(name, scope, ??)) |> map({ (_, h) => h }) |> unique,
-}
+fn spelled_reads(name, scope) with !Mutate =
+  graph_spans() |> filter(spelled_in(name, scope, ??)) |> map({ (_, h) => h }) |> unique
 
 fn spelled_in(name, scope, entry) with !Mutate = match entry {
   (_, h) => match graph_node_body(h) {

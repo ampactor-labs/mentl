@@ -58,8 +58,6 @@ import infer/walk
 
 import mentl
 
-import own
-
 import query
 
 import render
@@ -251,7 +249,7 @@ fn gradient_position(i) = match graph_node_body(i) {
       TeachLift(_) => true,
     },
     LetStmt(_, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _) | HandlerDeclStmt(_, _, _, _, _, _)
-    | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_) | RefineStmt(_, _, _) | AliasStmt(_, _)
+    | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_, _) | RefineStmt(_, _, _) | AliasStmt(_, _)
     | RowAliasStmt(_, _) => false,
   },
   NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => false,

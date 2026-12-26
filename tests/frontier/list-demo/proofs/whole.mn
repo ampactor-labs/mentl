@@ -1,0 +1,3 @@
+import checks
+
+fn main() = walk([1, 2, 3], 0) + tenth(5) + relay("ls") - 28

@@ -1,0 +1,5 @@
+import beside {beside_fn}
+
+fn deep_fn(n) = beside_fn(n) + 1
+
+fn deeper_fn(n) = n

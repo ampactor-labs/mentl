@@ -14,8 +14,8 @@ desugar_vocabulary: 44
 
 # The ownership markers the wheel's source authors; inference grades the
 # rest, so each falls as a marker becomes a fact the judgment derives.
-authored_own_max: 27
-authored_ref_max: 402
+authored_own_max: 25
+authored_ref_max: 387
 
 # The self-compile's peak RSS in KB (the march's m3 leg, the minimum of three on a breach): 1% over the CI runner's
 # reading of the boot it holds, since the board runs on every push and the runner reads higher than this machine.

@@ -1,44 +1,32 @@
 // imports.mn — the import lines of a file
 //
-// A file names each file it uses in an import line. This file says which lines
-// a file lacks, how one file writes the name of another, and what a file's text
-// is with lines added or taken out. `mentl move` brings each file's lines to
-// what it needs after a move (src/move.mn), and `mentl tighten` writes the lines
-// a program lacks (`file_with_lacking`).
-import driver
+// A file names each file it uses in an import line, and a line may list the
+// declarations it brings. This file says what a file's import lines lack, and
+// what a file's text is with lines added or taken out and with names added to a
+// list. `mentl move` brings each file's lines to what it needs after a move
+// (src/move.mn), and `mentl tighten` writes what a program's import lines lack
+// (`file_with_lacking`).
+import format
 
 import graph
-
-import groups
 
 import rings
 
 import types
 
-// The folder a module's own import lines are tried in first.
-fn own_folder(m) = match m.layer {
-  User => path_dir(m.file),
-  Lib => layer_folder(m),
-  Compiler => layer_folder(m),
-}
-
-fn layer_folder(m) = match find({ (_, root) => "{root}{m.path}.mn" == m.file }, module_roots()) {
-  Some((_, root)) => root,
-  None => path_dir(m.file),
-}
-
 // A file's text with its import lines brought to what it is to hold. `lost` are
-// the files whose lines go, `gained` the names of the lines that come, and
-// `cuts` the lines of its body that leave. The import lines stand first in the
-// order they had, each new one behind the last that sorts before it.
+// the files whose lines go, `gained` the names of the lines that come, `named`
+// the names that lists gain, each behind the name of its line, and `cuts` the
+// lines of its body that leave. The import lines stand first in the order they
+// had, each new one behind the last that sorts before it.
 //
 // A file that had no import line keeps the comment it opens with above its
 // first one, so the line a fixture states its contract on stays its first.
-fn text_with_imports(f, lost, gained, cuts) = {
+fn text_with_imports(f, lost, gained, named, cuts) = {
   let m = module_of(f)
   let ls = lines(m.text)
   let imports = m.passages |> filter(passage_imports)
-  let kept = imports |> flat_map(import_left(f, ls, lost, ??))
+  let kept = imports |> flat_map(import_left(f, ls, lost, named, ??))
   let body = enumerate(ls) |> flat_map(line_kept(map(passage_cut, imports) ++ cuts, ??)) |> past_empty
   let above = if len(kept) == 0 { head_comment(body) } else { [] }
   above ++ (fold(kept, import_put, gained) |> flat_map(import_said)) ++ (drop(len(above), body) |> past_empty) |> join("\n")
@@ -50,45 +38,51 @@ fn head_comment(ls) = match ls {
   [] => [],
 }
 
-// The import lines a program lacks, read off what the judgment refused: each
-// file that a refused name is written in, beside the file that declares the
-// name. A pair stands once for each name refused.
+// What a program's import lines lack, read off what the judgment refused: each
+// file that a refused name is written in, with what it lacks to see what the
+// name means. One stands for each name refused.
 fn imports_owed() = program_reports() |> flat_map(import_owed)
 
 fn import_owed(report) = match report {
-  (EMissingImport(_, _, dm, _), rm) => [(rm, dm)],
+  (EMissingImport(_, _, _, lacks, _), rm) => [(rm, lacks)],
   _ => [],
 }
 
-// A file with the import lines it lacks: the file, the names of the lines and
-// its text with them, or nothing where it lacks none. `owed` is what
-// `imports_owed` answers. A name of no letters says that none of the folders
-// the file's import lines are tried in holds a file it uses.
-fn file_with_lacking(owed, f) = match owed |> flat_map(owed_by(f, ??)) |> distinct_handles {
-  [] => None,
-  lacking => {
-    let names = lacking |> map({ b => file_spelled(module_of(f), module_of(b).file) }) |> sort
-    Some((f, names, text_with_imports(f, [], names, [])))
-  },
+// A file with what its import lines lacked: the names of the lines it gains,
+// the names its lists gain, and its text with both.
+type Lacked = {file: Int, lines: [String], names: [String], text: String}
+
+// A file with what its import lines lack, or nothing where they lack nothing
+// that could be written. `owed` is what `imports_owed` answers.
+fn file_with_lacking(owed, f) = {
+  let lacks = owed |> filter({ (rm, _) => rm == f }) |> map({ (_, lack) => lack })
+  let gained = lacks |> flat_map(line_owed) |> sort |> unique
+  let named = lacks |> flat_map(name_owed) |> unique
+  if len(gained) + len(named) == 0 {
+    None
+  } else {
+    Some(Lacked{
+      file: f,
+      lines: gained,
+      names: named |> map({ (_, name) => name }) |> sort |> unique,
+      text: text_with_imports(f, [], gained, named, []),
+    })
+  }
 }
 
-fn owed_by(f, pair) = match pair {
-  (rm, dm) => if rm == f { [dm] } else { [] },
+fn line_owed(lack) = match lack {
+  LacksLine(line) => [line],
+  LacksName(_, _) | LacksWay => [],
 }
 
-// The name one file writes to import another, which is given by its path: that
-// path from the nearest folder the first one's import lines are tried in. ""
-// where no such folder holds it.
-fn file_spelled(m, file) = match import_roots(Some((m.layer, own_folder(m)))) |> flat_map({ (_, root) => name_under(root, file) }) |> sort_by(byte_len) {
-  [name, ..._] => name,
-  [] => "",
+fn name_owed(lack) = match lack {
+  LacksName(line, name) => [(line, name)],
+  LacksLine(_) | LacksWay => [],
 }
 
-fn name_under(root, file) = if starts_with(file, root) {
-  [join("/", drop(len(split("/", root)) - 1, split("/", file))) |> split(".mn") |> join("")]
-} else {
-  []
-}
+// What `mentl tighten` says a file gained, a line for each kind it gained.
+fn gained_said(l: Lacked) =
+  [("gains", "import line(s)", l.lines), ("lists", "more name(s) on its import lines", l.names)] |> filter({ (_, _, names) => len(names) > 0 }) |> map({ (verb, what, names) => "{verb} {len(names)} {what}: {join(", ", names)}" })
 
 fn past_empty(ls) = match ls {
   ["", ...more] => past_empty(more),
@@ -101,7 +95,7 @@ fn line_kept(cuts, placed) = match placed {
   (i, line) => if any({ (a, b) => a <= i + 1 && i + 1 <= b }, cuts) { [] } else { [line] },
 }
 
-fn passage_imports(p: Passage) = len(p.stmts) > 0 && all(is_import, p.stmts)
+fn passage_imports(p: Passage) = p.stmts |> any(is_import)
 
 // One import of a file as it is written: its name, and its lines with the
 // comment above them.
@@ -115,20 +109,40 @@ fn passage_name(p: Passage) = match p.stmts |> flat_map(import_name) {
   [] => "",
 }
 
-// An import as it stays: whole, or the comment above it alone where its line
-// goes.
-fn import_left(f, ls, lost, p) = if any(import_reaches(f, passage_name(p), ??), lost) {
+// An import as it stays: the comment above it alone where its line goes, as it
+// was written where its list gains nothing, and otherwise written again.
+fn import_left(f, ls, lost, named, p) = if any(import_reaches(f, passage_name(p), ??), lost) {
   comment_left(import_lines(ls, p))
+} else if any({ s => len(names_gained(named, s)) > 0 }, p.stmts) {
+  [(passage_name(p), p.stmts |> flat_map(import_again(named, ??)))]
 } else {
   [import_lines(ls, p)]
 }
 
 fn comment_left(entry) = match entry {
-  (_, said) => match filter({ line => !starts_with(line, "import ") }, said) {
+  (_, said) => match head_comment(said) {
     [] => [],
     above => [("", above)],
   },
 }
+
+// An import statement as the formatter writes it, with the names its list
+// gains.
+fn import_again(named, s) = lines(match names_gained(named, s) {
+  [] => render_tokens_for(s),
+  more => {
+    let names = (node_children(s) |> flat_map(entry_text)) ++ more |> sort |> map({ (_, text) => text })
+    "{render_comment_at(s)}{import_listed(import_name(s) |> join(""), names)}"
+  },
+})
+
+// The names that the list of an import statement gains, each beside its text.
+fn names_gained(named, s) =
+  import_name(s) |> flat_map({ name => named |> filter({ (line, _) => line == name }) |> map({ (_, more) => (more, more) }) })
+
+// A name that an import's list holds, beside its text: the name, under the
+// comment written above it.
+fn entry_text(entry) = entry_name(entry) |> map({ name => (name, render_tokens_for(entry)) })
 
 // The imports with one more: behind the last that sorts before it, or else
 // behind the first, which often carries the file's own comment.

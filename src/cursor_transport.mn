@@ -9,10 +9,6 @@ import cursor
 
 import driver
 
-import effects
-
-import egraph
-
 import format
 
 import fs
@@ -23,13 +19,9 @@ import io
 
 import mentl
 
-import query
-
 import render
 
 import strings
-
-import verify
 
 // ─── The Surface effect ─────────────────────────────────────────────
 //

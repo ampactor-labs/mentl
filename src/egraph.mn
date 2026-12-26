@@ -38,8 +38,6 @@ import effects
 
 import graph
 
-import io
-
 // The cheapest node a node is equal to: its equivalence edge, followed to the
 // end. Every edge points at a strictly cheaper node, so a chain ends well under
 // the cap. A chain that reaches the cap means that some rule drew a ring, and

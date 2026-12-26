@@ -1,0 +1,2 @@
+// A second file whose name ends in consts.
+fn first() = 1

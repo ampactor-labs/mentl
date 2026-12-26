@@ -18,13 +18,9 @@ import fs
 
 import graph
 
-import imap
-
 import infer/mentions
 
 import lexer
-
-import pipeline
 
 import rewrite
 
@@ -45,55 +41,33 @@ fn rename_at(named, line, col, new) = match driver_link_edited(named) {
   None => RenameRefused("{named} did not load"),
   Some(mh) => match address_node(Some(mh), named, line, col) {
     None => RenameRefused("no node stands at {named}:{int_to_str(line)}:{int_to_str(col)}"),
-    Some(n) => match renamed_target(n) {
+    Some(n) => match named_by(n) {
       None => RenameRefused("the address holds no declaration and no reference to one"),
-      Some(d) => rename_owed(program_named(named), n, d, new),
+      Some((old, d)) => rename_owed(program_named(named), n, d, old, new),
     },
   },
-}
-
-// What a rename at a node renames: the declaration the node is — a binder, a
-// declaration's head, a constructor's or an op's entry — or the one its
-// reference edge reaches.
-fn renamed_target(n) = match decl_spelling(n) {
-  Some(_) => Some(n),
-  None => match graph_ref_decl(n) {
-    Some(d) => match decl_spelling(d) {
-      Some(_) => Some(d),
-      None => None,
-    },
-    None => None,
-  },
-}
-
-fn spelled_at(d) = match decl_spelling(d) {
-  Some(s) => s,
-  None => "",
 }
 
 // What a rename owes before it writes: a name the declaration can hold, a
 // declaration of the program's own, no reference inside a type, and a
 // program that judges clean, whose edges are the ones to keep.
-fn rename_owed(entry, n, d, new) = {
-  let old = spelled_at(d)
-  match name_refusal(old, new) {
-    Some(why) => RenameRefused(why),
-    None => if module_layer_of_handle(graph_module_of(d)) != module_layer_of_handle(graph_module_of(n)) {
-      RenameRefused("`{old}` is declared in {module_name_of_handle(graph_module_of(d))}, outside the program's own layer")
-    } else {
-      match typed_refusal(d, old) {
-        Some(why) => RenameRefused(why),
-        None => {
-          let errors = diag_errors()
-          if errors > 0 {
-            RenameRefused("the program reports {int_to_str(errors)} error(s) before the rename, and a rename keeps the edges of a program that judges clean")
-          } else {
-            rename_written(entry, d, old, new)
-          }
-        },
-      }
-    },
-  }
+fn rename_owed(entry, n, d, old, new) = match name_refusal(old, new) {
+  Some(why) => RenameRefused(why),
+  None => if module_layer_of_handle(graph_module_of(d)) != module_layer_of_handle(graph_module_of(n)) {
+    RenameRefused("`{old}` is declared in {module_name_of_handle(graph_module_of(d))}, outside the program's own layer")
+  } else {
+    match typed_refusal(d, old) {
+      Some(why) => RenameRefused(why),
+      None => {
+        let errors = diag_errors()
+        if errors > 0 {
+          RenameRefused("the program reports {int_to_str(errors)} error(s) before the rename, and a rename keeps the edges of a program that judges clean")
+        } else {
+          rename_written(entry, d, old, new)
+        }
+      },
+    }
+  },
 }
 
 // A new name the declaration can hold: an identifier, never a word of the
@@ -220,7 +194,7 @@ fn head_named(s, new) = match s {
   RowAliasStmt(_, t) => RowAliasStmt(new, t),
   LetStmt(p, v, a) => LetStmt(p, v, a),
   ExprStmt(e) => ExprStmt(e),
-  ImportStmt(path) => ImportStmt(path),
+  ImportStmt(path, listed) => ImportStmt(path, listed),
 }
 
 fn part_written(p, d, new) = match graph_node_body(p) {
@@ -248,31 +222,26 @@ fn mention_reworded(text, old: String, new: String) =
   text |> replace(??, "`{old}`", "`{new}`") |> replace(??, "`${old}`", "`${new}`")
 
 // What a rename may change in a file: the names it renames, a comment's
-// mention of them, and layout. The two lexes compare token for token past
-// their line breaks; any other difference is a render the rename did not ask
-// for. The answer counts the names written.
-fn names_only(src: String, out: String, old, new) = {
-  let a = lex(src) |> map(token_kind) |> filter(not_layout)
-  let b = lex(out) |> map(token_kind) |> filter(not_layout)
-  if len(a) != len(b) { None } else { fold(Some(0), renamed_pair(old, new, ??, ??), zip(a, b)) }
+// mention of them, and layout. A new name can stand elsewhere in an import's
+// list, its comment with it, break its line, or part a field from the name the
+// two were written as. So the texts are counted against each other as the
+// formatter counts a render against its source. What the old text alone holds is
+// the old name and the comment lines that mention it, and what the new one alone
+// holds is the new name and those lines as the rename writes them. The answer
+// counts the names written.
+fn names_only(src, out, old, new) = {
+  let was = lex(src)
+  let now = lex(out)
+  let (left, lines_left) = lost_atoms_beside(was, now, []) |> partition(spells(old, ??))
+  let (came, lines_came) = lost_atoms_beside(now, was, []) |> partition(spells(new, ??))
+  let reworded = lines_left |> atom_keys |> map(line_reworded(old, new, ??)) |> sort
+  if reworded == (lines_came |> atom_keys |> sort) { Some(max(len(left), len(came))) } else { None }
 }
 
-fn not_layout(k) = k != TNewline
+fn spells(name, token) = token_kind(token) == TIdent(name)
 
-fn renamed_pair(old, new, acc, pair) = match acc {
-  None => None,
-  Some(count) => match pair {
-    (x, y) => if x == y {
-      acc
-    } else {
-      match (x, y) {
-        (TIdent(p), TIdent(q)) => if p == old && q == new { Some(count + 1) } else { None },
-        (TComment(p), TComment(q)) => if mention_reworded(p, old, new) == q { acc } else { None },
-        _ => None,
-      }
-    },
-  },
-}
+fn line_reworded(old, new, key) =
+  if starts_with(key, "//") { mention_reworded(key, old, new) } else { key }
 
 fn written_text(f) = match f {
   (path, _, text) => (path, text),

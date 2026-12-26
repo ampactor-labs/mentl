@@ -1,0 +1,142 @@
+$ mentl move tests/frontier/list-demo/main.mn:10 shapes
+  move: nothing written — the moved program would report 1 error(s):
+  infer: E_MissingImport error: `length_of` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/main` does not name `length_of`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/main:8:54-8:63
+
+[exit 1]
+$ mentl tighten tests/frontier/list-demo/noted.mn
+! infer: E_MissingImport error: `perimeter` is declared in `shapes`, and the list on `import shapes` in `tests/frontier/list-demo/noted` does not name `perimeter`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/noted:10:29-10:38
+  tighten: tests/frontier/list-demo/noted.mn lists 1 more name(s) on its import lines: perimeter
+  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 1 of 1 file(s) given what their import lines lacked. Run `mentl check` on what was written
+[wrote tests/frontier/list-demo/noted.mn]
+> // A comment beside a name in a list belongs to that name, and goes where the
+> // name goes.
+> import shapes {
+>   // what the program draws
+>   Shape,
+>   // how long one is
+>   area,
+>   perimeter,
+>   unit_len,
+> }
+>
+> fn main() = area(Line(3)) + perimeter(Dot) + unit_len - 4
+$ mentl fmt tests/frontier/list-demo/noted.mn
+$ mentl rename tests/frontier/list-demo/noted.mn:9:3 a_unit
+  fmt: wrote tests/frontier/list-demo/shapes.mn
+  rename: wrote tests/frontier/list-demo/shapes.mn
+  fmt: wrote tests/frontier/list-demo/noted.mn
+  rename: wrote tests/frontier/list-demo/noted.mn
+  rename: 3 name(s) written in 2 file(s); the program draws every edge it drew
+[wrote tests/frontier/list-demo/shapes.mn]
+> // What the list demos name: a sum, a record, an effect with a handler of it, a
+> // value and two functions.
+> type Shape = Dot | Line(Int)
+>
+> type Spot = {x: Int, y: Int}
+>
+> effect Tell {
+>   tell(n: Int) -> Int
+> }
+>
+> handler doubles {
+>   tell(n) => resume(n * 2),
+> }
+>
+> let a_unit = 1
+>
+> fn area(s) = match s {
+>   Dot => 0,
+>   Line(n) => n,
+> }
+>
+> fn perimeter(s) = match s {
+>   Dot => 0,
+>   Line(n) => n * 2,
+> }
+[wrote tests/frontier/list-demo/noted.mn]
+> // A comment beside a name in a list belongs to that name, and goes where the
+> // name goes.
+> import shapes {
+>   // what the program draws
+>   Shape,
+>   a_unit,
+>   // how long one is
+>   area,
+>   perimeter,
+> }
+>
+> fn main() = area(Line(3)) + perimeter(Dot) + a_unit - 4
+$ mentl check tests/frontier/list-demo/noted.mn
+$ mentl rename tests/frontier/list-demo/small.mn:1:16 Figure
+  fmt: wrote tests/frontier/list-demo/shapes.mn
+  rename: wrote tests/frontier/list-demo/shapes.mn
+  fmt: wrote tests/frontier/list-demo/small.mn
+  rename: wrote tests/frontier/list-demo/small.mn
+  rename: 2 name(s) written in 2 file(s); the program draws every edge it drew
+[wrote tests/frontier/list-demo/shapes.mn]
+> // What the list demos name: a sum, a record, an effect with a handler of it, a
+> // value and two functions.
+> type Figure = Dot | Line(Int)
+>
+> type Spot = {x: Int, y: Int}
+>
+> effect Tell {
+>   tell(n: Int) -> Int
+> }
+>
+> handler doubles {
+>   tell(n) => resume(n * 2),
+> }
+>
+> let a_unit = 1
+>
+> fn area(s) = match s {
+>   Dot => 0,
+>   Line(n) => n,
+> }
+>
+> fn perimeter(s) = match s {
+>   Dot => 0,
+>   Line(n) => n * 2,
+> }
+[wrote tests/frontier/list-demo/small.mn]
+> import shapes {Figure, area}
+>
+> fn main() = area(Line(3)) + area(Dot) - 3
+$ mentl rename tests/frontier/list-demo/small.mn:3:18 Stroke
+  fmt: wrote tests/frontier/list-demo/shapes.mn
+  rename: wrote tests/frontier/list-demo/shapes.mn
+  fmt: wrote tests/frontier/list-demo/small.mn
+  rename: wrote tests/frontier/list-demo/small.mn
+  rename: 4 name(s) written in 2 file(s); the program draws every edge it drew
+[wrote tests/frontier/list-demo/shapes.mn]
+> // What the list demos name: a sum, a record, an effect with a handler of it, a
+> // value and two functions.
+> type Figure = Dot | Stroke(Int)
+>
+> type Spot = {x: Int, y: Int}
+>
+> effect Tell {
+>   tell(n: Int) -> Int
+> }
+>
+> handler doubles {
+>   tell(n) => resume(n * 2),
+> }
+>
+> let a_unit = 1
+>
+> fn area(s) = match s {
+>   Dot => 0,
+>   Stroke(n) => n,
+> }
+>
+> fn perimeter(s) = match s {
+>   Dot => 0,
+>   Stroke(n) => n * 2,
+> }
+[wrote tests/frontier/list-demo/small.mn]
+> import shapes {Figure, area}
+>
+> fn main() = area(Stroke(3)) + area(Dot) - 3
+$ mentl check tests/frontier/list-demo/small.mn

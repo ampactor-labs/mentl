@@ -4,7 +4,8 @@ import shapes {Shape, Spot, Tell, area, doubles, unit_len}
 
 fn quiet(s: Shape) with !Tell = area(s)
 
-fn main() = quiet(Line(3)) + unit_len + (tell(2) ~> doubles) + length_of(Dot) + (Spot{x: 1, y: 2}).x - 9
+fn main() =
+  quiet(Line(3)) + unit_len + (tell(2) ~> doubles) + length_of(Dot) + Spot{x: 1, y: 2}.x - 9
 
 fn length_of(s) = match s {
   Dot => 0,

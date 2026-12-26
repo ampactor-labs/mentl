@@ -1,0 +1,7 @@
+// A program in two folders. Each file's import lines are read from the folder
+// the file stands in, so one file has a short name there and a longer one here.
+import sub/deep {deep_fn}
+
+import sub/lacks {lacks_fn}
+
+fn main() = deep_fn(1) + lacks_fn(1) + deeper_fn(1) + beside_fn(1) - 8

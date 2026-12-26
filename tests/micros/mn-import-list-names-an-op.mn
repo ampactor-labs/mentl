@@ -1,0 +1,8 @@
+// expect: refuse E_MissingVariable
+// A list names declarations, and an operation is a part of its effect. A list
+// that names one by itself is refused there, and nowhere it is performed.
+import choice {choose, every}
+
+fn picked() = [choose([1, 2, 3])]
+
+fn main() = len(picked() ~> every)

@@ -1,0 +1,34 @@
+$ mentl check tests/frontier/list-demo/nested/main.mn
+! infer: E_MissingImport error: `unlisted_fn` is declared in `beside`, and the list on `import beside` in `sub/lacks` does not name `unlisted_fn`. Add it, or let `mentl tighten` write it at sub/lacks:4:18-4:29
+! infer: E_MissingImport error: `deeper_fn` is declared in `sub/deep`, which `sub/lacks` does not import, and a file sees no file through another file's import lines. Add `import deep` to `sub/lacks`, or let `mentl tighten` write the line at sub/lacks:4:35-4:44
+! infer: E_MissingImport error: `deeper_fn` is declared in `sub/deep`, and the list on `import sub/deep` in `tests/frontier/list-demo/nested/main` does not name `deeper_fn`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/nested/main:7:40-7:49
+! infer: E_MissingImport error: `beside_fn` is declared in `beside`, which `tests/frontier/list-demo/nested/main` does not import, and a file sees no file through another file's import lines. Add `import sub/beside` to `tests/frontier/list-demo/nested/main`, or let `mentl tighten` write the line at tests/frontier/list-demo/nested/main:7:55-7:64
+[exit 1]
+$ mentl tighten tests/frontier/list-demo/nested/main.mn
+! infer: E_MissingImport error: `unlisted_fn` is declared in `beside`, and the list on `import beside` in `sub/lacks` does not name `unlisted_fn`. Add it, or let `mentl tighten` write it at sub/lacks:4:18-4:29
+! infer: E_MissingImport error: `deeper_fn` is declared in `sub/deep`, which `sub/lacks` does not import, and a file sees no file through another file's import lines. Add `import deep` to `sub/lacks`, or let `mentl tighten` write the line at sub/lacks:4:35-4:44
+! infer: E_MissingImport error: `deeper_fn` is declared in `sub/deep`, and the list on `import sub/deep` in `tests/frontier/list-demo/nested/main` does not name `deeper_fn`. Add it, or let `mentl tighten` write it at tests/frontier/list-demo/nested/main:7:40-7:49
+! infer: E_MissingImport error: `beside_fn` is declared in `beside`, which `tests/frontier/list-demo/nested/main` does not import, and a file sees no file through another file's import lines. Add `import sub/beside` to `tests/frontier/list-demo/nested/main`, or let `mentl tighten` write the line at tests/frontier/list-demo/nested/main:7:55-7:64
+  tighten: tests/frontier/list-demo/nested/sub/lacks.mn gains 1 import line(s): deep
+  tighten: tests/frontier/list-demo/nested/sub/lacks.mn lists 1 more name(s) on its import lines: unlisted_fn
+  tighten: tests/frontier/list-demo/nested/main.mn gains 1 import line(s): sub/beside
+  tighten: tests/frontier/list-demo/nested/main.mn lists 1 more name(s) on its import lines: deeper_fn
+  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 2 of 2 file(s) given what their import lines lacked. Run `mentl check` on what was written
+[wrote tests/frontier/list-demo/nested/sub/lacks.mn]
+> // Lacks a name in its list, and an import line.
+> import beside {beside_fn, unlisted_fn}
+>
+> import deep
+>
+> fn lacks_fn(n) = unlisted_fn(n) + deeper_fn(n)
+[wrote tests/frontier/list-demo/nested/main.mn]
+> // A program in two folders. Each file's import lines are read from the folder
+> // the file stands in, so one file has a short name there and a longer one here.
+> import sub/deep {deep_fn, deeper_fn}
+>
+> import sub/beside
+>
+> import sub/lacks {lacks_fn}
+>
+> fn main() = deep_fn(1) + lacks_fn(1) + deeper_fn(1) + beside_fn(1) - 8
+$ mentl check tests/frontier/list-demo/nested/main.mn

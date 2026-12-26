@@ -1,0 +1,3 @@
+import shapes {Shape, area}
+
+fn main() = area(Line(3)) + area(Dot) - 3

@@ -46,8 +46,6 @@ import infer/values
 
 import infer/walk
 
-import io
-
 import types
 
 import verify

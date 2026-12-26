@@ -1,0 +1,7 @@
+// What the shapes are.
+import shapes {Shape, unit_len}
+
+// How they are measured.
+import shapes {area, unit_len}
+
+fn main() = area(Line(unit_len)) - 1

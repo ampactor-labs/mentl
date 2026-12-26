@@ -125,7 +125,7 @@ fn board_bounds() = [
   Bound({ceiling: 0, question: QCensus(CsEta)}),
   // Function literals that perform an effect. Most stand where a name, or a call
   // with a `??`, would do.
-  Bound({ceiling: 102, question: QCensus(CsEffectfulLambda)}),
+  Bound({ceiling: 101, question: QCensus(CsEffectfulLambda)}),
   // A `_` arm that answers zero.
   Bound({ceiling: 0, question: QCensus(CsWildcardZero)}),
   // A failure hidden behind a value.
@@ -156,16 +156,16 @@ fn board_bounds() = [
   // The claims the verifier could neither prove nor refute (`mentl query
   // src/main.mn verification`). One is settled by a proof or by a fact stated at a
   // binder, or leaves with the code that raised it.
-  Bound({ceiling: 70, question: QVerifyDebt}),
+  Bound({ceiling: 62, question: QVerifyDebt}),
   // The bounds left open where a read or a cut is called by name, as in
   // `list_index(xs, i)` or `slice(xs, a, b)` (`mentl query src/main.mn "census
   // call-claims"`).
-  Bound({ceiling: 529, question: QCensus(CsCallClaim)}),
+  Bound({ceiling: 525, question: QCensus(CsCallClaim)}),
   // The places whose `Trap` reaches the row of `main` while no claim stands there
   // (`mentl query src/main.mn "census silent-trap"`). Most call a library function
   // that stops on something no claim states. Places in a handler's arms are not
   // counted (PLAN §7).
-  Bound({ceiling: 601, question: QCensus(CsSilentTrap)}),
+  Bound({ceiling: 586, question: QCensus(CsSilentTrap)}),
   // The arenas whose exit keeps what it cannot read, since the body applies a
   // function nothing names, writes memory nothing names, or calls a member of its
   // own group before what that member stores is known (`ArenaRoots`).
@@ -197,12 +197,12 @@ fn board_bounds() = [
   Bound({ceiling: 0, question: QRootsUnder("examples", CsRootResult)}),
   // The functions that thread an index through their own call, where a stage over
   // the list belongs (`mentl query src/main.mn "census iteration"`).
-  Bound({ceiling: 310, question: QCensus(CsIterationCostume)}),
+  Bound({ceiling: 303, question: QCensus(CsIterationCostume)}),
   // The match arms that list three or more constructors with only `_` for their
   // arguments (`mentl query src/main.mn "census wildcard-roster"`). A constructor
   // added to a sum must be added to each of them. A default that answers the empty
   // value (PLAN §4⑪), a record or an edge takes their place.
-  Bound({ceiling: 1283, question: QCensus(CsWildcardRoster)}),
+  Bound({ceiling: 1269, question: QCensus(CsWildcardRoster)}),
   // The files longer than a reader takes in one go (`file_lines_most`). `mentl
   // query src/main.mn groups` says how each comes apart, and `mentl move` parts
   // it. A new subject is a new file.
@@ -213,6 +213,9 @@ fn board_bounds() = [
   // The compiler's own functions that nothing reaches from `main` (`mentl query
   // src/main.mn unreachable`).
   Bound({ceiling: 0, question: QUnreachable}),
+  // The import lines that bring nothing their file names (`mentl query src/main.mn
+  // imports`).
+  Bound({ceiling: 0, question: QImports}),
   // The references to `graph_version`. A version is the seed of a fork, and forks
   // are made in one place (`forked`), so one more reference is a second way to try
   // something and take it back.
@@ -228,11 +231,11 @@ fn board_bounds() = [
   // A numbered citation of the archived specifications.
   Bound({ceiling: 15, question: QCensus(CsProseClass(PcSpecCitation))}),
   // How something was, where a comment says how it is.
-  Bound({ceiling: 27, question: QCensus(CsProseClass(PcLifecycle))}),
+  Bound({ceiling: 26, question: QCensus(CsProseClass(PcLifecycle))}),
   // The words of the compiler that first built this one.
   Bound({ceiling: 45, question: QCensus(CsProseClass(PcArchaeology))}),
   // A drawn line. `mentl fmt` is to remove them (PLAN §11.5).
-  Bound({ceiling: 185, question: QCensus(CsProseClass(PcBanner))}),
+  Bound({ceiling: 180, question: QCensus(CsProseClass(PcBanner))}),
   // A marker that keeps the drift check from reading the line below it. One leaves
   // when the check reads the shape of the code where it reads its text today.
   Bound({ceiling: 73, question: QCensus(CsProseClass(PcSilencer))}),

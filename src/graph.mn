@@ -42,9 +42,9 @@ import effects
 
 import imap
 
-import io
-
 import render
+
+import roots
 
 import strings
 
@@ -451,9 +451,8 @@ fn distinct_handles(hs) =
 fn unsuperseded(superseded, seed, h) =
   !slot_present(sp_col_get(h, superseded, seed, version_superseded))
 
-// The purge's question at a supersession: was the node at `handle` born
-// anywhere but in the module node being superseded?
-fn born_outside(module, seed, m, handle) = module_at(module, seed, handle) != m
+// Whether the node an in-edge arrives from was born anywhere but in module `m`.
+fn born_outside(module, seed, m, e) = module_at(module, seed, edge_from(e)) != m
 
 // The tree's own edge, child to parent: drawn here, where a parent's body
 // registers, for every node that body holds — a module's declarations, the
@@ -479,48 +478,78 @@ fn body_children_for_parent(body) = match body {
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => body_child_handles(body),
 }
 
-// The kinds of in-edges, each read off the one store, each answered only
-// from a node the program still holds. A use still names its reference when
-// the reference's cell links to the declaration it stands under: a reference
-// re-resolved to another declaration leaves its old entry behind, and the
-// read drops it, as it drops one an edit replaced.
-fn use_still_linked(links, module, parent, seed, superseded, decl, e) = match e {
-  UseBy(r) => if col_get(r, links, seed, version_links) == decl + 1 && current_at(module, parent, seed, superseded, r) {
-    [r]
-  } else {
-    []
-  },
-  MentionBy(_) | AppliedAt(_) | AwaitedBy(_) => [],
+// The in-edge a written name draws to the declaration it is linked to. A name in
+// an import's list brings the declaration, and any other name uses it.
+fn naming_edge(body, h) = match body {
+  NName(ListedName(_)) => ListedBy(h),
+  NName(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_)
+  | NRow(_) | NParam(_) => UseBy(h),
 }
 
-fn mention_owner(module, parent, seed, superseded, e) = match e {
-  MentionBy(owner) => if current_at(module, parent, seed, superseded, owner) { [owner] } else { [] },
-  UseBy(_) | AppliedAt(_) | AwaitedBy(_) => [],
+// The node an in-edge arrives from.
+fn edge_from(e) = match e {
+  UseBy(h) | ListedBy(h) | MentionBy(h) | AppliedAt(h) => h,
+  AwaitedBy(claim) => claim.said_at,
 }
 
-fn application_at(module, parent, seed, superseded, e) = match e {
-  AppliedAt(call) => if current_at(module, parent, seed, superseded, call) { [call] } else { [] },
-  UseBy(_) | MentionBy(_) | AwaitedBy(_) => [],
+// The nodes that in-edges of one kind arrive at `d` from, each once. The column
+// keeps every edge it was given, so one from a name that was linked to another
+// declaration later is dropped here, and so is one from a node an edit replaced.
+fn arrivals(in_edges, links, module, parent, seed, superseded, d, wanted) =
+  col_all(d, in_edges, seed, version_in_edges) |> filter(wanted) |> filter(still_leads(links, seed, d, ??)) |> map(edge_from) |> filter(current_at(module, parent, seed, superseded, ??)) |> distinct_handles
+
+// Whether a name's own cell still links to `d`. An edge that no name draws has no
+// such cell.
+fn still_leads(links, seed, d, e) = match e {
+  UseBy(h) | ListedBy(h) => col_get(h, links, seed, version_links) == d + 1,
+  MentionBy(_) | AppliedAt(_) | AwaitedBy(_) => true,
 }
 
-// A claim read through a place, answered while the node it was said at stands.
-fn waiting_claim(module, parent, seed, superseded, e) = match e {
-  AwaitedBy(claim) => if current_at(module, parent, seed, superseded, claim.said_at) { [claim] } else { [] },
-  UseBy(_) | MentionBy(_) | AppliedAt(_) => [],
+fn is_use(e) = match e {
+  UseBy(_) => true,
+  ListedBy(_) | MentionBy(_) | AppliedAt(_) | AwaitedBy(_) => false,
 }
 
-// Whether an in-edge already holds a claim, so a claim asked again through the
-// same place is noted there once.
-fn holds_claim(claim: ClaimAt, e) = match e {
-  AwaitedBy(noted) => noted.node == claim.node && noted.said_at == claim.said_at && noted.pred == claim.pred,
-  UseBy(_) | MentionBy(_) | AppliedAt(_) => false,
+fn is_listing(e) = match e {
+  ListedBy(_) => true,
+  UseBy(_) | MentionBy(_) | AppliedAt(_) | AwaitedBy(_) => false,
 }
 
-// An in-edge survives a supersession when the node it arrives from does.
-fn in_edge_kept(keep, e) = match e {
-  UseBy(h) | MentionBy(h) | AppliedAt(h) => keep(h),
-  AwaitedBy(claim) => keep(claim.said_at),
+fn is_mention(e) = match e {
+  MentionBy(_) => true,
+  UseBy(_) | ListedBy(_) | AppliedAt(_) | AwaitedBy(_) => false,
 }
+
+fn is_application(e) = match e {
+  AppliedAt(_) => true,
+  UseBy(_) | ListedBy(_) | MentionBy(_) | AwaitedBy(_) => false,
+}
+
+// The claim an in-edge holds, or none.
+fn claim_waiting(e) = match e {
+  AwaitedBy(claim) => [claim],
+  UseBy(_) | ListedBy(_) | MentionBy(_) | AppliedAt(_) => [],
+}
+
+// Whether the node a claim was said at is in the program.
+fn claim_stands(module, parent, seed, superseded, claim: ClaimAt) =
+  current_at(module, parent, seed, superseded, claim.said_at)
+
+// Whether two claims say one thing of one node at one place, whatever raised each.
+fn claims_alike(a: ClaimAt, b: ClaimAt) =
+  a.node == b.node && a.said_at == b.said_at && a.pred == b.pred
+
+// Every node that names a declaration: each use of it, each name in an import's
+// list that brings it, and each node whose comment mentions it.
+fn namers_of(d) = graph_refs_of(d) ++ graph_listings_of(d) ++ graph_comment_refs_of(d)
+
+// What a node names, the other way along those edges: a name, and the declaration
+// that has it. That is the node itself where the name is declared there, as at a
+// binder or a constructor's entry, and otherwise the declaration the node is
+// linked to. A primitive's own cell has no name, so a link to one names nothing.
+fn named_by(n) = [n] ++ option_list(graph_ref_decl(n)) |> find_map(link_spelled)
+
+fn link_spelled(d) = decl_spelling(d) |> map_option({ name => (name, d) })
 
 // The binder a reference reads, when what it names is a value binder — a
 // parameter, a pattern's binder, a handler's state field, a declaration's
@@ -1352,8 +1381,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
         Some(old) => if old == handle {
           resume() with program = program2, parent = parent2
         } else {
-          let keep = born_outside(module, seed, old, ??)
-          resume() with program = program2, parent = parent2, modules_now = module_put_at_path(modules_now, m.file, handle), superseded = sp_set(superseded, old, 1), in_edges = pt_retain(in_edges, in_edge_kept(keep, ??))
+          resume() with program = program2, parent = parent2, modules_now = module_put_at_path(modules_now, m.file, handle), superseded = sp_set(superseded, old, 1), in_edges = pt_retain(in_edges, born_outside(module, seed, old, ??))
         },
         None => resume() with program = program2, parent = parent2, modules_now = push(modules_now, (m.file, handle)),
       },
@@ -1396,10 +1424,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // the declaration it names, entered among the declaration's in-edges with
   // the uses and applications that arrive there.
   resume() with in_edges = col_push(referent, in_edges, seed, version_in_edges, MentionBy(owner)),
-  graph_comment_refs_of(referent) => resume(distinct_handles(flat_map(
-    mention_owner(module, parent, seed, superseded, ??),
-    col_all(referent, in_edges, seed, version_in_edges)
-  ))),
+  graph_comment_refs_of(d) => resume(arrivals(in_edges, links, module, parent, seed, superseded, d, is_mention)),
   graph_canon_set(from, to) => // The e-graph equivalence weave — union-find as a fabric EDGE, a column
   // beside the program/comments/nodes columns (the TVar union-find
   // precedent). `graph_canon_set(from, to)` draws the equivalence edge
@@ -1570,30 +1595,20 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // containment scans (address resolution walks span -> handle); the spans
   // column serves the by-handle O(1) read (graph_span_of).
   resume() with spans = pt_set(spans, handle, span), span_index = push(span_index, (span, handle)),
-  graph_ref_link(r, decl) => // THE REFERENCE LINK's write (M1): the reference's cell forward, the
-  // declaration's in-edge back, both columns of the version so a restored
-  // judgment's links go with it. A reference already linked to this
-  // declaration writes nothing.
+  graph_ref_link(r, decl) => // A written name linked to the declaration it names: its own cell forward,
+  // and an in-edge of the declaration back. Both are columns of the version, so
+  // a restored judgment's links go with it. A name already linked there writes
+  // nothing.
   if col_get(r, links, seed, version_links) == decl + 1 {
     resume()
   } else {
-    resume() with links = pt_set(links, r, decl + 1), in_edges = col_push(decl, in_edges, seed, version_in_edges, UseBy(r))
+    resume() with links = pt_set(links, r, decl + 1), in_edges = col_push(decl, in_edges, seed, version_in_edges, naming_edge(body_at(program, seed, r), r))
   },
   graph_ref_decl(r) => resume(link_at(links, seed, r)),
-  graph_refs_of(decl) => // The current generation's references: the registration that supersedes
-  // a module drops what its generation linked (graph_register_node), because
-  // a reader handed a re-judged module's older references counts a program
-  // that no longer exists (the generation oracle, 2026-10-02). A reference
-  // re-linked elsewhere leaves its entry here, and its own cell says so.
-  resume(distinct_handles(flat_map(
-    use_still_linked(links, module, parent, seed, superseded, decl, ??),
-    col_all(decl, in_edges, seed, version_in_edges)
-  ))),
+  graph_refs_of(d) => resume(arrivals(in_edges, links, module, parent, seed, superseded, d, is_use)),
+  graph_listings_of(d) => resume(arrivals(in_edges, links, module, parent, seed, superseded, d, is_listing)),
   graph_apply_note(decl, call) => resume() with in_edges = col_push(decl, in_edges, seed, version_in_edges, AppliedAt(call)),
-  graph_applies_of(decl) => resume(distinct_handles(flat_map(
-    application_at(module, parent, seed, superseded, ??),
-    col_all(decl, in_edges, seed, version_in_edges)
-  ))),
+  graph_applies_of(d) => resume(arrivals(in_edges, links, module, parent, seed, superseded, d, is_application)),
   graph_publish(decl, scheme, reason, kind) => // What the judgment learned about a declaration, at its handle — the facts
   // the env's entries carried by name until 2026-10-14; each write replaces
   // the cell with the latest binding directly rather than keeping a history
@@ -1688,15 +1703,13 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // decided goes with the fork.
   resume() with epoch = epoch + 1, verdicts = col_put_verdict(verdicts, seed, decided),
   graph_verdicts_of(h) => resume(sp_col_all(h, verdicts, seed, version_verdicts)),
-  graph_await_note(place, claim) => if any(holds_claim(claim, ??), col_all(place, in_edges, seed, version_in_edges)) {
+  graph_await_note(place, claim) => // A claim asked again through the same place is noted there once.
+  if col_all(place, in_edges, seed, version_in_edges) |> flat_map(claim_waiting) |> any(claims_alike(claim, ??)) {
     resume()
   } else {
     resume() with in_edges = col_push(place, in_edges, seed, version_in_edges, AwaitedBy(claim))
   },
-  graph_awaits_of(place) => resume(flat_map(
-    waiting_claim(module, parent, seed, superseded, ??),
-    col_all(place, in_edges, seed, version_in_edges)
-  )),
+  graph_awaits_of(place) => resume(col_all(place, in_edges, seed, version_in_edges) |> flat_map(claim_waiting) |> filter(claim_stands(module, parent, seed, superseded, ??))),
   graph_verdicts_held() => // Every claim of the program the link holds now, with its verdict, in the
   // order of the nodes: written by this instance or by a version below it.
   resume(verdict_nodes(verdicts, seed, next) |> filter(in_link_now(module, parent, seed, superseded, link_held(program, seed, link_now), ??)) |> flat_map(sp_col_all(??, verdicts, seed, version_verdicts))),
@@ -2311,7 +2324,8 @@ fn stmt_child_handles(s) = match s {
   // its effect and a variant its type by the edge, never by a name.
   TypeDefStmt(_, variants) => map(variant_node, variants),
   EffectDeclStmt(_, _, ops) => map(op_node, ops),
-  ImportStmt(_) => [],
+  // the entries of an import line's list
+  ImportStmt(_, listed) => unwrap_or(listed, []),
   // A refinement's predicate is an expression over `self`, its child.
   RefineStmt(_, _, pred) => [pred],
   AliasStmt(_, _) => [],
@@ -2417,23 +2431,50 @@ fn row_of_child(acc, c) = match acc {
 // A node's children: the handles its body holds.
 fn node_children(h) = body_child_handles(graph_node_body(h))
 
+// Every node that was minted at a place in a text, behind its span, in the order
+// they were minted. A node minted later stands further back, so the nodes of one
+// parse are those past where the list ended when it began.
+fn graph_spans() = {
+  let Graph(_, spans) = graph_snapshot()
+  spans
+}
+
 // A node and every node below it, in the walk's order.
 fn nodes_under(h) = [h] ++ flat_map(nodes_under, node_children(h))
 
-// The names a top-level statement declares into the link's scope: its head,
-// each constructor or op its entry lists, and every binder a module value's
-// pattern writes. A statement's retraction and the session's collision read
-// both start here.
-fn stmt_names(stmt) = match graph_node_body(stmt) {
+// What a top-level statement declares: each name, with the node that a reference
+// to it links to. A head's name stands for the statement, a constructor's or an
+// operation's for its own entry, and a module value's for the binder that writes
+// it.
+fn decl_links_of(d) = match graph_node_body(d) {
   NStmt(s) => match s {
-    TypeDefStmt(n, variants) => [n] ++ map(part_variant_name, variants),
-    EffectDeclStmt(n, _, ops) => [n] ++ map(part_op_name, ops),
-    LetStmt(pat, _, _) => nodes_under(pat) |> flat_map(binder_name_at),
+    TypeDefStmt(n, ctors) => [(n, d)] ++ map({ (cn, _, vn) => (cn, vn) }, ctors),
+    EffectDeclStmt(n, _, ops) => [(n, d)] ++ map({ (on, _, _, onode) => (on, onode) }, ops),
+    LetStmt(pat, _, _) => pat_binders(pat),
     FnStmt(_, _, _, _, _) | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _)
-    | RefineStmt(_, _, _) | AliasStmt(_, _) | RowAliasStmt(_, _) | ExprStmt(_) | ImportStmt(_) => option_list(head_spelling(s)),
+    | RefineStmt(_, _, _) | AliasStmt(_, _) | RowAliasStmt(_, _) | ExprStmt(_) | ImportStmt(_, _) => head_spelling(s) |> option_list |> map({ n => (n, d) }),
   },
   NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
 }
+
+// The names a top-level statement declares into the program's scope.
+fn stmt_names(stmt) = decl_links_of(stmt) |> map({ (n, _) => n })
+
+// The binders a pattern writes, in source order, each its name and the node
+// it is written at: every binder under it, a rest's among them. An
+// alternation's branches bind the same names, by law, so its first branch
+// answers for it.
+fn pat_binders(pat) = match pat_of(pat) {
+  PVar(n) => [(n, pat)],
+  PAs(n, inner) => [(n, pat)] ++ pat_binders(inner),
+  PAlt(branches) => match branches {
+    [first, ..._] => pat_binders(first),
+    [] => [],
+  },
+  p @ (PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _)) => flat_map(pat_binders, pat_child_handles(p)),
+}
+
+fn pat_binder_names(pat) = pat_binders(pat) |> map({ (n, _) => n })
 
 fn binder_name_at(h) = match graph_node_body(h) {
   NPat(p) => option_list(binder_spelling(p)),
@@ -2799,44 +2840,20 @@ fn share_site(branch, result_h) = match graph_product_at(result_h) {
   NoProduct => branch,
 }
 
-// The MINT span of a handle — the reverse read of the span_index weave
-// (fresh_handle writes (span, handle) at every mint). A node's REASON span
-// can be overwritten by a later bind (a hole's reason becomes its binder's
-// "declared as ..."), so a patch target must read the weave, never the
-// reason. O(n) scan at felt cadence (once per accepted action); the O(1)
-// form is the handle-indexed span weave (the §5.O name-is-handle sibling).
+// Each file of the program the graph holds, in the order the walk judged them:
+// its node, its name, its span and its declarations. A file that left the
+// program on an edit is no member of the link that replaced it, and one that
+// was parsed again is held by its last parse, so no reader is handed a file the
+// program does not hold.
 //
-// Every module in this weave, in weave order. A position's module is never
-// derived from these cells by span containment: every module numbers its
-// lines from 1, so a span alone lies inside every file long enough to reach
-// it, and the scan that answered that way (the proximity rank's, until
-// 2026-10-01) read a decl on line 1 of any module as the caret's own. A
-// node's module is the column `graph_module_of` reads.
-//
-// The DAG is a fact the driver PROVES on every invocation and then could not
-// show anyone: answering "which modules does this entry pull?" meant a shell
-// transitive-closure loop over `grep '^import'`, re-deriving by name what the
-// graph holds by edge. That hand walk is what this projection retires, and it
-// is a read of the link, never a second walk of the filesystem.
-// ONE CELL PER MODULE OF THE LINK, as `(handle, path, span, decls)`: the
-// modules of the program the graph holds, in the order the walk judged them.
-// A module that left the program on an edit is no member of the link that
-// replaced it, and a module a later parse of its file superseded is replaced
-// by that parse where the link was registered, so no consumer is handed a
-// module the program does not hold.
-//
-// The HANDLE leads because it is the module's identity and the other three
-// are projections of the node it names; the cell's DECLS ride out with its
-// path and span. Dropping them made every consumer that wanted a module's own
-// content re-derive it from text — which is how 52 dead imports sat unseen: a
-// grep cannot tell a used name from one named in a comment, and the graph
-// can.
-fn module_cells() with !Mutate = link_modules() |> fold([], module_cell_of)
+// A place is never looked up here by its span. Every file numbers its lines from
+// 1, so a span lies inside each file that is long enough, and the file a node
+// stands in is what `graph_module_of` answers.
+fn module_cells() with !Mutate = link_modules() |> map(module_cell)
 
-// A member of the link's cell. A link holds modules alone.
-fn module_cell_of(acc, h) with !Mutate = match graph_node_body(h) {
-  NModule(m) => push(acc, (h, m.path, graph_span_of(h), decls_of(m))),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => trap(),
+fn module_cell(h) with !Mutate = {
+  let m = module_of(h)
+  (h, m.path, graph_span_of(h), decls_of(m))
 }
 
 // The program the graph holds, read off its link: its modules, the module a
@@ -2896,16 +2913,16 @@ fn stmt_at(h) with !Mutate = match graph_node_body(h) {
 fn let_stmt_parts(h) with !Mutate = match stmt_at(h) {
   Some(LetStmt(pat, val, _)) => Some((pat, val)),
   Some(FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _)
-  | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ImportStmt(_) | RefineStmt(_, _, _)
-  | AliasStmt(_, _) | RowAliasStmt(_, _) | ExprStmt(_)) => None,
+  | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ImportStmt(_, _)
+  | RefineStmt(_, _, _) | AliasStmt(_, _) | RowAliasStmt(_, _) | ExprStmt(_)) => None,
   None => None,
 }
 
 // The op an arm serves, as written at its node.
 fn handler_arm_op_name(a: {args: [Node], body: Node, op: Node}) = match graph_node_body(a.op) {
   NName(ArmOp(name)) => name,
-  NName(RowEffect(_)) | NName(StateWrite(_)) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_)
-  | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => trap(),
+  NName(RowEffect(_)) | NName(StateWrite(_)) | NName(ListedName(_)) | NExpr(_) | NStmt(_) | NPat(_)
+  | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NRow(_) | NParam(_) => trap(),
 }
 
 // The effect an op name performs; None for a name that is not an op (a
@@ -3090,38 +3107,115 @@ fn program_reports() = match graph_link() {
 // what they stand in the way of.
 fn standing_errors() = program_reports() |> filter(report_is_error) |> map(banked_line)
 
-// Which files a file sees. A file sees its own declarations, those of the files
-// its own import lines name, and those of the prelude's files, which every file
-// sees with no import line. It sees nothing through another file's import
-// lines. The judgment asks this where a name is linked to its declaration, and
-// where a comment cites one. It stands here because every reader imports this
-// file.
+// What a file sees: its own declarations, those its own import lines bring, and
+// those the prelude brings, which every file sees with no import line. It sees
+// nothing through another file's import lines. The judgment asks this where a
+// name is linked to its declaration and where a comment cites one, and a
+// proposal asks it of each name it would write. It stands here because every
+// reader imports this file.
 //
-// The answer is read off the index each file's node holds of the files its
-// import lines reached (`sight_of`). It is asked for every name that crosses
-// two files, so it costs a probe and builds nothing.
-fn module_sees(from, to) with !Mutate = from == to || in_sight(from, to) || prelude_brings(to)
+// It is asked for every name that crosses two files, so it costs a probe of the
+// index each file's node holds of its lines (`sight_of`), and builds nothing.
+fn file_sees(from, decl) with !Mutate =
+  from == graph_module_of(decl) || line_brings(from, decl) || prelude_brings(decl)
 
-// Whether one of a file's own import lines reached another file.
-fn in_sight(from, to) with !Mutate =
-  is_module(from) && slot_present(sp_get(module_of(from).sight, to))
+// What a file lacks of a declaration it does not see, which `name` is written
+// for: a name in the list on the line it has for the declaration's file, or else
+// that line.
+fn lack_of(from, name, decl) with !Mutate = {
+  let to = graph_module_of(decl)
+  let line = line_for(from, to)
+  if slot_present(line) {
+    LacksName(line.name, unwrap_or(listed_name(decl), name))
+  } else {
+    unwrap_or(file_spelled(module_of(from), module_of(to).file) |> map_option(LacksLine), LacksWay)
+  }
+}
 
-// Whether a file is one of the prelude's: the prelude, or a file that one of
-// the prelude's own import lines names. A program with no prelude has none.
-fn prelude_brings(to) with !Mutate = match link_prelude() {
-  Some(p) => p == to || in_sight(p, to),
+// Whether one of a file's own import lines brings a declaration of another file.
+fn line_brings(from, decl) with !Mutate = {
+  let line = line_for(from, graph_module_of(decl))
+  slot_present(line) && brings(line, decl)
+}
+
+// Whether an import line brings what stands in the file it reached: everything
+// where the line has no list, and otherwise the declarations its list names. A
+// text, whose words a comment may cite, has no name that a list could hold, so a
+// list leaves none out. A list that names a constructor or an op by itself is
+// refused where it does, and brings it, so the mistake is told there alone.
+fn brings(line: ImportLine, decl) with !Mutate = match line.listed {
+  None => true,
+  Some(names) => {
+    let held = option_list(decl_spelling(decl)) ++ option_list(listed_name(decl))
+    len(held) == 0 || any(set_contains(names, ??), held)
+  },
+}
+
+// The name an import's list brings a declaration by: its own, and for a
+// constructor or an op the name of the type or the effect it is a part of. So a
+// type listed brings its constructors, and an effect its ops.
+fn listed_name(d) with !Mutate =
+  decl_spelling(d) |> map_option({ name => unwrap_or(and_then(decl_spelling, graph_parent_of(d)), name) })
+
+// What an import line writes: the name of a file, and the entries of its list
+// where it has one. Nothing for any other statement.
+fn import_parts(s) = match graph_node_body(s) {
+  NStmt(ImportStmt(name, listed)) => [(name, listed)],
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => [],
+}
+
+fn is_import(s) = len(import_parts(s)) > 0
+
+fn import_name(s) = import_parts(s) |> map({ (name, _) => name })
+
+// The name an entry of an import line's list writes, and nothing for any other
+// node.
+fn entry_name(entry) = match graph_node_body(entry) {
+  NName(ListedName(name)) => [name],
+  NName(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_)
+  | NRow(_) | NParam(_) => [],
+}
+
+// Whether the prelude brings a declaration: it is the prelude's own, or one of
+// the prelude's import lines brings it. A program with no prelude has none.
+fn prelude_brings(decl) with !Mutate = match link_prelude() {
+  Some(p) => p == graph_module_of(decl) || line_brings(p, decl),
   None => false,
 }
 
-// The index of the files that a file's import lines reached, each at its
-// handle. A line whose name no file answered reaches none. The driver writes
-// the index on the file's node with the lines.
+// A file's own import line for another file, or the slot nothing was written to
+// where it has none.
+fn line_for(from, to) with !Mutate =
+  if is_module(from) { sp_get(module_of(from).sight, to) } else { slot_absent() }
+
+// The index of a file's import lines by the file each reached. A line whose name
+// no file answered reaches none, and two lines that reach one file bring what
+// both bring. The driver writes the index on the file's node with the lines.
 fn sight_of(imports) = fold(sp_empty(), line_seen, imports)
 
-fn line_seen(sight, line) = match line {
-  (_, Some(reached)) => sp_set(sight, reached, 1),
+fn line_seen(sight, edge) = match edge {
+  (line, Some(reached)) => sp_set(sight, reached, line_with(sp_get(sight, reached), line)),
   (_, None) => sight,
 }
+
+// An import line behind another for the same file, or alone where none was held.
+fn line_with(held: ImportLine, line: ImportLine) = if slot_present(held) {
+  {...held, listed: lists_joined(held.listed, line.listed) |> map_option(names_in_order)}
+} else {
+  line
+}
+
+// What two import lines for one file list between them. A line with no list
+// brings the whole file, and then so do the two.
+fn lists_joined(a, b) = match (a, b) {
+  (Some(xs), Some(ys)) => Some(xs ++ ys),
+  (None, _) | (_, None) => None,
+}
+
+// The names of a list in order and each once, so two lists that bring the same
+// names are equal however they are written.
+fn names_in_order(names) = names |> sort |> unique
 
 // The prelude's files, the prelude first.
 fn prelude_files() with !Mutate =
@@ -3137,6 +3231,11 @@ fn imports_reached(mh) with !Mutate = module_of(mh).imports |> flat_map(import_r
 fn import_reached(line) = match line {
   (_, reached) => option_list(reached),
 }
+
+// The file that a file's import line of this name reached, or none. Of two
+// lines of one name the first stands.
+fn line_reached(mh, path) =
+  module_of(mh).imports |> find({ (line, _) => line.name == path }) |> and_then({ (_, reached) => reached })
 
 fn handles_contain(xs, h: Int) = any({ x => x == h }, xs)
 

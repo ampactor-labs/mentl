@@ -452,7 +452,7 @@ fn link_written(c) = {
     },
     NName(RowEffect(ename)) => check_effect_name(ename, Some(c), graph_span_of(c)),
     NTypeAnn(_) | NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(ArmOp(_))
-    | NName(StateWrite(_)) | NRow(_) | NParam(_) => (),
+    | NName(StateWrite(_)) | NName(ListedName(_)) | NRow(_) | NParam(_) => (),
   }
   each(link_written, body_child_handles(graph_node_body(c)))
 }

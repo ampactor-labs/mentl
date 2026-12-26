@@ -1,0 +1,4 @@
+// Lacks a name in its list, and an import line.
+import beside {beside_fn}
+
+fn lacks_fn(n) = unlisted_fn(n) + deeper_fn(n)

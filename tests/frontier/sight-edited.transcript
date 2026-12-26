@@ -13,7 +13,7 @@ $ mentl session tests/frontier/sight-demo/main.mn
 > fn main() = mid_fn() + leaf_fn() - 12
 < query	tests/frontier/sight-demo/main.mn	reports
   → 0 report(s)
-! session: exit 0, 9392 bytes kept, 3 declaration(s) in 1 module(s) judged again
+! session: exit 0, 9424 bytes kept, 3 declaration(s) in 1 module(s) judged again
 [changed tests/frontier/sight-demo/main.mn]
 > import mid
 >
@@ -22,4 +22,4 @@ $ mentl session tests/frontier/sight-demo/main.mn
 ! infer: E_MissingImport error: `leaf_fn` is declared in `leaf`, which `tests/frontier/sight-demo/main` does not import, and a file sees no file through another file's import lines. Add `import leaf` to `tests/frontier/sight-demo/main`, or let `mentl tighten` write the line at tests/frontier/sight-demo/main:3:24-3:31
   → 1 report(s)
   infer: E_MissingImport error: `leaf_fn` is declared in `leaf`, which `tests/frontier/sight-demo/main` does not import, and a file sees no file through another file's import lines. Add `import leaf` to `tests/frontier/sight-demo/main`, or let `mentl tighten` write the line at tests/frontier/sight-demo/main:3:24-3:31
-! session: exit 0, 8312 bytes kept, 2 declaration(s) in 1 module(s) judged again
+! session: exit 0, 8344 bytes kept, 2 declaration(s) in 1 module(s) judged again

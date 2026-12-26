@@ -1,0 +1,13 @@
+// transcript
+// A rename changes how long a name is and which names are spelled alike, so it
+// can change the layout around them: a field and a value spelled alike are
+// written once, and a line that grows past the page is broken.
+fn cents(n) = n * 100
+
+fn spend(r: {food: Int, fuel: Int, rent: Int}) = r.food + r.fuel + r.rent
+
+fn main() = {
+  let food = cents(1)
+  let gas = cents(2) + 3
+  spend({food, fuel: gas, rent: cents(3) + cents(4)}) - 1003
+}

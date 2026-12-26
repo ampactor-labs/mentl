@@ -142,7 +142,7 @@ fn handler_arms_of(h) = match graph_node_body(h) {
     HandlerDeclStmt(_, _, _, _, arms, _) => arms,
     FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _) | HandlerChainStmt(_, _)
     | RefineStmt(_, _, _) | AliasStmt(_, _) | RowAliasStmt(_, _) | LetStmt(_, _, _) | ExprStmt(_)
-    | ImportStmt(_) => [],
+    | ImportStmt(_, _) => [],
   },
   NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
 }

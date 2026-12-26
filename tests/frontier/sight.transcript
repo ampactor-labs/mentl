@@ -4,7 +4,7 @@ $ mentl check tests/frontier/sight-demo/main.mn
 $ mentl tighten tests/frontier/sight-demo/main.mn
 ! infer: E_MissingImport error: `leaf_fn` is declared in `leaf`, which `tests/frontier/sight-demo/main` does not import, and a file sees no file through another file's import lines. Add `import leaf` to `tests/frontier/sight-demo/main`, or let `mentl tighten` write the line at tests/frontier/sight-demo/main:3:24-3:31
   tighten: tests/frontier/sight-demo/main.mn gains 1 import line(s): leaf
-  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 1 of 1 file(s) given the import lines they lacked. Run `mentl check` on what was written
+  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 1 of 1 file(s) given what their import lines lacked. Run `mentl check` on what was written
 [wrote tests/frontier/sight-demo/main.mn]
 > import mid
 >
@@ -40,7 +40,7 @@ $ mentl tighten tests/frontier/sight-demo/kinds.mn
 ! infer: E_MissingImport error: `ask` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:22:16-22:19
 ! infer: E_MissingImport error: `both` is declared in `far`, which `tests/frontier/sight-demo/kinds` does not import, and a file sees no file through another file's import lines. Add `import far` to `tests/frontier/sight-demo/kinds`, or let `mentl tighten` write the line at tests/frontier/sight-demo/kinds:22:25-22:29
   tighten: tests/frontier/sight-demo/kinds.mn gains 1 import line(s): far
-  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 1 of 1 file(s) given the import lines they lacked. Run `mentl check` on what was written
+  tighten: 0 of 0 clause(s) applied, 0 ownership marker(s) released, 0 head(s) lifted of the types the judgment derives, 0 of 0 catch-all arm(s) written as the roster each stood for, 1 of 1 file(s) given what their import lines lacked. Run `mentl check` on what was written
 [wrote tests/frontier/sight-demo/kinds.mn]
 > // Every kind of name that a file can write: each one below stands in far.mn,
 > // which this file reaches only through near.mn.

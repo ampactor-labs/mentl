@@ -2115,13 +2115,13 @@ type ArenaRoots = OpensNoArena | RootsUnknown(UnplacedWrite) | RootsFree | Roots
 type UnplacedWrite = WritesUnnamed(Int) | AppliesParameter(Int, Int) | CallsMember(Int, Int) | StoresBeyond(Int)
 
 // An edge arriving at a node, held at the node's handle: a reference the
-// judgment linked to a declaration, a node whose comment names one in
-// backticks, or a call the judgment proved applies one, through a local that
-// holds it, a branch's tail or a pipe's stage as much as directly. The last
-// kind is a claim whose verdict was read through the node, and changes with
-// it: a hole the claim waits on, a declaration whose calls it was read
-// through, or an operation whose handlers it was.
-type InEdge = UseBy(Int) | MentionBy(Int) | AppliedAt(Int) | AwaitedBy(ClaimAt)
+// judgment linked to a declaration, a name in an import's list that brings one,
+// a node whose comment names one in backticks, or a call the judgment proved
+// applies one, through a local that holds it, a branch's tail or a pipe's stage
+// as much as directly. The last kind is a claim whose verdict was read through
+// the node, and changes with it: a hole the claim waits on, a declaration whose
+// calls it was read through, or an operation whose handlers it was.
+type InEdge = UseBy(Int) | ListedBy(Int) | MentionBy(Int) | AppliedAt(Int) | AwaitedBy(ClaimAt)
 
 // The memory a value may be, as the verifier reads it: the binders, calls and
 // literals it was built as, or any memory at all, beyond the node the walk
@@ -3426,16 +3426,16 @@ type NodeBody
   // text its parse read, which every span of the module indexes, and whose
   // extent is the node's own span. passages: that text as it was read, with the
   // statements read from it (`decls_of`).
-  // imports: its import lines, each the name written and the module it
-  // reached, or none where no file answered the name. The driver's walk
-  // resolves each name once and draws the edge, so no reader looks a name up
-  // again. sight: the modules those lines reached, each at its handle, so
-  // whether the module sees another is one probe and no walk down the lines.
+  // imports: its import lines, each with the module it reached, or none where no
+  // file answered its name. The driver's walk resolves each name once and draws
+  // the edge, so no reader looks a name up again. sight: those lines by the
+  // module each reached, so what the module sees of another is one probe and no
+  // walk down the lines.
   // layer: the root the walk found it under (the user's own folder, the
   // library or the compiler). path: the name its importer spelled. file: where
   // it was read from, which is its identity, so two files one name spells are
   // two modules.
-  | NModule({file: String, imports: [(String, Option(Node))], layer: Layer, passages: [Passage], path: String, sight: SparseCol(Int), text: String})
+  | NModule({file: String, imports: [(ImportLine, Option(Node))], layer: Layer, passages: [Passage], path: String, sight: SparseCol(ImportLine), text: String})
   // The link: the program a person asked for — the module they named, the
   // prelude every module speaks without an import line, and every module
   // the walk from the two reached, in the order the walk judged them. A
@@ -3468,9 +3468,21 @@ type NodeBody
   | NParam({ann: Option(Node), dflt: Option(Node), marker: Ownership, pat: Node})
 
 // What a name written outside an expression names: an effect or a named row
-// in an authored row (`with !Alloc`), the op a handler arm serves, or the
-// state field a `resume … with` update writes.
-type WrittenName = RowEffect(EffName) | ArmOp(String) | StateWrite(String)
+// in an authored row (`with !Alloc`), the op a handler arm serves, the state
+// field a `resume … with` update writes, or a declaration an import line
+// lists.
+type WrittenName = RowEffect(EffName) | ArmOp(String) | StateWrite(String) | ListedName(String)
+
+// An import line as its file writes it: the name of the file it brings, and the
+// names its list holds, in order and each once, or none where the line has no
+// list and brings the whole file.
+type ImportLine = {listed: Option([String]), name: String}
+
+// What a file lacks to see a declaration of another file: an import line for
+// that file, by the name the line would write; a name in the list on the line it
+// has, behind the name of the line; or any way to import the other file, which
+// stands in none of the folders its import lines are tried in.
+type Lacking = LacksLine(String) | LacksName(String, String) | LacksWay
 
 // ─── Expr (spec 03) ────────────────────────────────────────────────
 type Expr
@@ -3769,7 +3781,10 @@ type Stmt
   // (`ChainInstall`).
   | HandlerChainStmt(String, Node)
   | ExprStmt(Node)
-  | ImportStmt(String)
+  // `import path {names}`: the file's name as written, and the entries of its
+  // list, or none where the line brings the whole file. An entry is a name
+  // written at a node of its own (`ListedName`).
+  | ImportStmt(String, Option([Node]))
   | RefineStmt(String, Ty, Node)
   // type X = T where P — nominal refinement: the name, the base, and the
   // predicate's expression as its author wrote it, judged where the type is
@@ -4279,6 +4294,9 @@ effect GraphRead {
   // Every reference to a declaration, each once, in the current generation:
   // its in-edges that are uses.
   graph_refs_of(decl: Int) -> [Int]
+  // Every name in an import's list that brings a declaration. A list says what
+  // its file may use and uses nothing itself, so these are no references.
+  graph_listings_of(decl: Int) -> [Int]
   // Every application of a declaration: its in-edges that are calls — the
   // reverse call graph a reader follows where it would otherwise scan the
   // graph for call nodes (the gradient's bracket).
@@ -4701,11 +4719,11 @@ type DiagKind
   | EOccursCheck(Int, Ty, Span)
   // the unresolved context (name / "constructor: X" / ...)
   | EMissingVariable(String, Span)
-  // a name whose declaration stands in a file that the file it is written in
-  // does not see: the name, the path of the file it is written in, and the
-  // node of the file that declares it, which `mentl tighten` writes the import
-  // line for
-  | EMissingImport(String, String, Int, Span)
+  // a name whose declaration the file it is written in does not see: the name,
+  // the file it is written in, the file that declares it, and what the first
+  // lacks, which `mentl tighten` writes: an import line, or a name in the list
+  // on its line
+  | EMissingImport(String, String, String, Lacking, Span)
   // a module imported twice by one module: the module's path — the import
   // list is a set of edges, so the second line draws nothing (SYNTAX
   // principle 2), and `mentl fmt` is its fix
@@ -5091,7 +5109,7 @@ fn diag_span(d) with Pure = match d {
   EFnArityMismatch(_, _, s) => s,
   EOccursCheck(_, _, s) => s,
   EMissingVariable(_, s) => s,
-  EMissingImport(_, _, _, s) => s,
+  EMissingImport(_, _, _, _, s) => s,
   EDuplicateImport(_, s) => s,
   ENotARecordType(_, s) => s,
   EResumeOutsideArm(s) => s,
@@ -5176,7 +5194,7 @@ fn diag_source(d) with Pure = match d {
   EFnArityMismatch(_, _, _) => "infer",
   EOccursCheck(_, _, _) => "graph",
   EMissingVariable(_, _) => "infer",
-  EMissingImport(_, _, _, _) => "infer",
+  EMissingImport(_, _, _, _, _) => "infer",
   EDuplicateImport(_, _) => "parser",
   ENotARecordType(_, _) => "infer",
   EResumeOutsideArm(_) => "infer",
@@ -5263,7 +5281,7 @@ fn diag_arm(d) with Pure = match d {
   EFnArityMismatch(_, _, _) => OnQuery,
   EOccursCheck(_, _, _) => OnQuery,
   EMissingVariable(_, _) => OnQuery,
-  EMissingImport(_, _, _, _) => OnQuery,
+  EMissingImport(_, _, _, _, _) => OnQuery,
   ENotARecordType(_, _) => OnQuery,
   EResumeOutsideArm(_) => OnEffects,
   EResumeWorldMismatch(_, _, _) => OnEffects,
@@ -5347,7 +5365,7 @@ fn diag_code(d) with Pure = match d {
   EFnArityMismatch(_, _, _) => "E_TypeMismatch",
   EOccursCheck(_, _, _) => "E_OccursCheck",
   EMissingVariable(_, _) => "E_MissingVariable",
-  EMissingImport(_, _, _, _) => "E_MissingImport",
+  EMissingImport(_, _, _, _, _) => "E_MissingImport",
   EDuplicateImport(_, _) => "E_DuplicateImport",
   ENotARecordType(_, _) => "E_NotARecordType",
   EResumeOutsideArm(_) => "E_ResumeOutsideArm",
@@ -5438,7 +5456,7 @@ fn diag_severity(d) with Pure = match d {
   | EOrphanHandlerAttach(_) | EEffArgNotLiteral(_) | EInternalInvariant(_, _)
   | ETypeMismatch(_, _, _, _) | ETypeArityMismatch(_, _, _) | EConstructorArity(_, _, _, _)
   | EHandlerArmArity(_, _, _, _) | EFnArityMismatch(_, _, _) | EOccursCheck(_, _, _)
-  | EMissingVariable(_, _) | EMissingImport(_, _, _, _) | EDuplicateImport(_, _)
+  | EMissingVariable(_, _) | EMissingImport(_, _, _, _, _) | EDuplicateImport(_, _)
   | ENotARecordType(_, _) | EResumeOutsideArm(_) | EResumeWorldMismatch(_, _, _)
   | EUnknownArgLabel(_, _) | EZeroDelayFeedback(_) | EInitPerformsOwnOp(_, _, _, _)
   | EHandlerInexhaustive(_, _, _, _) | EResumeOfNever(_, _, _) | EComputedDelayDepth(_)
@@ -5513,7 +5531,7 @@ fn diag_applicability(d) with Pure = match d {
   PExpectedToken(_, _) | PCommentInChain(_) | PUnclosedConstruct(_, _) | PUnexpectedToken(_, _)
   | ELambdaFence(_) | ERedundantFnOnLambda(_) | ELambdaAsOrOr(_) | ENotAKeyword(_, _)
   | EEffArgNotLiteral(_) | EInternalInvariant(_, _) | EMissingVariable(_, _)
-  | EMissingImport(_, _, _, _) | ENotARecordType(_, _) | EResumeWorldMismatch(_, _, _)
+  | EMissingImport(_, _, _, _, _) | ENotARecordType(_, _) | EResumeWorldMismatch(_, _, _)
   | EUnknownArgLabel(_, _) | EZeroDelayFeedback(_) | EInitPerformsOwnOp(_, _, _, _)
   | EComputedDelayDepth(_) | ERestOutsideDestructure(_) | ERowAliasCycle(_, _)
   | EModuleValueCycle(_, _) | EImportCycle(_, _, _) | EDeclaredRowContradiction(_, _)
@@ -6314,7 +6332,7 @@ fn head_spelling(s) = match s {
   FnStmt(n, _, _, _, _) | TypeDefStmt(n, _) | EffectDeclStmt(n, _, _)
   | HandlerDeclStmt(n, _, _, _, _, _) | HandlerChainStmt(n, _) | RefineStmt(n, _, _) | AliasStmt(n, _)
   | RowAliasStmt(n, _) => Some(n),
-  LetStmt(_, _, _) | ExprStmt(_) | ImportStmt(_) => None,
+  LetStmt(_, _, _) | ExprStmt(_) | ImportStmt(_, _) => None,
 }
 
 // A constructor's node and an op's node are parts of the declaration that
@@ -6332,7 +6350,7 @@ fn part_of_head(s, d) = match s {
   TypeDefStmt(_, variants) => map_option(part_variant_name, find(part_variant_at(d, ??), variants)),
   EffectDeclStmt(_, _, ops) => map_option(part_op_name, find(part_op_at(d, ??), ops)),
   LetStmt(_, _, _) | FnStmt(_, _, _, _, _) | HandlerDeclStmt(_, _, _, _, _, _)
-  | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_) | RefineStmt(_, _, _) | AliasStmt(_, _)
+  | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_, _) | RefineStmt(_, _, _) | AliasStmt(_, _)
   | RowAliasStmt(_, _) => None,
 }
 

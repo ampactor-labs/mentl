@@ -596,19 +596,12 @@ fn lean_at(b, lean) = match lean {
   (x, _, _) => x == b,
 }
 
-// The refinement vocabulary a declaration's module can name: every `type X
-// = Base where pred` in a module its own import lines name (the prelude's
-// files included), each with the contract the env
-// registered for it — the Ty a written annotation resolves to, so the
-// bracket proves exactly what an accepted one would. A type the module does
-// not reach would be refused at the reference (E_MissingImport); the medium
-// never proposes it, and it never proposes a type no one declared.
-fn aliases_in_reach(mh) = module_reach_of(mh) |> flat_map(module_refinements)
-
-fn module_refinements(m) = match graph_node_body(m) {
-  NModule(mod) => decls_of(mod) |> flat_map(refinement_alias),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
-}
+// The refinements a file can write: every `type X = Base where pred` it sees,
+// each with the contract that a written annotation of it resolves to. So what
+// is tried is what an accepted annotation would state, and a type the file
+// would be refused is never proposed (`file_sees`).
+fn aliases_in_reach(mh) =
+  module_reach_of(mh) |> flat_map({ m => decls_of(module_of(m)) }) |> filter(file_sees(mh, ??)) |> flat_map(refinement_alias)
 
 fn refinement_alias(d) = match graph_node_body(d) {
   NStmt(RefineStmt(name, _, _)) => match env_lookup(name) {
@@ -1115,8 +1108,9 @@ fn decls_named(name: String, h) = match graph_node_body(h) {
 
 fn children_named(name, body) = body_child_handles(body) |> flat_map(decls_named(name, ??))
 
-// Every atom a lifted annotation spelled, as the conservation census keys it,
-// so the splice admits their loss and nothing else's.
+// The names and literals of each annotation lifted, as the count of what a new
+// head leaves out keys them (`lost_atoms_beside`), so the head may leave those out
+// and nothing else.
 fn lift_names(lifted) = lifted |> flat_map(lift_written) |> flat_map(type_atoms)
 
 fn lift_written(l) = match l {
@@ -1127,12 +1121,7 @@ fn lift_written(l) = match l {
   LiftReturn(r) => [ann_ty_of(r)],
 }
 
-fn type_atoms(t) = lex(render_type_tokens(t)) |> flat_map(atom_keyed)
-
-fn atom_keyed(tok) = match atom_key(tok) {
-  Some(k) => [k],
-  None => [],
-}
+fn type_atoms(t) = render_type_tokens(t) |> lex |> atom_keys
 
 // A lift as its head spelled it — `n: Int`, `-> Float` — the text the teach
 // battery's contract names.
@@ -1360,19 +1349,25 @@ fn verify_after_apply(handle) = match graph_chase(handle) {
   },
 }
 
-// The Why at a node, as the chains it is made of: the node's own reason —
-// what the node is and where its value comes from — and, when its cell links
-// to another, the reason of the cell its type is read from, the links between
-// elided. The terminal alone answered why the TYPE is what it is and never
-// why this node has it: at a parameter's use it said "int literal". Each
-// chain is expanded through the Reason edges it carries (`why_expand`). At a
-// declaration the chains of its row follow: one per effect, from the
-// declaration to the site that charges it (`effect_entries_of`).
+// The Why at a node, as the chains it is made of. First comes the node's own
+// reason: what the node is, and where its value comes from. Where its cell links to
+// another, the reason of the cell its type is read from comes next, with the links
+// between them left out. Each chain is expanded through the Reason edges it carries
+// (`why_expand`). At a declaration the chains of its row follow: one for each
+// effect, from the declaration to the site that charges it (`effect_entries_of`).
 fn why_from_handle(handle) = {
   let t = graph_chase_handle(handle)
-  let here = why_expand(graph_reason_at(handle), 0)
+  let here = why_expand(own_reason(handle), 0)
   let chains = effect_entries_of(handle)
   if t == handle { [here] ++ chains } else { [here, why_expand(graph_reason_at(t), 0)] ++ chains }
+}
+
+// The judgment writes no reason at a name that only stands for a declaration, as
+// one in an import's list, in a row or at a handler's arm does. Why it means what
+// it means is where that declaration stands.
+fn own_reason(handle) = match (graph_reason_at(handle), named_by(handle)) {
+  (Placeholder(_), Some((name, d))) => Located(graph_span_of(d), Declared(name)),
+  (said, _) => said,
 }
 
 // H6: exhaustive Ty enumeration. Only TFun carries an explicit

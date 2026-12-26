@@ -60,10 +60,35 @@ fn import_ring_text(files, lines) = match files {
 
 fn count_word(n) = if n == 2 { "two" } else { "several" }
 
-// What a name is told when the file it is written in does not see the file
-// that declares it: the two files, the rule, and the line to add.
-fn missing_import_text(name, rm, dm) =
-  "`{name}` is declared in `{dm}`, which `{rm}` does not import, and a file sees no file through another file's import lines. Add `import {dm}` to `{rm}`, or let `mentl tighten` write the line"
+// What a name is told when the file it is written in does not see its
+// declaration. Where the file has no line for the declaring file: the two
+// files, the rule, and the line to add. Where its line has a list that leaves
+// the declaration out: the name to add to the list, which for a constructor
+// or an op is its type's or its effect's. Where no line could name the declaring
+// file: where import lines lead, and what could move.
+fn missing_import_text(name, rm, dm, lacks) = match lacks {
+  LacksLine(line) => "`{name}` is declared in `{dm}`, which `{rm}` does not import, and a file sees no file through another file's import lines. Add `import {line}` to `{rm}`, or let `mentl tighten` write the line",
+  LacksName(line, listed) => {
+    let part = if listed == name { "" } else { "{part_word(name)} of `{listed}`, which is " }
+    "`{name}` is {part}declared in `{dm}`, and the list on `import {line}` in `{rm}` does not name `{listed}`. Add it, or let `mentl tighten` write it"
+  },
+  LacksWay => "`{name}` is declared in `{dm}`, which `{rm}` cannot import: a file's import lines are tried in its own folder and in the library. Put `{name}` in a file that stands in one of the two, or move one of these files",
+}
+
+// What a part of a declaration is, by the case rule: an op's name is written
+// small and a constructor's is not.
+fn part_word(name) = if is_var_spelling(name) { "an operation" } else { "a constructor" }
+
+// What an entry of an import line's list is told when it names no declaration
+// of the file the line names: a part of one, which comes with it; a
+// declaration of another file; or nothing the program declares.
+fn listed_part_text(name, whole) =
+  "`{name}` is {part_word(name)} of `{whole}`, and a list names declarations. Write `{whole}`, which brings it"
+
+fn listed_elsewhere_text(name, other, file) =
+  "`{name}` is declared in `{other}`, not in `{file}`, and a list names declarations of the file its line names"
+
+fn listed_nowhere_text(name, file) = "`{file}` declares no `{name}`"
 
 // Some names in backquotes, the last behind `and`.
 fn ticked_and(names) = match names |> map({ name => "`{name}`" }) |> reverse {
@@ -77,7 +102,7 @@ fn diag_message(d) with !Mutate = match d {
   PUnclosedConstruct(detail, _) => detail,
   PUnexpectedToken(detail, _) => detail,
   ERedundantBraces(_) => "redundant braces around a non-block body",
-  EDuplicateImport(path, _) => "`import {path}` again: the edge is already drawn, so this line draws nothing — `mentl fmt` lifts it",
+  EDuplicateImport(path, _) => "`import {path}` is written twice, and a file is named on one line. Write one that brings what both bring, or let `mentl fmt` do it",
   // drift-audit: ignore — diagnostic message prose, not Mentl syntax
   ELambdaFence(_) => "`|params|` lambda fence — use `(params) => body`",
   // drift-audit: ignore — diagnostic message prose
@@ -97,7 +122,7 @@ fn diag_message(d) with !Mutate = match d {
   EFnArityMismatch(a, b, _) => "function arity mismatch: {int_to_str(a)} param(s) vs {int_to_str(b)} param(s)",
   EOccursCheck(h, ty, _) => "infinite type: {render_var(h)} occurs in {render_ty(ty)}" ~> var_names,
   EMissingVariable(what, _) => what,
-  EMissingImport(name, rm, dm, _) => missing_import_text(name, rm, module_name_of_handle(dm)),
+  EMissingImport(name, rm, dm, lacks, _) => missing_import_text(name, rm, dm, lacks),
   ENotARecordType(name, _) => "{name} is not a record type",
   EResumeOutsideArm(_) => "`resume` outside a handler arm",
   EResumeWorldMismatch(da, db, _) => "resume cardinality mismatch: {show_discipline(da)} vs {show_discipline(db)}",

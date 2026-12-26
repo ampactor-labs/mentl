@@ -41,7 +41,7 @@ $ mentl session tests/frontier/mn-session-tails.mn
   Why: resume yields the continuation answer, at tests/frontier/mn-session-tails:17
        its type: the call to run
        return
-! session: exit 0, 15744 bytes kept, 3 declaration(s) in 1 module(s) judged again
+! session: exit 0, 15720 bytes kept, 3 declaration(s) in 1 module(s) judged again
 [changed tests/frontier/mn-session-tails.mn]
 > // transcript
 > // `run` calls its parameter twice, so the arm of `asking` holds its resume:
@@ -69,7 +69,7 @@ $ mentl session tests/frontier/mn-session-tails.mn
   Why: resume yields the continuation answer, at tests/frontier/mn-session-tails:17
        its type: the call to run
        return
-! session: exit 0, 17512 bytes kept, 4 declaration(s) in 1 module(s) judged again
+! session: exit 0, 17520 bytes kept, 4 declaration(s) in 1 module(s) judged again
 $ mentl tests/frontier/mn-session-tails.mn:17:22
   Query: resume(2) : a
   Effects: Pure

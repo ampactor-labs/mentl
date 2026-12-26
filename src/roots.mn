@@ -1,0 +1,93 @@
+// roots.mn — where a module's file can stand, and how one file names another
+//
+// An import line names a file by its path from a folder, and which folders are
+// tried depends on the file the line stands in. This file holds those folders,
+// the files a name can be under them, and the way back: the name that one
+// file's import line writes for another. It reads no file. The driver asks which
+// of the files exist (src/driver.mn), and a refusal says the line a file lacks
+// (src/graph.mn).
+import types
+
+// The folders a module's file can stand in, each with the layer of a module
+// found there, in the order the name a person typed is tried: as a path from
+// the folder they are in, then the repository's `src/` (the compiler) and
+// `lib/` (the library), then the same two under `/mentl-home`, where the
+// installed command shows its own. So `mentl check foo` reads the foo.mn
+// beside the person, and a project outside the repository reaches the library
+// with nothing to configure. The layer goes with the module from here on, onto
+// its node and into every report it makes.
+fn module_roots() = [
+  (User, ""),
+  (Compiler, "src/"),
+  (Lib, "lib/"),
+  (Compiler, "/mentl-home/src/"),
+  (Lib, "/mentl-home/lib/")
+]
+
+// The folders an import line is tried in, which depend on the module that
+// writes it. A user's module reaches its own folder and the library, and a
+// library module the library alone. So the library cannot import the compiler,
+// and a user who writes `import graph` is told the places that were searched.
+// A module of the compiler reaches every folder. `None` is the module a person
+// named, which no import line led to.
+fn import_roots(importer) = match importer {
+  None => module_roots(),
+  Some((User, dir)) => [(User, dir), (Lib, "lib/"), (Lib, "/mentl-home/lib/")],
+  Some((Lib, root)) => [(Lib, root), (Lib, "lib/"), (Lib, "/mentl-home/lib/")],
+  Some((Compiler, _)) => module_roots(),
+}
+
+// The folder a module's own import lines are tried in first: a user's module in
+// the one its file stands in, any other in the folder of its layer.
+fn own_folder(layer, file) = match layer {
+  User => path_dir(file),
+  Lib => layer_folder(layer, file),
+  Compiler => layer_folder(layer, file),
+}
+
+fn layer_folder(layer, file) = {
+  let holding = module_roots() |> find({ (of, root) => of == layer && starts_with(file, root) })
+  unwrap_or(holding |> map_option({ (_, root) => root }), path_dir(file))
+}
+
+// The folder a path stands in, with its slash, and "" for a bare name.
+fn path_dir(path) = match drop_last(split("/", path)) {
+  [] => "",
+  parts => "{join("/", parts)}/",
+}
+
+// The files a module's name can be under the given folders, each with the layer
+// of a module found there. The name is typed, since a splice alone would leave
+// it a value of any type.
+fn module_candidates(module_name: String, roots) =
+  roots |> map({ (layer, root) => (layer, "{root}{module_name}.mn") })
+
+fn candidate_paths(candidates) = map({ (_, path) => path }, candidates)
+
+// The paths a name a person typed is tried at, for a verb that says where it
+// searched.
+fn module_probes(module_name) = candidate_paths(module_candidates(module_name, module_roots()))
+
+// The name that an import line of a module writes for another file, given by its
+// path: that path from the nearest folder the line is tried in. None where no
+// such folder holds the file.
+fn file_spelled(m, file) = {
+  let folders = import_roots(Some((m.layer, own_folder(m.layer, m.file))))
+  match folders |> flat_map({ (_, root) => name_under(root, file) }) |> sort_by(byte_len) {
+    [name, ..._] => Some(name),
+    [] => None,
+  }
+}
+
+fn name_under(root, file) = if byte_len(root) <= byte_len(file) && starts_with(file, root) {
+  [str_slice(file, byte_len(root), byte_len(file)) |> without_extension]
+} else {
+  []
+}
+
+// A path without the `.mn` it ends in, which a module's name leaves out.
+fn without_extension(path) = if byte_len(path) > 3 && ends_with(path, ".mn") {
+  str_slice(path, 0, byte_len(path) - 3)
+} else {
+  path
+}

@@ -1,0 +1,10 @@
+// A comment beside a name in a list belongs to that name, and goes where the
+// name goes.
+import shapes {
+  // what the program draws
+  Shape,
+  area, // how long one is
+  unit_len,
+}
+
+fn main() = area(Line(3)) + perimeter(Dot) + unit_len - 4

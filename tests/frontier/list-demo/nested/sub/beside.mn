@@ -1,0 +1,3 @@
+fn beside_fn(n) = n * 2
+
+fn unlisted_fn(n) = n

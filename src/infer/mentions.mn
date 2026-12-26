@@ -8,8 +8,6 @@ import graph
 
 import imap
 
-import infer/ctx
-
 import lexer
 
 import parser
@@ -98,9 +96,9 @@ fn span_ident_walk(t, a, b) = if a >= b {
 }
 
 // Whether the scope a comment stands in answers a name. A declaration that the
-// program holds and the comment's module never imports is outside that scope. The
-// search for a binder is an extent that answers the binder it finds, so the
-// child lists it walks die there.
+// program holds and the comment's file does not see is outside that scope
+// (`file_sees`). The search for a binder is an extent that answers the binder
+// it finds, so the child lists it walks die there.
 fn crc_resolve(name, h) = match cited_binder(h, name) ~> arena {
   Some(b) => {
     graph_attach_comment_ref(h, b)
@@ -115,7 +113,7 @@ fn crc_resolve(name, h) = match cited_binder(h, name) ~> arena {
         true
       } else {
         match env_resolve(name) {
-          Some(referent) => if module_sees(graph_module_of(h), graph_module_of(referent)) {
+          Some(referent) => if file_sees(graph_module_of(h), referent) {
             graph_attach_comment_ref(h, referent)
             true
           } else {
@@ -130,7 +128,7 @@ fn crc_resolve(name, h) = match cited_binder(h, name) ~> arena {
 
 // A word looked up among those the program's texts write, with its leading
 // underscores shed as theirs are, and then among the program's declarations. The
-// comment's module must reach the text or the declaration that answers it.
+// comment's file must see the text or the declaration that answers it.
 fn word_judged(written, word) = match word {
   (h, raw) => {
     let name = shed_underscores(raw, 0)
@@ -147,7 +145,7 @@ fn word_judged(written, word) = match word {
   },
 }
 
-fn in_reach_of(h, source) = module_sees(graph_module_of(h), graph_module_of(source))
+fn in_reach_of(h, source) = file_sees(graph_module_of(h), source)
 
 fn shed_underscores(s, i) = if i < byte_len(s) && byte_at(s, i) == 95 {
   shed_underscores(s, i + 1)
