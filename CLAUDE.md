@@ -727,7 +727,10 @@ Each rule here was paid for by a stop or a wrong answer.
   2026-12-11).
 - Permutation is a standard attack: run a program with its declarations,
   its branches and its handlers in each order. T2's verdict flips with
-  the order of two declarations and two branches (2026-12-11).
+  the order of two declarations and two branches (2026-12-11). Addition is
+  another: add a declaration that nothing uses to a file the program imports,
+  and run it again. Each of seven tried on 2026-12-26 changed the program
+  (PLAN §7, "What a person meets").
 - An operator and the operation it lowers to give one verdict. Under
   `with !E`, `([1, 2] >< noisy)` is refused and `fanout_threaded(noisy,
   [1, 2])` builds and leaks (2026-12-11); a charge only the operator
