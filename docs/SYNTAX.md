@@ -1818,10 +1818,13 @@ return.
 
 **A `let` annotation is a claim that its value must satisfy.** The claim is
 decided where the value is made; it is never a fact laid over the value. So
-`let k: Positive = e - 1` leaves `0 < e -
-1` open, and `100 / k` charges `Trap`. A reader of `k` may rely on the
-annotation for another claim, because the open claim is recorded once, at
-the let. It may never rely on the annotation for a row fact.
+`let k: Positive = e - 1` leaves `0 < e - 1` open, and `100 / k` charges
+`Trap`. A reader of `k` may rely on the annotation for another claim, because
+the open claim is recorded once, at the let. It may never rely on the
+annotation for a row fact, which stands on the value beneath it. Under `let k:
+Positive = 5` the 5 meets the rule by itself, so `inv(k)` charges nothing
+where `inv` asks for a `Positive`, and the answer of a function that states
+the rule is read the same way (tests/micros/mn-part-stands-alone.mn).
 
 **A structured contract is claimed part by part where the structure is
 built, just as it is assumed part by part where it is taken apart.** Under `r:
@@ -1850,15 +1853,20 @@ in place (`list_set`), so an element read from it is either a value the list
 was built with or any value that a store into its memory placed there. Each
 stored value is one the part may hold: what holds of every such value proves
 the claim, and no single one refutes it, since another write may have
-replaced it. The writers are read in the frame where the memory is read (the
-declaration or handler that holds the read, and every function and literal
-inside it), and through each callee the memory is passed to, by what the
-callee's own code stores into the parameter. Some memory is not visible to
-the analysis: memory that the frame passes to a place where its later writes
-cannot be tracked (into another value, a resume, a state's update, or a
-function value whose row can carry `Mutate`); memory older than the frame,
-where the frame calls code that writes older memory; and every memory in a
-frame that holds a write the walk cannot place. A parameter's precondition
+replaced it. What a store puts there is read for every run that can make it,
+and never with the arguments of the one call being judged
+(tests/micros/mn-written-by-another-run.mn). A slot stored from itself, as
+`list_set(cells, 0, cells[0] + 1)` stores one, holds a value nothing bounds
+(mn-list-slot-from-itself.mn). The writers are read in the frame where the
+memory is read (the declaration or handler that holds the read, and every
+function and literal inside it), and through each callee the memory is passed
+to, by what the callee's own code stores into the parameter. A store that some
+other function makes is not found yet (`PLAN.md` §7; K7c). Some memory is not
+visible to the analysis: memory that the frame passes to a place where its
+later writes cannot be tracked (into another value, a resume, a state's
+update, or a function value whose row can carry `Mutate`); memory older than
+the frame, where the frame calls code that writes older memory; and every
+memory in a frame that holds a write the walk cannot place. A parameter's precondition
 and a state's writes hold where they are made, but a store the frame makes
 after them may replace the values they guaranteed. A handler's arms run in
 any order, so its memory is read once every arm is judged, and a claim that
@@ -2482,7 +2490,9 @@ inc() => resume() with n = n + 1
 
 The `with` clause lists state updates by field name. Unlisted state stays unchanged. A name that is not one of the handler's state fields is rejected (`E_MissingVariable`, "state field: m"), because nothing would ever read what the write stores.
 
-**A state is judged as every value written into it.** At any read in an arm, a state field holds its init or whatever some arm last wrote, so whatever the medium proves about the field must hold for all of those values. `100 / d` over `with d = 5` requires `d != 0` of every write. `with d = d - 5` in another arm leaves the division's claim open, so it is rejected under `!Trap`, and `with d = 0` in another arm refutes the claim where it stands (`E_RefinementRejected`: a write of the fatal value makes the claim fail, as a join's `0` tail does). A label that a write brings reaches every read of the state, and a function written into the state is applied as every function it can be. A state that no arm writes is its init at every read and proves what the init proves. A write that reads the state it writes (`with d = d + 1`) reads it there as unknown, so a counter's bound stays an open claim rather than being proven. Reading it as the claim's own hypothesis, an inductive invariant, is the named next step (`Hβ.verify.state-reads-its-invariant`).
+**A state is judged as every value written into it.** At any read in an arm, a state field holds its init or whatever some arm last wrote, so whatever the medium proves about the field must hold for all of those values. `100 / d` over `with d = 5` requires `d != 0` of every write. `with d = d - 5` in another arm leaves the division's claim open, so it is rejected under `!Trap`, and `with d = 0` in another arm refutes the claim where it stands (`E_RefinementRejected`: a write of the fatal value makes the claim fail, as a join's `0` tail does). A label that a write brings, or the value the state starts at, reaches every read of the state (tests/crown/label-states.transcript), and a function written into the state is applied as every function it can be. A state that no arm writes is its init at every read and proves what the init proves.
+
+**A part of a state is judged as what is written at that part.** Under `with s = {den: 5, n: 0}`, an arm that writes `{...s, n: s.n + 1}` leaves `100 / s.den` proven, since `den` is handed on as it was (tests/micros/mn-part-stands-alone.mn). A part that a write moves is read where it came from: under `with pair = (0, 1)` and `with pair = (n, pair[0])`, `100 / pair[1]` is refused, because the second answer divides by the 0 that the first one moved there (mn-written-by-another-run.mn). A write that computes from the part it writes (`with d = d + 1`) reads it there as unknown, so a counter's bound stays an open claim. So does a part that lies deeper at each step, as the top of a stack does, unless the state's type says what it is (decided, not built: T5b). Reading either as the claim's own hypothesis, an inductive invariant, is the named next step (`Hβ.verify.state-reads-its-invariant`).
 
 ### Installation
 

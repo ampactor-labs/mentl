@@ -887,35 +887,11 @@ fn cut_faces_joined(lower, ordered, upper, recv, start, end, bind) = match lower
 // `start <= end` over every constant each can be: proven when every pair is
 // ordered, refuted the moment one is not, open where either side has a value
 // nothing here fixes.
-fn points_ordered(sleaves, eleaves) = if len(sleaves) == 0 || len(eleaves) == 0 {
-  None
-} else {
-  fold(Some(true), ordered_step(eleaves, ??, ??), sleaves)
-}
+fn points_ordered(sleaves, eleaves) =
+  sleaves |> leaves_decide(point_decides(at_most_each(eleaves, ??), ??))
 
-fn ordered_step(eleaves, acc, leaf) = and_decide(acc, leaf_ordered(leaf, eleaves))
-
-fn leaf_ordered(leaf, eleaves) = match leaf {
-  LPoint(v) => match v {
-    LVInt(k) => fold(Some(true), ordered_point_step(k, ??, ??), eleaves),
-    LVFloat(_) | LVString(_) | LVBool(_) => None,
-  },
-  LClaimed(_, beneath) => leaf_ordered(beneath, eleaves),
-  LMay(beneath) => proves_only(leaf_ordered(beneath, eleaves)),
-  LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => None,
-}
-
-fn ordered_point_step(k, acc, leaf) = and_decide(acc, point_at_most(k, leaf))
-
-fn point_at_most(k, leaf) = match leaf {
-  LPoint(v) => match v {
-    LVInt(m) => Some(k <= m),
-    LVFloat(_) | LVString(_) | LVBool(_) => None,
-  },
-  LClaimed(_, beneath) => point_at_most(k, beneath),
-  LMay(beneath) => proves_only(point_at_most(k, beneath)),
-  LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => None,
-}
+fn at_most_each(eleaves, start) =
+  eleaves |> leaves_decide(point_decides(litval_compare(BLe, start, ??), ??))
 
 // A sequence's length as a term: the constant the text fixes where every
 // value it can be has one, else the length of the term it is.
@@ -926,16 +902,10 @@ fn length_of(recv, bind) = match seq_lengths(recv) {
 
 fn same_length(n, length) = length == Some(n)
 
-fn leaves_nonneg(leaves) =
-  if len(leaves) == 0 { None } else { fold(Some(true), nonneg_step, leaves) }
-
-fn nonneg_step(acc, leaf) = and_decide(acc, leaf_nonneg(leaf))
+fn leaves_nonneg(leaves) = leaves |> leaves_decide(leaf_nonneg)
 
 fn leaf_nonneg(leaf) = match leaf {
-  LPoint(v) => match v {
-    LVInt(n) => Some(n >= 0),
-    LVFloat(_) | LVString(_) | LVBool(_) => None,
-  },
+  LPoint(v) => litval_compare(BGe, v, LVInt(0)),
   LLength => Some(true),
   LParam(b, c) => stood_if(b, contract_low(c) >= 0),
   LClaimed(_, beneath) => leaf_nonneg(beneath),
@@ -944,6 +914,7 @@ fn leaf_nonneg(leaf) = match leaf {
   LSpan(_, _) => None,
   LRet(_) => None,
   LBuilt(_) => None,
+  LAgain(_, _) => None,
   LUnknown => None,
 }
 
@@ -951,35 +922,14 @@ fn leaf_nonneg(leaf) = match leaf {
 // order: `i < len(xs)` for a read, `end <= len(xs)` for a cut, over every
 // constant the value can be. Proven when each pair holds, refuted the moment
 // one does not, open where either side has a value nothing here fixes.
-fn bounded_by_lengths(op, leaves, lengths) = if len(leaves) == 0 || len(lengths) == 0 {
-  None
-} else {
-  fold(Some(true), bounded_step(op, lengths, ??, ??), leaves)
-}
+fn bounded_by_lengths(op, leaves, lengths) =
+  leaves |> leaves_decide(point_decides(within_each(op, lengths, ??), ??))
 
-fn bounded_step(op, lengths, acc, leaf) = and_decide(acc, leaf_bounded(op, leaf, lengths))
+fn within_each(op, lengths, v) = lengths |> leaves_decide(point_against(op, v, ??))
 
-fn leaf_bounded(op, leaf, lengths) = match leaf {
-  LPoint(v) => match v {
-    LVInt(k) => fold(Some(true), point_step(op, k, ??, ??), lengths),
-    LVFloat(_) | LVString(_) | LVBool(_) => None,
-  },
-  LClaimed(_, beneath) => leaf_bounded(op, beneath, lengths),
-  LMay(beneath) => proves_only(leaf_bounded(op, beneath, lengths)),
-  LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => None,
-}
-
-fn point_step(op, k, acc, n) = and_decide(acc, point_against(op, k, n))
-
-// A constant against a length the text fixes, under the face's order; the
-// two faces are the strict and the inclusive bound, and no other order is
-// asked here.
-fn point_against(op, k, n) = match n {
-  Some(m) => match op {
-    BLt => Some(k < m),
-    BLe => Some(k <= m),
-    BGt | BGe | BEq | BNe | BAdd | BSub | BMul | BDiv | BMod | BAnd | BOr | BConcat => None,
-  },
+// A constant against a length, where the text fixes one.
+fn point_against(op, v, length) = match length {
+  Some(n) => litval_compare(op, v, LVInt(n)),
   None => None,
 }
 
@@ -1577,24 +1527,17 @@ fn zero_dists(ms, acc) = match ms {
   [m, ...more] => zero_dists(more, push(acc, (m, Some(0)))),
 }
 
-// The lengths a sequence can have, read along its edges: a list literal's
-// own count, a string literal's bytes, a let's value through the reference's
-// link, every tail of a join; None for a length nothing here fixes (a
-// parameter, a call, a built value). One entry per value the receiver can
-// be, so a join answers each of its tails.
-fn seq_lengths(h) = match node_const_at(h, NoSelf) {
-  Some(LVString(s)) => [Some(len(s))],
-  None | Some(_) => match value_tails(h) {
-    Some(tails) => tails |> flat_map(seq_lengths),
-    None => match graph_node_body(h) {
-      NExpr(MakeListExpr(elems)) => [Some(len(elems))],
-      NExpr(VarRef(_)) => match let_read_by(h) {
-        Some(b) => seq_lengths(b),
-        None => [None],
-      },
-      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-      | NRow(_) | NParam(_) => [None],
-    },
+// The lengths a sequence can have, one for each value it can be: a list literal's
+// own count, or a string literal's bytes. None for a length nothing here fixes, as
+// a parameter's, a call's or a built value's.
+fn seq_lengths(h) = values_under(h) |> map(own_length)
+
+fn own_length(v) = match node_const_at(v, NoSelf) {
+  Some(LVString(s)) => Some(len(s)),
+  None | Some(_) => match graph_node_body(v) {
+    NExpr(MakeListExpr(elems)) => Some(len(elems)),
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => None,
   },
 }
 
@@ -1614,7 +1557,7 @@ fn shape_decide(pat, n) = match pat_of(pat) {
   PWild => Some(true),
   PAs(_, inner) => shape_decide(inner, n),
   PAlt(branches) => proves_only(fold(Some(false), alt_step(n, ??, ??), branches)),
-  PLit(lv) => leaves_decide(value_leaves(n, NoSelf), leaf_is_point(lv, ??)),
+  PLit(lv) => value_leaves(n, NoSelf) |> leaves_decide(point_decides(litval_eq(lv, ??), ??)),
   PCon(cname, ps) => and_decide(ctor_decide(cname, n), parts_decide(n, map(ctor_part(cname, ??), enumerate(ps)))),
   PTuple(ps) => parts_decide(n, map(tuple_part, enumerate(ps))),
   PRecord(fields, _) => parts_decide(n, map(record_part, fields)),
@@ -1632,14 +1575,16 @@ fn proves_only(v) = match v {
   None => None,
 }
 
-fn leaves_decide(leaves, test) =
+// What a test decides of all the leaves together: true where it proves each, false
+// where it refutes one, and nothing of a value with no leaf in sight.
+fn leaves_decide(test, leaves) =
   if len(leaves) == 0 { None } else { leaves |> map(test) |> fold(Some(true), and_decide) }
 
-fn leaf_is_point(lv, leaf) = match leaf {
-  LPoint(v) => litval_eq(v, lv),
-  LClaimed(_, beneath) => leaf_is_point(lv, beneath),
-  LMay(beneath) => proves_only(leaf_is_point(lv, beneath)),
-  LBuilt(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LUnknown => None,
+// What a test says of the constant a leaf is, and nothing where the leaf is none. A
+// constant that the value only may be can prove a claim and refutes none.
+fn point_decides(test, leaf) = match may_point(leaf) {
+  Some((v, may)) => if may { proves_only(test(v)) } else { test(v) },
+  None => None,
 }
 
 // A constructor pattern: every value built by it proves, one built by
@@ -1648,14 +1593,14 @@ fn leaf_is_point(lv, leaf) = match leaf {
 fn ctor_decide(cname, n) = if len(ctor_roster(cname)) == 1 {
   Some(true)
 } else {
-  leaves_decide(value_leaves(n, NoSelf), leaf_is_built_by(cname, ??))
+  value_leaves(n, NoSelf) |> leaves_decide(leaf_is_built_by(cname, ??))
 }
 
 fn leaf_is_built_by(cname, leaf) = match leaf {
   LBuilt(made) => Some(made == cname),
   LClaimed(_, beneath) => leaf_is_built_by(cname, beneath),
   LMay(beneath) => proves_only(leaf_is_built_by(cname, beneath)),
-  LPoint(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LUnknown => None,
+  LPoint(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LAgain(_, _) | LUnknown => None,
 }
 
 fn ctor_part(cname, indexed) = match indexed {
@@ -1794,11 +1739,16 @@ fn decide_tail(inner, acc, tail) = and_decide(acc, decide_with_self(inner, SelfN
 
 // The let's value is asked where it stands, which is its binder's node: a
 // let's binder holds no binder fact of its own. A join there is decided at
-// each of its tails.
+// each of its tails. A tail can lead back to the reference, through a handler
+// whose arm installs the handler again, and is then left as it was found.
 fn or_let_tails(inner, sh, verdict) = match verdict {
   Some(true) => Some(true),
   Some(false) | None => match let_read_by(sh) {
-    Some(b) => decide_with_self(inner, SelfNode(b)) |> proves_only |> or_verdict(verdict),
+    Some(b) => if walking_state(sh) {
+      verdict
+    } else {
+      (decide_with_self(inner, SelfNode(b)) ~> walking_state_of(sh)) |> proves_only |> or_verdict(verdict)
+    },
     None => verdict,
   },
 }
@@ -1817,29 +1767,28 @@ fn or_verdict(first, second) = match second {
 // values can carry a label that neither value states (`flow_settle`).
 fn or_stated(inner, sh, verdict) = match verdict {
   Some(held) => Some(held),
-  None => if !pred_names_label(inner) && leaves_stand(leaf_states(constant_meets(inner, ??), inner, ??), value_leaves(sh, NoSelf)) {
+  None => if !pred_names_label(inner) && leaves_stand(inner, value_leaves(sh, NoSelf)) {
     Some(true)
   } else {
     None
   },
 }
 
-fn constant_meets(pred, v) = predicate_decide_at(pred, SelfVal(v)) == Some(true)
+fn constant_meets(pred, v) =
+  (predicate_decide_at(pred, SelfVal(v)) ~> no_claim_walked) == Some(true)
 
 // Whether every value the leaves can be was claimed under the predicate where
 // it was made. A constant was claimed nowhere, so a claim about one is its
 // first. The edges to those sources already say that the predicate holds, so
 // a later use of the value claims nothing new.
-fn sources_state(pred, leaves) = leaves |> leaves_stand(leaf_states((_) => false, pred, ??), ??)
+fn sources_state(pred, leaves) = all(leaf_states(pred, ??), leaves) && leaves_stand(pred, leaves)
 
-// Whether a leaf states the predicate; `constant` answers for a leaf that is
-// one, which states nothing by itself.
-fn leaf_states(constant, pred, leaf) = match leaf {
+// Whether something claimed of a leaf states the predicate.
+fn leaf_states(pred, leaf) = match leaf {
   LParam(_, c) | LPost(c) => contract_any(pred_covers(??, pred), c),
-  LClaimed(c, beneath) => contract_any(pred_covers(??, pred), c) || leaf_states(constant, pred, beneath),
-  LMay(beneath) => leaf_states(constant, pred, beneath),
-  LPoint(v) => constant(v),
-  LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => false,
+  LClaimed(c, beneath) => contract_any(pred_covers(??, pred), c) || leaf_states(pred, beneath),
+  LMay(beneath) => leaf_states(pred, beneath),
+  LPoint(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LAgain(_, _) | LUnknown => false,
 }
 
 // Whether a stated predicate is the one asked, or has it as a part joined by
@@ -1851,13 +1800,29 @@ fn pred_covers(stated, asked) = stated == asked || match stated {
   | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => false,
 }
 
-// Whether every leaf passes a test, saying what the leaves stand on where
-// all do. A value with no leaf in sight passes none.
-fn leaves_stand(test, leaves) = if len(leaves) > 0 && all(test, leaves) {
-  leaves |> each(leaf_stands)
-  true
-} else {
-  false
+// Whether every leaf meets the predicate, saying what the leaves stand on where all
+// do. A value with no leaf in sight meets none.
+fn leaves_stand(pred, leaves) = {
+  let meeting = leaves |> flat_map(leaf_meeting(pred, ??))
+  if len(leaves) > 0 && len(meeting) == len(leaves) {
+    meeting |> each(leaf_stands)
+    true
+  } else {
+    false
+  }
+}
+
+// What a leaf meets the predicate by, and nothing where it does not. The value
+// beneath a claim is asked first: where it meets the predicate by itself, as the 5
+// of `let k: Positive = 5` does, nothing rests on what the claim still owes.
+fn leaf_meeting(pred, leaf) = match leaf {
+  LPoint(v) => if constant_meets(pred, v) { [leaf] } else { [] },
+  LMay(beneath) => leaf_meeting(pred, beneath),
+  LClaimed(_, beneath) => match leaf_meeting(pred, beneath) {
+    [] => if leaf_states(pred, leaf) { [leaf] } else { [] },
+    found => found,
+  },
+  LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LAgain(_, _) | LUnknown => if leaf_states(pred, leaf) { [leaf] } else { [] },
 }
 
 // What a handler declaration was published as: the residual row cell its
@@ -1988,18 +1953,13 @@ effect PlacesMet {
 }
 
 handler noting_places with met = [] {
-  walking_state(x) => resume(walking_state(x)),
-  walked_arg(x, path) => resume(walked_arg(x, path)),
-  walked_self() => resume(walked_self()),
-  walk_enter(d) => resume(walk_enter(d)),
   walk_awaits(h) => if any({ m => m == h }, met) { resume() } else { resume() with met = push(met, h) },
-  walk_linked() => resume(walk_linked()),
   places_met() => resume(met),
 }
 
 fn value_leaves(h, bind) = match node_const_at(h, bind) {
   Some(v) => [LPoint(v)],
-  None => match value_tails(h) {
+  None => match join_tails(h) {
     Some(tails) => tails |> flat_map(value_leaves(??, bind)),
     None => match graph_node_body(h) {
       NExpr(VarRef(name)) => if name == "self" {
@@ -2019,17 +1979,21 @@ fn value_leaves(h, bind) = match node_const_at(h, bind) {
       NExpr(UnaryOpExpr(UNot, x)) => operand_leaves(x, bind) |> map(not_leaf),
       NExpr(CallExpr(callee, _)) => call_leaves(h, callee),
       NExpr(PipeExpr(PForward, _, stage)) => call_leaves(h, stage),
-      NExpr(FieldExpr(recv, fname)) => part_leaves(recv, PartField(fname)),
-      NExpr(IndexExpr(recv, idx)) => part_leaves(recv, index_step(recv, idx)),
+      NExpr(PipeExpr(PTee, _, _)) => match install_ends(h) {
+        Some(i) => value_leaves(i.body, bind) ++ ends_leaves(i, []),
+        None => leaves_unknown,
+      },
+      NExpr(FieldExpr(recv, fname)) => path_leaves(recv, [PartField(fname)]),
+      NExpr(IndexExpr(recv, idx)) => path_leaves(recv, [index_step(recv, idx)]),
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
       | NRow(_) | NParam(_) => leaves_unknown,
     },
   },
 }
 
-// An operand computed over. A value with no leaves is a state read inside
-// its own writer, which adds no part where a write hands it on unchanged;
-// computed over, it is a part the other writes never held, out of sight.
+// An operand computed over. A value with no leaves is a part that no value built
+// there has, such as the field of another constructor, and nothing is computed
+// from it.
 fn operand_leaves(h, bind) = match value_leaves(h, bind) {
   [] => leaves_unknown,
   leaves => leaves,
@@ -2186,7 +2150,7 @@ fn may_point(leaf) = match leaf {
   },
   LPoint(v) => Some((v, false)),
   LClaimed(_, beneath) => may_point(beneath),
-  LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => None,
+  LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LAgain(_, _) | LUnknown => None,
 }
 
 // A comparison is what its operands can be, pair by pair: two points fold;
@@ -2214,7 +2178,8 @@ fn compare_verdict(op, a, b) = match may_point(a) {
 fn leaf_may(leaf) = match leaf {
   LMay(_) => true,
   LClaimed(_, beneath) => leaf_may(beneath),
-  LPoint(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => false,
+  LPoint(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LAgain(_, _)
+  | LUnknown => false,
 }
 
 // `x >= n` and `x > n` hold where x's low end reaches n, and `x <= n` and
@@ -2261,13 +2226,13 @@ fn leaf_stands(leaf) = match leaf {
     leaf_stands(beneath)
   },
   LMay(beneath) => leaf_stands(beneath),
-  LPoint(_) | LLength | LRet(_) | LBuilt(_) | LUnknown => (),
+  LPoint(_) | LLength | LRet(_) | LBuilt(_) | LAgain(_, _) | LUnknown => (),
 }
 
 fn as_may(leaf) = match leaf {
   LPoint(_) => LMay(leaf),
   LMay(_) | LParam(_, _) | LPost(_) | LClaimed(_, _) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_)
-  | LUnknown => leaf,
+  | LAgain(_, _) | LUnknown => leaf,
 }
 
 // `&&` and `||` short-circuit over what their left operand can be: a left
@@ -2300,7 +2265,8 @@ fn leaf_bool(leaf) = match leaf {
   },
   LPoint(LVBool(held)) => Some((held, false)),
   LClaimed(_, beneath) => leaf_bool(beneath),
-  LPoint(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => None,
+  LPoint(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LAgain(_, _)
+  | LUnknown => None,
 }
 
 // A truth value read off its leaves: every value it can be holds, so it
@@ -2320,33 +2286,24 @@ fn binder_leaves(use_h) = match binder_read_by(use_h) {
   None => leaves_unknown,
 }
 
-// What a binder answers: a parameter of a call or a perform the walk
-// entered — a function's, a lambda's, an arm's — what it takes there; any
-// other declared parameter its precondition; a destructured part what its
-// whole was built from at that position (a field's declared contract, owed
-// where the value was built, over it); a let its value under every contract
-// the let claimed of it. Any other binder answers nothing.
+// What a binder answers. A parameter of a call or a perform the walk entered, which
+// is a function's, a lambda's or an arm's, answers what it takes there, and any
+// other declared parameter its precondition. A part that a pattern took answers what
+// stands at its place in the whole, under the contract its constructor's field
+// states. A state answers what its writers put there, and a let its value, under
+// every contract the let claimed of it. Any other binder answers nothing.
 fn leaves_at_binder(b) = match graph_binder_of(b) {
-  Some(fact) => match fact {
-    ParamFact(f) => entered_or(
-      b,
-      match pre_contract(f.pre) {
-        Some(c) => [LParam(b, c)],
-        None => leaves_unknown,
-      }
-    ),
-    PartFact(f) => match f.declared {
-      Some(c) => claimed_under(part_leaves(f.whole, f.step), c),
-      None => part_leaves(f.whole, f.step),
-    },
-    StateFact(f) => state_leaves(b, f.writes),
-  },
+  Some(ParamFact(f)) => entered_or(
+    b,
+    match pre_contract(f.pre) {
+      Some(c) => [LParam(b, c)],
+      None => leaves_unknown,
+    }
+  ),
+  Some(PartFact(f)) => option_list(f.declared) |> fold(path_leaves(f.whole, [f.step]), claimed_under),
+  Some(StateFact(_)) => state_leaves(b, []),
   None => match graph_node_body(b) {
-    NExpr(_) | NHole(_) => if walking_state(b) {
-      leaves_unknown
-    } else {
-      graph_claims_of(b) |> fold(value_leaves(b, NoSelf) ~> walking_state_of(b), claimed_under)
-    },
+    NExpr(_) | NHole(_) => graph_claims_of(b) |> fold(in_module_let(b, value_leaves(??, NoSelf), leaves_unknown), claimed_under),
     NParam(_) => entered_or(b, leaves_unknown),
     NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => leaves_unknown,
   },
@@ -2357,26 +2314,10 @@ fn entered_or(b, otherwise) = match walked_arg(b, []) {
   None => otherwise,
 }
 
-// A handler's state is every value written into it, each writer read as the
-// expression it is — the init's node is the state's binder, so reading it as
-// one would enter the state again. Inside its own writers the state is
-// unknown: sound, and short of the inductive reading, which would assume
-// there what every write must preserve.
-fn state_leaves(b, writes) = if walking_state(b) {
-  leaves_unknown
-} else {
-  writes |> flat_map(value_leaves(??, NoSelf)) ~> walking_state_of(b)
-}
-
 // Inside a predicate decided over a value: `self` is that value wherever the
 // predicate's calls hand it.
 handler walking_self_as(bind) {
-  walking_state(x) => resume(walking_state(x)),
-  walked_arg(x, path) => resume(walked_arg(x, path)),
   walked_self() => resume(bind),
-  walk_enter(d) => resume(walk_enter(d)),
-  walk_awaits(h) => resume(walk_awaits(h)),
-  walk_linked() => resume(walk_linked()),
 }
 
 // The declarations one reading has entered, installed by its first entry: a
@@ -2384,16 +2325,11 @@ handler walking_self_as(bind) {
 // another call — answers what it publishes, so a reading costs the
 // declarations it reaches, never the paths between them.
 handler walk_entries with seen = [] {
-  walking_state(x) => resume(walking_state(x)),
-  walked_arg(x, path) => resume(walked_arg(x, path)),
-  walked_self() => resume(walked_self()),
   walk_enter(d) => if any({ s => s == d }, seen) {
     resume(Some(true))
   } else {
     resume(Some(false)) with seen = [d] ++ seen
   },
-  walk_awaits(h) => resume(walk_awaits(h)),
-  walk_linked() => resume(walk_linked()),
 }
 
 // Inside a call or a perform the walk entered: each parameter it binds takes
@@ -2403,15 +2339,10 @@ handler walk_entries with seen = [] {
 // back to itself, and the argument names the caller's binder, never the
 // callee's.
 handler walking_args(binds) {
-  walking_state(x) => resume(walking_state(x)),
   walked_arg(x, path) => resume(match find({ (p, _) => p == x }, binds) {
     Some((_, w)) => Some(walked_leaves(x, w, path)),
     None => walked_arg(x, path),
   }),
-  walked_self() => resume(walked_self()),
-  walk_enter(d) => resume(walk_enter(d)),
-  walk_awaits(h) => resume(walk_awaits(h)),
-  walk_linked() => resume(walk_linked()),
 }
 
 // What a parameter takes, at a path into it, as leaves: the argument's part
@@ -2449,24 +2380,6 @@ fn node_leaves(h) = match graph_binder_of(h) {
   None => value_leaves(h, NoSelf),
 }
 
-// A pattern's binder for a part of the value it matched carries the edge to
-// that value (PartFact), and a field read names its receiver. The part's
-// value is read off the whole: where the whole was BUILT in sight — a tuple,
-// a constructor call, a record, a list literal, through a let's value and
-// every tail of a join — the part IS the argument at that position; where it
-// was not, the whole's own contracts are projected to the position (a
-// parameter's `(Int, Positive)` precondition answers Positive at its
-// second element).
-fn part_leaves(whole, step) = match part_read(whole, step, node_leaves_read) {
-  Some(leaves) => leaves,
-  None => match step {
-    PartRest => leaves_unknown,
-    PartIndex(_) | PartCtor(_, _) | PartField(_) | PartElem | PartTypeArg(_) => path_leaves(whole, [step]),
-  },
-}
-
-fn node_leaves_read(n) = Some(node_leaves(n))
-
 // The nodes a part can BE, read off its whole's construction, each read by
 // `read` where the walk stands; None when the whole was not built where the
 // walk sees. A constructor call of another constructor holds no such part —
@@ -2500,53 +2413,40 @@ fn path_read(whole, path, read, written) = match path {
   },
 }
 
-// The path into an expression: through each tail, or its construction.
-fn expr_path_read(whole, step, rest, read, written) = match value_tails(whole) {
+// The path into an expression: through each tail of a join, the body and the ends of
+// an install, or its construction. An install met again in the ends of its own
+// handler's arms is out of sight.
+fn expr_path_read(whole, step, rest, read, written) = match join_tails(whole) {
   Some(tails) => read_all(tails, path_read(??, [step] ++ rest, read, written)),
-  None => built_path_read(whole, step, rest, read, written),
+  None => match install_ends(whole) {
+    Some(i) => if walking_state(i.cell) {
+      None
+    } else {
+      let path = [step] ++ rest
+      let ends = read_all(i.ends, path_read(??, path, read, written)) ~> walking_state_of(i.cell)
+      read_join(path_read(i.body, path, read, written), ends)
+    },
+    None => built_path_read(whole, step, rest, read, written),
+  },
 }
 
-// A state's path is each writer's, read off the writer as an expression,
-// with what the stores into the state's memory put there as `written` takes
-// them; inside its own writers the state is out of sight.
+// A state's path is each writer's, with what the stores into the state's memory put
+// there as `written` takes them. Inside its own writers the state is out of sight.
 fn state_path_read(b, writes, path, read, written) = if walking_state(b) {
   None
 } else {
-  match read_all(writes, writer_path_read(path, read, written, ??)) ~> walking_state_of(b) {
-    Some(found) => match path {
-      [step, ...rest] => match written(memory_writes(b, step)) {
-        Some(stored) => match nodes_path_read(Some(stored), rest, read, written) {
-          Some(more) => Some(found ++ more),
-          None => None,
-        },
-        None => None,
-      },
-      [] => Some(found),
-    },
-    None => None,
+  let put = read_all(writes, path_read(??, path, read, written)) ~> walking_state_of(b)
+  match path {
+    [step, ...rest] => read_join(put, nodes_path_read(written(memory_writes(b, step)), rest, read, written)),
+    [] => put,
   }
 }
 
-fn writer_path_read(path, read, written, w) = match path {
-  [step, ...rest] => expr_path_read(w, step, rest, read, written),
-  [] => read(w),
-}
-
-// A reference's path is its binder's; a constructor named bare is a
-// construction with no fields; any other construction continues at the node
-// in the step's position, beside what `written` takes of the stores into
-// its memory.
-fn built_path_read(whole, step, rest, read, written) = match graph_node_body(whole) {
-  NExpr(VarRef(_)) => if ref_is_constructor(whole) {
-    nodes_path_read(bare_construction_part(step), rest, read, written)
-  } else {
-    match binder_read_by(whole) {
-      Some(b) => path_read(b, [step] ++ rest, read, written),
-      None => None,
-    }
-  },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => match built_part(whole, step) {
+// A reference's path is its binder's. A construction's continues at the node in the
+// step's position, beside what `written` takes of the stores into its memory.
+fn built_path_read(whole, step, rest, read, written) = match binder_read_by(whole) {
+  Some(b) => path_read(b, [step] ++ rest, read, written),
+  None => match built_part(whole, step) {
     Some(placed) => match written(memory_writes(whole, step)) {
       Some(stored) => nodes_path_read(Some(placed ++ stored), rest, read, written),
       None => None,
@@ -2595,11 +2495,14 @@ fn nodes_path_read(found, rest, read, written) = match found {
 fn read_all(hs, read) = hs |> fold(Some([]), gather_read(read, ??, ??))
 
 fn gather_read(read, acc, h) = match acc {
-  Some(found) => match read(h) {
-    Some(more) => Some(found ++ more),
-    None => None,
-  },
+  Some(_) => read_join(acc, read(h)),
   None => None,
+}
+
+// Two readings as one: out of sight where either is.
+fn read_join(a, b) = match (a, b) {
+  (Some(xs), Some(ys)) => Some(xs ++ ys),
+  (Some(_), None) | (None, _) => None,
 }
 
 fn built_part(whole, step) = match graph_node_body(whole) {
@@ -2618,6 +2521,7 @@ fn built_part(whole, step) = match graph_node_body(whole) {
     PartElem => Some(elems),
     PartIndex(_) | PartCtor(_, _) | PartField(_) | PartRest | PartTypeArg(_) => None,
   },
+  NExpr(VarRef(_)) => if ref_is_constructor(whole) { bare_construction_part(step) } else { None },
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => None,
 }
@@ -2673,8 +2577,10 @@ fn project_leaf(leaf, step) = match leaf {
   LSpan(_, _) => LUnknown,
   LLength => LUnknown,
   LRet(_) => LUnknown,
-  // a construction's parts are read where it was built (`part_read`)
+  // a construction's parts are read where it was built (`built_leaves`)
   LBuilt(_) => LUnknown,
+  // the same part of what the place holds
+  LAgain(k, path) => LAgain(k, path ++ [step]),
   LUnknown => LUnknown,
 }
 
@@ -2954,7 +2860,8 @@ fn body_at_call(callee, d, params, slots, body) =
 // a construction can refute a claim, so only those need saying so.
 fn may_refute(leaf) = match leaf {
   LPoint(_) | LBuilt(_) => LMay(leaf),
-  LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LClaimed(_, _) | LMay(_) | LUnknown => leaf,
+  LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LClaimed(_, _) | LMay(_)
+  | LAgain(_, _) | LUnknown => leaf,
 }
 
 // A parameter takes its argument at its own node, the binder a reference to
@@ -3094,12 +3001,7 @@ fn proven_return(decl, body_h, ret_h) = {
 }
 
 handler reading_published {
-  walking_state(x) => resume(walking_state(x)),
-  walked_arg(x, path) => resume(walked_arg(x, path)),
-  walked_self() => resume(walked_self()),
   walk_enter(_) => resume(Some(true)),
-  walk_awaits(h) => resume(walk_awaits(h)),
-  walk_linked() => resume(walk_linked()),
 }
 
 // The contract every leaf carries, named by one alias — the first leaf's,
@@ -3120,7 +3022,8 @@ fn leaves_contract(leaves) = match leaves {
 fn leaf_is_ret(root, leaf) = match leaf {
   LRet(r) => graph_chase_handle(r) == root,
   LMay(beneath) => leaf_is_ret(root, beneath),
-  LPoint(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LClaimed(_, _) | LBuilt(_) | LUnknown => false,
+  LPoint(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LClaimed(_, _) | LBuilt(_)
+  | LAgain(_, _) | LUnknown => false,
 }
 
 fn leaf_contract(leaf) = match leaf {
@@ -3128,7 +3031,7 @@ fn leaf_contract(leaf) = match leaf {
   LPost(c) => Some(c),
   LClaimed(c, _) => Some(c),
   LMay(beneath) => leaf_contract(beneath),
-  LPoint(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => None,
+  LPoint(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LAgain(_, _) | LUnknown => None,
 }
 
 // The alias a contract is named by, through refinements and width pins.
@@ -3145,10 +3048,7 @@ fn contract_alias(c) = match c {
 // assumed under contract (a parameter's precondition) — never on a
 // postcondition still owed or on a computed span; REFUTED when a leaf is the
 // point itself; open otherwise, and open over no leaves at all.
-fn leaves_exclude(leaves, k) =
-  if len(leaves) == 0 { None } else { fold(Some(true), leaf_exclude_step(k, ??, ??), leaves) }
-
-fn leaf_exclude_step(k, acc, leaf) = and_decide(acc, leaf_excludes(k, leaf))
+fn leaves_exclude(leaves, k) = leaves |> leaves_decide(leaf_excludes(k, ??))
 
 fn leaf_excludes(k, leaf) = match leaf {
   LPoint(v) => not_decide(litval_eq(v, LVInt(k))),
@@ -3160,6 +3060,7 @@ fn leaf_excludes(k, leaf) = match leaf {
   LSpan(_, _) => None,
   LRet(_) => None,
   LBuilt(_) => None,
+  LAgain(_, _) => None,
   LUnknown => None,
 }
 
@@ -3208,6 +3109,7 @@ fn leaf_low(leaf) = match leaf {
   LLength => 0,
   LRet(_) => i32_min(),
   LBuilt(_) => i32_min(),
+  LAgain(_, _) => i32_min(),
   LUnknown => i32_min(),
 }
 
@@ -3223,6 +3125,7 @@ fn leaf_high(leaf) = match leaf {
   LLength => int_max_word(),
   LRet(_) => int_max_word(),
   LBuilt(_) => int_max_word(),
+  LAgain(_, _) => int_max_word(),
   LUnknown => int_max_word(),
 }
 
@@ -3236,20 +3139,23 @@ fn point_word(v, open) = match v {
 // The largest signed word — the identity of the lower bound's meet.
 fn int_max_word() with Pure = 2147483647
 
-// A value's leaves read at a path into it, along the edges the part was
-// carried on: each tail of a join, the node a construction in sight placed
-// there, a state's writers, the argument a parameter the walk entered was
-// handed, and the values a generic call's signature says an argument handed
-// in. Where no edge carries the part, each leaf of the whole is projected one
-// step at a time, as a destructured part reads its whole (`project_leaf`).
-// Beside them stands what every writer of its memory stored there; where a
-// writer stored, what the part held may have been replaced, so each value
-// is one it MAY hold.
+// A value's leaves read at a path into it. A part of a handler's state is what the
+// state's writers put there, and an element of a list is read with what was stored
+// there since the list was made. An element of a list's rest is one of the list's,
+// and a field of a record's rest one of the record's. Every other part is read
+// along the edges that carried it, and where no edge does, each leaf of the whole
+// is projected to the part, one step at a time (`project_leaf`).
 fn path_leaves(h, path) = match path {
   [] => node_leaves(h),
-  [step, ...rest] => match memory_writes(h, step) {
-    WrittenUnseen => leaves_unknown,
-    WrittenBy(written) => written_may(written, carried_or_projected(h, path) ++ (written |> flat_map(path_leaves(??, rest)))),
+  [PartRest] => leaves_unknown,
+  [PartRest, ...rest] => path_leaves(h, rest),
+  [step, ..._] => match state_at(h) {
+    Some(b) => state_leaves(b, path),
+    None => if step_into_list(step) && holds_memory(h) {
+      list_leaves(h, step, path)
+    } else {
+      carried_or_projected(h, path)
+    },
   },
 }
 
@@ -3263,25 +3169,27 @@ fn written_may(written, leaves) = if len(written) == 0 { leaves } else { leaves 
 
 fn project_leaves(leaves, step) = leaves |> map(project_leaf(??, step))
 
+// The leaves of a part along the edges that carried it: each tail of a join, the
+// body and the arms of an install, the node a construction in sight placed there,
+// the whole that a pattern or a field read takes it from, the argument a parameter
+// was handed, and the values a generic call's signature says an argument handed in.
+// None where no edge carries it.
 fn carried_leaves(h, path) = match graph_binder_of(h) {
-  Some(fact) => match fact {
-    StateFact(f) => state_part_leaves(h, f.writes, path),
-    ParamFact(_) => walked_arg(h, path),
-    PartFact(_) => None,
-  },
-  None => match value_tails(h) {
-    Some(tails) => Some(tails |> flat_map(path_leaves(??, path))),
+  Some(StateFact(_)) => Some(state_leaves(h, path)),
+  Some(ParamFact(_)) => walked_arg(h, path),
+  Some(PartFact(f)) => Some(option_list(f.declared) |> fold(path_leaves(f.whole, [f.step] ++ path), claimed_along(path, ??, ??))),
+  None => match join_tails(h) {
+    Some(tails) => Some(nodes_leaves(tails, path)),
     None => match graph_node_body(h) {
       NExpr(VarRef(name)) => if name == "self" {
         match walked_self() {
           SelfNode(sh) => Some(path_leaves(sh, path)),
           SelfVal(_) | NoSelf => None,
         }
+      } else if ref_is_constructor(h) {
+        built_leaves(h, path)
       } else {
-        match binder_read_by(h) {
-          Some(b) => carried_leaves(b, path),
-          None => None,
-        }
+        binder_read_by(h) |> and_then(read_along(path, ??))
       },
       NExpr(CallExpr(callee, _)) => if ref_is_constructor(callee) {
         built_leaves(h, path)
@@ -3289,6 +3197,10 @@ fn carried_leaves(h, path) = match graph_binder_of(h) {
         call_part_by_signature(h, callee, path)
       },
       NExpr(PipeExpr(PForward, _, stage)) => call_part_by_signature(h, stage, path),
+      NExpr(PipeExpr(PTee, _, _)) => install_ends(h) |> map_option(install_leaves(??, path)),
+      NExpr(FieldExpr(recv, fname)) => Some(path_leaves(recv, [PartField(fname)] ++ path)),
+      NExpr(IndexExpr(recv, idx)) => Some(path_leaves(recv, [index_step(recv, idx)] ++ path)),
+      NExpr(RecordUpdateExpr(base, fields)) => updated_leaves(base, fields, path),
       NExpr(MakeTupleExpr(_)) | NExpr(MakeRecordExpr(_)) | NExpr(NamedRecordExpr(_, _))
       | NExpr(MakeListExpr(_)) => built_leaves(h, path),
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -3297,27 +3209,175 @@ fn carried_leaves(h, path) = match graph_binder_of(h) {
   },
 }
 
+fn install_leaves(i, path) = path_leaves(i.body, path) ++ ends_leaves(i, path)
+
+// What the arms of an install's handler give it: a place its arms fill, since an arm
+// can install the same handler again.
+fn ends_leaves(i, path) = place_leaves(i.cell, path, nodes_leaves(i.ends, ??))
+
+// A part of what a binder holds, under what each claim of the binder's own says of
+// the part.
+fn read_along(path, b) =
+  in_module_let(b, carried_leaves(??, path), Some(leaves_unknown)) |> map_option(claims_along(b, path, ??))
+
+fn claims_along(b, path, leaves) = graph_claims_of(b) |> fold(leaves, claimed_along(path, ??, ??))
+
+// Leaves at a path into a value, under what a contract claimed of the value states
+// there.
+fn claimed_along(path, leaves, contract) = match contract_at(contract, path) {
+  Some(part) => if ty_states_refinement(part) { claimed_under(leaves, part) } else { leaves },
+  None => leaves,
+}
+
 fn built_leaves(h, path) = match path {
-  [step, ...rest] => match built_part(h, step) {
-    Some(nodes) => Some(nodes |> flat_map(path_leaves(??, rest))),
-    None => None,
+  [step, ...rest] => built_part(h, step) |> map_option(nodes_leaves(??, rest)),
+  [] => None,
+}
+
+// A part of an updated record: the value written for its field, or what the record
+// it copies holds there. A type's argument can stand in either.
+fn updated_leaves(base, fields, path) = match path {
+  [step, ...rest] => match field_part(fields, step) {
+    Some(written) => Some(nodes_leaves(written, rest)),
+    None => {
+      let values = match step {
+        PartTypeArg(_) => fields |> map({ (_, value) => value }),
+        PartIndex(_) | PartCtor(_, _) | PartField(_) | PartElem | PartRest => [],
+      }
+      Some(path_leaves(base, path) ++ nodes_leaves(values, rest))
+    },
   },
   [] => None,
 }
 
-// A state's part is what its writers put there — «a state is every value
-// written into it», read at its parts. A writer's own read of the state adds
-// no part the other writes do not (the least fixed point; induction over the
-// order of the writes), so inside its writers it reads none, where the whole
-// value read there stays out of sight. The parts close only where every
-// store the handler's arms make into the state's memory stands inside one of
-// its writes, read there by its callee's signature.
-fn state_part_leaves(b, writes, path) = if walking_state(b) {
-  Some([])
-} else if stores_within_writes(b, writes) {
-  Some(writes |> flat_map(path_leaves(??, path)) ~> walking_state_of(b))
+// The leaves of each of several nodes at one path.
+fn nodes_leaves(nodes, path) = nodes |> flat_map(path_leaves(??, path))
+
+// An element of a list, or a part of one. What was stored in the list since it was
+// made stands beside what it was built with, each a value it may hold. A list that
+// is a handler's state is read as the state. Where the code that reads the list
+// cannot see every write, the question goes on to the value of the let it reads.
+fn list_leaves(h, step, path) = {
+  let roots = memory_roots(h)
+  let key = memory_key(h, roots)
+  if is_state(key) {
+    state_leaves(key, path)
+  } else if walking_place(key) {
+    [LAgain(key, path)]
+  } else {
+    match frame_writes(frame_of(h), roots, step) {
+      WrittenUnseen => match let_read_by(h) {
+        Some(b) => in_module_let(b, path_leaves(??, path), leaves_unknown),
+        None => leaves_unknown,
+      },
+      WrittenBy([]) => carried_or_projected(h, path),
+      WrittenBy(stored) => place_leaves(key, path, list_put(h, stored, ??)),
+    }
+  }
+}
+
+fn list_put(h, stored, path) = match path {
+  [_, ...rest] => carried_or_projected(h, path) ++ nodes_leaves(stored, rest) |> map(LMay),
+  [] => leaves_unknown,
+}
+
+// What names the memory a list stands in, so that meeting it again is seen: the one
+// allocation, parameter or state it was made at. Where it is one of several, or what
+// an install holds, no one node names it, and the binder it is read through does.
+fn memory_key(h, roots) = match roots {
+  RootsAt([r]) => if is_install(r) { read_through(h) } else { r },
+  RootsAt(_) | RootsBeyond(_) => read_through(h),
+}
+
+fn read_through(h) = unwrap_or(binder_read_by(h), h)
+
+fn is_install(h) = match graph_node_body(h) {
+  NExpr(PipeExpr(PTee, _, _)) => true,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => false,
+}
+
+// The state field a node is, or reads.
+fn state_at(h) = [h] ++ option_list(binder_read_by(h)) |> find(is_state)
+
+fn is_state(b) = len(state_writers(b)) > 0
+
+// A handler's state at a path: what its writers put there, the value it starts at
+// and each arm's update of it.
+fn state_leaves(b, path) = {
+  let writes = state_writers(b)
+  writers_awaited(b, writes)
+  place_leaves(b, path, state_put(b, writes, ??))
+}
+
+// A claim that reads a state while an arm of its handler is still to be judged is
+// asked again once every arm is.
+fn writers_awaited(b, writes) =
+  if all(node_judged, writes) { () } else { owning_handler(b) |> option_list |> each(walk_awaits) }
+
+// What a state's writers put at a path. Where the state is a list, what an arm
+// stored in it stands beside them. A list further inside the state is seen only
+// where every store the arms make into the state's memory stands inside one of the
+// writes, which reads it there.
+fn state_put(b, writes, path) = match path {
+  [] => nodes_leaves(writes, []),
+  [step, ...rest] => match memory_writes(b, step) {
+    WrittenUnseen => leaves_unknown,
+    WrittenBy(stored) => if any(step_into_list, rest) && !stores_within_writes(b, writes) {
+      leaves_unknown
+    } else {
+      written_may(stored, nodes_leaves(writes, path) ++ nodes_leaves(stored, rest))
+    },
+  },
+}
+
+// What a place holds at a path. A place is what several writers fill: a handler's
+// state, a list written in place, or what a handler's arms give its installs, and
+// `put(path)` reads what they put there. A writer that reads the place again hands
+// on what it held then, which one of the same writers had put there. So the path
+// already asked adds nothing, and another path no longer than it is read as well.
+// A longer one is out of sight, since each turn could lengthen it again.
+fn place_leaves(place, path, put) = if walking_place(place) {
+  [LAgain(place, path)]
 } else {
-  None
+  place_read(place, len(path), put, {asked: [], leaves: []}, path).leaves
+}
+
+fn place_read(place, depth, put, sofar, path) = if any({ p => p == path }, sofar.asked) {
+  sofar
+} else if len(path) > depth {
+  {...sofar, leaves: sofar.leaves ++ leaves_unknown}
+} else {
+  let found = put(path) ~> reading_place(place)
+  let kept = found |> filter({ leaf => len(again_at(place, leaf)) == 0 })
+  found |> flat_map(again_at(place, ??)) |> fold(
+    {asked: sofar.asked ++ [path], leaves: sofar.leaves ++ kept},
+    place_read(place, depth, put, ??, ??)
+  )
+}
+
+// The path at which a leaf leads back to a place, where it does.
+fn again_at(place, leaf) = match leaf {
+  LAgain(k, path) => if k == place { [path] } else { [] },
+  LMay(beneath) | LClaimed(_, beneath) => again_at(place, beneath),
+  LPoint(_) | LParam(_, _) | LPost(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => [],
+}
+
+// Inside a place: it answers yes. No parameter takes an argument there, since a
+// place outlives the run that reads it, and another run of the same code may have
+// put there what it holds.
+handler reading_place(place) {
+  walking_place(k) => resume(k == place || walking_place(k)),
+  walked_arg(_, _) => resume(None),
+}
+
+// A let's value, read where the let stands. A let inside a function is never inside
+// its own value, since its name is not in scope there. A module's value can call a
+// function that names it, which is refused, so its reading ends where the let is
+// met again.
+fn in_module_let(b, read, again) = match module_let_of(b) {
+  Some(s) => if walking_place(s) { again } else { read(b) ~> reading_place(s) },
+  None => read(b),
 }
 
 fn stores_within_writes(b, writes) = match owning_handler(b) {
@@ -3547,7 +3607,7 @@ fn leaf_carries(aname, leaf) = match leaf {
   LPost(c) => ty_names_alias(c, aname),
   LClaimed(c, beneath) => ty_names_alias(c, aname) || leaf_carries(aname, beneath),
   LMay(beneath) => leaf_carries(aname, beneath),
-  LPoint(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LUnknown => false,
+  LPoint(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LAgain(_, _) | LUnknown => false,
 }
 
 fn ty_names_alias(ty, aname) = match ty {

@@ -5555,10 +5555,7 @@ fn state_root_of(nconfig, entry) = match entry {
 }
 
 // Whether any arm commits into the field past its init.
-fn state_committed(sf) = match graph_binder_of(state_field_init(sf)) {
-  Some(StateFact(f)) => len(f.writes) > 1,
-  Some(ParamFact(_)) | Some(PartFact(_)) | None => false,
-}
+fn state_committed(sf) = len(state_writers(state_field_node(sf))) > 1
 
 fn is_journaling(e) = any(same_name(e, ??), arena_journaling_effects())
 

@@ -350,19 +350,21 @@ fn link_update(state, upd) = match find({ sf => state_field_name(sf) == state_fi
   None => report(EMissingVariable("state field: {state_field_name(upd)}", graph_span_of(state_field_node(upd)))),
 }
 
-// A state field is declared where its name is written, its binder the cell
-// of its init, and the init is one of its values among the arms' writes —
-// each update whose name links to it: noted before any arm is judged, so no
-// claim an arm raises over the state reads it as its init alone.
+// A state field is declared where its name is written, and that node is its
+// binder: every reference in an arm reaches it. The value it starts at is an
+// expression of its own, the first of the field's writers, and each update
+// whose name links to the field is another. The writers are noted before any
+// arm is judged, so no claim an arm raises over the state reads it as the value
+// it starts at alone.
 fn bind_handler_state_name(updates, hname, sf) = {
   let name = state_field_name(sf)
   let nh = state_field_node(sf)
   let ih = state_field_init(sf)
   let why = Located(graph_span_of(nh), StateBinding(name, hname))
   graph_bind(nh, TVar(ih), why)
-  env_extend(name, Frozen([], TVar(ih)), why, ValueScheme, nh)
+  env_extend(name, Frozen([], TVar(nh)), why, ValueScheme, nh)
   graph_binder_note(
-    ih,
+    nh,
     StateFact({stores: [], writes: [ih] ++ (updates |> filter(writes_field(nh, ??)) |> map(state_field_init))})
   )
 }

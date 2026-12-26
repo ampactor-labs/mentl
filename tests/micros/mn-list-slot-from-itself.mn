@@ -1,0 +1,18 @@
+// expect: 66
+//
+// `bump` stores into a slot a value made from that slot, and `swap` trades two
+// slots. What a slot holds afterwards is read from what was stored there, and that
+// leads back to the same slot, where the reading ends.
+fn bump(cells) = {
+  list_set(cells, 0, cells[0] + 1)
+  cells[0]
+}
+
+fn swap(cells) = {
+  let first = cells[0]
+  list_set(cells, 0, cells[1])
+  list_set(cells, 1, first)
+  cells[0] * 10 + cells[1]
+}
+
+fn main() = bump([41]) + swap([4, 2])

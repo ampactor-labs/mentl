@@ -3289,7 +3289,7 @@ fn state_writer_or(acc, sf) = match acc {
   None => state_field_writer(sf),
 }
 
-fn state_field_writer(sf) = match graph_binder_of(state_field_init(sf)) {
+fn state_field_writer(sf) = match graph_binder_of(state_field_node(sf)) {
   Some(fact) => match fact {
     StateFact(f) => if len(f.stores) > 0 {
       Some("an in-place store into `{state_field_name(sf)}`{store_site(last(f.stores))}")

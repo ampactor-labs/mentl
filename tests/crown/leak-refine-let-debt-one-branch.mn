@@ -1,0 +1,14 @@
+// check: refuse E_EffectMismatch
+// One branch of the `let` meets its rule by itself, and the other is a parameter
+// that nothing bounds. The rule is still owed for that branch, so the division
+// that relies on it can stop the program.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) with !Trap = 100 / n
+
+fn half(c, m: Int) with !Trap = {
+  let k: Positive = if c { 5 } else { m }
+  inv(k)
+}
+
+fn main() = half(false, 0)

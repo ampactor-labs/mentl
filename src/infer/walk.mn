@@ -2405,7 +2405,7 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   // The arms store into the state their install allocated, and an install
   // answers for it (`ages_install`), as it answers for the config it hands
   // the arms (`install_mutation`).
-  ages_open(AgeArm(hname, map(state_field_init, state), config_cells))
+  ages_open(AgeArm(hname, map(state_field_node, state), config_cells))
   each(
     (arm) => {
       env_scope_enter()

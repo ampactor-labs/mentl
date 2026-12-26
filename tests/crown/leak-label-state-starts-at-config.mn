@@ -1,0 +1,25 @@
+// check: refuse E_RefinementRejected
+// The state starts at what the install hands the handler, and `ask` answers it. What
+// a state can hold is the value it starts at as well as what an arm writes there, so
+// the untrusted string never reaches `exec`.
+effect Trust {
+  untrusted(v: String) -> Bool
+}
+
+type Untrusted = String where untrusted(self)
+
+type Trusted = String where !untrusted(self)
+
+effect Ask {
+  ask() -> String
+}
+
+fn read_cmd() -> Untrusted = "rm -rf /"
+
+fn exec(cmd: Trusted) = len(cmd)
+
+handler held(src: String) with kept = src {
+  ask() => resume(kept),
+}
+
+fn main() = exec(ask()) ~> held(read_cmd())

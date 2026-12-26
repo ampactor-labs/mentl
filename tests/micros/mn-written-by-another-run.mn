@@ -1,0 +1,85 @@
+// transcript
+//
+// Each function here can divide by zero, and the 0 was put there by another run of
+// the same code: by the perform before, by an earlier answer, by the call before,
+// or by the same handler installed again. So what a handler's state, a list or an
+// install can hold is read over every run that writes it, never with the values of
+// the call at hand.
+type Positive = Int where 0 < self
+
+type Chain = End | Link(Chain)
+
+effect Keep {
+  keep(Int) -> Int
+}
+
+effect Step {
+  step() -> Int
+}
+
+effect Hold {
+  put(Int)
+  held() -> Int
+}
+
+fn inv(n: Positive) with !Trap = 100 / n
+
+handler keeping with kept = 1 {
+  keep(n) => resume(kept) with kept = n,
+}
+
+fn put_by_the_perform_before() with !Trap = {
+  let _ = keep(0)
+  100 / keep(5)
+} ~> keeping
+
+handler trading with pair = (0, 1) {
+  keep(n) => resume(100 / pair[1]) with pair = (n, pair[0]),
+}
+
+fn moved_from_the_other_half() = keep(5) + keep(6) ~> trading
+
+handler peeling with chain = Link(Link(End)) {
+  step() => {
+    let Link(next) = chain
+    resume(1) with chain = next
+  },
+}
+
+fn no_link_left() with !Trap = step() + step() + step() ~> peeling
+
+fn paired(n: Int) -> (Int, Positive) = (n, 5)
+
+handler holding with pair = (3, 0) {
+  put(n) => resume() with pair = paired(n),
+  held() => resume(inv(pair[1])),
+}
+
+fn read_before_any_put() = held() ~> holding
+
+fn put_by_the_call_before() = {
+  let cells = [1]
+  fn trade(v) = {
+    let was = cells[0]
+    list_set(cells, 0, v)
+    was
+  }
+  let _ = trade(0)
+  100 / trade(5)
+}
+
+handler answering {
+  keep(n) => if n == 5 {
+    resume({
+      let _ = keep(0)
+      7
+    } ~> answering)
+  } else {
+    n
+  },
+}
+
+fn answered_by_the_inner_install() with !Trap = 100 / keep(5) ~> answering
+
+fn main() =
+  put_by_the_perform_before() + moved_from_the_other_half() + no_link_left() + read_before_any_put() + put_by_the_call_before() + answered_by_the_inner_install()

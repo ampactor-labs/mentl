@@ -3853,11 +3853,11 @@ fn arm_site(hname: String, arm) with !Mutate = (hname, decl_at(arm.body))
 
 // ─── Every value written into a handler's state field ──────────────
 //
-// The judgment notes a state field's writers on its init before any arm is
-// judged (`StateFact`): the init and each `resume … with` update of the
-// field — and every value an arm stores into it in place. The facet reads
-// that fact for every handler declaring a field of the name, each writer as
-// its first source line at its address.
+// The judgment notes a state field's writers at the field's name before any arm
+// is judged (`StateFact`): the value it starts at, each `resume … with` update of
+// it, and every value an arm stores into it in place. The facet reads that fact
+// for every handler that declares a field of the name, and says each writer as its
+// first source line at its address.
 fn state_write_lines(field) with !Mutate = decl_handles() |> flat_map(field_write_lines(field, ??))
 
 fn field_write_lines(field, h) with !Mutate = match graph_node_body(h) {
@@ -3868,7 +3868,7 @@ fn field_write_lines(field, h) with !Mutate = match graph_node_body(h) {
 
 fn state_named(field, st) = state_field_name(st) == field
 
-fn state_writes(hname: String, st) with !Mutate = match graph_binder_of(st.init) {
+fn state_writes(hname: String, st) with !Mutate = match graph_binder_of(state_field_node(st)) {
   Some(StateFact(f)) => [
     "{hname}.{state_field_name(st)}: {int_to_str(len(f.writes))} write(s), {int_to_str(len(f.stores))} in-place store(s)"
   ] ++ map(write_line, f.writes) ++ map(store_line, f.stores),

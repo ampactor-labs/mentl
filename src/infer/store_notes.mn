@@ -346,7 +346,10 @@ fn older_than_frame(scope, t) = match t {
   TgChain(_) | TgAnswer(_) => true,
   TgAnswerPart(_) | TgStatic(_) => true,
   TgParam(_, _) | TgFresh(_) => false,
-  TgState(b) => predates_any(targets_of(b, scope, ToFrame)),
+  TgState(b) => match state_writers(b) {
+    [start, ..._] => predates_any(targets_of(start, scope, ToFrame)),
+    [] => true,
+  },
 }
 
 // A store the frame makes into memory older than itself that nothing in the

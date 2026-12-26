@@ -633,7 +633,7 @@ fn answered_targets(h, answered, scope, view) = match answered {
 // while its own arm is read, as an arm that resumes the op it answers does
 // when it hands the op on outward, adds nothing: the answer is the least set
 // the other resumes reach. The walk knows the provider by its residual row
-// cell, as `install_arm_tails` knows an install's handler. A provider whose
+// cell, as `arms_ends` knows a handler it has entered. A provider whose
 // arm never resumes, or that is no handler declaration, answers older memory.
 fn provider_targets(h, view, d) = match graph_published(d) {
   Some((_, _, kind)) => match kind {
@@ -677,7 +677,7 @@ fn arm_target_unseen(t) = match t {
 }
 
 // The handler declaration an install names, as the scope kind its arms were
-// judged in (its name, its state fields' inits and its config parameters),
+// judged in (its name, its state fields and its config parameters),
 // with its arm for the perform's op.
 fn install_arm(install, perform) = match install_handler_stmt(install) {
   Some(s) => stmt_arm(s, perform),
@@ -689,7 +689,7 @@ fn install_arm(install, perform) = match install_handler_stmt(install) {
 fn stmt_arm(s, perform) = match s {
   HandlerDeclStmt(hname, _, config, state, arms, _) => match performed_op(perform) {
     Some(op) => match find({ a => handler_arm_op_decl(a) == Some(op) }, arms) {
-      Some(arm) => Some((AgeArm(hname, map(state_field_init, state), config), arm)),
+      Some(arm) => Some((AgeArm(hname, map(state_field_node, state), config), arm)),
       None => None,
     },
     None => None,
@@ -729,7 +729,7 @@ fn arm_target_in_caller(install, arm_scope, scope, view, t) = match t {
   TgFresh(_) => [TgFresh(0)],
 }
 
-// A state field `b`, named by its init, to the scope the install stands in:
+// A state field `b`, named by its own node, to the scope the install stands in:
 // the record the install allocated, so the memory of every value the field
 // holds where the view owns what the install bound, else older at the
 // install's depth. The field holds its init and each value an arm writes
@@ -744,9 +744,9 @@ fn state_field_targets(install, seen, b, arm_scope, scope, view) = match install
     AgeScope(r) => if any(handle_is(b, ??), seen) {
       []
     } else {
-      let values = match graph_binder_of(b) {
-        Some(StateFact(f)) => f.writes,
-        Some(ParamFact(_)) | Some(PartFact(_)) | None => [b],
+      let values = match state_writers(b) {
+        [] => [b],
+        writes => writes,
       }
       let reached =
         values |> flat_map(targets_of(??, arm_scope, view)) |> flat_map(init_target_in_caller(install, [b] ++ seen, arm_scope, scope, view, ??))

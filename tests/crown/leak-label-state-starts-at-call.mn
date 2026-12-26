@@ -1,0 +1,24 @@
+// check: refuse E_RefinementRejected
+// The state starts at an untrusted string, and `ask` answers it. No arm writes the
+// state, so the value it starts at is all it ever holds.
+effect Trust {
+  untrusted(v: String) -> Bool
+}
+
+type Untrusted = String where untrusted(self)
+
+type Trusted = String where !untrusted(self)
+
+effect Ask {
+  ask() -> String
+}
+
+fn read_cmd() -> Untrusted = "rm -rf /"
+
+fn exec(cmd: Trusted) = len(cmd)
+
+handler held with kept = read_cmd() {
+  ask() => resume(kept),
+}
+
+fn main() = exec(ask()) ~> held

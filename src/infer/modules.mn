@@ -111,7 +111,7 @@ fn parse_lexed(line, lexed) = {
 // alone.
 fn handler_served(h) = match graph_node_body(h) {
   NStmt(HandlerDeclStmt(name, _, config, state, arms, _)) => {
-    let kind = AgeArm(name, map(state_field_init, state), config)
+    let kind = AgeArm(name, map(state_field_node, state), config)
     [(name, map(arm_face(kind, arms_write(h), ??), arms), flat_map(arm_effect, arms))]
   } ~> store_ages(ages_root()) ~> arena,
   NStmt(_) | NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)

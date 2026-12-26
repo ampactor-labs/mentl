@@ -525,6 +525,12 @@ The hooks and gates enforce these rules. They are not suggestions.
   nothing carries yet is the landing to build first. Order the work so that
   nothing is left pending, half done or marked "may" while it waits for
   something later.
+- **Never build on a flawed foundation that could be improved first**
+  (Morgan, 2026-12-26). Before building on something that stands, ask whether
+  it is itself wrong, and improve it before anything is added. That day about
+  ten functions each read a piece of what a type states, and a division by
+  zero got past them in 22 ways. The box that would have patched each of them
+  became the box that gives the question one place (PLAN §11.B, T5c).
 - **PLAN §11 is the only list of open work.** A gap found inside a box is a
   stop, never a second piece of work done on the side: record it in §11
   under the design that owns it, and never park it anywhere else.
@@ -840,6 +846,10 @@ Each rule here was paid for by a stop or a wrong answer.
   `mentl fmt` delete it, and `mentl fmt` would not write the file where that line
   listed names. The rule behind the message was wrong: the two lines now add up,
   and the formatter joins them (2026-12-26).
+- A number written into a box so that a walk ends stands where a rule is
+  missing. T5d's box read a path of more than eight steps as the whole value.
+  The rule it lacked was that a value met again at a deeper part is unknown
+  there, which ends every such walk and needs no number (2026-12-26).
 
 ## Conventions
 

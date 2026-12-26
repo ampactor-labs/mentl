@@ -1,0 +1,29 @@
+// check: accepted
+// The state that `ask` answers starts at a string the text writes. The untrusted one
+// goes into another state of the handler, which nothing hands to `exec`.
+effect Trust {
+  untrusted(v: String) -> Bool
+}
+
+type Untrusted = String where untrusted(self)
+
+type Trusted = String where !untrusted(self)
+
+effect Ask {
+  ask() -> String
+  note(String)
+}
+
+fn read_cmd() -> Untrusted = "rm -rf /"
+
+fn exec(cmd: Trusted) = len(cmd)
+
+handler held(src: String) with kept = src, other = "" {
+  ask() => resume(kept),
+  note(line) => resume() with other = line,
+}
+
+fn main() = {
+  note(read_cmd())
+  exec(ask())
+} ~> held("ls")

@@ -30,8 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `38b4be1d4042` (pin 713: a check ends on a group of functions that
-  call each other and install a handler whose arm calls them back), on wasmtime
+- The pin is `55e7daaa3a46` (pin 714: what a handler's state, a list or an install
+  can hold is read over every run that writes it), on wasmtime
   36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
@@ -54,11 +54,12 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: first, what the compiler claims of a value. A claim can be
-  about a part of a value (T5d), since a secret leaks through half of a pair today,
-  and then a value owes everything its type states (T5c), since a division by zero
-  gets past the check in eleven ways (§7). Then what a program does not use stops
-  being able to change it (§4㊷, Morgan's rule since 2026-12-26). Every name a
+- What is being built now: first, what the compiler claims of a value. What a handler's
+  state, a list or an install can hold is read over every run that writes it since pin
+  714. Next a claim can be about a part of a value (T5e), since a secret leaks through
+  half of a pair today, and then a value owes everything its type states (T5c), since a
+  division by zero gets past the check in eleven ways (§7). Then what a program does not
+  use stops being able to change it (§4㊷, Morgan's rule since 2026-12-26). Every name a
   declaration writes is a part of it since pin 712, so an edit finds every reader of
   what it changes. What `main` reaches becomes one
   fact, which says which values are computed and which mistakes stop a build (F5k),
@@ -1509,27 +1510,97 @@ the landing that closes it.
     () => 0)`. Without the line that calls `h` first it is refused.
   - A claim that is told as open where `!Trap` still stands: `fn run_inv(f) = inv(f())`,
     `fn apply_it(r, k) = r(() => k)` and `fn main() with !Trap = apply_it(run_inv, 0)`.
-- A handler's state is read at the wrong part of it. The whole program, on pin 712
+- A claim is told as open, and `!Trap` still stands. The whole program, on pin 714
   (2026-12-26):
 
   ```
+  type Positive = Int where 0 < self
+
   effect Keep {
-    keep(Int) -> Int
+    put(n: Positive)
+    ask() -> Int
   }
 
-  handler holding with pair = (0, 1) {
-    keep(n) => resume(100 / pair[1]) with pair = (n, pair[0]),
+  handler keeping with kept = 1 {
+    put(n) => resume() with kept = n,
+    ask() => resume(100 / kept),
   }
 
-  fn main() = (keep(5) + keep(6)) ~> holding
+  fn less(m) = m - 1
+
+  fn main() with !Trap = {
+    put(less(1))
+    ask()
+  } ~> keeping
   ```
 
-  `mentl check` leaves no claim open, and the run stops with "the divisor is 0" (exit
-  134). The first answer moves the 0 to the place that the second answer reads. To say
-  what the second half of the pair can be, the check reads what is written there, which
-  is `pair[0]`. It remembers that it is inside the state already and not which half it
-  came for, so it takes that read for nothing new (`state_part_leaves`, src/verify.mn;
-  §11.B, T5d).
+  `mentl check` tells the claim at `put(less(1))` as open and refuses nothing, and the
+  run stops with "integer divide by zero" (exit 134). The division is proven on what
+  `put` is owed, so its `Trap` goes to whoever installs the handler where that claim is
+  open. The install reads what it has to pay when the arm of `put` is judged
+  (`pay_arm_guard`, src/infer/handlers.mn), and the arm of `ask`, judged after it, adds
+  the `Trap` too late. With the arm of `ask` written first the program is refused
+  (§11.B, T1b and K2).
+- A store that the reading function does not make itself goes unseen. In each program
+  below `mentl check` says nothing about the 0, and the run stops with "integer divide
+  by zero" (exit 134; pin 714, 2026-12-26). The check looks for stores into a list in
+  the function that reads the list, and a store made elsewhere counts only where the
+  list is handed over there (`memory_writes`, src/verify.mn). It has to ask where the
+  list was made, which is K7c's fact (§11.B).
+  - Another function writes a module value: `let table = [1, 2]`, `fn poke() =
+    list_set(table, 0, 0)`, `fn share() with !Trap = 100 / table[0]` and `fn main() =
+    {`, `let _ = poke()`, `share()`, `}`. The same with a list of functions: `fn inc(n:
+    Int) -> Int = n + 1`, `let hooks = [inc]`, `fn swap_in() = list_set(hooks, 0, inv)`,
+    `fn run_first() = hooks[0](0)` and `fn main() = {`, `let _ = swap_in()`,
+    `run_first()`, `}`.
+  - The function around writes what a nested one reads: `fn outer() = {`, `let xs = [1,
+    2]`, `fn share() with !Trap = 100 / xs[0]`, `let _ = list_set(xs, 0, 0)`, `share()`,
+    `}` and `fn main() = outer()`. With `let share = () => 100 / xs[0]` in place of the
+    nested function it is the same.
+  - A caller writes after a function literal took the list: `fn mk(xs: [Positive]) = ()
+    => 100 / xs[0]` and `fn main() = {`, `let xs = [1, 2]`, `let share = mk(xs)`, `let _
+    = list_set(xs, 0, 0)`, `share()`, `}`.
+  - A caller writes into a list it was answered, which a handler's function reads too:
+    `effect Keep { keep(f: () -> Int), call() -> Int }`, `handler keeping with kept = ()
+    => 1 { keep(f) => resume() with kept = f, call() => resume(kept()), }`, `fn mk() =
+    {`, `let xs = [1, 2]`, `keep(() => 100 / xs[0])`, `xs`, `}` and `fn main() = {`, `let
+    ys = mk()`, `let _ = list_set(ys, 0, 0)`, `call()`, `} ~> keeping`.
+  - A record is written through its address: `import memory` and `fn main() = {`, `let r
+    = {den: 5}`, `let _ = store_i32(addr(r), 0)`, `100 / r.den`, `}`. No store into a
+    record is looked for at all.
+- `with !Mutate` holds over a function that writes the list it was handed. The whole
+  program, on pin 714 (2026-12-26):
+
+  ```
+  effect Keep {
+    put([Int])
+    poke()
+  }
+
+  handler keeping with kept = [0] {
+    put(xs) => resume() with kept = xs,
+    poke() => {
+      let _ = list_set(kept, 0, 9)
+      resume()
+    },
+  }
+
+  fn quiet(ref xs) with !Mutate = {
+    put(xs)
+    poke()
+  } ~> keeping
+
+  fn main() = {
+    let xs = [1, 2]
+    quiet(xs)
+    xs[0]
+  }
+  ```
+
+  It checks clean and exits 9, where a function that writes nothing older than itself
+  would leave the 1. Whether a state can be older memory is asked of the value the state
+  starts at, and never of what an arm writes there (`older_than_frame`,
+  src/infer/store_notes.mn; §11.B, K7c).
 - A function written into a handler's state is not asked what it demands at a call that
   stands before the write. The whole program, on pin 712 (2026-12-26):
 
@@ -1552,10 +1623,34 @@ the landing that closes it.
   ```
 
   It checks clean, and the run stops with "integer divide by zero" (exit 134).
-  `kept(0)` is judged before `inv` is, and nothing asks it again once the arm is judged.
-  It is the same where the state holds two functions, `with pair = (inc, inc)`, and the
-  arm moves one of them, `ask() => resume(pair[0](0)) with pair = (pair[1], inv)`
+  `kept(0)` is judged before `inv` is, and nothing asks it again once the arm is judged
   (§11.3, a handler is a judgment unit).
+- A function that moves from one half of a handler's state to the other is lost, even
+  where the arm that writes it stands first. Over the same `Positive`, `inc` and `inv`,
+  on pin 714 (2026-12-26):
+
+  ```
+  effect Keep {
+    put()
+    ask() -> Int
+  }
+
+  handler holding with pair = (inc, inc) {
+    put() => resume() with pair = (pair[1], inv),
+    ask() => resume(pair[0](0)),
+  }
+
+  fn main() with !Trap = {
+    put()
+    put()
+    ask()
+  } ~> holding
+  ```
+
+  It checks clean, and the run stops with "integer divide by zero" (exit 134). The walk
+  that says which functions a value can be remembers that it is inside the state and
+  not which half it came for (`state_fn_leaves`, src/infer/channel.mn). The walk over
+  other values had the same fault until pin 714. K7c deletes this one (§11.B).
 - An `Int` is 32 bits wide, and arithmetic that needs more wraps around with
   nothing said. The whole program, on pin 702 (2026-12-23):
 
@@ -1668,50 +1763,36 @@ the landing that closes it.
   showed why: the store's target, the operation's answer, is placed at
   the install, and the arm's parameter `xs` at itself, never at the list
   the perform handed the arm, so the store meets no read and is dropped
-  (§11.B, K1b, a test of K4 and K7). Both still build on pin 683 and run to 8.
-- The label check misses routes through patterns, handlers and stored
-  data (2026-12-06). Agents wrote programs to break it on pin 679, and
-  the session ran each again on pin 681. All share five lines: `effect
-  Trust { untrusted(v: String) -> Bool }`, `type Untrusted = String where
-  untrusted(self)`, `type Trusted = String where !untrusted(self)`, `fn
-  read_cmd() -> Untrusted = "rm -rf /"` and `fn exec(cmd: Trusted) =
-  len(cmd)`. Sixteen, the two above among them, pass `mentl check` with
-  no message about the label, and each run hands `exec` the untrusted
-  string (exit 8) or a constant the untrusted string chose (exit 2 or 3):
+  (§11.B, K1b, a test of K4 and K7). Both still build on pin 714 and run to 8.
+- The label check misses routes through patterns, handlers and stored data
+  (found 2026-12-06, each run again on pin 714 on 2026-12-26). The programs
+  share five lines: `effect Trust { untrusted(v: String) -> Bool }`, `type
+  Untrusted = String where untrusted(self)`, `type Trusted = String where
+  !untrusted(self)`, `fn read_cmd() -> Untrusted = "rm -rf /"` and `fn
+  exec(cmd: Trusted) = len(cmd)`. Each passes `mentl check` with no message
+  about the label, as the two above do. Its run hands `exec` the untrusted
+  string (exit 8), or a constant that the untrusted string chose (exit 2):
   - a pair nested in a pair and taken apart two levels deep, `match
     (("ls", read_cmd()), "x") { ((_, c), _) => exec(c) }`, and the same
-    through `let ((a, b), d) = …` and `exec(b)`;
-  - a handler's state that starts as its configuration, `handler
-    held(src: String) with kept = src { ask() => resume(kept) }` with
-    `exec(ask()) ~> held(read_cmd())`, or as a call of the source, `with
-    kept = read_cmd()`;
+    through `let ((a, b), d) = …` and `exec(b)` (§11.B, T5e);
   - an arm that stores into the list its operation is handed, `put_in(xs,
     v) => { let _ = list_set(xs, 0, v) resume() }` with `put_in(cmds,
     read_cmd())` and then `exec(cmds[0])`, also with the handler
-    installed around the whole body;
-  - a sink handed to an operation and applied by the arm, `apply_to(f, c)
-    => resume(f(c))` with `apply_to(exec, read_cmd()) ~> direct`, which
-    pins 682 and 683 report as a pending claim, and which still builds;
+    installed around the whole body (K1b, as the two above, since an arm's
+    parameter is placed at itself as memory; the store is K4a's as well);
   - implicit flows through stored data: a state set to "rm" or "ls -l" by
     a branch on `read_cmd()`, in the body through `put` or in the arm,
     and then answered to `exec`; a constant stored over `cmds[0]` with
     `list_set` under such a branch, and `exec(cmds[0])` after it; and an
     arm that resumes the body, which then calls `exec("ls")`, only when
     its configuration or its state, holding the untrusted string, equals
-    "rm -rf /". The same choice made through a let's value or through a
-    record, pair or list built in the branch is refused, and so is a
+    "rm -rf /" (K1f). The same choice made through a let's value or through
+    a record, pair or list built in the branch is refused, and so is a
     resume decided by the operation's argument.
-  Measured again on 2026-12-07 with probe lines in the label check, they
-  split by where the source is lost (§11.B). The operation's answer, the
-  state passed through `put` and `got`, and the arm's store into what it
-  is handed are K1b's failing tests, since an arm's parameter is placed
-  at itself as memory; the arm's store is K4a's charge as well. The state
-  that starts as its configuration or as a call and the nested pair are
-  T5d's (run again on pin 712, 2026-12-26), and the list store under a
-  branch is K1f's. The sink the arm
-  applies waits for T1c. Fourteen more are left
-  pending, so they build and their runs leak, until T1c makes a pending
-  claim refuse the build: the sink as `map`'s stage over `[read_cmd()]`,
+  Fifteen more are left pending, so they build and their runs leak, until T1c
+  makes a pending claim refuse the build: a sink handed to an operation and
+  applied by the arm, `apply_to(f, c) => resume(f(c))` with `apply_to(exec,
+  read_cmd()) ~> direct`; the sink as `map`'s stage over `[read_cmd()]`,
   by name or through a let-bound function literal; the sink composed
   behind a closure; the sink as a handler's configuration that the arm
   applies; a function value chosen by a branch on the untrusted string;
@@ -1759,7 +1840,7 @@ the landing that closes it.
   A claim's subject is a whole value, so for a part of a value built out of
   sight the check would have to ask about the whole, and that refuses a
   correct program whose pair holds a secret beside a public line. The form
-  is a claim whose subject is a part (§11.B, T5d). L5a closed the routes where
+  is a claim whose subject is a part (§11.B, T5e). L5a closed the routes where
   the chosen value is claimed directly
   (tests/crown/leak-label-branch-picks-*.mn): until then a value already
   typed `Public` was never asked again where it was used.
@@ -2100,42 +2181,9 @@ the landing that closes it.
   obligations, claims left open at explicit calls, and places that can trap
   with no claim. No command says how the counts relate (§11.3, §11.10,
   §11.13).
-- `mentl check` itself stops with "call stack exhausted" (exit 134) on a
-  function that stores into a list's slot a value computed from that slot
-  and reads the slot afterwards. Found on 2026-12-21 on pin 696, the whole
-  program:
-
-  ```
-  fn bump(cells) = {
-    list_set(cells, 0, cells[0] + 1)
-    cells[0]
-  }
-
-  fn main() = bump([41])
-  ```
-
-  A swap of two slots does the same:
-
-  ```
-  fn swap(cells) = {
-    let first = cells[0]
-    list_set(cells, 0, cells[1])
-    list_set(cells, 1, first)
-    cells[0] * 10 + cells[1]
-  }
-
-  fn main() = swap([4, 2])
-  ```
-
-  To say what `cells[0]` is, the verifier reads what was stored there, and
-  that value is made from `cells[0]`: `path_leaves`, `operand_leaves`,
-  `value_leaves` and `path_leaves` again (src/verify.mn), with nothing that
-  remembers it has been there. With the slot read first, `let was =
-  cells[0]`, and `was + 1` stored, the first program checks and runs to 42.
-  It also checks when nothing reads the slot after the store. Both programs still
-  stop the check on pin 712 (§11.B, T5d).
-- `mentl check` stops the same way where a rule stands on the elements of a type that
-  holds itself. The whole program, on pin 712 (2026-12-26), which is right and worth 0:
+- `mentl check` itself stops with "call stack exhausted" (exit 134) where a rule stands
+  on the elements of a type that holds itself. The whole program, on pin 712
+  (2026-12-26), which is right and worth 0:
 
   ```
   type Positive = Int where 0 < self
@@ -2153,9 +2201,40 @@ the landing that closes it.
   A tree does the same, and so does a value that a call answers. To say what
   `Chain(Positive)` states, the check unfolds the type, and the type holds itself
   (`opaque_value_part`, src/infer/claims.mn; §11.B, T5c).
+- `mentl check` stops the same way on a handler whose arm installs the handler again and
+  names what that install answers. The whole program, on pin 714 (2026-12-26):
+
+  ```
+  effect Ask {
+    ask(Int) -> Int
+  }
+
+  handler counted {
+    ask(n) => if n == 0 {
+      [0]
+    } else {
+      let inner = {
+        let _ = ask(n - 1)
+        [5]
+      } ~> counted
+      inner
+    },
+  }
+
+  fn main() = {
+    let answer = {
+      let _ = ask(2)
+      [7]
+    } ~> counted
+    answer[0]
+  }
+  ```
+
+  The walk that asks where a value's memory was made goes from the install to the arm
+  and back again (`roots_walk_stops`, src/verify.mn). K7b deletes that walk (§11.B).
 - Right programs that are refused under `!Trap`, or that leave a claim open. Each opens
-  with the three declarations that head this section, and each was run on pin 712
-  (2026-12-26).
+  with the three declarations that head this section, and each was run on pin 712 or
+  714 (2026-12-26).
   - `fn run_inv(f) = inv(f())` and `fn main() with !Trap = run_inv(() => 5) - 20` is
     refused, since the function handed over is paid for though its claim is proven
     (§11.B, T5c).
@@ -2173,6 +2252,13 @@ the landing that closes it.
   - `fn mk() = {den: 5}` and `fn den_inv(r: {den: Positive}) with !Trap = 100 / r.den`
     with `fn main() with !Trap = den_inv(mk()) - 20` is refused, since the body of `mk`
     is not read at a part of its answer (§11.3).
+  - `fn swapped(cells: [Positive]) = {`, `let first = cells[0]`, `let _ =
+    list_set(cells, 0, cells[1])`, `let _ = list_set(cells, 1, first)`, `100 /
+    cells[0]`, `}` with `fn main() = swapped([4, 20]) - 5` leaves `0 < self` open at `[4,
+    20]`, since the list is asked as `swapped` leaves it and not as it is handed over
+    (T5c).
+  - `let steps: [Positive] = [2, 4, 5]` at the top of a file leaves `0 < self` open,
+    also in a program that stores nothing into a list (§11.B, K7c).
 - The verifier reads no range through a division, and no `if` around a
   product. Measured on 2026-12-21 on pin 696 with `type Part = Int where
   0 <= self && self <= 1000`. `fn half(t: Part) -> Part = t / 2` and `fn
@@ -2226,36 +2312,48 @@ the landing that closes it.
   695 graded the resume as the stack return and answered 105 (§11.B,
   F9d).
 - A claim proven only through the program's calls leaves the `Trap` in the
-  row, so `with !Trap` cannot rest on it yet (§11.3).
+  row, so `with !Trap` cannot rest on it yet (§11.3). So does a claim about a
+  handler's state that is judged before an arm writes that state. Over
+  `effect Count { tick() -> Int }`, the handler `counting with s = {den: 5, n:
+  0} { tick() => resume(100 / s.den) with s = {...s, n: s.n + 1}, }` and `fn
+  main() = ((tick() + tick()) ~> counting) - 40` leave no claim open and exit
+  0, and `main() with !Trap` is refused (pin 714, 2026-12-26). Where an arm
+  above the division writes the state, it is accepted
+  (tests/micros/mn-part-stands-alone.mn).
 - `i32_or` and a signed shift over a value that is no constant are out of
   the verifier's sight, where a sum, a difference, a product, a mask and
   an unsigned shift carry both ends of their range. A call that answers
   300, passed where a byte is wanted, is left pending where the same
   constant written in place is refused, since a call's answers are read
   as values it may take (a scratch program, 2026-11-12; §11.3).
-- Four programs that cannot trap are refused under `!Trap`, because the
-  guard a callee's parameter carries is paid where it need not be. A
-  let's claim that was proven is still read as owed: `let k: Positive =
-  5`, then `inv(k)` over `fn inv(d: Positive) = 100 / d`, pays `Trap` at
-  the call. So is a declared answer that was proven: `cut("abc", past(1))`
-  over `fn past(n: Int) -> Offset = if n < 0 { 0 } else { n }` pays the
-  guard of `fn cut(s: String, from: Offset) = if from <= byte_len(s) {
-  str_slice(s, from, byte_len(s)) } else { "" }`, with `type Offset = Int
-  where 0 <= self` (2026-12-23, pins 703 and 704). A span does not say
-  which operands it was computed from: `fn back(pos: ValidOffset) =
-  at([4, 5], pos - 0)` pays `at`'s guard inside `back` whatever its caller
-  proves. And a guard belongs to one parameter,
-  so it cannot say that either of two preconditions would do: in `fn
-  two(q: ValidOffset, r: ValidOffset, p) = if q <= p && r <= p { at([4,
-  5], p) } else { 0 }` the guard goes to `r`, and a caller that proves `q`
-  alone is refused (the other three are scratch programs of 2026-11-14;
-  §11.3).
+- Three kinds of program that cannot trap are refused under `!Trap`, because the
+  guard that a callee's parameter carries is paid where it need not be (pin 714,
+  2026-12-26; §11.3).
+  - A rule that only a guard proved is read as owed. With `type Positive = Int
+    where 0 < self` and `fn inv(n: Positive) with !Trap = 100 / n`, `fn share(m)
+    with !Trap = if 0 < m {`, `let k: Positive = m`, `inv(k)`, `} else { 0 }` is
+    refused. So is `fn half(m) with !Trap = inv(at_least_one(m))` over `fn
+    at_least_one(n: Int) -> Positive = if n < 1 { 1 } else { n }`. Where the
+    value meets the rule by itself, as in `let k: Positive = 5` and in
+    `inv(at_least_one(5))`, nothing is paid.
+  - A span does not say which operands it was computed from. With `type
+    ValidOffset = Int where 0 <= self` and `fn at(xs, i: ValidOffset) = if i <
+    len(xs) { list_index(xs, i) } else { 0 }`, `fn back(pos: ValidOffset) with
+    !Trap = at([4, 5], pos - 0)` pays `at`'s guard inside `back`, whatever its
+    caller proves.
+  - A guard belongs to one parameter, so it cannot say that either of two
+    preconditions would do. Over the same `at`, in `fn two(q: ValidOffset, r:
+    ValidOffset, p) = if q <= p && r <= p { at([4, 5], p) } else { 0 }` the
+    guard goes to `r`, and a caller that proves `q` alone is refused.
 - What a declared type states of a field is a fact only where the value is a
   parameter of that type. With `type R = {den: Positive, n: Int}` and `fn
   inv(r: R) with !Trap = 100 / r.den`, each of these is right and is refused
   under `!Trap` (pin 704, 2026-12-23): `inv(R{den: 5, n: 1})`; `100 /
   mk(1).den` over `fn mk(n: Int) -> R = R{den: 5, n: n}`; and `100 / k` under
-  `Circle(k) =>` over `type Shape = Circle(Positive) | Dot` (§11.B, T5b).
+  `Circle(k) =>` over `type Shape = Circle(Positive) | Dot` (§11.B, T5b). A
+  handler that keeps a `type Stack = Empty | Push(Positive, Stack)` as its
+  state is refused too, at the arm `Push(top, more) => resume(100 / top) with
+  st = more` (pin 714, 2026-12-26).
 - What a general function writes into a declared record is read over every call of
   the function. With the same `R` and `fn with_den(r, d) = {...r, den: d}`,
   `inv(with_den(R{den: 5, n: 1}, 4)) + with_den({den: 5, n: 1}, 0).n` leaves a claim
@@ -3615,7 +3713,7 @@ each. On 2026-12-24 Morgan asked that a project be thought of as one graph
 what a program does not use cannot change it (§4㊷). The rule reads two facts. One is
 built: every name that a declaration writes is a node below it, linked to what it
 means (pin 712), so a walk from `main` along names misses nothing. F5k builds the
-other. T5d and T5c stand before it, since they close false proofs.
+other. T5e and T5c stand before it, since they close false proofs.
 
 A module is a scope (§4㊵, §11.4). Since pin 710 a file sees its own
 declarations, those of the files its own import lines name, and the prelude's,
@@ -3624,42 +3722,50 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- T5d. A claim can be about a part of a value, and the walks that decide it know which
-  part they are reading. T5c stands on it.
+- T5e. A claim can be about a part of a value, and the label check reads the part it is
+  asked about. T5c stands on it.
   - What a person sees. A secret that chooses between two pairs is refused where the pair
     is logged, and the refusal names where the secret enters. The same choice made by a
     public value checks clean, and so does a pair that holds a secret beside a public
-    line. `mentl check` comes to an end on `list_set(cells, 0, cells[0] + 1)`.
-  - Fails today on pin 712, each in §7: the pair that a secret chooses, and the pair
-    logged under a secret's branch (both exit 3); an untrusted string in a handler's
-    state that starts as its configuration or as a call, and one in a pair inside a pair;
-    `holding`, whose state moves a 0 to the place it divides by; and `bump` and `swap`,
-    which stop the check.
-  - The cause. Three readers name the whole where they mean a part. A claim's subject is
-    a whole value, so the check takes an `if` apart before it asks about half of a pair,
-    and what chose the branch is never asked. The label walk reads a part one step into a
-    value built in sight, and beyond that the whole. The value walk remembers that it is
-    inside a state and not which part of it, and inside a list it remembers nothing.
+    line.
+  - Fails today on pin 714, each in §7: the pair that a secret chooses and the pair
+    logged under a secret's branch (both exit 3), and an untrusted string in a pair
+    inside a pair (exit 8). The same choice over a list, an `Option`, a record and a
+    function's answer leaks too (exit 3).
+  - The cause. A claim's subject is a whole value, so the check takes an `if` apart
+    before it asks about half of a pair, and what chose the branch is never asked. The
+    label walk reads a part one step into a value built in sight, and beyond that the
+    whole. The walk over the other rules reads a path of any length since pin 714.
   - The form. A claim names a node and the path from it to the part: an index, a
     constructor's field, a record's field, an element, a type's argument. An empty path
-    is the whole value. A label that a type states of a part is asked once, of the
-    outermost value at the part's path. The label walk reads a path through each place a
-    value comes from: a branch and what chose it, a `let`, a pattern inside a pattern, a
-    value built in sight, a contract stated there, a call's answer, a state's writes. The
-    value walk's mark holds the path too. A part met again while it is being read is a
-    leaf of its own, the same value again: handed on unchanged it adds nothing, and
-    computed with it is unknown. A path of more than eight steps is read as the whole.
+    is the whole value. The claim stays at the value that was handed over, and is never
+    moved to a branch or to the part's own node, since what chose the branch is known
+    only above it.
+  - What a type states of its parts by label is a finite list, one entry for each
+    position, read through aliases, pins and rules. Each entry is asked once.
+  - The label walk reads a path through each place a value comes from: a branch and what
+    chose it, a `let`, a pattern inside a pattern, a value built in sight, a contract
+    stated there, a call's answer, a state's writes. A value met at one path is marked
+    for that path alone.
+  - Where the walk ends. A part of a state that is met again deeper than it was first met
+    is read as the whole state, and so is a part of a recursive call's answer. For a label
+    that is safe: the whole carries every label that a part does.
+  - A part of a constructor is read by the type parameter it stands for. Only the fields
+    that the declaration types by that parameter are read, so a `Pair(a, b)` whose `a`
+    is public and whose `b` is a secret is accepted where only `a` is asked about.
+  - A function's inferred answer states no label. What a function answers is read off its
+    body, where the condition that chose between two answers is read as well.
   - Why no node is made for the part. A node that no code wrote has no parent, so the
     conditions on its path are lost, three readers take it for a `??` that nobody filled,
     and a part asked twice is told twice.
-  - It leaves alone what decides whether a store runs (K1f), a list handed to an
-    operation (K1b), and a part of a parameter whose type states nothing of it, which
-    stays what each call hands the whole parameter.
+  - It leaves alone what decides whether a store or a resume runs (K1f), a list handed to
+    an operation (K1b), the stores of §7 that the reading function does not make (K7c),
+    and a part of a parameter whose type states nothing of it, which stays what each call
+    hands the whole parameter.
   - Programs to break it with: each red one with its public twin; a pair in a pair, a
     list, a record, an `Option` and a handler's state, each chosen by a secret and by a
-    public value; a pair made by a call that states nothing of its half; a state that
-    turns its two halves round, that keeps one half, and that computes one from the
-    other; a path that grows at each step, as `with chain = rest_of(chain)`.
+    public value; a pair made by a call that states nothing of its half; a type with two
+    parameters of which one is secret; a state that turns its two halves round.
 - T5c. A value owes everything its type states.
   - What a person sees. `share(0)` is refused at the `0`, and the refusal says which
     type's rule the 0 breaks. A function chosen between two is asked what each of the two
@@ -4498,7 +4604,14 @@ K7. A value's place is a part of its type, and the walks that guess it
    bag: Bag) -> Bag = if len(bag.wrong) > 0 { bag } else { {...bag, wrong:
    [what]} }`, the walk places what `bag |> put_in(1)` writes in the parameter,
    and says of `bag |> said_in("a") |> put_in(1)` that it "writes memory nothing
-   names" (`mentl query FILE "claim of NAME"`, 2026-12-23).
+   names" (`mentl query FILE "claim of NAME"`, 2026-12-23). Four more stand in
+   §7: the stores that the reading function does not make itself, a record's
+   among them; `quiet`, which writes the list it was handed under `with
+   !Mutate`; the function that moves from one half of a state to the other; and
+   the right `let steps: [Positive]`, whose claim is left open. No proof of the
+   compiler, the library, the lessons, the controller or a score rests on the
+   first of them: a compiler that answered "unknown" there kept every bound and
+   every battery (2026-12-26).
 
 #### Stage 3 · A number is the whole number, and a list states its facts
 
@@ -4512,8 +4625,6 @@ F15. An Int is the whole number, stored by what is proven of it (§4㊳). §7's
    - The 8-byte form exists in part. The emitter and the lowering name `RI64`
      in 24 places and `RF64`, a Float's, in 35, and a number pinned to `i64`
      passes the check and does not build (§7).
-   - T5d lands before it. The walk that works out a number's limits is the one
-     that runs out of stack on a slot stored from itself.
    - Measured first, by a census shape: how many results of `+`, `-` and `*` in
      the compiler's own source are proven to fit 4 bytes today.
    - Not yet known: how a size travels through a function used at several of
@@ -4776,8 +4887,8 @@ F11. A list's facts are stated once, where they are formed, so the
     `with State(Int)`, which means what the medium means when it prints it. A type in
     an effect's argument is read as a type is anywhere else (`frag_arg_same`,
     src/effects.mn, compares such arguments by where they stand).
-- K1f, a test of the label check's form (§4⑥): what decides whether a store
-  runs.
+- K1f, a test of the label check's form (§4⑥): what decides whether a store, a
+  state's write or a resume runs (§7's implicit flows).
 - K2. The face's contract part: each declaration publishes the claim nodes
   its body raised, beside its parameters' guard rows. The read of the whole
   verdict column, its two filters (`in_link_now`, `link_held`) and its read
@@ -4803,7 +4914,7 @@ F11. A list's facts are stated once, where they are formed, so the
   `list_index`, `store_strided`, `list_set`, `slice`) become claims proven
   at the call. A claim at each explicit call of `make_list` proves 81 of
   102 (pin 696), and one on `list_set` leaves 120 of 123 open (pin 691). Its
-  tests: §7's fourteen label programs left pending, and a function with a
+  tests: §7's fifteen label programs left pending, and a function with a
   precondition stored into a list that also has a writer out of sight. Not
   yet known: how many callers do not prove the claims today.
 - T1d. A predicate the verifier cannot decide is refused where its type is
@@ -5520,13 +5631,14 @@ span says so as it proves, and the row a held claim guards goes to the
 parameters the proof does not hold without, or onto the site where it
 stood on a claim still owed. What it said lives for one claim and is kept
 nowhere, so the caret cannot yet say why a claim holds; that is a column
-at the claim's node, after the sparse column (§11.B, F2). Three programs
-that cannot trap still pay a guard (§7): a let's claim that was proven is
-read as owed, a span does not say which operands it came from, and a
-guard cannot say that either of two preconditions would do. The first
-two close when a claim's verdict and what it stood on are facts at its
-node, read by the leaf that stands under it; the third needs a guard
-that names a choice of parameters.
+at the claim's node, after the sparse column (§11.B, F2). A claim that the
+value beneath it proves by itself is not owed (built 2026-12-26), so `inv(k)`
+costs nothing under `let k: Positive = 5`. Three kinds of program that cannot
+trap still pay a guard (§7): a rule that only a guard proved is read as owed,
+a span does not say which operands it came from, and a guard cannot say that
+either of two preconditions would do. The first two close when a claim's
+verdict and what it stood on are facts at its node, read by the leaf that
+stands under it. The third needs a guard that names a choice of parameters.
 An alias is registered as the type it declares with every name in it
 already read (built 2026-11-15), in the order its names depend on, so an
 alias may name another alias and a refinement inside it keeps its bound

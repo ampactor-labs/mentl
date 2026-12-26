@@ -1,0 +1,58 @@
+// expect: 0
+//
+// Each function divides by one part of a value, and the text says what that part
+// is: a field of a field, an element of what a list pattern leaves, a field that an
+// update writes over, a field that a handler's state keeps while it counts in
+// another. A `let` or an answer that states a rule asks nothing of the code that
+// reads it where its own value meets the rule.
+type Positive = Int where 0 < self
+
+effect Count {
+  bump()
+  share() -> Int
+}
+
+handler counting with s = {den: 5, n: 0} {
+  bump() => resume() with s = {...s, n: s.n + 1},
+  share() => resume(100 / s.den),
+}
+
+fn inv(n: Positive) with !Trap = 100 / n
+
+fn at_least_one(n: Int) -> Positive = if n < 1 { 1 } else { n }
+
+fn field_of_a_field() with !Trap = {
+  let r = {inner: {den: 5}, n: 1}
+  100 / r.inner.den
+}
+
+fn rest_of_a_list(xs: [Positive]) with !Trap = match xs {
+  [] => 0,
+  [x, ...more] => 100 / x + rest_of_a_list(more),
+}
+
+fn field_written_over() with !Trap = {
+  let base = {den: 0, n: 1}
+  let r = {...base, den: 5}
+  100 / r.den
+}
+
+fn field_beside_a_count() with !Trap = {
+  bump()
+  share() + share()
+} ~> counting
+
+fn constant_under_a_rule() with !Trap = {
+  let k: Positive = 5
+  inv(k)
+}
+
+fn parameter_under_a_rule(n: Positive) with !Trap = {
+  let k: Positive = n
+  inv(k)
+}
+
+fn answer_under_a_rule() with !Trap = inv(at_least_one(5))
+
+fn main() with !Trap =
+  field_of_a_field() + rest_of_a_list([5, 10]) + field_written_over() + field_beside_a_count() + constant_under_a_rule() + parameter_under_a_rule(4) + answer_under_a_rule() - 175

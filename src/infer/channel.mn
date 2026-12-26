@@ -336,9 +336,9 @@ fn leaf_of_stop(h, stop) = match stop {
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => [h],
   },
-  StopState(b) => match graph_binder_of(b) {
-    Some(StateFact(f)) => state_fn_leaves(b, f.writes, h),
-    Some(ParamFact(_)) | Some(PartFact(_)) | None => [h],
+  StopState(b) => match state_writers(b) {
+    [] => [h],
+    writes => state_fn_leaves(b, writes, h),
   },
   StopParam(_) | StopConfig(_) | StopProduct(_, _) | StopStatic(_) | StopWord(_) | StopBeyond(_) => [h],
   StopPerform(_, _) => result_leaves(h),

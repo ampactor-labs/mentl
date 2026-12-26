@@ -758,7 +758,7 @@ fn mutation_transport(site, args, i) = if i < len(args) {
   ages_mutate_older(site)
 }
 
-fn state_field_written_cells(sf) = match graph_binder_of(state_field_init(sf)) {
+fn state_field_written_cells(sf) = match graph_binder_of(state_field_node(sf)) {
   Some(fact) => match fact {
     StateFact(f) => drop(1, f.writes) ++ f.stores,
     ParamFact(_) => [],

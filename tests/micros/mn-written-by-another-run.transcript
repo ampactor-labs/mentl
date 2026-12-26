@@ -1,0 +1,13 @@
+$ mentl check tests/micros/mn-written-by-another-run.mn
+! effects: E_EffectMismatch error: put_by_the_perform_before is declared `with !Trap`, which does not allow Trap, and put_by_the_perform_before uses Trap: at tests/micros/mn-written-by-another-run:33:3, the operator / at tests/micros/mn-written-by-another-run:31:1-34:13
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: <expr> != 0 && 100 / <expr> fits (never INT_MIN / -1) at tests/micros/mn-written-by-another-run:37:21-37:34
+! effects: E_EffectMismatch error: no_link_left is declared `with !Trap`, which does not allow Trap, and no_link_left uses Trap: no_link_left installs `peeling` at tests/micros/mn-written-by-another-run:49:32 → at tests/micros/mn-written-by-another-run:44:9, the pattern at tests/micros/mn-written-by-another-run:49:1-49:67
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-written-by-another-run:55:20-55:32
+! effects: E_EffectMismatch error: answered_by_the_inner_install is declared `with !Trap`, which does not allow Trap, and answered_by_the_inner_install uses Trap: at tests/micros/mn-written-by-another-run:82:49, the operator / at tests/micros/mn-written-by-another-run:82:1-82:75
+! verify: pending partiality keep(...) != 0 && 100 / keep(...) fits (never INT_MIN / -1) at tests/micros/mn-written-by-another-run:33:3-33:16
+! verify: pending shape chain matches Link(next) at tests/micros/mn-written-by-another-run:44:9-44:19
+! verify: pending partiality trade(...) != 0 && 100 / trade(...) fits (never INT_MIN / -1) at tests/micros/mn-written-by-another-run:68:3-68:17
+! verify: pending partiality keep(...) != 0 && 100 / keep(...) fits (never INT_MIN / -1) at tests/micros/mn-written-by-another-run:82:49-82:62
+! verify: V_Pending VerificationPending: 4 verification obligations pending at tests/micros/mn-written-by-another-run:33:3-33:16
+! verify: 4 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/micros/mn-written-by-another-run traps` lists each with its claim
+[exit 1]

@@ -599,55 +599,58 @@ fn tail_of_arm(arm) = match arm {
   (_, body) => body,
 }
 
-// A VALUE's tails: a join's, or a tee's — the body it governs and every arm
-// of the handler it installs (`install_arm_tails`). The one home the claim
-// decider, the leaves, the path read, the flow label, the function-value
-// walk and the memory walk (`stops_of`) read a value's structure through. A
-// claim NOTED over a value stays with the join's own tails (the judgment's
-// note_claim): a handler's arms are shared by every install, and a note
-// there would claim for all of them.
+// The nodes whose values a value can take: a join's tails, or an install's body
+// and what the arms of its handler can answer (`install_ends`). Whoever decides a
+// claim, reads leaves or a part, follows a label, or asks which function or which
+// memory a value is, reads a value's structure here. A claim noted over a value
+// stays with the join's own tails: a handler's arms are shared by every install,
+// and a note there would claim for all of them.
 fn value_tails(h) = match join_tails(h) {
   Some(tails) => Some(tails),
-  None => match graph_node_body(h) {
-    NExpr(PipeExpr(PTee, left, right)) => match install_arm_tails(right) {
-      Some(tails) => Some([left] ++ tails),
-      None => None,
-    },
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => None,
+  None => match install_ends(h) {
+    Some(i) => Some([i.body] ++ i.ends),
+    None => None,
   },
 }
 
-// A TEE's value is every value its install can answer: the body's tails —
-// the body completing, or a resuming arm's remainder answering, which is
-// the body's own value — and each arm's tails of its own. An arm whose tail
-// is the `resume` hands the remainder's answer through and adds no value;
-// any other tail is a value of the install's. A handler's arms met again
-// while they are being read add nothing: an arm installing its own handler
-// makes the tails a fixed point whose least solution is the body's, so the
-// re-entry is exact, never a floor. The walk's dynamic scope (`StateWalk`)
-// knows the handler by its residual row cell — minted once at
-// pre-registration, the one cell every reference to the handler reads it
-// through, so the declaration's identity is on the env entry and no name
-// is scanned for it. None when the install's handler is not a declaration
-// the graph noted, so each walk keeps its own floor. Until 2026-10-03
-// every walk read a tee as nothing it could read, so `100 / ((…) ~> h)`
-// was debt whatever `h` answered.
-fn install_arm_tails(right) = match tee_handler_decl(right) {
-  Some(d) => match graph_published(d) {
-    Some((_, _, kind)) => match kind {
-      HandlerKind(r_handle, _, _, _, arms) => if walking_state(r_handle) {
-        Some([])
-      } else {
-        Some(arms |> flat_map({ arm => arm_tails(arm.body) }) ~> walking_state_of(r_handle))
-      },
-      FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | RecordSchemeKind(_)
-      | EffectDeclKind(_, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_)
-      | ValueScheme | PrimitiveKind(_) => None,
-    },
+// What an install can answer: its body's value, which a resuming arm hands
+// through, and the ends of its handler's arms that are no `resume`. The cell beside
+// them is the row cell the handler's arms were judged under, the one mark that every
+// install of the handler shares. None where the graph knows no declaration for the
+// handler.
+fn install_ends(h) = match graph_node_body(h) {
+  NExpr(PipeExpr(PTee, body, right)) => match installed_arms(right) {
+    Some((cell, arms)) => Some({body, cell, ends: arms_ends([cell], arms)}),
     None => None,
   },
-  None => None,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => None,
+}
+
+fn installed_arms(right) = match tee_handler_decl(right) |> and_then(graph_published) {
+  Some((_, _, HandlerKind(cell, _, _, _, arms))) => Some((cell, arms)),
+  Some(_) | None => None,
+}
+
+// The ends of a handler's arms. An arm can install a handler of its own, whose
+// ends are then ends of the arm. The handlers entered on the way are `seen`: one
+// met again adds no end, since its arms are being read already.
+fn arms_ends(seen, arms) = arms |> flat_map({ arm => ends_within(seen, arm.body) })
+
+fn ends_within(seen, h) = match join_tails(h) {
+  Some(tails) => tails |> flat_map(ends_within(seen, ??)),
+  None => match graph_node_body(h) {
+    NExpr(ResumeExpr(_, _)) => [],
+    NExpr(PipeExpr(PTee, body, right)) => match installed_arms(right) {
+      Some((cell, arms)) => {
+        let within = if any({ c => c == cell }, seen) { [] } else { arms_ends([cell] ++ seen, arms) }
+        ends_within(seen, body) ++ within
+      },
+      None => [h],
+    },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => [h],
+  },
 }
 
 // The reference a tee's right side installs through — the handler bare, or
@@ -663,20 +666,16 @@ fn tee_ref(r) = match graph_node_body(r) {
 // the frame fence.
 fn tee_handler_decl(r) = graph_ref_decl(tee_ref(r))
 
-fn arm_tails(h) = match value_tails(h) {
-  Some(tails) => tails |> flat_map(arm_tails),
-  None => match graph_node_body(h) {
-    NExpr(ResumeExpr(_, _)) => [],
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => [h],
-  },
-}
+// What an arm hands its install as a value of its own: every end of its body that
+// is no `resume`, whose value is the rest of the install's body.
+fn arm_tails(h) = ends_within([], h)
 
-// No state entered: the root every value walk runs under, installed where
-// the graph is. What a proof says it stands on is kept by the reader that
+// The root every reading of values runs under, installed where the graph is:
+// nothing is entered. What a proof says it stands on is kept by the reader that
 // asked for the proof, and by nobody here.
 handler no_state_walked {
   walking_state(_) => resume(false),
+  walking_place(_) => resume(false),
   walked_arg(_, _) => resume(None),
   walked_self() => resume(NoSelf),
   walk_enter(_) => resume(None),
@@ -686,27 +685,16 @@ handler no_state_walked {
   stands_owed() => resume(),
 }
 
-// Inside state `b`'s writers: `b` answers yes, and any other state is asked
-// of the handler around this one — an arm's own perform resolves outward.
+// Inside `b`: it answers yes, and any other is asked of the handler around this
+// one, since an arm's own perform resolves outward.
 handler walking_state_of(b) {
   walking_state(x) => resume(x == b || walking_state(x)),
-  walked_arg(x, path) => resume(walked_arg(x, path)),
-  walked_self() => resume(walked_self()),
-  walk_enter(d) => resume(walk_enter(d)),
-  walk_awaits(h) => resume(walk_awaits(h)),
-  walk_linked() => resume(walk_linked()),
 }
 
-// Installed by a reader that runs once the judgment has ended, the census
-// and the board, so every reference of the link is drawn and a parameter
-// may be read as what its calls hand it; every other question is asked of
-// the handler around this one.
+// Installed by a reader that runs once the judgment has ended, the census and the
+// board, so every reference of the link is drawn and a parameter may be read as
+// what its calls hand it.
 handler references_linked {
-  walking_state(x) => resume(walking_state(x)),
-  walked_arg(x, path) => resume(walked_arg(x, path)),
-  walked_self() => resume(walked_self()),
-  walk_enter(d) => resume(walk_enter(d)),
-  walk_awaits(h) => resume(walk_awaits(h)),
   walk_linked() => resume(true),
 }
 
@@ -799,6 +787,13 @@ fn stops_of(h) = match value_tails(h) {
 fn names_bare_variant(r) = match graph_product_at(r) {
   NoProduct => ref_is_constructor(r),
   ProductOf(_, _, _) => false,
+}
+
+// The values written into a handler's state field, the one it starts at first. A
+// node that is no state field has none.
+fn state_writers(b) = match graph_binder_of(b) {
+  Some(StateFact(f)) => f.writes,
+  Some(ParamFact(_)) | Some(PartFact(_)) | None => [],
 }
 
 // The stop a binder is, by the fact the judgment holds at it: a parameter, a
