@@ -1502,6 +1502,12 @@ covers, and an as-pattern `name @ pat` covers what `pat` covers
 that misses a variant never compiles into a program that traps when that
 variant arrives.
 
+**A constructor that nothing builds never arrives** (`PLAN.md` §4㊷; decided, not
+built: F5m). So a match without an arm for it is told, and is refused once something
+`main` reaches builds one, at the match and naming where. In a file with no `main`,
+whose callers may build any constructor, every constructor counts as built. Until
+then a constructor added to a type is refused at every match over it.
+
 **A catch-all arm over a sum stands for a roster, the list of constructors
 that its author did not write.** A `_` or a bare binder after other arms of a
 match over a sum matches every constructor those arms leave, and a
@@ -2357,8 +2363,9 @@ over it, so the exhaustiveness rule for matches (§«Exhaustiveness») applies
 to a handler as it does to a `match`: **if the arms answer any op of an
 effect, they must answer every op of it.** A handler with an arm for `inc`
 and none for `get` is `E_HandlerInexhaustive` at the `handler` keyword, and
-the error names the ops that no arm answers. This error stops compilation;
-it is never only a note.
+the error names the ops that no arm answers. This error stops compilation.
+It is to do so only where something `main` reaches performs the op, as a match
+is refused only where the constructor is built (F5m).
 
 This rule is what makes the install's row exact. `expr ~> h` subtracts from
 `expr`'s row, by name, the effects that `h`'s arms answer. A perform of an op
@@ -2808,6 +2815,13 @@ D)`, filled past the width (tests/micros/mn-grouped-as-pattern.mn).
 
 ## Imports
 
+**Mentl writes a file's import lines** (`PLAN.md` §4㊷; decided, not built: F5i and
+L2). A person writes `area`. Mentl finds the declaration that fits there and writes
+`import circle {area}`, and where two fit it asks once. So a file's import lines
+record which declaration each outside name in it means, and a declaration added to
+another file changes what no line of this one means. Until then a person writes the
+lines, and `mentl tighten` adds what one lacks.
+
 ### Canonical form
 
 ```
@@ -2894,11 +2908,10 @@ nothing.
 
 **A name means the nearest declaration of it** (decided, not built: F5c,
 `PLAN.md` §11.B). A binder around the place comes first. Then what the file
-writes itself: its own declarations and the entries of its lists. Then what
-comes along unnamed: the rest of the files it imports, and the prelude's files.
-A name that two files bring at the last step is refused where it is used
-(`E_ImportNameCollision`), and an entry settles it. So a name added to another
-file can make a program ask, and never changes what a line means. Until then
+writes itself: its own declarations and the entries of its lists. Then the
+prelude's words. A name that the file writes twice, as a declaration and an entry
+or as two entries, is refused at the second, so no name has two meanings to choose
+between. Until then
 the last declaration in the program's order answers, wherever the file sees it
 (`PLAN.md` §7), and a second function of one name is refused across the whole
 program (`E_DuplicateFnName`, tests/micros/mn-link-name-collision-refuses.mn).
@@ -2986,9 +2999,12 @@ use of the declaration, so writing a list changes nothing that is proven
 The list is the record pattern read over a file, as in `let {name, age} =
 user`. Each name is written once, and the formatter writes them in order, one
 on a line where the line would be too long. Import lines only add to what a
-file sees, so a list takes away nothing of the prelude. A list is a decision
-(`PLAN.md` §4㊶). Which names a file uses of another is a fact the medium prints
-(`mentl query FILE "needs of B in A"`), so nothing writes a list unasked.
+file sees, so a list takes away nothing of the prelude. A list records which
+declaration each outside name meant when it was written. Nothing else in the file
+says that, so the list is no copy of a fact, and Mentl is to write it (`PLAN.md`
+§4㊷; decided, not built: F5i). Until then a person writes a list to say that the
+file means to depend on these declarations alone, and `mentl query FILE "needs of
+B in A"` prints the names a file uses of another.
 
 **A file is named on one import line.** A second line for it is refused once,
 where it stands (`E_DuplicateImport`), and the program is judged as if one line
@@ -2996,7 +3012,8 @@ brought what both bring. `mentl fmt` writes that line. two-lines.mn beside
 main.mn says `import shapes {Shape, unit_len}` and then `import shapes {area,
 unit_len}`, and the formatter leaves `import shapes {Shape, area, unit_len}`
 under the comments of both. A line with no list brings the whole file, and so
-does what it is joined with.
+does what it is joined with. Once Mentl writes the lists, such a line brings
+nothing (F5i).
 
 ### An entry may give a declaration another name
 
@@ -3005,20 +3022,15 @@ in `let {name: n} = user` (Morgan, 2026-12-26; decided, not built: F5g):
 
 ```
 import circle {Circle, area: circle_area}
-
-import json {parse: parse_json, ...}
 ```
 
-The first line brings `Circle`, and circle.mn's `area` under the name
-`circle_area`. The second brings json.mn's `parse` as `parse_json`, and its
-`...` brings the rest of json.mn under its own names, so a file that renames one
-thing does not list every other thing it uses.
-
+The line brings `Circle`, and circle.mn's `area` under the name `circle_area`.
 The new name belongs to this file alone, and the declaration is the same one. A
 use of `circle_area` is an edge to the `area` that circle.mn declares: `refs of
 area` lists it, the caret says both names, and renaming `area` in circle.mn
 writes the entry's left side and nothing else here. So one file can use two
-files' declarations of one name.
+files' declarations of one name, and a file with a `max` of its own can still
+reach the library's.
 
 **A use never writes the file beside the name.** `json.parse` would say at every
 use what an entry says once, where the file is imported. A whole file is given no
@@ -3706,10 +3718,17 @@ it says. `fn main() with !Alloc = len(table)` over `let table =
 make_list(4)` is refused at the let, because the initializer allocates
 before `main` runs (tests/micros/mn-main-clause-judges-inits.mn).
 
-A module value let binds every binder its pattern writes, and a discard runs its
-value for its effects (decided, not built: the keystone, `PLAN.md` §11). Until
-then a module-scope pattern other than one binder is refused where the program
-is emitted (tests/micros/mn-module-let-discard-refuses.mn,
+**What `main` does not reach cannot change the program** (`PLAN.md` §4㊷; decided,
+not built: F5k and F5l). A module value is computed only where something `main`
+reaches reads it, so importing a file runs nothing, and what a program does first is
+written in `main`. A mistake in a declaration that `main` does not reach is told, and
+stops nobody: `mentl run FILE` runs the program, and `mentl check FILE` still fails on
+a mistake anywhere in FILE. A discard or an expression at the top of a file declares
+nothing, so nothing can reach it, and it is refused where it stands.
+
+A module value let binds every binder its pattern writes (decided, not built: the
+keystone, `PLAN.md` §11). Until then a module-scope pattern other than one binder is
+refused where the program is emitted (tests/micros/mn-module-let-discard-refuses.mn,
 mn-module-let-destructure-refuses.mn).
 
 **`main` owes nothing the judgment has not decided** (`PLAN.md` §4㉛; decided,

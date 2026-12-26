@@ -53,21 +53,25 @@ Every landing's commit keeps this screen current.
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: a project becomes one graph (§4㊵). A program
-  whose files import each other is refused since pin 708, since pin 710 a file
-  sees only what its own import lines name, and since pin 711 an import line may
-  list the names it brings. Next what a program does not use stops being able to
-  change it (F5i, which waits for Morgan's word), a name means the nearest
-  declaration of it (F5c), a list may give a declaration another name (F5g), and
-  every command reads the graph a file stands in (F5d, F5e). Then the compiler's
-  other long files are cut up by subject with `mentl move`, which anyone can use
-  on their own program (15 are left, F17d to F17f), and what a declared type
-  states of a field becomes a fact of every value of the type (T5b). The
-  formatter keeps every comment where it stands (R12), since it then writes most
-  of the source again for three changes to how Mentl is written: `match` leaves
-  (R9), the five operators share one level (R10), and one default arm replaces
-  the long lists of names (R11). Then come the memory landings K7b and K7c, and
-  numbers that never wrap (F15).
+- What is being built now: what a program does not use stops being able to
+  change it (§4㊷, Morgan's rule since 2026-12-26). First every name a declaration
+  writes becomes a part of it (F5j), since today a session calls an edited program
+  proven where a fresh check does not (§7). Then what `main` reaches is one fact,
+  which says which values are computed and which mistakes stop a build (F5k), and
+  who calls a function (F5l). Then Mentl writes each file's import lists (F5i), a
+  name means the nearest declaration of it (F5c), a list may give a declaration
+  another name (F5g), every command reads the graph its file stands in (F5d, F5e),
+  and a name or an effect with nothing behind it is offered its fix (L2). So a
+  first program, `fn main() = print("Hello\n")`, needs no other line from the
+  person who writes it.
+- After that the compiler's other long files are cut up by subject with `mentl
+  move`, which anyone can use on their own program (15 are left, F17d to F17f),
+  and what a declared type states of a field becomes a fact of every value of the
+  type (T5b). The formatter keeps every comment where it stands (R12), since it
+  then writes most of the source again for three changes to how Mentl is written:
+  `match` leaves (R9), the five operators share one level (R10), and one default
+  arm replaces the long lists of names (R11). Then come the memory landings K7b
+  and K7c, and numbers that never wrap (F15).
 - Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
@@ -75,14 +79,9 @@ Every landing's commit keeps this screen current.
   the Daisy Seed and its probe are on the desk (§11.B, N0 to N4).
 - Open decisions of Morgan's:
   - the one-line license statement;
-  - whether nothing that a program does not use may change it. Then Mentl lists,
-    at the top of each file, the outside names the file uses, importing a whole
-    file leaves the language, a value that nothing reads is never computed, and a
-    mistake in code the program does not reach is told and does not stop it
-    (§11.B, F5i);
-  - whether one rule at the root refuses an unknown row variable, a pending
-    claim and a hole alike, which would make §4㉛ and T1 one check (F5i would
-    answer it: yes, and a mistake as well);
+  - whether a missing case may wait until something builds the value. The builder
+    drew that from the rule Morgan accepted (§4㊷, "Missing cases"), and he
+    reverses it by saying so;
   - whether an alias that names itself, `type Tree = [Tree]`, means a
     recursive type. It is refused as an infinite type until he says
     (tests/micros/mn-alias-names-itself.mn);
@@ -1109,8 +1108,9 @@ graph". The form is the builder's, and he reverses it by saying so; not
 built). A project is the folder a command runs in or a session opens. Each of
 its files is a module, which is one node of the project's graph, and each
 import line is an edge.
-- A module is a scope. A name resolves through the module's own declarations,
-  then those of the modules it imports, then the prelude's (§11.4).
+- A module is a scope. A name resolves through what the module writes itself, its
+  declarations and the entries of its import lists, then the prelude's words
+  (㊷, §11.4).
 - The edges form no ring. Files that import each other are one file written
   as two, and a program that holds such files is refused (Morgan, 2026-12-24;
   built the same day, pin 708). So the modules have an order: each can be judged after the modules it
@@ -1145,21 +1145,16 @@ list never names a constructor or an operation alone.
   product keyed by name, and the list is the record pattern that takes one
   apart, `let {name, age} = user`, with each name written once. It is laid out
   as a record is, and written in the order of its names.
-- A list is a decision and never an inventory. Which names a file uses of
-  another is a fact the medium prints (`mentl query FILE "needs of B in A"`),
-  so no tool writes a list unasked. A file writes one to say that it means to
-  depend on these declarations alone, or to say which of two files'
-  declarations of one name it means (F5c).
+- A list is the record of what a name meant when it was written. Nothing else in
+  the file says it, so the list is no copy of a fact, and Mentl writes it (㊷; not
+  built, F5i). Until then a file writes one to say that it means to depend on
+  these declarations alone.
 - Import lines only add to what a file sees. A list takes nothing of the
   prelude away, and a file is named on one import line: a second is refused,
   and `mentl fmt` joins the two.
 - An entry may give the declaration another name in that file, as a record
   pattern does: `import json {parse: parse_json}` (Morgan, 2026-12-26; not
   built, F5g). It is still the one declaration, and every use is an edge to it.
-- `...` at the end of a list brings the rest of the file under its own names
-  (the builder, 2026-12-26; not built, F5g). Without it, a file that renames one
-  thing would have to list every other thing it uses, which is the inventory
-  this decision refuses.
 - A use never writes the file beside the name, as `json.parse` would. An entry
   says it once, where the file is imported.
 - The five operators write the shape of a flow of values, and an import line
@@ -1169,9 +1164,62 @@ list never names a constructor or an operation alone.
   which are shared. So the judgment of files that do not reach each other can
   run as the branches of a `><` under a schedule, with no word from the author
   (§11.8; not built).
-F5i (§11.B) asks Morgan whether every import line should have a list, which the
-medium writes. That would take back two of the points above: that no tool writes
-a list unasked, and `...`.
+
+**㊷ What a program does not use cannot change it** (Morgan, 2026-12-26: "That does
+sound like a good rule". He asked that it be friendly to the person who writes, and
+that effects and handlers not be forgotten. The form is the builder's, and he
+reverses any part by saying so; not built). Whether a program builds, what is built
+and what it does depend on the declarations its `main` reaches, and on nothing else.
+Fifteen additions that nothing uses were tried on 2026-12-26, and each changed a
+program that was right (§7). The other half of the rule stands for the most part: a
+program's row says what it does to the world, `!E` proves what it never does, and it
+acts through the handlers installed in it. The exception is the host's own `WASI`
+operations, which any code can perform with no handler (⑫, R3). So a program has two
+edges. The names it takes from other files come in at the top of a file, and what it
+does to the world goes out at `main`. Mentl writes both edges, and a person writes
+what stands between them.
+- Names. A person writes `area`. Mentl tries each declaration of that name, in the
+  project and in the library, as it tries the answers at a `??` (⑰), and writes
+  `import circle {area}` for the one that fits. Where two fit it asks once, and can
+  run the program with each. A declaration added later cannot take the name over,
+  since the entry says which one was meant. An entry nothing uses is taken out, and
+  it is never an error. An import line that brings a whole file leaves the language
+  (F5i, L2).
+- Effects. An effect that nothing answers is a hole of the same kind. Where the file
+  that holds `main` performs it in its own text, the person has asked for it, so
+  `print("Hello\n")` gets `~> stdout_console`. Mentl knows that this handler reaches
+  the host by its type, whose row holds `WASI`, and by no list of names. A model or a
+  recording is offered beside it. Where the effect arrives through another file,
+  Mentl writes nothing: it says the path the effect takes, and asks. So no program
+  gains a power until a person has said yes (L2).
+- Handlers. A handler counts where it is installed and nowhere else. One that nobody
+  installs changes no cost, no claim and no type (K4).
+- Values. A module value is computed only where something `main` reaches reads it. So
+  importing a file runs nothing, and what a program does first is written in `main`
+  (F5k).
+- Mistakes. A mistake that `main` does not reach is told, and stops nobody. `mentl
+  check FILE` still fails on a mistake anywhere in FILE, and `mentl check` on one
+  anywhere in the project (F5k).
+- Missing cases. SYNTAX asks that every value a match can meet reach an arm, and a
+  value that nothing builds is never met. So a constructor added to a type is told at
+  each match without an arm for it, and refuses the program once something `main`
+  reaches builds one, naming where. An operation added to an effect is the same at a
+  handler, once something performs it. The cost: where one person builds a `Box` and
+  another, elsewhere, writes a match without an arm for it, each of their programs
+  builds, and the two together do not. Today the second is stopped at once (F5m).
+One gate at the root asks one question: can `main` get there? It refuses a mistake, a
+`??`, an open claim (⑮), a row nobody decided (㉛), an effect nobody answers and a
+missing case.
+What the rule leads to is something no language read for it does. A person or an agent
+changes one thing, and Mentl says everything that changed because of it: the names
+that are newly used, what the program can newly do and which handler lets it, and the
+promises that were gained or lost. It proves that nothing else changed (L8). Then many
+people can add to one project all day, no addition breaks a program that does not use
+it, and an upgrade is read as what it does to a program. Unison comes nearest,
+by its own pages: it names each definition by a hash of what it holds, so it knows
+what a change touches. It keeps a program in a database of code and not in text files,
+and those pages show no way to state what a program never does. Flix puts a default
+handler for the host around `main` without a word, where Mentl writes it on the page.
 
 Decisions about method are written in CLAUDE.md and not here: the work runs
 as boxes, a change that measures wrong is fixed forward, a cost ceiling
@@ -2834,37 +2882,97 @@ the landing that closes it.
 
 **What a person meets.**
 
-- What a program does not use can change it. Each program below is right and runs
-  to 0 on pin 711. Then a file it imports gains a declaration that nothing uses,
-  and the program changes (2026-12-26). Writing its import lines as lists changes
-  none of the seven answers. After each stands the box that owns it.
-  - util.mn holds `fn twice(n) = n * 2`, and main.mn holds `import util` and `fn
-    main() with !Alloc = twice(21) - 42`. With `let table = make_list(100000)`
-    added to util.mn the program is refused, since a module value is computed
-    before `main` whether or not anything reads it. With `let ready =
-    print_string("ran first\n")` added there, a program that prints 42 prints
-    that line before it (§11.B, F5i).
-  - With `fn half_written(n) = n + "a"` added to util.mn the program is refused
-    for that mistake. With `fn half_written(n) = n + ??` it builds, since the gate
-    on a `??` asks only about what `main` reaches (F5i).
-  - With `fn count(a, b, c) = a + b + c` added to util.mn, `fn main() = ([1, 2, 3]
-    |> count({ x => x > 1 })) + twice(-1)` is refused, though its `count` is the
+- What a program does not use can change it (§4㊷). Each program below is right and
+  runs to 0 on pin 711. Then a file it imports gains a declaration that nothing uses,
+  and the program is refused or does something else (2026-12-26). Fifteen additions
+  were tried and fifteen programs changed. Writing the import lines as lists changes
+  none of the answers. Behind each stands the box that owns it.
+  - Values. util.mn holds `fn twice(n) = n * 2`, and main.mn holds `import util` and
+    `fn main() with !Alloc = twice(21) - 42`. With `let table = make_list(100000)`
+    added to util.mn the program is refused, since a module value is computed before
+    `main` whether or not anything reads it. With `let ready = print_string("ran
+    first\n")` added there, a program that prints 42 prints that line before it (F5k).
+  - Mistakes. With `fn half_written(n) = n + "a"` added to util.mn the program is
+    refused for that mistake. With `fn half_written(n) = n + ??` it builds, since the
+    gate on a `??` asks only about what `main` reaches (F5k).
+  - Calls. share.mn holds `fn share(n) = 100 / n`, and main.mn imports it and holds
+    `fn main() = share(5) - 20`. With `fn unused(k) = share(k - 1)` added to share.mn
+    the claim inside `share` is left open, since what a parameter can be is read over
+    every call in the program, reached or not (F5l).
+  - Names. With `fn count(a, b, c) = a + b + c` added to util.mn, `fn main() = ([1, 2,
+    3] |> count({ x => x > 1 })) + twice(-1)` is refused, though its `count` is the
     library's (F5c).
-  - shapes.mn holds `type Shape = Dot | Line(Int)` and `fn length(s) = match s {
-    Dot => 0, Line(n) => n, }`, zother.mn holds `fn helper(n) = n + 1`, and
-    main.mn imports both and holds `fn main() = length(Dot) + helper(-1)`. With
-    `type Mark = Dot | Dash(Int)` added to zother.mn, shapes.mn is refused three
-    times, and it does not import zother.mn (F5c).
-  - asks.mn holds `effect Ask { ask() -> Int }` and `handler answers_seven {
-    ask() => resume(7), }`, and main.mn imports it and holds `fn body() with
-    !Alloc = ask() + 1` and `fn main() = (body() ~> answers_seven) - 8`. With
-    `handler asks_twice { ask() => resume(1) + resume(2), }` added to asks.mn,
-    `body` is refused twice, since one handler's arm sets an operation's cost for
-    the whole program (K4).
-  - share.mn holds `fn share(n) = 100 / n`, and main.mn imports it and holds `fn
-    main() = share(5) - 20`. With `fn unused(k) = share(k - 1)` added to share.mn
-    the claim inside `share` is left open, since what a parameter can be is read
-    over every call in the program, reached or not (F5f).
+  - Names again. shapes.mn holds `type Shape = Dot | Line(Int)` and `fn length(s) =
+    match s { Dot => 0, Line(n) => n, }`, zother.mn holds `fn helper(n) = n + 1`, and
+    main.mn imports both and holds `fn main() = length(Dot) + helper(-1)`. With `type
+    Mark = Dot | Dash(Int)` added to zother.mn, shapes.mn is refused three times, and
+    it does not import zother.mn (F5c).
+  - Handlers. asks.mn holds `effect Ask { ask() -> Int }` and `handler fives { ask()
+    => resume(5), }`, and main.mn imports it. Over `fn body() with !Alloc = ask() + 1`
+    and `fn main() = (body() ~> fives) - 6`, `handler asks_twice { ask() => resume(1)
+    + resume(2), }` added to asks.mn has `body` refused, and so has `handler gives_up
+    { ask() => 7, }`, since the handlers of an operation set its cost together,
+    installed or not. Over `fn share() with !Trap = 100 / ask()` and `fn main() =
+    (share() ~> fives) - 20`, `handler zeros { ask() => resume(0), }` has `share`
+    refused. Where `ask() -> String` is answered by "ls" and handed to `fn exec(cmd:
+    Trusted)`, `handler typed_in { ask() => resume(read_cmd()), }` has the call of
+    `exec` refused (K4). `let asked_early = ask()` added to asks.mn is refused as
+    unhandled (F5k).
+  - Missing cases. main.mn holds `fn length(s) = match s { Dot => 0, Line(n) => n, }`
+    over the `Shape` of shapes.mn. With `| Box(Int, Int)` added to that type, which
+    nothing builds, `length` is refused. With `ask_twice() -> Int` added to `Ask`,
+    which nothing performs, a handler of `ask` in main.mn is refused (F5m).
+  - A type that a use decides. util.mn holds `let boxes = make_list(2)`, and main.mn
+    stores a 5 into it. With `fn unused() = list_set(boxes, 1, "a")` added to util.mn,
+    `main` is refused with "Int vs [Byte]" (F5f). And over `type Holds = Holds(() ->
+    Int)` and `fn run_it(h) = match h { Holds(f) => f(), }`, `fn unused() = Holds(()
+    => ask())` has `fn quiet() with !Ask = run_it(Holds(() => 1))` refused (F9d).
+- A session calls an edited program proven where a fresh check does not. The whole
+  program, on pin 711 (2026-12-26):
+
+  ```
+  type Count = Int where 0 < self
+
+  type Size = Count
+
+  fn share(n: Size) = 100 / n
+
+  fn main() = share(5) - 20
+  ```
+
+  In a session, `Count`'s rule is edited to `0 <= self`, and `check` then prints
+  nothing. A fresh `mentl check` of the same text prints "verify: pending partiality
+  n != 0" at the division, and says that one place can stop the program. The page and
+  the gate an agent calls hold a program the same way. The cause is that `Count`,
+  written inside another type, stands under no declaration in the graph, so the edit
+  finds nobody who reads it. An operation's parameter (`keep(n: Count) -> Int`)
+  loses the claim of its arm the same way, and after an edit takes `with !Quiet` out
+  of a handler's head, `refs of Quiet` still lists the place (§11.B, F5j).
+- A name written as an effect's argument is never looked up. `fn quiet(n) with
+  !Rate(nowhere) = n` and `with !Keep([Nowhere])` check with no error where nothing
+  declares `nowhere` or `Nowhere`, so a misspelled negation proves nothing and says
+  so nowhere (pin 711, 2026-12-26; §11.B, F5j).
+- An effect's argument is known by the place it is written at and not by what it
+  names, so a correct program is refused and told to write the line it holds. With
+  `let speed = 48000`, `effect Rate(hz: Int) { rate() -> Int }` and `handler
+  at_rate(hz) { rate() => resume(hz), }`, the program `fn half() with Rate(speed) =
+  rate() / 2` and `fn main() = (half() ~> at_rate(speed)) - 24000` is told "nothing
+  handles Rate(speed) … Install one around the code that uses it: ~>
+  at_rate(speed)" (pin 711, 2026-12-26; §11.B, K4).
+- An effect's argument is not held to its parameter's type, and a type cannot be
+  named as one (pin 711, 2026-12-26; §11.B, K4). With `effect Sample(rate: Int) {
+  tick() -> Int }` and `let rate = "fast"`, `fn inner() with !Sample(rate) = 3` checks
+  clean, and so does `fn inner(f: () -> Int with !Sample("fast")) = f()`. Over
+  `effect State { get() -> s, set(v: s) }`, whose instance the medium prints as
+  `State(Int)`, a function declared `with State(Int)` is told "constructor State
+  takes 0 fields; the pattern binds 1". A parameter `f: () -> Int with State(Int)`
+  handed `() => swap(5)` is told "the declaration says `with State(Int)`, and the code
+  here uses State(Int), which that clause does not allow".
+- A first program meets three errors in a row (pin 711, 2026-12-26). `fn main() =
+  print("Hello\n")` is told "E_MissingVariable error: print", with no word of `io`.
+  With `import io` it is told that nothing handles Console. With `~> stdout_console`
+  behind it and the line `import io {Console}`, it is told that the list does not name
+  `stdout_console` (§11.B, L2).
 - The library's maps are typed as the nested lists they are made of, so a map of
   one kind passes for another. With `import imap`, `fn main() =
   pt_get(wmap_new(8), 3) + 0` checks with no error, and its run stops at
@@ -2946,7 +3054,7 @@ the landing that closes it.
   The first form of pin 710 made the same mistake about a chain's members. It
   refused them in the file that installs the chain, and `mentl tighten` then
   wrote seven import lines into src/session.mn and src/answers.mn that bring
-  nothing those files write. The lines were taken out again (§11.B, F17d).
+  nothing those files write. The lines were taken out again (§11.B, F5j).
 - A command that names a file reads the program that file heads, where it
   should read the graph the file stands in (§4㊵). Three commands show it.
   - A rename. With `b.mn` holding `fn twice(n) = n * 2`, and `a.mn` holding
@@ -3408,7 +3516,9 @@ most of the compiler's source, and the formatter does the writing. So they
 stand before the landings that edit the same lines by hand. F17 stands before
 them because every landing after it reads and edits files that hold one subject
 each. On 2026-12-24 Morgan asked that a project be thought of as one graph
-(§4㊵), so F5a to F5e stand first: they decide what a file is.
+(§4㊵), so F5a to F5e decide what a file is. On 2026-12-26 he accepted the rule that
+what a program does not use cannot change it (§4㊷). F5j and F5k build the two facts
+it reads, so they stand first.
 
 A module is a scope (§4㊵, §11.4). Since pin 710 a file sees its own
 declarations, those of the files its own import lines name, and the prelude's,
@@ -3417,27 +3527,117 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- F5i. What a program does not use cannot change it. This is a question for
-  Morgan, and nothing here is decided. The rule in one sentence: whether a
-  program builds, what is built and what it does depend on the declarations that
-  its `main` reaches, and on nothing else. Where many people and agents add
-  declarations every day, each addition that can change a program nobody touched
-  is a cost that grows with the project. Mentl keeps the rule for a `??` already.
-  - Fails today. Seven additions that nothing uses, made to a file the program
-    imports, each changed the program on pin 711 (§7, "What a person meets").
-  - What the rule asks of a name. The text has to say which declaration each
-    outside name means, since a name that is looked up again can be answered by a
-    declaration added since. The least text that says it is one entry for each
-    such name in each file. So every import line has a list, and a line that
-    brings a whole file leaves the language.
-  - Who writes the list. The medium does. A person writes `area`. The medium takes
-    each declaration of that name in the project and the library, imported or not,
-    judges it there in a fork as at a `??`, and writes `import circle {area}` for
-    the one that fits. Where two fit it asks once, and can run the program with
-    each. Where the file already has the name, the entry gives the new one another
-    (F5g). An entry that nothing uses is taken out. The page does this as a person
-    types and `mentl tighten` at a terminal, so nobody types an import line, and a
-    beginner need not know which file holds `print_string`.
+- F5j. Every name a declaration writes is a part of it. The law: a name written
+  anywhere in a declaration is a node below it, linked to what it means. The graph
+  finds who reads a declaration by climbing from each name to the declaration that
+  holds it, so a name that nothing holds is a reader nobody finds.
+  - What a person sees. After an edit, a session, the page and the gate an agent
+    calls answer what a fresh check answers. `mentl move` and `needs of B in A` read
+    every name a file writes. A misspelled name in an effect's argument is refused
+    where it stands.
+  - Fails today on pin 711 (§7): the session that calls an edited program proven,
+    `refs of` after a clause is edited away, the three readings of `led_to`, and
+    `with !Rate(nowhere)`. In the compiler's own source 149,618 names are linked.
+    129 of them stand under no declaration, and a walk down from each declaration
+    misses 677 (a counting build of pin 711's source, 2026-12-26).
+  - What it changes.
+    1. `stmt_child_handles` (src/graph.mn) lists every node a statement holds, in
+       the order of its text: the names in a function's and a handler's clause, an
+       alias's type, a refinement's base, a named row's terms and an effect's
+       parameters. An operation's node holds its whole written type, as a
+       constructor's node holds its fields; today it holds the answer's type alone.
+       `body_children_for_parent` keeps a module's and a link's declarations alone.
+    2. The node that writes an effect's name holds the nodes of its arguments
+       (`body_child_handles`), and `link_written` (src/infer/instances.mn) links each
+       to what it names or refuses it. That one function then links the names of a
+       clause, of a named row and of a function type, and `check_effect_names`
+       leaves. A clause's unknown name is refused at the name, where it was refused
+       at the declaration. The effect's declaration says which of its arguments are
+       values. A name in such a place is a value, a constructor or an effect, and one
+       that nothing declares is refused. A name in a later place is a type's, where a
+       lowercase one is a type variable. The names of a clause are linked once the
+       declaration's parameters, or a handler's configuration, are in scope, so
+       `fn half(hz: Int) with Rate(hz)` names its own parameter.
+    3. `written_children` (new, src/graph.mn) answers the tree as its author wrote
+       it. At an install of a chain that is the body and the chain's name, where
+       `node_children` answers the members the judgment copied. `nodes_under`, the
+       formatter and the two walks of src/rewrite.mn read it.
+    4. The writer of a name's link (`first_link`, src/infer/ctx.mn) reports a name
+       that stands under nothing as the compiler's own mistake, so a form that the
+       language gains later cannot lose a name in silence.
+  - What it reads: the tree that the parser registers, and the links that the
+    judgment writes (`mentl query src/main.mn "refs of graph_ref_link"`).
+  - What it leaves alone. A name the judgment copied for an install of a chain stays
+    a use of what it names, so `mentl move` of a chain does not take along a member
+    that only the chain names. How two arguments are compared, whether an argument
+    is of its parameter's type, and what a type in a later place means are K4's (§7).
+    A name in a clause is no use that the function's body makes, so it changes no
+    parameter's ownership.
+  - Proved by §7's sessions as a transcript in tests/frontier, the programs of
+    `led_to`'s entry, a refusal of each kind of unknown argument, the 129 and the
+    677 both at 0 in the same counting build, and `mentl land`.
+- F5k. What `main` reaches is one fact, written when the judgment ends. The gate
+  that lets a program be built reads it, and so does the program's start.
+  - What a person sees. A function half written stops nobody. `mentl run main.mn`
+    runs the program and says on one line that util.mn holds a mistake `main` does
+    not need, and which command says what is wrong. Importing a file runs nothing.
+  - Fails today: four of §7's additions, `ready`, `table`, `half_written` and
+    `asked_early`.
+  - The fact. The walk behind `unreachable` (`ur_walk`, src/graph.mn) runs once where
+    the program is settled, and what it reached is written beside the order of the
+    module values (`graph_let_order_note`). `unreachable` then reads it.
+  - Values. The module values that are computed, ordered, held to `main`'s clause and
+    asked for an unhandled effect are the ones reached. One that performs something
+    and that nothing reads is told, since its author meant it to run. A discard or an
+    expression at the top of a file declares nothing, so nothing can reach it. It is
+    refused where it stands, and the message says to write it in `main`.
+  - Mistakes. A report belongs to the declaration whose lines hold it. It belongs to
+    the whole file, and stops every program that imports the file, where nobody can
+    say what was lost: a mistake in an import line, a brace that nothing closes, and
+    text that declares no name. A build is refused by the reports of what is reached.
+  - What a command asks decides where the reach begins. `mentl run` and `mentl
+    compile` ask whether the program can be built, and begin at `main`. `mentl check
+    FILE` asks whether everything written in FILE is right, so it begins at each of
+    its declarations, and `mentl check` asks it of every file. The gate an agent calls
+    asks check's question of the text it is given. The compiler's own gates ask it of
+    the whole compiler, which the board holds at 0 mistakes, since `mentl compile
+    src/main.mn` would build past one.
+  - Why the mistake is told, by others' documents (read 2026-12-26). Zig does not read
+    a function that nobody calls, so it says nothing of its mistakes, and its users
+    ask for a warning. GHC can put a mistake off until the run meets it. Mentl says it
+    when it is written, and refuses a program whose run could meet it.
+  - The test of the whole rule is a battery of pairs, a program before and after an
+    addition that nothing uses. The board counts the pairs that answer differently,
+    fifteen today, and a pair that a landing settles stays at 0. The strongest form,
+    that the two modules are the same bytes, has not been tried.
+  - Not yet measured: which classes of error stand in no declaration; whether
+    lowering a program whose unreached code holds a mistake can stop the compiler;
+    which fixtures are refused today for a declaration their `main` does not reach;
+    what the walk costs at each settle; how the page and a session use the count of
+    errors; whether an analysis that holds a told mistake may be saved
+    (`driver_warm_persist`, src/driver.mn); and how a pair is written as a fixture.
+- F5l. A claim read over a function's calls reads the calls that run. Today `fn
+  unused(k) = share(k - 1)` opens the claim inside `share` (§7). It needs the reach
+  before the claims are asked again (`reask_settle`, src/infer.mn), and an edit that
+  makes a call run, or stops one, asks again the claims that stand on it. Not yet
+  measured: what the reach costs before the settle, and which claims of the compiler
+  itself are open for the sake of a call that never runs.
+- F5m. A missing case refuses a program once something builds it (§4㊷, "Missing
+  cases"). It reads which constructors a reached expression builds and which
+  operations one performs. A constructor in a pattern builds nothing. `true` and
+  `false` always count as built. A file with no `main` is a library, whose callers may
+  build any constructor. The last arm of a match runs with no test, so a constructor
+  that the reach missed would run the wrong arm in silence, and a witness build is to
+  keep that test (T3). Not yet known: how an edit that builds the first `Box` finds the
+  matches without an arm for it.
+- F5i. Mentl writes each file's import lists. Every outside name a file uses is an
+  entry, but for the prelude's words, so a declaration added to another file cannot
+  take a line over. A line with no list then brings nothing.
+  - What a person sees. Nobody types an import line, and a beginner need not know
+    which file holds `print_string`. A person writes `area`, and the page writes the
+    entry as they type and `mentl tighten` at a terminal. A file that lacks names is
+    told once, with the whole line to write, where today it is told at every use
+    (§7). An entry that nothing uses is taken out and is never an error.
   - Why such a list is no inventory. The effects of a function follow from its
     text and from the faces of what it calls, so a list of them is a copy. Which
     declaration a name meant when it was written follows from nothing in the file,
@@ -3457,21 +3657,16 @@ then means.
     faces of the listed declarations alone, and a negation on an import line
     (§11.4) is asked of them alone. A declaration that moves or is renamed changes
     one entry in each file that lists it, and no line that uses it.
-  - What leaves with the lines that bring a whole file: `line_brings`' case for
-    them (src/graph.mn), F5c's last step but for the prelude, the refusal of a
-    name that two files bring, and F5g's `...`.
-  - What the rule asks of a value. A module value is computed before `main` only
-    where something that `main` reaches reads it. So importing a file runs
-    nothing, and a program's start is written in `main`. A discard at the top of a
-    file, which SYNTAX decides runs for its effects ("Top-level program
-    structure"), would then have no place.
-  - What it asks of a mistake. A mistake in a declaration that `main` does not
-    reach is told, and the program builds, as with a `??`. So a function half
-    written does not stop the program beside it, or a colleague's. One gate at the
-    root then refuses whatever `main` reaches that is not decided: a mistake, a
-    `??`, an open claim (T1) or an unknown row (§4㉛).
-  - What it asks of an operation's cost is K4's, and of a claim that is read over
-    a program's calls F5f's.
+  - What it changes. The formatter fills a list to the width. `mentl tighten` gives
+    each line that has no list one, from the names the file uses, and takes out an
+    entry nothing uses. The verb then writes the lists of src, lib, examples and
+    tests, and `line_brings` (src/graph.mn) loses its case for a line with no list.
+  - What leaves with that case: F5c's last step but for the prelude, and the refusal
+    of a name that two files bring.
+  - A command that only reads writes nothing. Go's commands stopped mending the file
+    that names a program's dependencies in version 1.16, since it "was surprising,
+    especially for commands like go list", and their messages name the command that
+    does (go.dev/blog/go116-module-changes, read 2026-12-26).
   - Why others chose as they did, by their own documents (read 2026-12-26). The
     style guides of Python and Google, Go's review guide and the Rust book warn
     against importing a whole file, since a reader cannot see where a name comes
@@ -3505,35 +3700,21 @@ then means.
       file.
     - Names kept beside the text, as in Unison. A file could then not be read,
       compared or merged without the medium.
-  - The order, if he says yes. `mentl tighten` writes the lists of src, lib,
-    examples and tests from the edges the graph has, and a line without one is
-    then refused. Then the values and the gate. Then F5c, with the two steps that
-    are left. L2 writes the entry for a name the file lacks, and needs F5e's graph
-    of the whole folder. The test is a battery of pairs, a program before and
-    after an addition, and the board counts the pairs that answer differently:
-    seven today.
-  - Not yet known: how `mentl check` exits for a mistake that no `main` reaches.
 - F5c. A name means the nearest declaration of it, in three steps, and never the
   newest declaration in the whole program. A binder around the place comes
   first. Then what the file writes itself: its own declarations and the entries
-  of its lists. Then what comes along unnamed: the rest of the files it imports,
-  and the prelude's files. So two files of one program may each declare `main`,
-  `count` or `len`. A name that two files bring at the last step is refused where
-  it is used, once, with both declarations named (`E_ImportNameCollision`), and
-  a list's entry settles it (`import prelude {max}`, where the library's own is
-  meant). A name that the file writes twice, as a declaration and an entry or as
-  two entries, is refused at the second. A declared type's name and a declared
-  effect's name stay one for the whole program until F5d. With F5i nothing comes
-  along unnamed but the prelude's words, so no name is refused because two files
-  bring it.
-  - Why the prelude stands at the last step with the imports. Were an imported
-    file nearer, a library that gains a function named `len` would take the name
-    over in every file that imports it whole, and nothing would say so. Kotlin's
-    order of steps has that gap (its specification, "Overload resolution"), and
-    the paper on Koka's overloading calls the same gap in its own "not ideal"
-    ("Default Implementations"; both read 2026-12-26). At one step, a name added
-    to another file can make a program ask, and can never change what a line
-    means.
+  of its lists. Then the prelude's words. So two files of one program may each
+  declare `main`, `count` or `len`, and a file with a `max` of its own reaches the
+  library's by an entry that gives it another name (F5g). A name that the file writes
+  twice, as a declaration and an entry or as two entries, is refused at the second. A
+  declared type's name and a declared effect's name stay one for the whole program
+  until F5d.
+  - Why nothing else comes along unnamed. Where a whole file is imported, a library
+    that gains a function named `len` can take the name over, and nothing says so.
+    Kotlin's order of steps has that gap (its specification, "Overload resolution"),
+    and the paper on Koka's overloading calls the same gap in its own "not ideal"
+    ("Default Implementations"; both read 2026-12-26). F5i closes it before this
+    lands.
   - Fails today (§7, "What a person meets"). `fn rest(a, b) = a` in a program
     brings 2 errors at library lines beside its own, `fn len(a, b) = a` brings
     63, and `let len = 4` brings 126 there and none at its own line (pin 702).
@@ -3559,12 +3740,11 @@ then means.
     reads what the judgment published there. A type's name is asked for by its
     kind (`env_resolve_type`, `env_resolve_declared`, 4 places each).
   - The form. `env_resolve` takes the file the name is written in, and its one
-    answer is a declaration, two at one step, a declaration the file does not
-    see, or none. An entry is found by the edge its list holds, and what comes
-    along unnamed by `line_brings` (src/graph.mn), so `first_link` asks nothing
-    more. The index by name stays the one index, since a name has one
-    declaration in nearly every program. A project's folder of a thousand roots
-    has a thousand declarations of `main`, and F5e measures what that costs.
+    answer is a declaration, a declaration the file does not see, or none. An entry
+    is found by the edge its list holds, so `first_link` asks nothing more. The index
+    by name stays the one index, since a name has one declaration in nearly every
+    program. A project's folder of a thousand roots has a thousand declarations of
+    `main`, and F5e measures what that costs.
   - Eight places ask for `main` by name and take whichever file declares it:
     `program_footprint` and `program_opens_arenas` (src/lower.mn), `growth_of`
     (src/backends/wasm.mn), `edit_round` twice (src/driver.mn),
@@ -3600,23 +3780,18 @@ then means.
     file uses two types that share a constructor's name, which no list can enter
     alone. What `mentl where`, `refs of`, `type of` and `mentl why` answer for a
     name that several files declare.
-- F5g. An entry of a list may give the declaration another name in that file, and
-  `...` brings the rest of the file (§4㊶). With `import circle {Circle, area:
-  circle_area}` beside `import square`, one file uses both files' `area`. With
-  `import json {parse: parse_json, ...}` it renames one thing and lists nothing
-  else. With F5i there is no `...`, since the medium writes the rest of the list.
-  - Fails today. The first form answers "expected `,`, found `:`", and the second
-    "expected a name, found `.`" (pin 711).
+- F5g. An entry of a list may give the declaration another name in that file (§4㊶).
+  With `import circle {Circle, area: circle_area}` beside `import square {Square,
+  area}`, one file uses both files' `area`.
+  - Fails today: the form answers "expected `,`, found `:`" (pin 711).
   - The form. It is the record pattern's. The left side is a written name linked
     to the declaration, as an entry is today, and the right side is what this
     file calls it. A use is linked to the declaration itself, so `refs of area`
     lists it, and it prints what its own file calls it. The caret says both
     names. `mentl rename` at the declaration writes the left side, and at the new
-    name it changes this file alone. `mentl fmt` writes the entries in order with
-    `...` last, and writes `import json {...}` as `import json`.
+    name it changes this file alone. `mentl fmt` writes the entries in order.
   - Refused where it stands: a new name that the file already has, one
-    declaration entered twice, a new name in the other case (`Shape: shape`),
-    and `...` anywhere but last.
+    declaration entered twice, and a new name in the other case (`Shape: shape`).
   - It reads the edge of an entry (`mentl query FILE "refs of NAME"` lists it on
     pin 711), the names a line brings (`line_brings`, src/graph.mn) and F5c's
     lookup by file. A type's or an effect's new name waits for F5d, since every
@@ -3649,6 +3824,37 @@ then means.
   roots costs, as tests/micros is. What only one program decides is still
   settled one root at a time, and F5f (Stage 6) judges every root in one
   graph.
+- L2. A name that nothing declares and an effect that nothing answers are each offered
+  the fix that proves. Both are holes at an edge of the program (§4㊷), and the search
+  that fills a `??` fills them (§4⑰).
+  - What a person sees. `fn main() = print("Hello\n")` is all a first program needs a
+    person to write. The page writes `import io {Console, stdout_console}` above it and
+    `~> stdout_console` behind it as they type. At a terminal the answer is those two
+    lines and `mentl accept hello.mn`, which writes them.
+  - Fails today: the first program meets three errors in a row, and `area(Circle{r:
+    2.0})` beside a circle.mn that declares both is told that neither name exists, with
+    no word of the file (§7).
+  - Names. The candidates are each declaration of the name in the project and in the
+    library, and the names in sight that are spelled nearly the same. Each is an edit
+    judged in a fork, by the route `written-back` uses (`rewritten_judged`,
+    src/driver.mn), and the ones that leave no error are shown.
+  - Effects. The candidates are the handlers whose arms answer the effect. One whose
+    row holds `WASI` reaches the host and is written where the text of `main`'s own
+    file performs the effect. Where the effect arrives through another file, nothing is
+    written: the answer says the path it takes and asks. A handler can perform an effect
+    of its own, as `wasi_filesystem` performs `Fail`, so the search goes on until
+    nothing is left without an answer.
+  - Where two fit, the answer asks once, and can run the program with each (§4㊲). The
+    question is an operation, so the page, a terminal, an agent and a build server each
+    answer it with a handler of their own, and the build server's refuses.
+  - A proposal at a `??`, and a refinement `mentl teach` offers, may then name a
+    declaration that the file does not list yet, with the entry it needs. Lesson 7
+    imports dsp/cfc today for that reason alone: without the line, `mentl teach` offers
+    `notes: Rate` there and asks nothing, where with it the medium asks whether `Rate`
+    or `Positive` is meant.
+  - It reads F5e's graph of the whole folder. Not yet known: whether `mentl run` of a
+    file that lacks only these lines runs the program with them filled in memory, and
+    says so, or stops at the answer.
 - F17. A source file holds one subject. The pin serves what makes the cuts:
   `mentl move`, the questions `groups`, `needs in MODULE` and `needs of B in
   A`, the refusal of files that import each other, and the board's count of
@@ -3695,15 +3901,11 @@ then means.
     move` take a whole plan, several destinations judged once, and answer a plan
     that cannot stand with the declarations that must stand elsewhere. Not yet
     known: the form a person writes a plan in. Two defects of the verb, found
-    on 2026-12-24, are F17d's as well, and so is a third, found on 2026-12-25:
-    the walk that says what a file uses of another does not read every name a
-    file writes, so since pin 710 the verb refuses some moves it should make
-    (§7, "What a person meets"). The verb writes whole import lines, so it
-    refuses a move that a line's list would have to follow; it is to
-    take the name out of one list and put it into the other. Text moved to a
-    file that ends in a
-    comment no declaration follows takes that comment for its own, and the
-    refusal names a place far from it. With `low.mn` holding `fn one() = 1`
+    on 2026-12-24, are F17d's as well. The verb writes whole import lines, so it
+    refuses a move that a line's list would have to follow; it is to take the
+    name out of one list and put it into the other. And text moved to a file that
+    ends in a comment no declaration follows takes that comment for its own, and
+    the refusal names a place far from it. With `low.mn` holding `fn one() = 1`
     and, below it, such a comment, and `main.mn` holding `import low`, a
     function `two` on its fourth line under a comment that cites `one`, and
     `fn main() = one() + two() - 3`, `mentl move main.mn:4 low` answers
@@ -4358,6 +4560,8 @@ F11. A list's facts are stated once, where they are formed, so the
     scheme, as F9h carries its residual (`HandlerKind`).
   - A leak with a closed root: `fn run(g: () -> Int with Pure) = g()` and
     `fn use_it(h) = match h { Holds(f) => run(f) }` over a stored `op`.
+  - `fn unused() = Holds(() => ask())`, which nothing calls and which has `fn
+    quiet() with !Ask` refused (§7, the fifteen additions).
   Where an edge cannot be joined the store is refused, naming the field, the
   storing function and the store. The landing ends with the root rule as a
   refusal (§4㉛), and its finish line is that the refusal fires on no sound
@@ -4417,7 +4621,16 @@ F11. A list's facts are stated once, where they are formed, so the
   - F9l, a function an arm writes to its handler's state, whose type takes
     its row from the initial function: a state field is one cell per install;
   - K1b, a list handed to an operation and answered back or stored into, of
-    which the label check loses sight (with K7).
+    which the label check loses sight (with K7);
+  - the four handlers that nothing installs and that change a program today,
+    `asks_twice`, `gives_up`, `zeros` and `typed_in`: an operation costs and
+    answers what the handlers installed over it say, so `with !Alloc` on a
+    function that performs one is asked at the install that answers it, and is
+    refused there when that handler keeps the continuation;
+  - `half() ~> at_rate(speed)`: two arguments that name one declaration are one
+    argument, wherever each is written;
+  - `with !Sample(rate)` over a `rate` that holds text, which is refused, and
+    `with State(Int)`, which means what the medium means when it prints it.
 - K7's own label tests: K1d, a handler's state that starts as its
   configuration or as a call (`binder_flow`, src/verify.mn, marks the binder
   met before it reads its writes); K1e, a pair nested in a pair
@@ -4443,7 +4656,8 @@ F11. A list's facts are stated once, where they are formed, so the
   leaves open, and 33 of those lean on nothing; 17 are `ReducibleAngle`
   claims, which wait for a Float range (§11.3).
 - T1c. An undecided stated claim refuses the build, once the count of such
-  claims in `examples/`, `lib/` and the wheel is zero. R1b lands with it:
+  claims in `examples/`, `lib/` and the wheel is zero. It is asked at the one gate
+  F5k builds, of the claims `main` reaches. R1b lands with it:
   the library's five guards that call `trap` (`make_list`'s size,
   `list_index`, `store_strided`, `list_set`, `slice`) become claims proven
   at the call. A claim at each explicit call of `make_list` proves 81 of
@@ -4454,10 +4668,10 @@ F11. A list's facts are stated once, where they are formed, so the
 - T1d. A predicate the verifier cannot decide is refused where its type is
   declared. A bound on the board holds the checks the compiler emits on a
   claim's behalf, so no landing adds one.
-- K1, the reach (§11.1(c)); K3, the lowering column (§11.2, its first part);
-  K5, the face's row and the primitives' faces (§11.3); K6, the whole-truth
-  row (§11.1(b)). Each lands first with the answers today's separate walks
-  give, then deletes those walks.
+- K1, the reach (§11.1(c)), whose first piece F5k builds; K3, the lowering column
+  (§11.2, its first part); K5, the face's row and the primitives' faces (§11.3); K6,
+  the whole-truth row (§11.1(b)). Each lands first with the answers today's separate
+  walks give, then deletes those walks.
 - R1. A pipeline over a list passes `!Alloc` and `!Trap`: `fn energy(xs)
   with !Alloc = xs |> map(square) |> fold(0, plus)` is refused today while
   the same sum as an index walk is accepted (§11.13).
@@ -4479,6 +4693,12 @@ F11. A list's facts are stated once, where they are formed, so the
   handler's arm sets an operation's cost for every program that holds the
   handler (§7), and the face (K2, K5). A battery is then a project whose
   fixtures are its roots, which is the form P10 reaches by forks.
+  A face must be whole when its declaration's judgment ends, so no use in another
+  file can still decide it. `let boxes = make_list(2)` leaves open what its list
+  holds, and the first file that stores into it decides for all (§7). So such a value
+  is refused where it stands, with the type its uses give it to write: `let boxes:
+  [Int] = make_list(2)`. How many module values leave a type open today is not
+  measured.
 - R4. `main` is decided whole. The board counts 85 fixtures whose `main`
   takes a parameter of a type nothing decides and 7 whose result is a
   variable nothing decides (`battery_root_bounds`, src/board.mn). The
@@ -4586,39 +4806,30 @@ These share no reads with the chain, so each lands when its box is exact.
     (2026-12-23). And in the page, typing an open brace takes everything below
     it into the declaration being typed.
   - `mentl fmt` fails on a file it did not render. Today it exits 0 (§11.5).
-- L2. A refusal offers its proven fix, one class first: a name that resolves
-  nowhere. The candidates are the nearest names in scope and the import of
-  each library module that declares the name. Each is an edit judged in a
-  fork by the route `written-back` uses (`rewritten_judged`), and the ones
-  that leave the program with no error are shown, or the one question that
-  separates them. Red today: a program that calls `print_string` without
-  `import io` is told `E_MissingVariable error: print_string` and nothing
-  else (§11.5). An import line is part of a proposal too. Since pin 710 the
-  medium offers only names the asking file sees, at a hole and as a
-  refinement on a parameter. Lesson 7 imports dsp/cfc for that reason alone:
-  without the line, `mentl teach` offers `notes: Rate` there and asks nothing,
-  where with it the medium asks whether `Rate` or `Positive` is meant. A name
-  that another file of the program declares is to be offered with the import
-  line it needs, and `mentl accept` is to write both. The second class is a name
-  that two imported files bring (F5c), whose fixes are the entries that settle
-  it. With F5i the first class writes the entry it proves, and there is no second.
-- L8. An edit says which lines it did not touch now mean something else. A
-  name's edge can move while its line stays as it was: a declaration written
-  below takes over a name used above. The answer to an edit, in a session, in the
-  page and from `propose`, names each such line with what its name meant and what
-  it means now. So a person sees what a change by anyone, an agent included, did
-  to the lines it left alone. With F5i only an edit of the same file can move such
-  an edge.
-  - Fails today. `let rate = 5` written below `main` takes the answer of a line
-    above it from 30 to 50, and nothing says so (§7, pin 711).
-  - The form. `mentl rename` and `mentl move` already judge the program again,
-    compare its edges with the edges before (`edges_over`, src/rewrite.mn) and
-    refuse where one moves. An edit is compared by the same reader, and says what
-    moved where they refuse.
-  - It reads the two versions that a session holds (the fork, §4⑧). Not yet
-    known: how a use is found again where the edit moved its line. With a
-    project's graph kept between commands (F5e, §11.6), a new version of a
-    library is such an edit too.
+- L8. A change says everything that it did. A person or an agent edits one thing, and
+  the answer, in a session, in the page and from `propose`, says what the program now
+  does that it did not, and proves that the rest is as it was (§4㊷). Four kinds of
+  thing can change without the line that holds them being touched.
+  - What a name means. A declaration written below takes over a name used above. `let
+    rate = 5` written below `main` takes the answer of a line above it from 30 to 50,
+    and nothing says so (§7, pin 711). With F5i only an edit of the same file can move
+    such an edge.
+  - What a function can do. Its row gains or loses an effect, and another handler
+    answers it: "`main` can now reach the network, through `report`, which calls
+    `fetch`".
+  - What was promised. A claim opens or closes, or is proven on other grounds.
+  - What is built. A value, a constructor or an operation is reached that was not, or no
+    longer.
+  - The form. Each of the four is a fact on a declaration's face (§4⑧), so the answer is
+    two versions' faces compared, from the declarations the edit touched to where the
+    faces come out equal. `mentl rename` and `mentl move` do it for names today: they
+    judge the program again, compare its edges with the edges before (`edges_over`,
+    src/rewrite.mn) and refuse where one moves. An edit is compared by the same reader,
+    and says what moved where they refuse.
+  - It reads the two versions that a session holds (the fork, §4⑧) and the face (K2,
+    K5), so its names come first and the rest as the face carries them. Not yet known:
+    how a use is found again where the edit moved its line. With a project's graph kept
+    between commands (F5e, §11.6), a new version of a library is such an edit too.
 - L3. The answer says what was searched: how many candidates were tried and
   how many proved, a question asked at the outermost place the proven ones
   differ and in the program's own names, and a refusal that names the
@@ -5207,12 +5418,12 @@ and the wheel's open obligations fall with each piece.
 `Hβ.modules.compatibility-is-computed`,
 `Hβ.modules.a-package-carries-its-judgment`). The files of a project are the
 nodes of one graph and its import lines the edges, with no ring among them
-(§4㊵; §11.B, F5a to F5f). A name resolves through its
-module's own declarations, its direct imports' and the prelude's, never
-through the newest entry of one flat environment. So a user's `count`
-beside lib/lists is legal, a library's own reference never rebinds to a
-user's declaration of the same name, and a collision is settled at the
-import edge by an entry of a list (`E_ImportNameCollision`; §4㊶). A form of
+(§4㊵; §11.B, F5a to F5m). A name resolves through what its
+file writes itself, its declarations and its lists' entries, and then the
+prelude's words, never through the newest entry of one flat environment. So a
+user's `count` beside lib/lists is legal, a library's own reference never
+rebinds to a user's declaration of the same name, and an entry says which of
+two is meant (§4㊶, §4㊷). A form of
 the language already reaches the library this way: `xs[i]`, `++`, a splice and
 a list pattern's rest call the library's own functions whatever the program
 declares. Two declarations of one name
@@ -5223,9 +5434,9 @@ effect is refused as naming no effect; two effects of one name merge their
 ops; and two types' constructors of one name show up as type mismatches
 where they are used (measured 2026-10-15). `mentl query FILE imports` says of
 each import line whether it brings anything its file names, and the board holds
-the compiler's own lines that bring nothing at zero (pin 711). `mentl check` is
-to report such a line, and a name in a list that the file never uses
-(`T_DeadImport`). `importers of <module>` is added;
+the compiler's own lines that bring nothing at zero (pin 711). Such a line, and an
+entry the file never uses, is taken out where Mentl writes the lists, and is no
+error (F5i). `importers of <module>` is added;
 `where` and `query` exit nonzero on "not found"; and no two facets may give
 different answers. The compiler's vocabulary is held by declaration: the
 effects that a schedule, a derivative reading or an arena reads resolve to
