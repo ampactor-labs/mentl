@@ -21,8 +21,7 @@ authored_ref_max: 387
 selfcompile_peak_kb_max: 421100
 
 # The KB the candidate's image line peak may exceed the pinned boot's on the same wheel (the guest's `arena: … line peak N KB`): two compilers on one input, a reading no machine moves. A landing whose deletions do not cover the facts it keeps pays their measured price on one dated line, closed by the next commit:
-# paid 2026-12-26 (selfcompile_line_peak_kb_max): a claim is noted at every place its value was read through, so an edit there asks it again; what a state, a list or an install can hold is now read over every run that writes it, which notes 381 more claims over the compiler's source, 10 KB
-selfcompile_line_peak_kb_max: 10
+selfcompile_line_peak_kb_max: 0
 
 # The candidate's wall time on the wheel, as a percentage of the pinned boot's on the same wheel in the same march (the m3 leg against the m1 leg, the minimum of three each on a breach). The machine's load and the wheel's size move both readings, so the ratio measures the compiler alone.
 selfcompile_wall_pct_max: 103
