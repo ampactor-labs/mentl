@@ -189,7 +189,7 @@ fn conjunct_asked(claim: ClaimAt, h, c) = {
 fn values_under(h) = values_reached([], h) |> filter({ v => len(value_is(v)) == 0 })
 
 fn values_reached(seen, h) =
-  if ints_has(seen, h) { seen } else { value_is(h) |> fold(seen ++ [h], values_reached) }
+  if handle_in(seen, h) { seen } else { value_is(h) |> fold(seen ++ [h], values_reached) }
 
 // What a value is, one step on: a join's branch ends, or the let a reference
 // reads; nothing for any other value.
@@ -1178,7 +1178,7 @@ fn binder_term(b, seen) = match graph_binder_of(b) {
     StateFact(_) => None,
   },
   None => match graph_node_body(b) {
-    NExpr(_) | NHole(_) => if ints_has(seen, b) {
+    NExpr(_) | NHole(_) => if handle_in(seen, b) {
       None
     } else {
       match term_of_in(b, NoSelf, push(seen, b)) {
@@ -1255,13 +1255,8 @@ fn collect_hyp_binders(admit_owed, hs, acc) = match hs {
 }
 
 fn append_assumed_binder(admit_owed, m, acc) = match m {
-  MBinder(b) => if !ints_has(acc, b) && len(binder_gaps(b, m, admit_owed)) > 0 { push(acc, b) } else { acc },
+  MBinder(b) => if !handle_in(acc, b) && len(binder_gaps(b, m, admit_owed)) > 0 { push(acc, b) } else { acc },
   MZero | MLength(_) => acc,
-}
-
-fn ints_has(xs, target: Int) = match xs {
-  [] => false,
-  [x, ...more] => x == target || ints_has(more, target),
 }
 
 // The hypotheses are admitted round by round, as the facts already admitted
@@ -1387,7 +1382,7 @@ fn leaves_stand_each(leaves) = match leaves {
 
 fn dedup_ints(xs, acc) = match xs {
   [] => acc,
-  [x, ...more] => dedup_ints(more, if ints_has(acc, x) { acc } else { push(acc, x) }),
+  [x, ...more] => dedup_ints(more, if handle_in(acc, x) { acc } else { push(acc, x) }),
 }
 
 // The bounds a value's leaves give its measure: the least and the greatest

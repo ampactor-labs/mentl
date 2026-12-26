@@ -1,0 +1,52 @@
+// expect: 10
+// `walking` stands in the group of functions it serves: its arm calls `a`, and
+// `a` installs it. Each of the sixteen functions calls the next two, so what the
+// judgment notes of the installed copy of `walking` reaches one function along
+// many calls. It is noted there once, so the check of this file ends at once.
+effect Walk {
+  met(n: Int) -> Int
+}
+
+handler walking(k) {
+  met(n) => resume(if n == k { a(n - 1) } else { met(n) }),
+}
+
+handler counting_one {
+  met(_) => resume(1),
+}
+
+fn a(n) = if n <= 0 { met(n + 1) } else { b(n - 1) + c(n - 2) ~> walking(n) }
+
+fn b(n) = if n <= 0 { met(n + 1) } else { c(n - 1) + d(n - 2) }
+
+fn c(n) = if n <= 0 { met(n + 1) } else { d(n - 1) + e(n - 2) }
+
+fn d(n) = if n <= 0 { met(n + 1) } else { e(n - 1) + f(n - 2) }
+
+fn e(n) = if n <= 0 { met(n + 1) } else { f(n - 1) + g(n - 2) }
+
+fn f(n) = if n <= 0 { met(n + 1) } else { g(n - 1) + h(n - 2) }
+
+fn g(n) = if n <= 0 { met(n + 1) } else { h(n - 1) + i(n - 2) }
+
+fn h(n) = if n <= 0 { met(n + 1) } else { i(n - 1) + j(n - 2) }
+
+fn i(n) = if n <= 0 { met(n + 1) } else { j(n - 1) + k(n - 2) }
+
+fn j(n) = if n <= 0 { met(n + 1) } else { k(n - 1) + l(n - 2) }
+
+fn k(n) = if n <= 0 { met(n + 1) } else { l(n - 1) + m(n - 2) }
+
+fn l(n) = if n <= 0 { met(n + 1) } else { m(n - 1) + o(n - 2) }
+
+fn m(n) = if n <= 0 { met(n + 1) } else { o(n - 1) + p(n - 2) }
+
+fn o(n) = if n <= 0 { met(n + 1) } else { p(n - 1) + q(n - 2) }
+
+fn p(n) = if n <= 0 { met(n + 1) } else { q(n - 1) + a(n - 2) }
+
+fn q(n) = if n <= 0 { met(n + 1) } else { a(n - 1) + b(n - 2) }
+
+// `a(1)` counts 2: `met(1)` calls `a(0)`, which counts 1, and `met(0)` counts 1.
+// `a(4)` counts the 8 ends of its calls.
+fn main() = a(1) + a(4) ~> counting_one

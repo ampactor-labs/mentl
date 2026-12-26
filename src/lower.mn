@@ -68,8 +68,6 @@ import infer/store_ages
 
 import infer/unify
 
-import infer/values
-
 import infer/walk
 
 import io

@@ -6526,3 +6526,8 @@ fn field_copy_suffix_shifted(ref src, own dst, src_idx, dst_idx, n) = if src_idx
     n
   )
 }
+
+fn handle_in(xs, target: Int) = match xs {
+  [] => false,
+  [x, ...more] => x == target || handle_in(more, target),
+}

@@ -30,8 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `9d9139ab88b6` (pin 712: after an edit, a session answers what a
-  fresh check answers, wherever the edited name is written), on wasmtime
+- The pin is `38b4be1d4042` (pin 713: a check ends on a group of functions that
+  call each other and install a handler whose arm calls them back), on wasmtime
   36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
@@ -2512,6 +2512,33 @@ the landing that closes it.
   arguments at `main` is an argument no install bound. A parameter of
   `main` is the host's arguments, and nothing
   yet says that `argv` is `[String]`.
+- A correct program is refused where two functions that call each other pass a
+  function on, one of them hands it to a function that forbids an effect, and
+  the other performs that effect itself. The whole program, on pin 713
+  (2026-12-26):
+
+  ```
+  effect E {
+    op() -> Int
+  }
+
+  handler answers {
+    op() => resume(5),
+  }
+
+  fn quiet(f) with !E = f()
+
+  fn both(f, n) = if n == 0 { quiet(f) } else { other(f, n - 1) }
+
+  fn other(f, n) = if n == 0 { op() } else { both(f, n) }
+
+  fn main() = (both(() => 1, 2) ~> answers) - 1
+  ```
+
+  `mentl check` says at `other` that "a function quiet calls comes from here
+  and uses E". The one function `quiet` calls is `() => 1`, so 0 is right. It is
+  refused with `other` written first as well, and accepted where `both` calls
+  itself in place of `other` (§11.B, T2).
 - Absence is proven per effect and per instance, never per install. Two
   installs of one instance are one fact to a negation, and no row reads
   the link from a perform to the install that answers it (§11.1).
@@ -4684,10 +4711,11 @@ F11. A list's facts are stated once, where they are formed, so the
 - T2. A negation holds through a recursive group. Where a use first meets a
   group member's pre-registered row with a closed one, the bind becomes a
   cap the member's exit judges (§11.1(a)); the site is `unify_row`'s test
-  `row_kept_by_exit`. Four fixtures, one for each ordering of §7's program,
-  with one contract. Not yet known: the form of the cap. The attempt of
-  2026-10-30 refused the compiler's own label walk, and its box starts by
-  writing why as a program.
+  `row_kept_by_exit`. Four fixtures, one for each ordering of §7's program
+  whose `pick` chooses a member of its own group, with one contract. A fifth is
+  §7's `quiet`, `both` and `other`, which is right and is refused in either
+  order. Not yet known: the form of the cap. The attempt of 2026-10-30 refused
+  the compiler's own label walk, and its box starts by writing why as a program.
 - F9c. A function value that meets another at a branch join keeps the row
   each branch brings. `fn pick(f, b) = if b { f } else { () => 1 }` closes
   the row of `f` to the literal's empty row, so `pick(() => op(), true)`

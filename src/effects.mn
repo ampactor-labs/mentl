@@ -1284,12 +1284,12 @@ fn row_var_is_free_cell(v) = match graph_chase(v) {
   GNode(_, _) => false,
 }
 
-// THE CHECKING WRITER's half, before the raw bind: every gate on the
-// target judges the incoming value and rides its free terminals, and the
-// target's noted instances follow the alias the bind draws (a note taken
-// under a pre-registered cell must be reachable from the judgment cell it
-// is bound to, or the declaration's exit install misses the copy). A cell
-// with neither gates nor notes — the common case — costs two bucket reads.
+// What a write to a row's cell owes before the cell is bound. Each gate on the
+// cell judges the row written, and goes on to the cells the row leaves open.
+// Each copy noted under the cell is noted under those cells as well, since a
+// gate that lands on one of them later must reach the copy: a declaration's
+// negation lands on its row when its judgment ends. Most cells hold neither,
+// and cost two reads.
 fn gate_check_push(cell, row, span) = {
   let gs = gates_at(cell)
   let notes = graph_instances_of(cell)
@@ -1304,25 +1304,18 @@ fn gate_check_push(cell, row, span) = {
 
 fn notes_follow(notes, v) = match v {
   EfRow(_, _, t) => match t {
-    EtOpen(vs) => notes_follow_edges(notes, vs),
+    EtOpen(edges) => edges |> each(notes_handed(notes, ??)),
     EtClosed | EtAll => (),
   },
 }
 
-fn notes_follow_edges(notes, vs) = match vs {
-  [] => (),
-  [e, ...rest] => {
-    notes_enter(graph_chase_handle(edge_cell(e)), notes)
-    notes_follow_edges(notes, rest)
-  },
-}
-
-fn notes_enter(root, notes) = match notes {
-  [] => (),
-  [i, ...rest] => {
-    graph_instance_note(root, i)
-    notes_enter(root, rest)
-  },
+// A copy stands once under a cell. Functions that call each other hand a cell's
+// copies on along every call between them, so one copy comes back by many
+// routes. Noted again each time, it would double with every function on the way.
+fn notes_handed(notes, e) = {
+  let root = graph_chase_handle(edge_cell(e))
+  let held = graph_instances_of(root)
+  notes |> filter({ i => !handle_in(held, i) }) |> each(graph_instance_note(root, ??))
 }
 
 // One row bound into every edge of a set, for each arm of the unify that

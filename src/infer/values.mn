@@ -59,11 +59,6 @@ fn is_value_let(h) = match let_stmt_parts(h) {
   None => false,
 }
 
-fn handle_in(xs, target: Int) = match xs {
-  [] => false,
-  [x, ...more] => x == target || handle_in(more, target),
-}
-
 fn all_handles_in(xs, seen) = match xs {
   [] => true,
   [x, ...more] => handle_in(seen, x) && all_handles_in(more, seen),
