@@ -4293,10 +4293,14 @@ These share no reads with the chain, so each lands when its box is exact.
   warm image, the terminal's live line or an LSP exchange; and, for the
   relocation pins, K1 and K3. A transcript of a session also states how many
   bytes the session kept, to the byte. That number moves with the compiler's own
-  node numbers, so up to five transcripts are written again at most landings,
-  and the box says how the line is held without its number.
+  node numbers, so the nine transcripts that state it (pin 711) are written again
+  at most landings, and the box says how the line is held without its number.
 - P4. A document's quoted output is run again by a command that fails when
-  the pin prints something else and rewrites the quote on request (§11.5).
+  the pin prints something else and rewrites the quote on request (§11.5). The
+  README says that every output on it is the pinned compiler's. On pin 711, one of
+  the 15 commands it quotes printed something else, and six numbers in its
+  sentences were older (2026-12-26). Not yet known: how a number in a sentence is
+  held to the command that prints it.
 - P7. The board holds the five operators: census shapes for a let-chain and
   for a recursion on a list pattern's rest where a stage says the same, each
   with a ceiling. `mentl check -` reads a program from standard input, and
@@ -4327,7 +4331,7 @@ These share no reads with the chain, so each lands when its box is exact.
   and its comment says what it tests. First measurement: which of the 17 use the
   feature at all.
 - H7, a host box. A part of a document is short enough to ask for by itself.
-  CLAUDE.md's "What the work has taught" holds 38 lessons in the order they
+  CLAUDE.md's "What the work has taught" holds 43 lessons in the order they
   were learned. They are grouped under headings by subject, with none lost:
   the judgment and carried truth; memory and extents; what is lowered and
   emitted; gates, counts and measurements; the surface and prose. SYNTAX's

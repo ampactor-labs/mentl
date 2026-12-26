@@ -822,6 +822,11 @@ Each rule here was paid for by a stop or a wrong answer.
   other paths link. Asked where the link is drawn (`first_link`,
   src/infer/ctx.mn), each name is asked once. `mentl query src/main.mn "refs
   of graph_ref_link"` lists every writer (2026-12-25).
+- A message that names a command as the fix is tried with that command, on every
+  shape the message covers. The refusal of a second import line said to let
+  `mentl fmt` delete it, and `mentl fmt` would not write the file where that line
+  listed names. The rule behind the message was wrong: the two lines now add up,
+  and the formatter joins them (2026-12-26).
 
 ## Conventions
 
