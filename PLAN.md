@@ -57,15 +57,16 @@ Every landing's commit keeps this screen current.
   whose files import each other is refused since pin 708, since pin 710 a file
   sees only what its own import lines name, and since pin 711 an import line may
   list the names it brings. Next a name means the nearest declaration of it
-  (F5c), and every command reads the graph a file stands in (F5d, F5e). Then the
-  compiler's other long files are cut up by subject with `mentl move`, which
-  anyone can use on their own program (15 are left, F17d to F17f), and what a
-  declared type states of a field becomes a fact of every value of the type
-  (T5b). The formatter keeps every comment where it stands (R12), since it then
-  writes most of the source again for three changes to how Mentl is written:
-  `match` leaves (R9), the five operators share one level (R10), and one default
-  arm replaces the long lists of names (R11). Then come the memory landings K7b
-  and K7c, and numbers that never wrap (F15).
+  (F5c), a list may give a declaration another name (F5g), and every command
+  reads the graph a file stands in (F5d, F5e). Then the compiler's other long
+  files are cut up by subject with `mentl move`, which anyone can use on their
+  own program (15 are left, F17d to F17f), and what a declared type states of a
+  field becomes a fact of every value of the type (T5b). The formatter keeps
+  every comment where it stands (R12), since it then writes most of the source
+  again for three changes to how Mentl is written: `match` leaves (R9), the five
+  operators share one level (R10), and one default arm replaces the long lists
+  of names (R11). Then come the memory landings K7b and K7c, and numbers that
+  never wrap (F15).
 - Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
@@ -82,11 +83,10 @@ Every landing's commit keeps this screen current.
     (§7, "Claims and proof");
   - whether Escape and then Tab should leave the page's editor, as it does
     since 2026-11-19 so that play, stop and save can be reached by keyboard;
-  - whether an import's list may give a declaration another name in the file,
-    as a record pattern does (`import json {parse: parse_json}`), so that one
-    file can use two files' declarations of one name. SYNTAX allows no rename
-    today, and says such a file reaches each declaration through its file's
-    name, a form nothing builds (§4㊶; F5c meets the case).
+  - whether what a name is handed picks which declaration it means. With it,
+    `circle |> area` and `square |> area` each reach their own `area` where two
+    imported files declare one, and the medium asks only where both fit (§11.B,
+    F5h).
 
 ---
 
@@ -1150,6 +1150,15 @@ list never names a constructor or an operation alone.
 - Import lines only add to what a file sees. A list takes nothing of the
   prelude away, and a file is named on one import line: a second is refused,
   and `mentl fmt` joins the two.
+- An entry may give the declaration another name in that file, as a record
+  pattern does: `import json {parse: parse_json}` (Morgan, 2026-12-26; not
+  built, F5g). It is still the one declaration, and every use is an edge to it.
+- `...` at the end of a list brings the rest of the file under its own names
+  (the builder, 2026-12-26; not built, F5g). Without it, a file that renames one
+  thing would have to list every other thing it uses, which is the inventory
+  this decision refuses.
+- A use never writes the file beside the name, as `json.parse` would. An entry
+  says it once, where the file is imported.
 - The five operators write the shape of a flow of values, and an import line
   writes an edge between two files, so no import is written with an operator.
   What an author states of a flow with the operators, the medium derives of
@@ -2828,6 +2837,31 @@ the landing that closes it.
   a` brings 63. `let len = 4` brings 126 there and none at its own line, since
   only a second function is refused where it stands (2026-12-23, pin 702;
   §11.B, F5c).
+- Where two files that a file imports each declare a value of one name, a use
+  means the one imported last, and nothing says so. The whole program, on pin
+  711 (2026-12-26), where table.mn holds `let rate = 3`, and zafter.mn holds `fn
+  halved(n) = n / 2` and `let rate = 5`:
+
+  ```
+  import table
+
+  import zafter
+
+  fn price(n) = n * rate
+
+  fn main() = price(10) + halved(0)
+  ```
+
+  `mentl check` prints nothing and the run exits 50. It exits 30 where zafter.mn
+  has no `rate`, and 30 where zafter.mn's text stands in a file named aafter.mn,
+  since `mentl fmt` sorts the import lines by name and table.mn then comes last.
+  One text can even answer both. Written with its two import lines the other way
+  round, compiled, and then put in order by `mentl fmt`, the program above still
+  exits 30 from its saved analysis (§11.B, F5c).
+- A line can come to mean something else through an edit that does not touch it,
+  and nothing says so. In the same program, where zafter.mn has no `rate`, `let
+  rate = 5` written below `main` takes the run from 30 to 50. The file's own
+  value is the right meaning there (§11.B, L8).
 - A name that reaches a file its own file does not import is refused once for
   each place it is written, so one missing import line can bring many
   refusals: tests/frontier/sight-demo/kinds.mn lacks one line and is told twelve
@@ -3341,15 +3375,25 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- F5c. A name means the nearest declaration of it: the file's own, then those
-  of the files it imports, then the prelude's, and never the newest
-  declaration in the whole program. So two files of one program may each
-  declare `main`, `count` or `len`. A name that two imported files both
-  declare is refused where it is used, with both declarations named
-  (`E_ImportNameCollision`), and a selective import settles it. Two lists
-  that name one name of two files are refused at the second. A declared
-  type's name and a declared effect's name stay one for the whole program
-  until F5d.
+- F5c. A name means the nearest declaration of it, in three steps, and never the
+  newest declaration in the whole program. A binder around the place comes
+  first. Then what the file writes itself: its own declarations and the entries
+  of its lists. Then what comes along unnamed: the rest of the files it imports,
+  and the prelude's files. So two files of one program may each declare `main`,
+  `count` or `len`. A name that two files bring at the last step is refused where
+  it is used, once, with both declarations named (`E_ImportNameCollision`), and
+  a list's entry settles it (`import prelude {max}`, where the library's own is
+  meant). A name that the file writes twice, as a declaration and an entry or as
+  two entries, is refused at the second. A declared type's name and a declared
+  effect's name stay one for the whole program until F5d.
+  - Why the prelude stands at the last step with the imports. Were an imported
+    file nearer, a library that gains a function named `len` would take the name
+    over in every file that imports it whole, and nothing would say so. Kotlin's
+    order of steps has that gap (its specification, "Overload resolution"), and
+    the paper on Koka's overloading calls the same gap in its own "not ideal"
+    ("Default Implementations"; both read 2026-12-26). At one step, a name added
+    to another file can make a program ask, and can never change what a line
+    means.
   - Fails today (§7, "What a person meets"). `fn rest(a, b) = a` in a program
     brings 2 errors at library lines beside its own, `fn len(a, b) = a` brings
     63, and `let len = 4` brings 126 there and none at its own line (pin 702).
@@ -3358,7 +3402,9 @@ then means.
     file with `fn helper() = 1` that imports a file with its own `fn helper()
     = 2` is refused twice: `E_DuplicateFnName` at the first, and
     `E_MissingImport` inside the imported file, whose own call of `helper` was
-    read as the importing file's.
+    read as the importing file's. Two values of one name are not refused at all,
+    and what a use means depends on the names of the files and on what was
+    compiled before (§7).
   - Measured on pin 711 (2026-12-26) with programs of two files that declare one
     name and each use it only inside: a function, a value, a handler, a
     constructor, a sum, an effect, an operation and a record type. All eight are
@@ -3372,22 +3418,20 @@ then means.
     declaration of any file. 25 places call it and 32 call `env_lookup`, which
     reads what the judgment published there. A type's name is asked for by its
     kind (`env_resolve_type`, `env_resolve_declared`, 4 places each).
-  - The form. `env_resolve` takes the file the name is written in and answers the
-    nearest declaration: a local binder, then the file's own, then one that a list
-    of the file names, then one that an import line with no list brings
-    (`line_brings`, src/graph.mn), then the prelude's. A list stands nearer than a
-    whole file, since a list is how a person says which of two files' declarations
-    is meant (§4㊶). Two of two files at one step are the collision. Whether the
-    file sees the declaration is then part of the one answer, and `first_link`
-    asks nothing more. The index by name stays the one index, since a name has one
+  - The form. `env_resolve` takes the file the name is written in, and its one
+    answer is a declaration, two at one step, a declaration the file does not
+    see, or none. An entry is found by the edge its list holds, and what comes
+    along unnamed by `line_brings` (src/graph.mn), so `first_link` asks nothing
+    more. The index by name stays the one index, since a name has one
     declaration in nearly every program. A project's folder of a thousand roots
     has a thousand declarations of `main`, and F5e measures what that costs.
-  - Seven places ask for `main` by name and take whichever file declares it:
-    `program_footprint` (src/lower.mn), `growth_of` (src/backends/wasm.mn),
-    `edit_round` twice (src/driver.mn), `enumerate_vocabulary_calls`
-    (src/synth_proposer.mn), the check's plan (src/pipeline.mn), `host_calls`
-    (src/graph.mn) and `root_settle` (src/infer/root.mn). The root is the entry
-    file's own `main`, read by one function.
+  - Eight places ask for `main` by name and take whichever file declares it:
+    `program_footprint` and `program_opens_arenas` (src/lower.mn), `growth_of`
+    (src/backends/wasm.mn), `edit_round` twice (src/driver.mn),
+    `enumerate_vocabulary_calls` (src/synth_proposer.mn), the check's plan
+    (src/pipeline.mn), `host_calls` (src/graph.mn) and `root_settle`
+    (src/infer/root.mn). The root is the entry file's own `main`, read by one
+    function.
   - Places that find a declaration by its letters where a node is in hand:
     an operation's cost in the lowering (`op_disc_holds`,
     `lower_perform_dispatch` and `op_answers_its_driver`, src/lower.mn), an
@@ -3415,6 +3459,29 @@ then means.
     F5d with their type and their effect: the same programs decide it. What
     `mentl where`, `refs of`, `type of` and `mentl why` answer for a name that
     several files declare.
+- F5g. An entry of a list may give the declaration another name in that file, and
+  `...` brings the rest of the file (§4㊶). With `import circle {Circle, area:
+  circle_area}` beside `import square`, one file uses both files' `area`. With
+  `import json {parse: parse_json, ...}` it renames one thing and lists nothing
+  else.
+  - Fails today. The first form answers "expected `,`, found `:`", and the second
+    "expected a name, found `.`" (pin 711).
+  - The form. It is the record pattern's. The left side is a written name linked
+    to the declaration, as an entry is today, and the right side is what this
+    file calls it. A use is linked to the declaration itself, so `refs of area`
+    lists it, and it prints what its own file calls it. The caret says both
+    names. `mentl rename` at the declaration writes the left side, and at the new
+    name it changes this file alone. `mentl fmt` writes the entries in order with
+    `...` last, and writes `import json {...}` as `import json`.
+  - Refused where it stands: a new name that the file already has, one
+    declaration entered twice, a new name in the other case (`Shape: shape`),
+    and `...` anywhere but last.
+  - It reads the edge of an entry (`mentl query FILE "refs of NAME"` lists it on
+    pin 711), the names a line brings (`line_brings`, src/graph.mn) and F5c's
+    lookup by file. A type's or an effect's new name waits for F5d, since every
+    type holds their letters until then.
+  - Not yet known: how many places print a declaration's name where they would
+    have to print what the file calls it.
 - F5d. A declared type and a declared effect are known by their declaration.
   A type's value holds the letters of its name today (`TName`, `EffName`), so
   two files cannot declare one type name, and a rename that reaches a name
@@ -3441,6 +3508,52 @@ then means.
   roots costs, as tests/micros is. What only one program decides is still
   settled one root at a time, and F5f (Stage 6) judges every root in one
   graph.
+- F5h. What a name is handed picks which declaration it means. This is a question
+  for Morgan, and nothing here is decided. F5c's three steps stay. Where the
+  nearest step that has the name holds several declarations, the one that fits
+  what the name is handed answers. Where two fit, the medium asks once and writes
+  the answer as an entry, or as another name for one of them where the file uses
+  both. So `circle |> area` and `square |> area` are one verb on two things,
+  which other languages reach with methods.
+  - Where it comes from. A name with two declarations in sight lacks one fact,
+    and one exploration answers every place where a program lacks something
+    (§4⑰). Where the types prove which is meant, writing it down copies a fact
+    the medium holds (§9.1). Only a tie is the author's to decide.
+  - What it buys. The library repeats in its names what a value's type already
+    says: 62 of the 64 functions of lib/imap.mn begin with the kind of map they
+    work on, so `wmap_get`, `smap_get`, `pt_get` and `sp_get` are four names for
+    one thing (`mentl query src/main.mn "decls in imap"`, pin 711).
+  - Fails today. Two files that each declare `area`, one for a `Circle` and one
+    for a `Square`, cannot stand in one program ("a second `fn area` in one
+    namespace"). With two names, and `??` where the name would stand, the medium
+    already picks. `circle |> ??` is offered `circle_area` alone, and
+    `square_area(??("2"))` the one reader that answers a `Square`. Where two fit
+    it says so, and `mentl run FILE:L:C` runs the program once with each (pin
+    711).
+  - The form. A name with several declarations is a `??` whose only answers are
+    those declarations. They stand in other files, and a file can be judged after
+    the files it imports (§4㊵), so each has a finished face by then, and a pick
+    compares types and searches for nothing. What the name is handed decides
+    first, and then what its place wants. Two undecided names beside each other
+    are asked about, and no combination is tried. Only types pick: a promise or a
+    range that would settle a tie is offered, and never taken in silence. One
+    file still declares a name once, since functions of one file can need each
+    other, and none of them is finished while a name among them is read.
+  - What it keeps. Nothing that another file adds, and no change to one function,
+    can turn a call to another function in silence: a second that fits is asked
+    about, and a first that stops fitting is refused. So no rule prefers the
+    better of two that fit, and no name falls through to a farther step. A file
+    that declares its own `area` for a `Triangle` names the others in its lists,
+    which says whose `area` it means.
+  - The alternatives, read in the languages' own documents on 2026-12-26. Types
+    pick in Koka, Lean 4, Unison, D, Idris 2 and Nim. Carbon requires the
+    package's name at each use, Elm advises the file's, and Zig reaches every
+    name through the file it comes from, so that a reader of plain text sees
+    which is meant. Here the caret and the page would show it, and a plain diff
+    would not.
+  - It reads F5c's steps, F5d's types, and where a choice waits until a type is
+    solved, which L1c builds. F5c and F5g stand without it, and no program they
+    accept would change its meaning.
 - F17. A source file holds one subject. The pin serves what makes the cuts:
   `mentl move`, the questions `groups`, `needs in MODULE` and `needs of B in
   A`, the refusal of files that import each other, and the board's count of
@@ -4391,7 +4504,26 @@ These share no reads with the chain, so each lands when its box is exact.
   without the line, `mentl teach` offers `notes: Rate` there and asks nothing,
   where with it the medium asks whether `Rate` or `Positive` is meant. A name
   that another file of the program declares is to be offered with the import
-  line it needs, and `mentl accept` is to write both.
+  line it needs, and `mentl accept` is to write both. The second class is a name
+  that two imported files bring (F5c), whose fixes are the entries that settle
+  it.
+- L8. An edit says which lines it did not touch now mean something else. A
+  name's edge can move while its line stays as it was: a declaration written
+  below takes over a name used above, or a value of another type picks another
+  function (F5h). The answer to an edit, in a session, in the page and from
+  `propose`, names each such line with what its name meant and what it means
+  now. So a person sees what a change by anyone, an agent included, did to the
+  lines it left alone.
+  - Fails today. `let rate = 5` written below `main` takes the answer of a line
+    above it from 30 to 50, and nothing says so (§7, pin 711).
+  - The form. `mentl rename` and `mentl move` already judge the program again,
+    compare its edges with the edges before (`edges_over`, src/rewrite.mn) and
+    refuse where one moves. An edit is compared by the same reader, and says what
+    moved where they refuse.
+  - It reads the two versions that a session holds (the fork, §4⑧). Not yet
+    known: how a use is found again where the edit moved its line. With a
+    project's graph kept between commands (F5e, §11.6), a new version of a
+    library is such an edit too.
 - L3. The answer says what was searched: how many candidates were tried and
   how many proved, a question asked at the outermost place the proven ones
   differ and in the program's own names, and a refusal that names the
@@ -4985,10 +5117,10 @@ module's own declarations, its direct imports' and the prelude's, never
 through the newest entry of one flat environment. So a user's `count`
 beside lib/lists is legal, a library's own reference never rebinds to a
 user's declaration of the same name, and a collision is settled at the
-import edge by a selective import set (`E_ImportNameCollision`, active from
-the start). A form of the language already reaches the library this way:
-`xs[i]`, `++`, a splice and a list pattern's rest call the library's own
-functions whatever the program declares. Two declarations of one name
+import edge by an entry of a list (`E_ImportNameCollision`; §4㊶). A form of
+the language already reaches the library this way: `xs[i]`, `++`, a splice and
+a list pattern's rest call the library's own functions whatever the program
+declares. Two declarations of one name
 inside a module are refused at the
 second, which names the first, whatever their kinds. Today a constructor
 that shares an effect's name shadows the effect, and every row naming the
@@ -5036,6 +5168,15 @@ treated as a certificate that is always checked and never taken on trust.
 The root table (`module_roots`) is deleted and its job moves into the
 handler, and a module's layer is what the handler reports about where it
 found the module.
+Two things a package needs have no form yet (found 2026-12-26). A file cannot
+keep a declaration to itself. The files mcp, lsp and space together use 8 of the
+46 declarations of lib/json.mn (`mentl query src/main.mn "needs of json in
+mcp"`), and an importer sees all 46, so every helper is part of what a library
+promises. And a rename in a library does not reach the programs that use it,
+though each use is an edge to the declaration and its text only a printing of
+that edge. A package would have to say what a renamed declaration was called in
+the version before. Go rewrites such callers since version 1.26, from a wrapper
+that the library keeps under the old name (go.dev/blog/inliner).
 
 ### §11.5 · A refusal is a hole
 

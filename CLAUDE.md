@@ -618,6 +618,13 @@ Each rule here was paid for by a stop or a wrong answer.
 - Before a check is deleted or weakened, list the facts it covered and the
   edge that now carries each, then run the old check's own fixtures and the
   case it guarded.
+- Before a box decides what a form of the language means, read in other
+  languages' own documents how each decides it, and try each one's known
+  failure on the box and on the pin. On 2026-12-26 that reading showed that
+  the order of steps written for names would have let a library take a
+  built-in name over in silence, and running the same cases showed that the
+  pin already does so between two files (PLAN §7). The form is still derived
+  from the kernel.
 - A fixture whose first line expects a refusal passes on any refusal of
   that class, so read the refusal's text before trusting it, and keep its
   text as a transcript's contract. On 2026-12-05 two fixtures that test a

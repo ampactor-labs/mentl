@@ -2892,8 +2892,16 @@ field's type and a signature. main.mn imports mid.mn alone and uses each of
 them, and `mentl check tests/frontier/sight-demo/through/main.mn` prints
 nothing.
 
-Which declaration a name means is still the newest one in the whole program,
-wherever the file sees it (decided, not built: F5c, `PLAN.md` §11.B).
+**A name means the nearest declaration of it** (decided, not built: F5c,
+`PLAN.md` §11.B). A binder around the place comes first. Then what the file
+writes itself: its own declarations and the entries of its lists. Then what
+comes along unnamed: the rest of the files it imports, and the prelude's files.
+A name that two files bring at the last step is refused where it is used
+(`E_ImportNameCollision`), and an entry settles it. So a name added to another
+file can make a program ask, and never changes what a line means. Until then
+the last declaration in the program's order answers, wherever the file sees it
+(`PLAN.md` §7), and a second function of one name is refused across the whole
+program (`E_DuplicateFnName`, tests/micros/mn-link-name-collision-refuses.mn).
 
 ### Imports form no ring
 
@@ -2990,20 +2998,33 @@ unit_len}`, and the formatter leaves `import shapes {Shape, area, unit_len}`
 under the comments of both. A line with no list brings the whole file, and so
 does what it is joined with.
 
-A name that two imports bring is settled at the import edge (decided, not built: F5c, `Hβ.driver.per-module-env-overlay`). Until then a link is one namespace, so a program's `fn count` beside the library's is refused across the whole link (`E_DuplicateFnName`, tests/micros/mn-link-name-collision-refuses.mn).
+### An entry may give a declaration another name
 
-### No rename / alias
-
-There is no `import X as Y`. An alias would be a redundant second name for an edge the import already drew (the no-redundant-form rule). A name collision is resolved once, at the import edge, and is never re-derived at each call site: selective import narrows each side so that each name binds one edge.
+An entry may say what the file calls the declaration, as a record pattern does
+in `let {name: n} = user` (Morgan, 2026-12-26; decided, not built: F5g):
 
 ```
-import dsp/spectral {fft}
-import lin/spectral {fft}    // E_ImportNameCollision — two edges into `fft`
+import circle {Circle, area: circle_area}
+
+import json {parse: parse_json, ...}
 ```
 
-The graph does not allow two edges into one name. The developer then narrows the selective sets, or, if both names are needed, binds each module's resolved env node once and reaches `.fft` through that single edge. A qualified name such as `dsp.spectral.fft` does not solve the collision: it resolves the import edge again by name at every call site, which is the standard example of re-derivation (`PLAN.md §2`). The formatter treats it as residue (a leftover form) and rewrites it, and it is never the recommended way to tell two names apart.
+The first line brings `Circle`, and circle.mn's `area` under the name
+`circle_area`. The second brings json.mn's `parse` as `parse_json`, and its
+`...` brings the rest of json.mn under its own names, so a file that renames one
+thing does not list every other thing it uses.
 
-**One-separator law:** `/` appears only in import position, because a module path maps onto the file that holds the module. In expressions, `.` is the only access operator, for fields and qualified names alike. There is no third separator; `::` is not a token.
+The new name belongs to this file alone, and the declaration is the same one. A
+use of `circle_area` is an edge to the `area` that circle.mn declares: `refs of
+area` lists it, the caret says both names, and renaming `area` in circle.mn
+writes the entry's left side and nothing else here. So one file can use two
+files' declarations of one name.
+
+**A use never writes the file beside the name.** `json.parse` would say at every
+use what an entry says once, where the file is imported. A whole file is given no
+other name either, since a file's name is written nowhere but in an import line.
+
+**One-separator law:** `/` appears only in import position, because a module path maps onto the file that holds the module. In expressions, `.` is the only access operator, and it reads a field. There is no third separator; `::` is not a token.
 
 ### Capabilities and versions at the import edge
 
