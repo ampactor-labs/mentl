@@ -47,36 +47,60 @@ Every landing's commit keeps this screen current.
 - What does not. §7 opens with the programs the check accepts and the run
   breaks. A claim the verifier cannot decide is printed and the program
   still builds, until T1 (§4⑮).
-- Of MENTL_MEMORY.md's landings, M1 and M3 are built, M2 and M4 in part,
-  and M5 to M11 have not started. K7 (§11.B) finishes M2 and carries what
-  the others read.
+- Of MENTL_MEMORY.md's landings, M1 and M3 are built, M2 and M4 have their
+  first pieces in place, and M5 to M11 have not started. K7 (§11.B) finishes
+  M2 and carries the place facts that M5 to M10 read.
 - A program that holds `??` runs once for each answer that fits, and the
   person chooses by what each run does (§4㊲): in turn at a terminal
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
-- What is being built now: first, what the compiler claims of a value. What a handler's
-  state, a list or an install can hold is read over every run that writes it since pin
-  714. Next a claim can be about a part of a value (T5e), since a secret leaks through
-  half of a pair today, and then a value owes everything its type states (T5c), since a
-  division by zero gets past the check in eleven ways (§7). Then what a program does not
-  use stops being able to change it (§4㊷, Morgan's rule since 2026-12-26). Every name a
-  declaration writes is a part of it since pin 712, so an edit finds every reader of
-  what it changes. What `main` reaches becomes one
-  fact, which says which values are computed and which mistakes stop a build (F5k),
-  who calls a function (F5l) and which missing case refuses a program (F5m). Then
-  Mentl writes each file's import lists (F5i), a name means the nearest declaration
-  of it (F5c), a list may give a declaration another name (F5g), every command reads
-  the graph its file stands in (F5d, F5e), and a name or an effect with nothing
-  behind it is offered its fix (L2). So a first program, `fn main() =
-  print("Hello\n")`, needs no other line from the person who writes it.
-- After that the compiler's other long files are cut up by subject with `mentl
-  move`, which anyone can use on their own program (15 are left, F17d to F17f),
-  and what a declared type states of a field becomes a fact of every value of the
-  type (T5b). The formatter keeps every comment where it stands (R12), since it
-  then writes most of the source again for three changes to how Mentl is written:
-  `match` leaves (R9), the five operators share one level (R10), and one default
-  arm replaces the long lists of names (R11). Then come the memory landings K7b
-  and K7c, and numbers that never wrap (F15).
+- What is being built now:
+  - First, close the remaining false proofs on composite values. Since pin 714,
+    what a handler's state, a list or an install holds is read across every run
+    that writes it. Next, a claim can target a part of a value (`T5e`), closing
+    secret leaks through half of a pair, and every value owes every rule its
+    nested type states (`T5c`), closing eleven ways division by zero passes the
+    check today (§7).
+  - Second, enforce Morgan's rule of 2026-12-26 that what a program does not
+    use cannot change it (§4㊷), built on one reach column and handle-keyed
+    lowering rather than filters or string mangling. Every name a declaration
+    writes stands below it in the graph since pin 712. Next, one reach column
+    on the graph records which declarations `main` reaches in code and in types,
+    and gates diagnostics, module initializers and lowering alike (`F5k`), so
+    broken unreached code never enters lowering and unused additions leave the
+    emitted module byte for byte unchanged. Unannotated parameter demands move
+    onto each declaration's own face and read only reached calls (`F5l`), so a
+    dead caller never breaks `main` and `mentl check` blames the bad call site
+    itself. Missing cases and operations block a build only when reached code
+    constructs or performs them, while keeping the final arm's runtime tag
+    check whenever declared cases are omitted (`F5m`). Mentl writes explicit
+    import lists (`F5i`). Before two files may share a declaration name or
+    rename an import, lowering and emission key locals, captures, functions,
+    globals, handlers, runtime intrinsics and specialized twins by `Node`
+    handle instead of flat strings (`K3a`). Then file-local name lookup
+    (`F5c`), renamed import entries (`F5g`), handle-keyed types and effects
+    (`F5d`), project-wide graph commands (`F5e`) and edge-hole proposals (`L2`)
+    land, projecting the page's one-line `fn main() = print("Hello\n")`
+    experience directly to `mentl run` at a terminal without mutating files on
+    disk behind the user's back.
+  - Third, put Mentl's surface into its canonical five-operator form before
+    touching every type constructor in `K7b` or splitting the remaining long
+    files: declared field facts travel on every value of the type (`T5b`), the
+    formatter preserves every comment (`R12`), `match` and its synthetic
+    arm-list wrapper leave in favor of one case-function node piped with `|>`
+    or bound with `let` (`R9`), the five topological operators (`|>`, `<|`,
+    `><`, `~>`, `<~`) share one precedence level with product-to-stage slot
+    filling (`R10`), and checked empty-value default arms replace 1,258
+    constructor rosters (`R11`).
+  - Fourth, build the memory core (`K7b`, `K7c`), whole numbers (`F15`) and
+    range-projected bytes (`F11d`) immediately after `R11`, deleting over 4,800
+    lines of post-judgment memory walks before parting the remaining long files
+    by subject (`F17d` to `F17f`). With lowering moved onto graph columns and
+    continuations represented as `{frame, node}` records (`K3b`), `M6` to `M10`
+    carry `MENTL_MEMORY.md` to derived destination-passing allocation and
+    zero-refcount in-place reuse (`M8`, `R6`), schedule- and clock-projected
+    AoS/SoA and SRAM/SDRAM layout (`M9`), and per-extent face-checked
+    persistence and live hot-swap (`M10`).
 - Everything is built toward two things (Morgan, 2026-11-12): one
   exploration that proposes proven edits at every place a program lacks
   something, on every core (§4⑰), and audio on his Daisy Seed (§4⑱).
@@ -557,17 +581,42 @@ By the law the author decides four things: what must never allocate
 (`!Alloc` on a stage), the budget the program fits (a claim on main's row),
 the depth of a line (`<~ delay(N)`), and `own`/`ref` where inference fails.
 Today they also write `~> arena` by hand, until the library's loops own a
-loop's extents (§11.16). The medium
-derives every address, lifetime, in-place write, layout, memory kind and
-page. Every mechanism the emitted runtime still carries is a fact the
-judgment does not hold yet: a barrier at every store the walk cannot prove
-its extent's own and at every store of a program that yields, a journal of
-one fixed size, a region kept because a root's type was not visible, a
-move at an exit, a fixed grow step. §11 orders the landings that replace
-each with the fact, and each lowers a count that only falls. The first
-landed on 2026-10-29: a module's memory starts where its static data ends
-and its first pages are what its start needs, where every module began in
-32 pages with its heap at 1 MB.
+loop's extents (§11.16). The medium derives every address, lifetime,
+in-place write, layout, memory kind and page. Every mechanism the emitted
+runtime still carries is a fact the judgment does not hold yet: a barrier at
+every store the walk cannot prove its extent's own and at every store of a
+program that yields, a 2 MB global journal, a region kept because a closure
+or continuation lacked a movable type, an evacuation copy at an arena exit,
+and a fixed 16 MB grow step. §11 orders the landings that replace each
+runtime mechanism with a graph fact, lowering a board count each time:
+- **Static destination-passing extents and zero-count reuse (`K7`, `M6`,
+  `M8`, `R6`).** Once `K7` carries each value's target extent in its type
+  (with directed outlives flow so read-only branch comparisons do not force
+  young values into older extents, §11.16), values whose lifetime ends at an
+  extent's exit reclaim in one pointer reset with no scan, copy or journal.
+  Values proven to escape into an outer extent are constructed directly in
+  that destination extent's cursor rather than allocated young and copied out
+  at exit (`$ar_moved` drops to dynamic data-dependent promotions alone).
+  Owned `|>` pipes and `[...xs, x]` spreads (`own` / `Consume`) overwrite or
+  extend unique records in place with zero reference-count headers and zero
+  count traffic.
+- **Schedule- and clock-projected layout (`M9`).** Because `xs >< stage ~>
+  schedule` expresses parallel iteration with no exposed pointers, one
+  `[Record]` type projects to contiguous row records under
+  `sequential_compose` and lane-tiled columns (SoA) under SIMD or GPU
+  schedules with no source change, while `<~` clock rates place hot audio
+  extents in fast SRAM and outer state in SDRAM (`!Memory@sdram` proven on
+  the audio path).
+- **Face-keyed extent persistence and live hot-swap (`M10`).** Resident state
+  lives in named `~>` handler state records, `<~ delay(N)` lines and `{frame,
+  node}` continuations (§11.2). Keying persisted segments by each extent's
+  structural type and world face replaces whole-build hash invalidation: an
+  edit or upgrade keeps unchanged extents and delay lines in place as raw
+  bytes with no serializer, and re-projects or refuses only extents whose
+  faces changed.
+The first landing shipped on 2026-10-29 (`M1`): a module's memory starts
+where its static data ends and its first pages match what `_start` needs,
+replacing the fixed 32-page, 1 MB heap floor.
 
 **⑩ The five operators read left to right at one level** (Morgan,
 2026-11-05; not built). `|>`, `<|`, `><`, `~>` and `<~` share one
@@ -1098,9 +1147,15 @@ runs. None of the four describes a width worked out by proof (F15).
 **㊴ `match` leaves the language** (Morgan, 2026-12-23: "match should go"; not
 built). A value is piped into its cases, `s |> { Dot => 0, Line(n) => n }`.
 SYNTAX calls that and `match s { Dot => 0, Line(n) => n }` one graph, so one
-of the two spellings is the redundant form. The arm list is already how a
-function literal is written, and `|>` is already how a value flows into a
-function. A match of one arm is a `let`, as SYNTAX already says (R9).
+of the two spellings is the redundant form. The arm list `{ Pat => body, … }`
+is already how a function literal is written, and `|>` is already how a value
+flows into a stage. Unifying the surface requires unifying the graph node too:
+`{ Pat => body, … }` becomes the single case-function node in the graph,
+deleting `parse_arm_list`'s synthetic `LambdaExpr` and `al_prefix` `VarRef`
+wrapper (`src/parser.mn`), so `s |> { … }` applies its arms directly in place
+with no synthetic local or second lowering path. A single-arm product
+destructure is written as `let` (or fed directly into open stage parameters
+with `((a) >< (b)) |> stage`), as SYNTAX already states (R9, R10).
 
 **㊵ A project is one graph, and no command searches files for what the graph
 holds** (Morgan, 2026-12-24, after the builder wrote that a rename "must
@@ -1168,10 +1223,11 @@ list never names a constructor or an operation alone.
   (§11.8; not built).
 
 **㊷ What a program does not use cannot change it** (Morgan, 2026-12-26: "That does
-sound like a good rule". He asked that it be friendly to the person who writes, and
-that effects and handlers not be forgotten. The form is the builder's, and he
-reverses any part by saying so; not built). Whether a program builds, what is built
-and what it does depend on the declarations its `main` reaches, and on nothing else.
+sound like a good rule". He asked that it be friendly to the person who writes,
+that effects and handlers not be forgotten, and that the page's elegance project
+just as cleanly to the terminal. The form is the builder's, and he reverses any
+part by saying so; not built). Whether a program builds, what is built and what
+it does depend on the declarations its `main` reaches, and on nothing else.
 Fifteen additions that nothing uses were tried on 2026-12-26, and each changed a
 program that was right (§7). The other half of the rule stands for the most part: a
 program's row says what it does to the world, `!E` proves what it never does, and it
@@ -1194,27 +1250,45 @@ what stands between them.
   recording is offered beside it. Where the effect arrives through another file,
   Mentl writes nothing: it says the path the effect takes, and asks. So no program
   gains a power until a person has said yes (L2).
+- Terminal and page share one loop (Morgan, 2026-12-26). Both sit over
+  `src/session.mn`'s forked-arena execution (`㊲`). Commands that only verify or
+  emit (`mentl check`, `mentl compile`, `mentl query`) never mutate files on disk
+  and print the exact edge lines with the `mentl tighten` or `mentl accept` command
+  that writes them. At a terminal, `mentl run` treats missing imports and
+  unanswered `main`-file effects as edge holes: when every missing edge has one
+  unique proven completion (and any `WASI` handler answers an effect performed in
+  `main`'s own file), `mentl run` fills those edges in a forked arena, runs the
+  program at once without modifying the file on disk, and prints the synthesized
+  edge lines with the command to save them. When two candidates tie or a `WASI`
+  effect enters through another file, `mentl run` prints the path and the numbered
+  proven choices (real host, recording, or pure model) just as the page does (L2).
 - Handlers. A handler counts where it is installed and nowhere else. One that nobody
-  installs changes no cost, no claim and no type (K4).
-- Values. A module value is computed only where something `main` reaches reads it. So
-  importing a file runs nothing, and what a program does first is written in `main`
-  (F5k).
-- Mistakes. A mistake that `main` does not reach is told, and stops nobody. `mentl
-  check FILE` still fails on a mistake anywhere in FILE, and `mentl check` on one
-  anywhere in the project (F5k).
-- Missing cases. SYNTAX asks that every value a match can meet reach an arm, and a
-  value that nothing builds is never met. So a constructor added to a type is told at
-  each match without an arm for it, and refuses the program once something `main`
-  reaches builds one, naming where. An operation added to an effect is the same at a
-  handler, once something performs it. Morgan asked on 2026-12-26 which is the more
-  Mentl in design, this or the refusal at once that stands today, and the builder
-  answered this. A person who is made to write an arm for a case that is never met
-  writes a made-up value in it. And a missing case is a hole in the match, so it is
-  asked about as every other hole is. In a file with no `main`, whose callers may
-  build any constructor, every constructor counts as built. The cost: where one person
-  builds a `Box` and another, elsewhere, writes a match without an arm for it, each of
-  their programs builds, and the two together do not. Today the second is stopped at
-  once (F5m).
+  installs changes no cost, no claim and no type (F5k, K4).
+- Values and lowering. A module value is computed only where something `main`
+  reaches reads it, so importing a file runs nothing, and what a program does first
+  is written in `main`. Lowering and emission filter to the declarations `main`
+  reaches in code from the one reach column on the graph, so broken unreached code
+  never enters lowering and adding an unused declaration produces byte-identical
+  WebAssembly (F5k).
+- Mistakes and blame. A mistake that `main` does not reach is told, and stops
+  nobody. `mentl check FILE` still fails on a mistake anywhere in FILE, and `mentl
+  check` on one anywhere in the project (F5k). A function's unannotated parameter
+  demands belong on that function's own face, owed at each reached call site, so an
+  unreached bad caller neither breaks `main` nor misplaces blame onto the callee
+  under `mentl check` (F5l, K2).
+- Missing cases. SYNTAX asks that every value a case split can meet reach an arm,
+  and a value that nothing builds is never met. So a constructor added to a type is
+  told at each case split without an arm for it, and refuses a `main` build once
+  something `main` reaches builds one, naming where. An operation added to an effect
+  is the same at a handler, once something performs it. Under `mentl check FILE`,
+  whose reach starts at every declaration of FILE, or in a library with no `main`,
+  every constructor counts as built — so adding a `main` smoke test to a module
+  never weakens `mentl check`. Any sum type crossing `image_resume` counts all of
+  its constructors as built. And lowering (`arm_pat_lowered`, `src/lower.mn`) omits
+  the final arm's runtime tag check **only** when the written arms cover every
+  declared constructor of the type; whenever `F5m` excuses an unbuilt constructor,
+  the final written arm keeps its tag test and an unmatched tag traps, making silent
+  tag confusion impossible (F5m).
 One gate at the root asks one question: can `main` get there? It refuses a mistake, a
 `??`, an open claim (⑮), a row nobody decided (㉛), an effect nobody answers and a
 missing case.
@@ -3010,9 +3084,31 @@ the landing that closes it.
   says what a second resume finds in it. MENTL_MEMORY.md's law makes an
   extent a version as well as a region, which gives each resumption its
   own (§11.2).
-- A type, a `Reason` and the lowered program are value trees. The lowered
-  program is identified by its symbol, so the emit's reach walks key their
-  units by spelling (§11.2, §11.3).
+- A type, a `Reason` and the lowered program are value trees, and lowering
+  still resolves binders, declarations and twins by string spelling rather
+  than graph edges (measured on pin 714, 2026-12-27; §11.B, F5k, K3a, K3b, R9;
+  §11.2, §11.3):
+  - `src/lower.mn` (7,897 lines) builds a parallel `LowExpr` tree while
+    performing `GraphWrite`, looks up local registers and captures by source
+    string in a shadow frame stack (`ls_resolve`, 8 references; `ref_resolved`,
+    5 references, cross-checking `graph_ref_decl` only as a local-shadowing
+    patch), keys lowered units by flat string symbol (`LFn`, 35 references
+    across `src/lower.mn` and `src/backends/wasm.mn`), seeds eleven runtime
+    functions by string (`emit_runtime_contract`, `src/lower.mn:7833`), and
+    copies a block's remaining body into `n` separate functions at `n`
+    suspension points (`capture_frame`, `src/lower.mn:4821`).
+  - Four separate reachability walks exist across the compiler: `ur_walk`
+    (`src/graph.mn:3036`), `reachable_from_main` (`src/lower.mn:7772`),
+    `plan_reached` (`src/backends/wasm.mn:2159`, keying every table and
+    specialized twin by `String`), and `reach_units` (`src/derive.mn:3346`).
+    Beside them, `effect_yield_facts` (`src/lower.mn:1503`) walks every
+    statement in the link by effect string name before `reachable_from_main`
+    runs, so uninstalled and unreached handlers alter call lowering across the
+    program.
+  - `parse_arm_list` (`src/parser.mn:2553`) wraps an arm-list function literal
+    `{ Pat => body, … }` in a synthetic `LambdaExpr` over a fresh `al_prefix`
+    parameter and a `MatchExpr(VarRef(fresh), arms)`, so `s |> { … }` and
+    `match s { … }` build different subtrees and emit different modules.
 - A Reason names a line and column and no file. `mentl why
   tests/frontier/mn-where-badges.mn gain` answers "at 9:5-9:9: let gain =
   inferred from pattern", and `mentl query FILE "type of NAME"` gives its
@@ -3702,18 +3798,20 @@ test of the mechanism that owns it, and no landing of its own (§4㉞). Two
 entries are written as complete boxes: K7b and P8. The others say what is
 measured, and what must be measured before their box is exact.
 
-#### Stage 1 · How Mentl is written
+#### Stage 1 · Sound value claims, one reach from `main`, handle-keyed lowering, and file scope
 
-Morgan asked on 2026-12-23 for the best order of the work. R9 to R11 rewrite
-most of the compiler's source, and the formatter does the writing. So they
-stand before the landings that edit the same lines by hand. F17 stands before
-them because every landing after it reads and edits files that hold one subject
-each. On 2026-12-24 Morgan asked that a project be thought of as one graph
-(§4㊵), so F5a to F5e decide what a file is. On 2026-12-26 he accepted the rule that
-what a program does not use cannot change it (§4㊷). The rule reads two facts. One is
-built: every name that a declaration writes is a node below it, linked to what it
-means (pin 712), so a walk from `main` along names misses nothing. F5k builds the
-other. T5e and T5c stand before it, since they close false proofs.
+On 2026-12-24 Morgan asked that a project be thought of as one graph (§4㊵),
+and on 2026-12-26 he accepted the rule that what a program does not use cannot
+change it (§4㊷), projected with equal elegance in the page and at a terminal.
+T5e and T5c stand first because they close active false proofs on composite
+values. Every name a declaration writes stands below it in the graph since pin
+712. F5k builds the single reach column on the graph that gates diagnostics,
+module initializers and lowering alike; F5l and F5m read that column for call
+preconditions and missing cases; F5i has Mentl write explicit import lists; and
+K3a keys lowering and emission by `Node` handle before F5c and F5g let two
+files declare the same name or rename an import, so no string-mangling patch
+is ever built. F5d, F5e and L2 then complete whole-project graph commands and
+edge-hole execution in both the page and the terminal.
 
 A module is a scope (§4㊵, §11.4). Since pin 710 a file sees its own
 declarations, those of the files its own import lines name, and the prelude's,
@@ -3808,84 +3906,122 @@ then means.
     (`type Cmd = Trusted where len(self) < 10`), a value already proven, which owes
     nothing a second time, and each program of §7 with its two functions, its two types
     and its two branches turned round.
-- F5k. What `main` reaches is one fact, written when the judgment ends. The gate
-  that lets a program be built reads it, and so does the program's start.
-  - What a person sees. A function half written stops nobody. `mentl run main.mn`
-    runs the program and says on one line that util.mn holds a mistake `main` does
-    not need, and which command says what is wrong. Importing a file runs nothing.
-  - Fails today: four of §7's additions, `ready`, `table`, `half_written` and
-    `asked_early`.
-  - The fact. The walk behind `unreachable` (`ur_walk`, src/graph.mn) runs once where
-    the program is settled, and what it reached is written beside the order of the
-    module values (`graph_let_order_note`). `unreachable` then reads it.
-  - It says two things of a declaration, and one walk writes both. The first is whether
-    the program's text names it: in a type, a rule, a clause or code. A mistake in one
-    that is named stops the build, and `unreachable` does not list it. The second is
-    whether the program's code runs it, which says what is computed, and which arms and
-    calls count. A rule, an annotation and a clause are read while the program is
-    judged, so a module value that only they name is not computed. From a declaration
-    that runs, a name in code leads to one that runs, and any other name to one that is
-    named. From one that is only named, every name leads to one that is named.
-    `is_code` (src/infer/values.mn) tells the two kinds of name apart.
-  - Values. The module values that are computed, ordered, held to `main`'s clause and
-    asked for an unhandled effect are the ones reached. One that performs something
-    and that nothing reads is told, since its author meant it to run. A discard or an
-    expression at the top of a file declares nothing, so nothing can reach it. It is
-    refused where it stands, and the message says to write it in `main`.
-  - Mistakes. A report belongs to the declaration whose lines hold it. It belongs to
-    the whole file, and stops every program that imports the file, where nobody can
-    say what was lost: a mistake in an import line, a brace that nothing closes, and
-    text that declares no name. A build is refused by the reports of what is reached.
-  - What a command asks decides where the reach begins. `mentl run` and `mentl
-    compile` ask whether the program can be built, and begin at `main`. `mentl check
-    FILE` asks whether everything written in FILE is right, so it begins at each of
-    its declarations, and `mentl check` asks it of every file. The gate an agent calls
-    asks check's question of the text it is given. The compiler's own gates ask it of
-    the whole compiler, which the board holds at 0 mistakes, since `mentl compile
-    src/main.mn` would build past one.
-  - Why the mistake is told, by others' documents (read 2026-12-26). Zig does not read
-    a function that nobody calls, so it says nothing of its mistakes, and its users
-    ask for a warning. GHC can put a mistake off until the run meets it. Mentl says it
-    when it is written, and refuses a program whose run could meet it.
-  - The test of the whole rule is a battery of pairs, a program before and after an
-    addition that nothing uses. The board counts the pairs that answer differently,
-    fifteen today, and a pair that a landing settles stays at 0. The strongest form,
-    that the two modules are the same bytes, has not been tried.
-  - Not yet measured: which classes of error stand in no declaration; whether
-    lowering a program whose unreached code holds a mistake can stop the compiler;
-    which fixtures are refused today for a declaration their `main` does not reach;
-    what the walk costs at each settle; how the page and a session use the count of
-    errors; whether an analysis that holds a told mistake may be saved
-    (`driver_warm_persist`, src/driver.mn); and how a pair is written as a fixture.
-- F5l. A claim read over a function's calls reads the calls that run. Today `fn
-  unused(k) = share(k - 1)` opens the claim inside `share` (§7). It needs the reach
-  before the claims are asked again (`reask_settle`, src/infer.mn), and an edit that
-  makes a call run, or stops one, asks again the claims that stand on it. Not yet
-  measured: what the reach costs before the settle, and which claims of the compiler
-  itself are open for the sake of a call that never runs.
-- F5m. A missing case refuses a program once something builds it (§4㊷, "Missing
-  cases"). It reads which constructors a reached expression builds and which
-  operations one performs. A constructor in a pattern builds nothing. `true` and
-  `false` always count as built. A file with no `main` is a library, whose callers may
-  build any constructor. The last arm of a match runs with no test, so a constructor
-  that the reach missed would run the wrong arm in silence, and a witness build is to
-  keep that test (T3). Not yet known: how an edit that builds the first `Box` finds the
-  matches without an arm for it.
+- F5k. What `main` reaches is one column on the graph, written when the judgment ends,
+  and diagnostics, module initializers and lowering all read that one column.
+  - What a person sees. A half-written function in an unreached declaration stops
+    nobody. `mentl run main.mn` runs the program and reports on one line that `util.mn`
+    holds a mistake `main` does not need, naming the `mentl check` command that shows it.
+    Importing a file runs nothing, and adding an unused declaration leaves the emitted
+    WebAssembly module byte for byte unchanged.
+  - Fails today: four of §7's additions (`ready`, `table`, `half_written`,
+    `asked_early`), plus `effect_yield_facts` (`src/lower.mn:1503`) scanning every
+    statement in the link before `reachable_from_main` (`src/lower.mn:7772`) runs.
+  - The one column. The walk behind `unreachable` (`ur_walk`, `src/graph.mn:3036`) runs
+    once where the program settles and writes a reach mark per declaration handle beside
+    the module-value initialization order (`graph_let_order_note`): `ReachedCode` for
+    declarations executed at run time, `ReachedType` for declarations named only in
+    types, rules or `with` clauses (`is_code`, `src/infer/values.mn`), and unreached
+    otherwise. From `ReachedCode`, a reference in code leads to `ReachedCode` (following
+    `nodes_judged` into installed handler chains, and never into uninstalled handlers),
+    and a reference in a type, rule or clause leads to `ReachedType`. From
+    `ReachedType`, every reference leads to `ReachedType`. `unreachable` reads this
+    column directly instead of walking a second time.
+  - Lowering reads the same column. `lower_program`, `effect_yield_facts` and
+    `reachable_from_main` (`src/lower.mn`) take only `ReachedCode` statements (plus the
+    prelude runtime intrinsics resolved once as declaration handles rather than
+    `emit_runtime_contract`'s raw strings at `src/lower.mn:7833`). Unreached
+    declarations — including ones holding `TyError`, unbound names, half-written syntax
+    or `??` — never enter lowering or emission, so they cannot crash `src/lower.mn` or
+    alter yield facts, and adding an unreached declaration emits identical bytes.
+  - Values. Only `ReachedCode` module values are computed, ordered, checked against
+    `main`'s clause and checked for unhandled effects. An unreached module value whose
+    initializer performs an effect is told as unused, since its author meant an effect to
+    run. A top-level discard or bare expression declares nothing, so nothing can reach
+    it; it is refused where it stands with advice to place it in `main`.
+  - Mistakes. A diagnostic belongs to the declaration whose span holds it. Syntax errors
+    outside any declaration (a malformed import line, an unclosed top-level brace, stray
+    top-level tokens) belong to the module and refuse every importer. A build is refused
+    only by diagnostics on `ReachedCode` and `ReachedType` declarations or reached
+    module headers.
+  - Command roots. `mentl run` and `mentl compile` root the walk at the entry module's
+    own `main`. `mentl check FILE` roots it at every declaration of `FILE`, and `mentl
+    check` (and the agent gate) at every declaration of every module in the project. The
+    wheel's own gates run `mentl check` and hold the compiler at 0 errors.
+  - Proved by a battery of pairs, each program before and after an unused addition: the
+    board holds differing pairs at 0 (fifteen on pin 714), and for `compile` pairs the
+    two emitted modules must match byte for byte.
+  - Measured before the box is cut: which `DiagKind` reports carry a span outside any
+    declaration, which existing fixtures fail today only for an unreached declaration,
+    and whether `driver_warm_persist` (`src/driver.mn`) records told unreached reports
+    alongside the saved graph so a warm run repeats the one-line notice.
+- F5l. A function's unannotated parameter demands stand on its own face and are owed at
+  each reached call site, never aggregated across dead callers to blame the callee.
+  - Fails today on pin 714 (§7): over `fn share(n) = 100 / n` and `fn main() = share(5)
+    - 20`, adding `fn unused(k) = share(k - 1)` opens the division claim inside `share`!
+    Today `discharge_arg` (`src/infer/claims.mn:149`) teaches an unannotated parameter a
+    `Learned` precondition onto its face when the body calls a refined function
+    (`learned_calls_owe`, `src/infer/claims.mn:97`), whereas a primitive partial
+    operation (`/`, `xs[i]`, `slice`) leaves the claim inside `share` and `or_handed`
+    (`src/verify.mn:298`, re-run by `reask_settle` at `src/verify.mn:218`) walks every
+    reference to `share` in `graph_refs_of(d)`, reached or not.
+  - The unified form (connecting to `K2` and `T1b`, no second mechanism). An
+    unconditional primitive demand on an unannotated parameter (`100 / n` demanding `n
+    != 0`, `xs[i]` demanding `0 <= i && i < len(xs)`) publishes as a learned parameter
+    precondition on the declaration's face, guarded by `guard_stood`
+    (`src/infer/rows.mn`), and any residual call-handoff reading (`or_handed`) filters
+    callers by `F5k`'s active `ReachedCode` column and attaches an open or refuted
+    handoff to the **call site** that failed it.
+  - What a person sees. `main` calling `share(5)` proves `5 != 0` locally, pays no
+    `Trap` (closing §7's open-row gap on call-proven claims for direct primitive
+    demands), and is untouched by `unused(k) = share(k - 1)`. Running `mentl check` on
+    `share.mn` reports the open claim at `unused`'s call `share(k - 1)`, never inside
+    `share`. An edit that makes a call reachable or unreachable re-asks the claims
+    noted at that edge (`calls_reasked`, `src/verify.mn:225`).
+  - Measured before the box is cut: how many of the wheel's open obligations move from a
+    helper's body to its callers' sites, and whether any mutually recursive helper group
+    cycles while learning primitive preconditions.
+- F5m. A missing case or handler arm refuses a build only when reached code can
+  produce it, and omitting an arm never skips the final runtime tag test (§4㊷,
+  "Missing cases").
+  - The reach fact. Alongside `F5k`'s walk, record which sum constructors `ReachedCode`
+    expressions construct (constructors in patterns build nothing; `true` and `false`
+    always count as built; first-class constructor values count as built when reached)
+    and which effect operations `ReachedCode` expressions perform.
+  - Boundaries and roots. Under `mentl check FILE` (rooted at every declaration of
+    `FILE`) and in any library with no `main`, every constructor of every sum in sight
+    counts as built, so adding a `fn main()` smoke test to a library module never hides
+    incomplete case splits from `mentl check`. Any sum type reachable from the root
+    header of `image_resume` (`lib/persist.mn`) counts all of its constructors as built,
+    since a persisted heap may hold any variant.
+  - Tag-test soundness (`src/lower.mn:3996, 4039`). Today `lower_match_arms` and
+    `arm_pat_lowered` erase the tag test on the final arm of every multi-arm split whose
+    pattern extracts no payload (`last_of_exhaustive = n > 1`). With `F5m`,
+    `last_of_exhaustive` is `true` **if and only if** the written arms cover **every
+    declared constructor** of the scrutinee's sum type. Whenever `F5m` excuses an
+    unbuilt constructor (`covered < declared`), the final written arm keeps its tag test
+    and an unmatched tag executes Wasm `unreachable`, so no build mode can ever run the
+    wrong arm in silence.
+  - Incrementality. Each case split with an excused constructor notes an `AwaitedBy`
+    edge on that constructor's declaration, so an edit in a session that constructs the
+    first `Box` re-checks every partial split over `Box`'s type immediately.
 - F5i. Mentl writes each file's import lists. Every outside name a file uses is an
-  entry, but for the prelude's words, so a declaration added to another file cannot
+  entry, except for the prelude's words, so a declaration added to another file cannot
   take a line over. A line with no list then brings nothing.
-  - What a person sees. Nobody types an import line, and a beginner need not know
-    which file holds `print_string`. A person writes `area`, and the page writes the
-    entry as they type and `mentl tighten` at a terminal. A file that lacks names is
-    told once, with the whole line to write, where today it is told at every use
-    (§7). An entry that nothing uses is taken out and is never an error.
+  - What a person sees. Nobody types an import line by hand, and a beginner need not
+    know which file holds `print_string`. A person writes `area`; the page writes the
+    entry as they type, `mentl run` fills a unique proven entry in a forked arena at a
+    terminal (`L2`), and `mentl tighten` writes the file's lists on disk. A file that
+    lacks names under `mentl check` is told once per missing module, with the whole
+    import line to write, where today it is told at every use (§7). An entry that
+    nothing uses is removed by `mentl tighten` and is never an error.
   - Why such a list is no inventory. The effects of a function follow from its
     text and from the faces of what it calls, so a list of them is a copy. Which
     declaration a name meant when it was written follows from nothing in the file,
     so the entry is the one record of it, as a lock file is. §9's first law
     already calls the import block a decision that the medium maintains.
-  - The prelude's words need no entry. They stand behind everything a file writes,
-    so a word added to the prelude changes no file.
+  - The prelude's words need no entry. Because `F5c` resolves file declarations and
+    import entries before the prelude, a word added to the prelude cannot hijack any
+    file declaration or explicit import entry.
   - What the lists cost. The compiler's program is 92 files, and its 804 import
     lines bring 203,375 names. The files use 10,024 of them, at 41,567 places.
     Written as lists the lines hold 4,702 entries, six on a line and 102 on the
@@ -3902,12 +4038,11 @@ then means.
     each line that has no list one, from the names the file uses, and takes out an
     entry nothing uses. The verb then writes the lists of src, lib, examples and
     tests, and `line_brings` (src/graph.mn) loses its case for a line with no list.
-  - What leaves with that case: F5c's last step but for the prelude, and the refusal
+  - What leaves with that case: F5c's last step except for the prelude, and the refusal
     of a name that two files bring.
-  - A command that only reads writes nothing. Go's commands stopped mending the file
-    that names a program's dependencies in version 1.16, since it "was surprising,
-    especially for commands like go list", and their messages name the command that
-    does (go.dev/blog/go116-module-changes, read 2026-12-26).
+  - Commands that verify or inspect never mutate files on disk (Go 1.16 stopped mutating
+    `go.mod` during read commands such as `go list`, go.dev/blog/go116-module-changes,
+    read 2026-12-26); their messages print the exact line and command that writes it.
   - Why others chose as they did, by their own documents (read 2026-12-26). The
     style guides of Python and Google, Go's review guide and the Rust book warn
     against importing a whole file, since a reader cannot see where a name comes
@@ -3919,28 +4054,53 @@ then means.
     because a person writes the lines. Editors for Go, Haskell and TypeScript
     write them already.
   - The alternatives.
-    - Import lines as they are, and a question where two files bring one name (F5c
-      as it stands). An addition can then still stop a line that was right.
-    - What a name is handed picks its declaration, each time the program is
-      judged, as in Koka, Lean 4 and Swift. This plan proposed it until
-      2026-12-26. In Mentl a parameter's type comes from what the body does with
-      it, so the name would wait for the type and the type for the name. With
-      `circle_area` and `square_area` in sight, the caret at the `??` of `fn
-      twice(s) = 2.0 * ??(s)` answers "which type does this position hold?" (pin
-      711). The types do not tell the library's own maps apart (§7). Swift's
-      compiler team writes that every known way to settle such names takes
-      exponential time in the worst case. And a declaration that fits, added
-      anywhere in sight, stops a line that was right. What is good in it is kept:
-      the types pick while the text is written, and the text keeps the choice.
-      Letting them pick between two entries that one file lists under one name
-      stays possible later. It would read nothing the file does not list, and no
-      program that builds before it would change.
-    - The file written beside the name at each use, as in Go, Elm and Zig
-      (`circle.area`). It says at 41,567 places what a list says at 4,702, a
-      binder named as the file is hides the file, and `.` would read a field or a
-      file.
-    - Names kept beside the text, as in Unison. A file could then not be read,
-      compared or merged without the medium.
+    - Import lines as they are, and a question where two files bring one name. An
+      addition can then still stop a line that was right.
+    - Overload resolution by argument types on every build, as in Koka, Lean 4 and
+      Swift. In Mentl a parameter's type comes from what the body does with it, so the
+      name would wait for the type and the type for the name (`fn twice(s) = 2.0 *
+      ??(s)` on pin 711), structural map aliases share one underlying type (§7),
+      worst-case resolution is exponential, and a fitting declaration added later still
+      breaks existing code. Mentl uses types to pick *once* when writing the import
+      entry, and the entry locks that choice in plain text.
+    - Module prefix at every use (`circle.area`), repeating 41,567 times what import
+      lists state 4,702 times and overloading `.` between record fields and files.
+    - External hash databases, as in Unison, which prevent plain-text reading and
+      merging without the tool.
+- K3a. Lowering, derivative reach and WAT emission key every binder, declaration,
+  intrinsic and specialized twin by `Node` handle, never by source string (first part
+  of §11.2, `Hβ.lower.lowering-is-a-column`). Stands before `F5c` and `F5g` so
+  file-local declarations of the same name and renamed imports never collide in
+  lowering or require string-mangling patches.
+  - Fails today on pin 714 (measured 2026-12-27, §7): `ls_resolve` (8 sites in
+    `src/lower.mn`) and `ref_resolved` (5 sites in `src/lower.mn`) resolve locals,
+    captures (`resolve_captures_outer`) and `<~` priors by source identifier string,
+    patching local shadowing via `bound_locally`; `LFn` (35 sites across `src/lower.mn`
+    and `src/backends/wasm.mn`), `decl_symbol`, `spec_global_name`, `spec_call_name` and
+    `arm_symbol` key functions, module globals, handler records and specialized twins by
+    flat symbol string; `plan_reached` (`src/backends/wasm.mn:2159`) and `reach_units`
+    (`src/derive.mn:3346`) walk string keys; and `ls_find_str_local` searches for
+    `"main"` by string.
+  - What it changes.
+    1. Every variable reference `h` in `src/lower.mn` reads `graph_ref_decl(h)`
+       directly. Local registers, closure capture lists and feedback prior bindings in
+       `LowerScope` are keyed by their binder `Node` handle (`Int`), and `ls_resolve`,
+       `ref_resolved` and `bound_locally` leave.
+    2. Lowered units (`LFn`), module value initializers, handler state/init/arm units
+       and specialized twins carry `(decl_handle: Node, twin: TwinKey)` as their
+       identity. `plan_reached` (`src/backends/wasm.mn:2159`) and `reach_units`
+       (`src/derive.mn:3346`) index units by handle and twin key through `wmap` / `pt`
+       tries rather than string lists, cutting the twin-planning memory peak named in
+       §11.2.
+    3. Prelude runtime vocabulary (`emit_runtime_contract`, `src/lower.mn:7833`) and the
+       entry module's `main` resolve once to declaration handles, deleting string
+       searches such as `ls_find_str_local`.
+    4. WAT `$symbol` text is minted once at the final emitter from `(decl_handle,
+       twin)`, qualifying module names where two declarations in a link share a base
+       spelling so WAT symbols are deterministic, readable and collision-free.
+  - Proved by `mentl land` (`m3 == m4` transition with the string-keyed tables deleted)
+    and a two-module probe declaring two functions, two module values and two handlers
+    with identical names once `F5c` opens the scope check.
 - F5c. A name means the nearest declaration of it, in three steps, and never the
   newest declaration in the whole program. A binder around the place comes
   first. Then what the file writes itself: its own declarations and the entries
@@ -3955,7 +4115,7 @@ then means.
     Kotlin's order of steps has that gap (its specification, "Overload resolution"),
     and the paper on Koka's overloading calls the same gap in its own "not ideal"
     ("Default Implementations"; both read 2026-12-26). F5i closes it before this
-    lands.
+    lands, and K3a already keys every lowered declaration and twin by handle.
   - Fails today (§7, "What a person meets"). `fn rest(a, b) = a` in a program
     brings 2 errors at library lines beside its own, `fn len(a, b) = a` brings
     63, and `let len = 4` brings 126 there and none at its own line (pin 702).
@@ -3992,7 +4152,7 @@ then means.
     `enumerate_vocabulary_calls` (src/synth_proposer.mn), the check's plan
     (src/pipeline.mn), `host_calls` (src/graph.mn) and `root_settle`
     (src/infer/root.mn). The root is the entry file's own `main`, read by one
-    function.
+    handle-returning helper from K3a.
   - Places that find a declaration by its letters where a node is in hand:
     an operation's cost in the lowering (`op_disc_holds`,
     `lower_perform_dispatch` and `op_answers_its_driver`, src/lower.mn), an
@@ -4006,39 +4166,32 @@ then means.
     NAME` and the search for a type's constructors want what the type's own
     declaration holds, and the audit's effects and `unresolved` want the program's
     declarations, which the graph's modules hold.
-  - The second declaration of a function's name is refused once for each
-    file, where `pre_register_fn_once` (src/infer/prereg.mn) keeps one list
-    for the whole program today. A function may still not take the name of a
-    primitive or of an operation (`E_DuplicateFnName`, `EFnShadowsOp`), since
-    the emitter and the lowering know those by their letters until F5d.
-  - Not yet known. What else finds a function, a module value or a handler by
-    its letters after the judgment: it is measured with a probe compiler and
-    one program for each of a function, a module value, a handler, a generic
-    function, a function under a schedule and a function an arm calls at its
-    tail, each declared under one name in two files. Whether a constructor and
-    an operation can be scoped by file here, or stay one for the program until
-    F5d with their type and their effect: the same programs decide it. How one
-    file uses two types that share a constructor's name, which no list can enter
-    alone. What `mentl where`, `refs of`, `type of` and `mentl why` answer for a
-    name that several files declare.
+  - The second declaration of a name inside one file is refused at the second,
+    where `pre_register_fn_once` (src/infer/prereg.mn) keeps one list for the
+    whole program today. Types, constructors, effects and operations stay
+    program-unique until `F5d` keys `TName` and `EffName` by declaration handle.
+  - Measured before the box is cut: what `mentl where`, `refs of`, `type of` and
+    `mentl why` print when two files in a link declare the same function name
+    (accepting `module.name` or file path qualification).
 - F5g. An entry of a list may give the declaration another name in that file (§4㊶).
   With `import circle {Circle, area: circle_area}` beside `import square {Square,
   area}`, one file uses both files' `area`.
   - Fails today: the form answers "expected `,`, found `:`" (pin 711).
   - The form. It is the record pattern's. The left side is a written name linked
     to the declaration, as an entry is today, and the right side is what this
-    file calls it. A use is linked to the declaration itself, so `refs of area`
-    lists it, and it prints what its own file calls it. The caret says both
-    names. `mentl rename` at the declaration writes the left side, and at the new
-    name it changes this file alone. `mentl fmt` writes the entries in order.
+    file calls it. A use is linked to the declaration itself (and lowered by its
+    handle via K3a), so `refs of area` lists it, and it prints what its own file
+    calls it. The caret says both names. `mentl rename` at the declaration writes
+    the left side, and at the new name it changes this file alone. `mentl fmt`
+    writes the entries in order.
   - Refused where it stands: a new name that the file already has, one
     declaration entered twice, and a new name in the other case (`Shape: shape`).
   - It reads the edge of an entry (`mentl query FILE "refs of NAME"` lists it on
-    pin 711), the names a line brings (`line_brings`, src/graph.mn) and F5c's
-    lookup by file. A type's or an effect's new name waits for F5d, since every
-    type holds their letters until then.
-  - Not yet known: how many places print a declaration's name where they would
-    have to print what the file calls it.
+    pin 711), the names a line brings (`line_brings`, src/graph.mn), K3a's
+    handle-keyed lowering and F5c's lookup by file. A type's or an effect's new
+    name waits for F5d, since every type holds their letters until then.
+  - Measured before the box is cut: how many diagnostic and head printers print a
+    declaration's own name where they should print the viewing file's local alias.
 - F5d. A declared type and a declared effect are known by their declaration.
   A type's value holds the letters of its name today (`TName`, `EffName`), so
   two files cannot declare one type name, and a rename that reaches a name
@@ -4047,7 +4200,8 @@ then means.
   printing reads the name there. Not yet measured: the places that build or
   take apart a `TName` or an `EffName` (`mentl query src/main.mn "refs of
   TName"`), and the places that spell an effect in a text
-  (`Hβ.modules.vocabulary-held-by-declaration`).
+  (`Hβ.modules.vocabulary-held-by-declaration`, including `effect_yield_facts` in
+  `src/lower.mn:1503`).
 - F5e. A command reads the graph its file stands in (§4㊵). The link's walk
   takes every file of the project's folder as a start (`walk_from`,
   src/driver.mn), so the context holds each file as a module with its import
@@ -4065,141 +4219,69 @@ then means.
   roots costs, as tests/micros is. What only one program decides is still
   settled one root at a time, and F5f (Stage 6) judges every root in one
   graph.
-- L2. A name that nothing declares and an effect that nothing answers are each offered
-  the fix that proves. Both are holes at an edge of the program (§4㊷), and the search
-  that fills a `??` fills them (§4⑰).
-  - What a person sees. `fn main() = print("Hello\n")` is all a first program needs a
-    person to write. The page writes `import io {Console, stdout_console}` above it and
-    `~> stdout_console` behind it as they type. At a terminal the answer is those two
-    lines and `mentl accept hello.mn`, which writes them.
+- L2. An unbound name and an unhandled effect are edge holes (§4㊷), solved by the
+  same forked-arena search that fills a `??` (§4⑰, §4㊲) and projected identically
+  in the browser page and at a terminal (Morgan, 2026-12-26).
+  - What a person sees. `fn main() = print("Hello\n")` is all a first program needs
+    a person to write.
+    - In the page (`mentl space`), typing it writes `import io {print}` above and
+      `~> stdout_console` behind `main`'s body live.
+    - At a terminal, `mentl run hello.mn` fills those unique proven edges in a
+      forked arena (`src/session.mn`, `src/answers.mn`), runs the program at once
+      without modifying `hello.mn` on disk, and prints on standard error the two
+      synthesized edge lines (`+ import io {print}`, `+ ~> stdout_console`) beside
+      `mentl tighten hello.mn` (or `mentl accept hello.mn`) to save them.
+    - Read-only verification commands (`mentl check`, `mentl compile`, `mentl
+      query`, CI) never run with implicit edges and never touch disk: they exit
+      nonzero and print the exact proven edge lines and the one command that writes
+      them.
   - Fails today: the first program meets three errors in a row, and `area(Circle{r:
-    2.0})` beside a circle.mn that declares both is told that neither name exists, with
-    no word of the file (§7).
-  - Names. The candidates are each declaration of the name in the project and in the
-    library, and the names in sight that are spelled nearly the same. Each is an edit
-    judged in a fork, by the route `written-back` uses (`rewritten_judged`,
-    src/driver.mn), and the ones that leave no error are shown.
-  - Effects. The candidates are the handlers whose arms answer the effect. One whose
-    row holds `WASI` reaches the host and is written where the text of `main`'s own
-    file performs the effect. Where the effect arrives through another file, nothing is
-    written: the answer says the path it takes and asks. A handler can perform an effect
-    of its own, as `wasi_filesystem` performs `Fail`, so the search goes on until
-    nothing is left without an answer.
-  - Where two fit, the answer asks once, and can run the program with each (§4㊲). The
-    question is an operation, so the page, a terminal, an agent and a build server each
-    answer it with a handler of their own, and the build server's refuses.
-  - A proposal at a `??`, and a refinement `mentl teach` offers, may then name a
-    declaration that the file does not list yet, with the entry it needs. Lesson 7
-    imports dsp/cfc today for that reason alone: without the line, `mentl teach` offers
-    `notes: Rate` there and asks nothing, where with it the medium asks whether `Rate`
-    or `Positive` is meant.
-  - It reads F5e's graph of the whole folder. Not yet known: whether `mentl run` of a
-    file that lacks only these lines runs the program with them filled in memory, and
-    says so, or stops at the answer.
-- F17. A source file holds one subject. The pin serves what makes the cuts:
-  `mentl move`, the questions `groups`, `needs in MODULE` and `needs of B in
-  A`, the refusal of files that import each other, and the board's count of
-  long files (CLAUDE.md, "Mentl builds Mentl", has the rule and the
-  reasons). The judgment is parted: `src/infer.mn` held 21,556 lines and holds
-  251, and 35 files under `src/infer/` hold the rest, each with its subject at
-  its head. What is left is to part the other long files.
-  - The law. A declaration needs each one it refers to. Declarations that need
-    each other, directly or through others, are one group, and a group stands in
-    one file. Two files that import each other are one file written as two, so a
-    cut is right only where the part that leaves never needs the file it left.
-    The verb refuses any other cut and names what crosses.
-  - Measured. `mentl query src/main.mn "census long-file"` lists 16 files longer
-    than 1,500 lines on pin 708, from `pipeline` at 1,867 to `backends/wasm` at
-    9,595. No two files import each other: the pair of `types` and `effects`
-    ended when the 85 declarations that print types and reports left `types`
-    for src/render.mn, and `types` holds 6,496 lines. Three files hold one walk
-    longer than the limit, which no cut shortens: `infer/walk` at 2,568 lines,
-    whose walk over expressions is one group of 46 declarations in 2,080
-    lines, and, asked of pin 705's source, `lower` (56 in 1,816) and
-    `backends/wasm` (40 in 1,629). The parser's longest group is 1,443 lines.
-    `mentl` stands at 1,479 lines: the cuts gave it 13 more import lines, and a
-    29-line comment about code deleted long ago left it.
-  - What a person sees. Each long file is parted into files named for their
-    subjects, each with a head comment that says what it holds. The count of
-    long files falls from 16 to the 3 that hold a walk, and its ceiling in
-    src/board.mn falls with each landing from F17d on. The judgment's cut left
-    it at 16, since `infer/walk` took the place of `infer`. A drawn-line
-    comment that marks a subject inside a long file leaves with the cut: 14
-    left with the judgment's, and the board holds 187.
-  - How a cut is planned. A file's subjects are not ranges of its text. Of 44
-    subjects read off the judgment's text in its order, 43 needed each other in
-    a ring. `mentl query src/main.mn "needs in MODULE"` lists, for each
-    declaration of a file, what it needs of that file. From that list the
-    subjects are written lowest first. Where a declaration needs a subject
-    above its own, it moves up to that subject or what it needs moves down,
-    whichever moves fewer lines, and a group moves whole. For the judgment that
-    filed 2,833 of 20,455 lines under another subject than their place in the
-    text suggested. It is also why unification stands above the claims: an
-    update of a declared record claims its fields inside unification.
-  - The plan is the next verb gap. The session made it with a script of its
-    own, over the compiler's answer, and then moved 35 subjects one command at
-    a time, each judging the whole compiler again. So F17d first lets `mentl
-    move` take a whole plan, several destinations judged once, and answer a plan
-    that cannot stand with the declarations that must stand elsewhere. Not yet
-    known: the form a person writes a plan in. Two defects of the verb, found
-    on 2026-12-24, are F17d's as well. The verb writes whole import lines, so it
-    refuses a move that a line's list would have to follow; it is to take the
-    name out of one list and put it into the other. And text moved to a file that
-    ends in a comment no declaration follows takes that comment for its own, and
-    the refusal names a place far from it. With `low.mn` holding `fn one() = 1`
-    and, below it, such a comment, and `main.mn` holding `import low`, a
-    function `two` on its fourth line under a comment that cites `one`, and
-    `fn main() = one() + two() - 3`, `mentl move main.mn:4 low` answers
-    "nothing written — the comment on main:3:1 cites the declaration at
-    low:1:1, and would cite nothing the program declares in the moved text"
-    (pins 707 and 708). And a refusal names a comment's place one node late:
-    the first parameter, where the function stands.
-  - How a cut is made. The subjects are moved lowest first, so that what moves
-    needs nothing that stays. A refusal names what crosses, and tells a call
-    from a citation. A comment cannot cite a declaration of a file that
-    imports its own, so such a citation is said in plain words before the
-    move. The plan found 43 of them in the judgment. 44 comments of other files
-    named `infer.mn` where they meant the judgment, and say so now.
-  - Ownership markers. Before a file is parted, each hand-written `own` and
-    `ref` is taken out where `mentl doc FILE` prints the same heads without it.
-    Of the judgment's 64, 49 went and 15 carry a decision. tools/drift-audit.sh
-    refuses a file's rise only where the count over all of src/ rises too, so a
-    marker that moves is read as a move. The long files left hold 348 of the
-    402 `ref` and 26 of the 27 `own`.
-  - How a cut is proved. The verb compares every reference, and every mention
-    in a comment, before and after, and writes nothing where one would reach
-    another declaration. Then the pinned compiler and the one built from the
-    parted source each compile one source, and the two modules are equal byte
-    for byte. Measured for the judgment's 35 cuts on the parted source, and on
-    the source before the cuts (30,104,079 bytes). The two compilers' own
-    modules cannot be compared as text, since a function's table index, the
-    addresses of its strings and the lines it names all move.
-  - What moves with a cut. tools/verify.sh names the source files where it
-    looks for quoted library names. PLAN and SYNTAX name a function beside its
-    file, as in "(`enforce_row_gate`, src/infer/enters.mn)". Each is brought up
-    to date by the landing that moves the function. The store-age walk stands
-    in six files of its own, `src/infer/store_*.mn`, 4,227 lines that K7c
-    deletes. K7b's candidate, kept outside the repository, is carried to the
-    parted source by hand.
-  - What it leaves alone. The three walks stay over the limit until the lists of
-    names leave them (R11) or an effect parts them. A program that imports a
-    moved file and is not the project's own is not judged (§7, "What a person
-    meets").
-  - A cut adds no code to the wheel, so it adds no place that can trap, no walk
-    by an index and no list of names. The verb's plan is new code, and F17d's
-    box says what pays for it.
-  - Three landings, each a pin, since a function's name in the module holds
-    its file's. F17d builds the plan into the verb and parts
-    `verify`, `types`, `effects` and `graph`. F17e parts `lower`,
-    `backends/wasm`, `derive` and `asm`. F17f parts `parser`, `format`, `query`,
-    `synth_proposer`, `pipeline`, `space`, `main` and `mentl`. Each receipt
-    carries `census long-file` and the board's banner count before and after.
+    2.0})` beside a `circle.mn` that declares both is told that neither name exists,
+    with no word of the file (§7).
+  - Names. The candidates are each declaration of that name in the project (`F5e`)
+    and in the library, plus in-scope names at edit distance 1 when none exist. Each
+    candidate import entry is judged in a fork (`rewritten_judged`,
+    `src/driver.mn:714`), and only proven survivors are kept.
+  - Effects and capability consent. The candidates are handlers in the project and
+    library whose arms answer the unhandled effect. Whether a handler reaches the
+    host is read off its inferred row (`WASI` present), never from a hardcoded list
+    of names. A `WASI`-reaching handler counts as an automatic single-fit edge
+    **only** when the file holding `main` performs that effect in its own written
+    text (`written_children`, `src/graph.mn`). When an effect arrives transitively
+    through an imported file, Mentl never auto-installs a host capability: both the
+    page and `mentl run` print the call path and present the numbered choices (the
+    host handler, a recording/replay handler, or a pure model handler), waiting for
+    an explicit choice. Where an answering handler introduces a residual effect of
+    its own (such as `wasi_filesystem` performing `Fail`), the search chains until
+    `main`'s row is closed.
+  - Ties. Where two declarations or two non-host handlers both prove, the question
+    is raised through one effect operation (`AskEdge`), answered by the page's lane
+    runner, by interactive choice or `mentl run FILE:L:C` at a terminal, by
+    structured candidates on `mentl mcp`, and by a hard refusal in non-interactive
+    builds.
+  - Proposals at `??` and `mentl teach` use the same project index so they can offer
+    a declaration from an unimported module together with its import entry (removing
+    lesson 7's dummy `import dsp/cfc` line).
+
+#### Stage 2 · Canonical five-operator surface
+
+Morgan asked on 2026-12-23 for the best order of the work. R9 to R11 rewrite most
+of the compiler's source into Mentl's canonical five-operator form, with `mentl
+fmt` and `mentl tighten` doing the mechanical writing. Running Stage 2 right here —
+before `K7b` and `K7c` and before splitting the remaining 15 long files (`F17`) —
+buys two concrete wins: `R11` deletes 1,258 constructor rosters (`2,585` lines on
+pin 702, including the 51 `NodeKind` and `TypeDemand` rosters `K7b` would otherwise
+edit by hand), and `R9` removes 7,123 `match` keywords and `parse_arm_list`'s
+synthetic `LambdaExpr` wrapper before `F17` and `K3b` touch the remaining walks.
+
 - T5b. What a declared type states of a field is a fact of every value of the
   type, records and constructors alike, since every way to make such a value
-  claims it. §7 has the programs that are right and refused
-  today; a stage's element and what `find` answers are two more. The fact is
-  read off the value's type, so no walk computes it (§4㉞), and a more exact
-  reading, such as the constant a literal holds, is still tried first. A
+  claims it. Stands before `R9` to `R11` and `mentl tighten` sweeps because
+  lifting a redundant parameter type annotation must never lose a field's
+  refinement (§7, `text_from` in `src/lexer.mn`). §7 has the programs that are
+  right and refused today; a stage's element and what `find` answers are two more.
+  The fact is read off the value's type, so no walk computes it (§4㉞), and a more
+  exact reading, such as the constant a literal holds, is still tried first. A
   construction whose claim is not proven pays the `Trap` where it stands, so a
   declared record handed on owes nothing. Not yet known: the size of the wider
   rule, by which every open claim pays where it is raised and every reader
@@ -4211,51 +4293,69 @@ then means.
   failing tests. The form: a comment belongs to a node of the innermost block it
   stands in, and every place one can stand has a node. A field of a declared
   record type has none today, since `TypeDefStmt` holds a name and a type for
-  it. Neither has the end of a block. The node is found by walking down the
-  statement's tree to where the comment stands. Today `comments_placed`
-  (src/parser.mn) compares each comment with every node made while the statement
-  was parsed, those that no tree holds among them. Not yet known: what the end
-  of a block is in the tree, since a unit statement there, as the end of a file
-  has (`comments_alone`, src/parser.mn), would change what the block answers;
-  and how a comment behind a chain's last stage is written, since none may stand
-  inside a chain (SYNTAX, "Comments").
-- R9. `match` leaves the language (§4㊴). Measured on pin 702: `s |> { Dot =>
-  0, Line(n) => n }` and `match s { Dot => 0, Line(n) => n }` run to one answer
-  and neither allocates, and the two compile to modules that differ. On pin 703
-  the census counts 7,214 matches in src/ and lib/, 1,549 of them with one arm
-  that takes a product apart. No pipe into cases stands there.
-  - First the parser builds one node for both spellings, and `mentl fmt` writes
-    a match of several arms as the pipe. A match of one arm is written as the
-    `let` where it is a body or a block's last line, and as the pipe elsewhere.
-    A value that is itself a `~>`, `<|`, `><` or `<~` stands in parentheses.
-  - Then the formatter rewrites src, lib, examples, tests and SYNTAX's fences,
-    and the keyword leaves. A program that says `match` is refused once, with
-    the form to write, as one that says `for` is.
-  - Proved by the march: the rewritten source compiles to the module the source
-    before it compiled to.
-- R10. The five operators share one level (§4⑩). The parser reads `|>`, `<|`,
-  `><`, `~>` and `<~` left to right at one level, and the formatter writes the
-  parentheses the new table needs, so no program changes its meaning. A pair
-  fills a stage that takes two parameters. A chain of two or more stages is
-  written one stage on a line. Red today: `(1) >< (2) |> inc` is `(1, inc(2))`,
-  and `pairs |> each(f)` over a function of two parameters is refused.
-- R11. A default arm answers the empty value (§4⑪), and the lists of names
-  leave. `_ => None` stands over a sum, and so do `[]`, `false`, `()` and `""`.
-  `mentl tighten` writes the default, and an edit that adds a constructor says
-  so once at each default over its type. Measured on pin 702: 2,585 lines of
-  src/ and lib/ hold nothing but constructors an arm does not read, and of the
-  1,383 arms that list three or more of them, 669 answer the empty value. It
-  stands before K7 because a case added to a type is written into every such
-  list: K7b adds one to `NodeKind`, which 34 matches spell out, and one to
-  `TypeDemand`, which 17 do.
+  it. Neither has the end of a block (`parse_block_body`, `src/parser.mn:2813`,
+  mints a trailing `LitUnit` only when no final expression stands before `}`).
+  The node is found by walking down the statement's tree to where the comment
+  stands. Today `comments_placed` (`src/parser.mn`) compares each comment with
+  every node made while the statement was parsed, those that no tree holds among
+  them. Measured before the box is cut: how a comment after a block's final
+  expression and a comment behind a multi-line pipe chain's last stage attach
+  without altering the block's value or violating SYNTAX's chain-interior rule.
+- R9. `match` leaves the language, and `{ Pat => body, … }` becomes the single
+  case-function node in the graph (§4㊴). Measured on pin 714 (2026-12-27): the
+  wheel holds 7,123 `match` sites (1,497 single-arm product destructures and 1,824
+  `Option` splits) beside 1,833 `|>`, 562 `~>`, 6 `<|`, 4 `><` and 1 `<~`. Today
+  `parse_arm_list` (`src/parser.mn:2553`) wraps `{ Dot => 0, Line(n) => n }` in a
+  synthetic `LambdaExpr` with a fresh `al_prefix` parameter and a
+  `MatchExpr(VarRef(fresh), arms)`, so `s |> { Dot => 0, Line(n) => n }` lowers
+  through `lower_applied_in_place` (`src/lower.mn:2726`) with an extra `LLet` and
+  emits a different Wasm module from `match s { Dot => 0, Line(n) => n }`.
+  - First, make `{ Pat => body, … }` one canonical case-function expression in
+    the graph (deleting `arm_list_param`'s synthetic `LambdaExpr`/`VarRef` wrapper
+    and `format.mn`'s reverse-detection of `al_prefix`), applied directly in place
+    when piped (`s |> { … }`) and minted as a closure when used as a first-class
+    value. `mentl fmt` renders a multi-arm split as `s |> { … }`, renders a
+    single-arm destructure as `let` where it heads a block or body (and as `|>`
+    elsewhere), and parenthesizes a scrutinee that is itself `~>`, `<|`, `><` or
+    `<~`.
+  - Second, `mentl fmt` rewrites `src/`, `lib/`, `examples/`, `tests/` and
+    SYNTAX's fences, and `match` is removed as a keyword (refused once with the
+    `s |> { … }` or `let` replacement, the way `for` is refused).
+  - Proved by the march and byte-identical emission on `examples/` before and
+    after the rewrite.
+- R10. The five topological operators share one level (§4⑩). The parser reads
+  `|>`, `<|`, `><`, `~>` and `<~` left to right at one precedence level, and
+  `mentl fmt` writes the parentheses the new table needs before the parser flips,
+  so no existing program changes meaning. A product value fills a stage's open
+  parameters when arities match (`pairs |> each(f)` over a two-parameter `f`,
+  extending `pipe_merges` in `src/lower.mn:2820` from inline `><`/`<|` products
+  to any product value). A chain of two or more stages formats one stage per line.
+  Red today: `(1) >< (2) |> inc` parses as `(1, inc(2))`, and `pairs |> each(f)`
+  over a two-parameter function is refused.
+- R11. A default arm answers the empty value (§4⑪), and the constructor rosters
+  leave. `_ => None` stands over a sum, and so do `[]`, `false`, `()` and `""`; any
+  non-empty default value over a sum stays refused. `mentl tighten` rewrites
+  qualifying wildcard rosters (1,258 arms on pin 714; 669 of 1,383 answered the
+  empty value on pin 702 across 2,585 roster-only lines) into `_ => <empty>`, and
+  an edit in a session that adds a constructor reports once at each default over
+  that sum so no new case goes unread. Landing `R11` right before `K7b` avoids
+  hand-editing 34 `NodeKind` rosters and 17 `TypeDemand` rosters when `K7b` adds
+  `NPlace` and `DemandOrigin`.
 
-#### Stage 2 · Every value's memory has a place
+#### Stage 3 · Every value's memory has a place, whole numbers, and single-subject files
 
 Morgan asked on 2026-12-23 whether everything points at the memory work, and it
-does. The compiler cannot say where a value lives or who else holds it, and
-these wait for that: which list a number is stored into (F15), a sequence built
-by one literal in place of `++` (R6, after M8), the memory a loop's old states
-never give back (§11.16), and forks on every core (M5).
+does (§4⑲). On pin 714, `mentl query src/main.mn "census unplaced"` still
+counts 31,390 values whose memory the post-judgment walk cannot place. Running
+`K7b` and `K7c` immediately after `R11` — and ahead of parting the remaining
+long files (`F17d` to `F17f`) — lets `K7b` land without editing 51 constructor
+rosters and deletes over 4,800 lines of condemned memory walks (`roots_walk` to
+`named_reference` in `src/verify.mn`, all six `src/infer/store_*.mn` files,
+`region_tracker` in `src/own.mn`, and `fn_leaves` in `src/infer/channel.mn`)
+before any remaining file is cut by subject. These wait on `K7`: which list a
+number is stored into (`F15`, `F11d`), destination-passing allocation and
+in-place sequence literals (`M8`, `R6`), reclaiming a loop's replaced handler
+states (§11.16), and forks on every core (`M5`).
 
 The law, in one sentence: every value's memory has a place, which is
 either the extent that owns it or a variable that whoever hands the value
@@ -4580,6 +4680,16 @@ K7. A value's place is a part of its type, and the walks that guess it
      mint was the graph's third copy of one arm, so the three became one
      operation (`graph_fresh`), whose `resume(next)` owes `0 <= next` once
      where the three arms owed it three times.
+   - Directed flow check for M8 (§11.16, item 3). Symmetric place unification
+     at a read-only comparison or branch join gives a short-lived value the
+     place of the oldest value it meets. Before `K7b` lands, the candidate
+     counts allocations on the compiler's own source and on the course whose
+     joined place is older than any place they store into or return. Where
+     that count is above near-zero, read-only branch and comparison joins emit
+     directed outlives edges (`older <= result`) rather than symmetric equality,
+     so `M8`'s destination-passing allocation never promotes a young value into
+     an outer extent solely because it was compared or branched alongside an
+     older one.
 
    **K7c. A store names the place it writes, and the store-age walk
    leaves.** The second half of MENTL_MEMORY.md's M2. A function's row
@@ -4612,8 +4722,6 @@ K7. A value's place is a part of its type, and the walks that guess it
    compiler, the library, the lessons, the controller or a score rests on the
    first of them: a compiler that answered "unknown" there kept every bound and
    every battery (2026-12-26).
-
-#### Stage 3 · A number is the whole number, and a list states its facts
 
 F15. An Int is the whole number, stored by what is proven of it (§4㊳). §7's
    first program prints four wrong numbers today.
@@ -4732,6 +4840,95 @@ F11. A list's facts are stated once, where they are formed, so the
      (`count_most`), 5 are increments of a local, 3 are answers of
      `sp_cap_for`, and 3 are not yet read. The same claim on `list_set` left
      120 of its 123 calls open on pin 691 (T1c).
+
+F17. A source file holds one subject (§4⑲). The pin serves what makes the cuts:
+   `mentl move`, the questions `groups`, `needs in MODULE` and `needs of B in
+   A`, the refusal of files that import each other, and the board's count of
+   long files (CLAUDE.md, "Mentl builds Mentl", has the rule and the reasons).
+   The judgment is parted: `src/infer.mn` held 21,556 lines and holds 251, and
+   35 files under `src/infer/` hold the rest, each with its subject at its
+   head. What is left is to part the other long files.
+   - Why here, after `R11`, `K7b` and `K7c`. `R11` removes ~2,585 lines of
+     wildcard constructor rosters from the remaining walks before they are
+     measured for cuts, and `K7b` and `K7c` delete `roots_walk` to
+     `named_reference` in `src/verify.mn`, all six `src/infer/store_*.mn` files
+     (4,227 lines), `region_tracker` in `src/own.mn`, and `fn_leaves` in
+     `src/infer/channel.mn`. Landing `K7b` and `K7c` first avoids splitting and
+     moving condemned code and avoids carrying `K7b` across 15 file cuts by
+     hand.
+   - The law. A declaration needs each one it refers to. Declarations that need
+     each other, directly or through others, are one group, and a group stands
+     in one file. Two files that import each other are one file written as two,
+     so a cut is right only where the part that leaves never needs the file it
+     left. The verb refuses any other cut and names what crosses.
+   - Measured. `mentl query src/main.mn "census long-file"` lists 16 files
+     longer than 1,500 lines on pin 714, from `format` at 1,820 to
+     `backends/wasm` at 9,592 (`lower` 7,897, `verify` 7,453, `types` 6,553,
+     `query` 4,204, `parser` 4,051, `graph` 3,520, `derive` 3,384, `asm` 2,745,
+     `main` 2,559, `infer/walk` 2,550, `synth_proposer` 2,523, `effects` 2,208,
+     `space` 1,972, `pipeline` 1,849). No two files import each other: the pair
+     of `types` and `effects` ended when the 85 declarations that print types
+     and reports left `types` for `src/render.mn`. Three files hold one walk
+     longer than the limit before `R11` removes their rosters: `infer/walk`
+     (one group of 46 declarations in 2,080 lines), `lower` (56 in 1,816, pin
+     705) and `backends/wasm` (40 in 1,629, pin 705). The parser's longest
+     group is 1,443 lines.
+   - What a person sees. Each surviving long file is parted into files named
+     for their subjects, each with a head comment that says what it holds. The
+     count of long files and its ceiling in `src/board.mn` fall with each
+     landing from `F17d` on. A drawn-line comment that marks a subject inside a
+     long file leaves with the cut (178 stand on pin 714).
+   - How a cut is planned. A file's subjects are not ranges of its text. Of 44
+     subjects read off the judgment's text in its order, 43 needed each other
+     in a ring. `mentl query src/main.mn "needs in MODULE"` lists, for each
+     declaration of a file, what it needs of that file. From that list the
+     subjects are written lowest first. Where a declaration needs a subject
+     above its own, it moves up to that subject or what it needs moves down,
+     whichever moves fewer lines, and a group moves whole. For the judgment
+     that filed 2,833 of 20,455 lines under another subject than their place in
+     the text suggested.
+   - The plan is the next verb gap. `F17d` first lets `mentl move` take a whole
+     plan, several destinations judged once, and answer a plan that cannot
+     stand with the declarations that must stand elsewhere. Not yet known: the
+     form a person writes a plan in. Two defects of the verb, found on
+     2026-12-24, are `F17d`'s as well. Under `F5c`/`F5g`, `mentl move` updates
+     selective import lists — taking a moved name out of one file's import list
+     and putting it into the destination's. And text moved to a file that ends
+     in a comment no declaration follows no longer takes that comment for its
+     own: on pins 707 and 708, with `low.mn` holding `fn one() = 1` and a
+     trailing comment below it, `mentl move main.mn:4 low` answered "nothing
+     written — the comment on main:3:1 cites the declaration at low:1:1, and
+     would cite nothing the program declares in the moved text", naming the
+     comment's place one node late (the first parameter, where the function
+     stands).
+   - How a cut is made. The subjects are moved lowest first, so that what moves
+     needs nothing that stays. A refusal names what crosses, and tells a call
+     from a citation. A comment cannot cite a declaration of a file that
+     imports its own, so such a citation is said in plain words before the
+     move.
+   - Ownership markers. Before a file is parted, each hand-written `own` and
+     `ref` is taken out where `mentl doc FILE` prints the same heads without
+     it. `tools/drift-audit.sh` refuses a file's rise only where the count over
+     all of `src/` rises too, so a marker that moves is read as a move.
+   - How a cut is proved. The verb compares every reference, and every mention
+     in a comment, before and after, and writes nothing where one would reach
+     another declaration. Then the pinned compiler and the one built from the
+     parted source each compile one fixed source, and the two modules are equal
+     byte for byte. With `K3a` landed in Stage 1, emitted WebAssembly symbols
+     key on `Node` handles rather than file-prefixed string names.
+   - What moves with a cut. `tools/verify.sh` names the source files where it
+     looks for quoted library names. `PLAN` and `SYNTAX` name a function beside
+     its file, as in "(`enforce_row_gate`, src/infer/enters.mn)". Each is
+     brought up to date by the landing that moves the function.
+   - A cut adds no code to the wheel, so it adds no place that can trap, no
+     walk by an index and no list of names. The verb's plan is new code, and
+     `F17d`'s box says what pays for it.
+   - Three landings. `F17d` builds the plan into the verb and parts the
+     surviving declarations of `verify`, `types`, `effects` and `graph`. `F17e`
+     parts `lower`, `backends/wasm`, `derive` and `asm`. `F17f` parts `parser`,
+     `format`, `query`, `synth_proposer`, `pipeline`, `space`, `main` and
+     `mentl`. Each receipt carries `census long-file` and the board's banner
+     count before and after.
 
 #### Stage 4 · A program with a hole runs once for each answer
 
@@ -4889,10 +5086,11 @@ F11. A list's facts are stated once, where they are formed, so the
     src/effects.mn, compares such arguments by where they stand).
 - K1f, a test of the label check's form (§4⑥): what decides whether a store, a
   state's write or a resume runs (§7's implicit flows).
-- K2. The face's contract part: each declaration publishes the claim nodes
-  its body raised, beside its parameters' guard rows. The read of the whole
-  verdict column, its two filters (`in_link_now`, `link_held`) and its read
-  arenas leave with it (§11.10).
+- K2. The face's contract part: each declaration publishes the claim nodes its
+  body raised, beside its parameters' stated and learned preconditions (`F5l`)
+  and guard rows. The read of the whole verdict column, its two filters
+  (`in_link_now`, `link_held`) and its read arenas leave with it (§11.10), and
+  edit-cone cutoff (`O1`, §11.6) compares faces directly.
 - T1b. A call that leaves open a claim its callee's body leans on is
   refused, with the guard that settles it. A callee leans on a parameter's
   claim when a proof in its body stood on it: `guard_stood` (src/infer/rows.mn)
@@ -4920,10 +5118,24 @@ F11. A list's facts are stated once, where they are formed, so the
 - T1d. A predicate the verifier cannot decide is refused where its type is
   declared. A bound on the board holds the checks the compiler emits on a
   claim's behalf, so no landing adds one.
-- K1, the reach (§11.1(c)), whose first piece F5k builds; K3, the lowering column
-  (§11.2, its first part); K5, the face's row and the primitives' faces (§11.3); K6,
-  the whole-truth row (§11.1(b)). Each lands first with the answers today's separate
-  walks give, then deletes those walks.
+- K3b. Lowering writes columns on `Node` handles, and a continuation is
+  `{frame_record, resume_node}` (the second half of `K3`, §11.2; `K3a` in Stage
+  1 already replaced string-keyed identities in lowering and emission with
+  `(Node handle, TwinKey)`). Lowering moves off the 7,897-line `LowExpr` second
+  tree and onto columns of the judged graph, read alike by WAT emission, the
+  internal evaluator and native Thumb-2 emission (`N0`). `capture_frame`
+  (`src/lower.mn:4821`), which today duplicates the rest of a block into a new
+  WebAssembly function at every multi-shot or abandoning perform site (`O(N²)`
+  emitted instructions and §7's handler-config and share-under-persist capture
+  failures), is replaced by a frame record in the image plus a resume-node
+  dispatch inside the frame's single function. Module-scope `let` bindings
+  become columns on their pattern binders, supporting destructuring (`let (a, b)
+  = …`) and partial-application value globals (`let inc = plus(1)`). Proved by
+  `m3 == m4` with `LowExpr` and the string-keyed reach walks deleted.
+- K1, the reach (§11.1(c)), whose first piece `F5k` builds; K5, the face's row
+  and the primitives' faces (§11.3); K6, the whole-truth row (§11.1(b)). Each
+  lands first with the answers today's separate walks give, then deletes those
+  walks.
 - R1. A pipeline over a list passes `!Alloc` and `!Trap`: `fn energy(xs)
   with !Alloc = xs |> map(square) |> fold(0, plus)` is refused today while
   the same sum as an index walk is accepted (§11.13).
@@ -5221,16 +5433,40 @@ These share no reads with the chain, so each lands when its box is exact.
 
 #### Stage 8 · The memory landings, the evaluator and the world
 
-- M6. Exits per extent, and a closure carries its type. Then T4: an extent
-  can end early. A handler answers the operation that a guard's other arm
-  performs, or a `Trap` its row admits; the extent's memory is reclaimed,
-  its stores into older memory are undone, and the program goes on (§11.12).
-- M10, the fork reads the arena's exit; M8, a value is allocated where it
-  will live and reused in place where it is owned.
+- M6. Specialized exits per extent, and a closure's type carries the places of
+  what it captured (§11.16, item 4), measuring and settling shared-subgraph and
+  generic-result moves. Then T4: an extent can end early. A handler answers the
+  operation that a guard's other arm performs, or a `Trap` its row admits; the
+  extent's memory is reclaimed by cursor reset, its stores into older memory
+  are undone from the journal, and the program goes on (§11.12).
+- M8. Derived destination-passing allocation and zero-count in-place reuse
+  (§4⑨, MENTL_MEMORY.md's M8). Reading `K7`'s directed places, an allocation
+  whose result place belongs statically to an enclosing extent constructs
+  directly at that destination extent's cursor, so pure inner extents exit in
+  `O(1)` by cursor reset with no scan, no journal walk and `$ar_moved` reserved
+  for dynamic promotions across open handler arms alone. Along an `own` `|>`
+  stage or constructor rebuild whose input dies at the step, the lowering
+  reuses the owned buffer or record slots in place without reference counts or
+  atomic headers.
 - R6. A sequence is built by one literal with parts, `[...a, x, ...b]`, and
-  `++` leaves (§4㉟). It lands with or after M8, since the literal writes its
-  later parts in place after a first part that is owned once. `push` and the
-  run-time shapes in a list's header leave with it (§7, "Memory").
+  `++` leaves (§4㉟). Landing with `M8`, the literal appends into an owned first
+  part's capacity in place, deleting `push` and `lib/lists.mn`'s 4-tag run-time
+  `seq_shape` header (§7, "Memory").
+- M9. Schedule- and clock-projected layout (§4⑨, MENTL_MEMORY.md's M9). Reading
+  `K7c`'s stored ranges (`F11d`, `F15`) and the schedule installed over `xs ><
+  stage ~> schedule`, `sequential_compose` lays records out contiguously while
+  `simd_compose` and GPU schedules tile fields into lane-width column arrays
+  with zero source changes. On hardware targets (`N0` to `N4`), `<~` clock
+  rates place sample-rate state in fast on-chip SRAM and block or delay-history
+  extents in SDRAM, proving `!Memory@sdram` on the audio sample path.
+- M10. One extent exit across forks, arenas and multi-shot versions (§11.16,
+  item 2), `{frame_record, resume_node}` continuations in the image (`K3b`),
+  and per-extent face-keyed persistence (§4⑨, MENTL_MEMORY.md's M10). Replaces
+  pin 701's whole-build hash gate on `image_resume` with per-extent structural
+  face comparison (`K2`, `K5`) over `~>` handler state records and `<~
+  delay(N)` lines: unchanged extents resume directly across rebuilds and hosts
+  with zero serializer code, and changed faces run a typed migration stage or
+  refuse naming the extent whose face moved.
 - The evaluator (§11.2, its second part). T3 stands on it: a fixture that
   states `// expect: N` is judged once and lowered twice, once trusting the
   proofs and once keeping their checks, and both runs answer its contract,
@@ -5968,7 +6204,8 @@ written (`Hβ.fmt.the-project-is-canonical`,
 redundancy that leaves the graph unchanged: `-> ()`, box-drawing
 decoration in comments (a banner, once its module has split along the
 cluster it marks, step 4), `0 - <literal>` where exact, the sole-parameter
-binder as an arm list once the parser builds one `LambdaExpr` for both, and
+binder as `{ Pat => body }` once `R9` (§4㊴) parses both into the one
+canonical case-function node, and
 the ownership marker before the name. A render whose re-parse is a
 different tree (compared by a structural fingerprint over both parses) is
 refused, and the heads round-trip count falls to zero as the parser learns
@@ -5994,7 +6231,9 @@ delta between two versions is read by comparing the two versions
 (`Hβ.graph.delta-is-two-versions`). The session pays only for what an edit
 changed (`Hβ.session.edit-pays-for-the-program`) and outlives its process
 (`Hβ.felt.accept-outlives-the-process`). Persist resumes across machines
-(`Hβ.persist.cross-machine-resume`), so the session is a value. A session
+and across rebuilds (`Hβ.persist.cross-machine-resume`), checked per extent
+against each handler state's and `<~` line's published face (`M10`) rather
+than a whole-build hash, so the session is a value. A session
 already holds the compiler's own source as it holds any program. Over `mentl
 session src/main.mn` the first question took 8.5 seconds and the next 0.11.
 After an edit of one line of `ops_met` the next answer took 6.1 seconds,
