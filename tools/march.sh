@@ -141,20 +141,10 @@ pin_trap() {  # pin_trap <wasm> <err> — auto-disassemble the trap site from th
 
 echo "wheel: src/main.mn's import DAG ($(find src lib -name '*.mn' | wc -l) modules in the tree it reads)"
 
-# A previous run's m3 module outlives this one on a CLEAN march, which
-# compares WAT and never re-assembles it — measured 2026-09-25: a probe run
-# against .build/march/m3.wasm after a CLEAN march exercised the PRIOR
-# wheel (20:55 beside a 21:50 m3.wat) and reported a fixed defect as still
-# present. Every artifact this run may leave is cleared first, so a file in
-# $OUT is always this run's.
-rm -f "$OUT/m3.wasm" "$OUT/m3w.err" "$OUT/m4.wat" "$OUT/m4.err" "$OUT/m4.time"
-
 BOOT=boot/mentl.wasm
 [ -f "$BOOT" ] || { echo "✗ no $BOOT (boot/PROVENANCE.md)"; exit 1; }
 echo "✓ boot: $BOOT (the pinned fixpoint wheel)"
 
-# The text ratchets first: a count that needs no compiler refuses before one
-# runs (verify --preflight).
 if [ "${MARCH_REPIN:-0}" = 1 ]; then
   if ! pre=$(bash tools/verify.sh --preflight 2>&1); then
     echo "✗ REPIN REFUSED BEFORE THE m2 LEG: a text ratchet is breached —"
@@ -163,9 +153,7 @@ if [ "${MARCH_REPIN:-0}" = 1 ]; then
   fi
 fi
 
-# ── m2: the boot compiler compiles the wheel ──
-# Reads the ONE keyed boot(wheel) artifact (wt_m2_ensure — shared with every
-# gate; .build/m2cache): instant when another already compiled this state.
+# ── m2: the boot compiler compiles the wheel (shared .build/m2cache) ──
 if C=$(wt_m2_ensure); then
   wt_m2_place "$C" "$OUT"
   echo "m2: boot(wheel) via $C — $(wc -l < "$OUT/m2.wat") lines (key $(cut -c1-12 "$C/key"))"
@@ -174,9 +162,6 @@ else
 fi
 echo "✓ m2 assembles ($(stat -c%s "$OUT/m2.wasm") bytes)"
 
-# Cheapest first: a repin asks verify about the candidate before the m3 leg and
-# the board, so what verify holds refuses in seconds. `mentl land` asked it
-# already, and then its kept answer is read here.
 if [ "${MARCH_REPIN:-0}" = 1 ]; then
   if ! bash tools/verify.sh --wheel > "$OUT/wheel-verify.log" 2>&1; then
     echo "✗ REPIN REFUSED BEFORE THE BOARD: the candidate breaks a wheel-side invariant —"
@@ -188,38 +173,23 @@ if [ "${MARCH_REPIN:-0}" = 1 ]; then
   MARCH_VERIFY="${MARCH_VERIFY:-green on the candidate (verify --wheel); the documents follow the narrative}"
 fi
 
-if [ -n "${PROBE:-}" ]; then
-  # closure record = [fn_ptr@0][nc@4][caps..][evs..], alloc = 8 + 4*(nc+ne).
-  SZ=$(grep -oE "\(i32.const ([0-9]+)\)\(i32.add\)\(global.set \\\$heap_ptr\)\(local.get \\\$state_tmp\)\(global.get \\\$${PROBE}_idx\)" "$OUT/m2.wat" | grep -oE 'const [0-9]+' | grep -oE '[0-9]+' | head -1)
-  NC=$(grep -oE "${PROBE}_idx\)\(i32.store offset=0\)\(local.get \\\$state_tmp\)\(i32.const [0-9]+\)" "$OUT/m2.wat" | grep -oE 'const [0-9]+' | grep -oE '[0-9]+' | head -1)
-  if [ -n "$SZ" ]; then echo "  ${PROBE} closure: ${SZ}B frame, nc=${NC} caps, ne=$(( (SZ-8)/4 - ${NC:-0} )) evs"
-  else echo "  ${PROBE} closure: <not found in m2.wat>"; fi
-fi
+# Assemble a WAT leg once per (wat digest, assembler id), so transitions share m3.wasm across board and repin.
+asm_once() { local key; key="$(sha256sum "$1" | cut -d' ' -f1) $(wt_asm_id)"
+  [ -s "$2" ] && [ "$(cat "$2.key" 2>/dev/null)" = "$key" ] || { wt_asm "$1" "$2" 2> "$3" && echo "$key" > "$2.key"; }; }
 
-# ── m3: m2 compiles the wheel — THE GATE (the trapping lambda executes here) ──
+# ── m3: m2 compiles the wheel — THE GATE ──
 gen_once "$OUT/m2.wasm" "$OUT/m3.wat" "$OUT/m3.err"; m3rc=$?
 echo "m3: exit=$m3rc, $(wc -l < "$OUT/m3.wat" 2>/dev/null) lines, census=$(grep -cE 'E_[A-Za-z]+ error' "$OUT/m3.err" 2>/dev/null)"
-# ── the COST read + the peak ratchet (the self-compile's own footprint) ──
-# The m3 leg IS the self-compile (the wheel compiling the wheel); its
-# measured wall + peak RSS is the pin's cost line, and the peak checks
-# against selfcompile_peak_kb_max (missing key = not yet enforced, the
-# other ratchets' own -n guard). A breach refuses the REPIN, exactly as
-# the battery does — the verdict stays a correctness fact.
 costok=1
 BASELINE=tools/verify-baseline.txt
-read_cost() {  # read_cost <leg> <compiler> — sets MARCH_COST from $OUT/<leg>.time, ratchets the peak
+read_cost() {  # read_cost <leg> <compiler> — sets MARCH_COST from $OUT/<leg>.time, ratchets peak RSS
   local leg="$1" compiler="$2" wall rss_kb peak_max
   [ -s "$OUT/$leg.time" ] || return 0
   read -r wall rss_kb < <(tail -1 "$OUT/$leg.time")
   MARCH_COST="$leg leg ${wall}s wall · $(( ${rss_kb:-0} / 1024 ))MB peak RSS (${rss_kb:-0} KB)"
   echo "· cost: $MARCH_COST"
   peak_max=$(grep -E '^selfcompile_peak_kb_max:' "$BASELINE" 2>/dev/null | head -1 | cut -d: -f2 | tr -d ' ')
-  [ -n "${peak_max:-}" ] || return 0
-  [ "${rss_kb:-0}" -gt "$peak_max" ] || return 0
-  # Re-measure before convicting: allocator and OS jitter only push an observed
-  # peak up, so the minimum of three readings of the leg's own compiler is the
-  # honest estimate. Only a breach pays for the extra legs, and the answer to a
-  # noisy reading is this estimator, never a raised ceiling.
+  [ -n "${peak_max:-}" ] && [ "${rss_kb:-0}" -gt "$peak_max" ] || return 0
   local best="$rss_kb" i r_wall r_rss
   echo "· peak ${rss_kb}KB over the ${peak_max}KB ceiling — re-measuring before convicting"
   for i in 1 2; do
@@ -227,82 +197,90 @@ read_cost() {  # read_cost <leg> <compiler> — sets MARCH_COST from $OUT/<leg>.
     if [ -s "$OUT/$leg-recheck.time" ]; then
       read -r r_wall r_rss < <(tail -1 "$OUT/$leg-recheck.time")
       echo "·   re-read $i: ${r_rss}KB"
-      if [ "${r_rss:-0}" -lt "$best" ]; then best="$r_rss"; fi
+      [ "${r_rss:-0}" -lt "$best" ] && best="$r_rss"
     fi
   done
   if [ "$best" -gt "$peak_max" ]; then
-    echo "✗ PEAK RATCHET: self-compile RSS ${best}KB (min of 3) > ${peak_max}KB ceiling — raising it is an"
-    echo "  explicit in-commit act (fixed-input justification in $BASELINE); repin refused."
+    echo "✗ PEAK RATCHET: self-compile RSS ${best}KB (min of 3) > ${peak_max}KB ceiling — repin refused."
     costok=0
   else
-    echo "✓ peak ratchet: ${best}KB (min of 3) inside the ${peak_max}KB ceiling — the lone sample was jitter"
+    echo "✓ peak ratchet: ${best}KB (min of 3) inside the ${peak_max}KB ceiling — lone sample was jitter"
     MARCH_COST="$leg leg ${wall}s wall · $(( best / 1024 ))MB peak RSS (${best} KB, min of 3)"
   fi
 }
-read_cost m3 "$OUT/m2.wasm"
-# ── the IMAGE's own readings: the guest prints its bump line's peak and the
-# most entries its journal held on the leg's stderr (`arena: … line peak N KB,
-# journal high M entries`). Each depends on the computation alone and is held
-# against the PINNED BOOT compiling the same wheel (run once a march), so the
-# wheel growing never reads as the compiler growing (Morgan, 2026-10-21).
-read_line() {  # read_line <leg> <compiler> — ratchets the image's line peak and journal high-water from $OUT/<leg>.err
+read_line() {  # read_line <leg> <compiler> — ratchets line peak and journal high against pinned boot on same wheel
   local leg="$1" line_kb journal allow
   line_kb=$(grep -oE 'line peak [0-9]+ KB' "$OUT/$leg.err" 2>/dev/null | head -1 | grep -oE '[0-9]+')
   journal=$(grep -oE 'journal high [0-9]+ entries' "$OUT/$leg.err" 2>/dev/null | head -1 | grep -oE '[0-9]+')
-  cmp -s "$2" "$BOOT" && { BOOT_LINE_KB="${BOOT_LINE_KB:-$line_kb}"; BOOT_JOURNAL="${BOOT_JOURNAL:-$journal}"; }  # the boot's own bytes: its readings, by identity
+  cmp -s "$2" "$BOOT" && { BOOT_LINE_KB="${BOOT_LINE_KB:-$line_kb}"; BOOT_JOURNAL="${BOOT_JOURNAL:-$journal}"; }
   [ -n "${BOOT_LINE_KB:-}" ] || { gen_once "$BOOT" "$OUT/m1.wat" "$OUT/m1.err"; BOOT_LINE_KB=$(grep -oE 'line peak [0-9]+ KB' "$OUT/m1.err" | head -1 | grep -oE '[0-9]+'); BOOT_JOURNAL=$(grep -oE 'journal high [0-9]+ entries' "$OUT/m1.err" | head -1 | grep -oE '[0-9]+'); }
   allow=$(grep -E '^selfcompile_line_peak_kb_max:' "$BASELINE" 2>/dev/null | head -1 | cut -d: -f2 | tr -d ' ')
   MARCH_COST="${MARCH_COST:+$MARCH_COST · }line peak ${line_kb:-?} KB (boot ${BOOT_LINE_KB:-?} KB) · journal high ${journal:-?} entries (boot ${BOOT_JOURNAL:-?})"
   echo "· image: line peak ${line_kb:-?} KB, journal high ${journal:-?} entries; the pinned boot on the same wheel ${BOOT_LINE_KB:-?} KB, ${BOOT_JOURNAL:-?} entries"
   if [ -z "${line_kb:-}" ] || [ -z "${BOOT_LINE_KB:-}" ] || [ "$line_kb" -gt $(( BOOT_LINE_KB + ${allow:-0} )) ]; then
-    echo "✗ LINE RATCHET: line peak ${line_kb:-?}KB against the boot's ${BOOT_LINE_KB:-?}KB on the same wheel plus ${allow:-0}KB (selfcompile_line_peak_kb_max in $BASELINE) — a deterministic reading; the landing pays it down; repin refused."
+    echo "✗ LINE RATCHET: line peak ${line_kb:-?}KB against the boot's ${BOOT_LINE_KB:-?}KB on the same wheel plus ${allow:-0}KB (selfcompile_line_peak_kb_max in $BASELINE) — repin refused."
     costok=0
   fi
   if [ -z "${journal:-}" ] || [ -z "${BOOT_JOURNAL:-}" ] || [ "$journal" -gt "$BOOT_JOURNAL" ]; then
-    echo "✗ JOURNAL RATCHET: the journal held ${journal:-?} entries at most against the boot's ${BOOT_JOURNAL:-?} on the same wheel — a deterministic reading; the landing pays it down; repin refused."
+    echo "✗ JOURNAL RATCHET: journal high ${journal:-?} against the boot's ${BOOT_JOURNAL:-?} on the same wheel — repin refused."
     costok=0
   fi
 }
-read_line m3 "$OUT/m2.wasm"
-# ── the compiler's own WALL, as a share of the pinned boot's on the same wheel
-# in the same march (the m1 leg the line peak reads): the machine's load and
-# the wheel's size move both readings, so the ratio measures the compiler; a
-# breach reads each leg thrice more, ABBA (drift favours neither): mins of four.
-read_wall() {  # read_wall <leg> <compiler>
-  local leg="$1" compiler="$2" pct w b i r
+# Deterministic fuel tie-breaker (PLAN §11.B, P2): only runs when ABBA wall still breaches pct%.
+fuel_ok() { ( WT_RUN_FLAGS+=(-W "fuel=$2" -W max-wasm-stack=4194304); wt_wheel_root "$1" "$OUT/fuel.out" "$OUT/fuel.err" "" "" "" march ); }
+boot_fuel_lo() {
+  local key lo=50000000000 hi=200000000000 mid
+  key="$(sha256sum "$BOOT" | cut -d' ' -f1) $(wt_wheel_digest | sha256sum | cut -d' ' -f1)"
+  if [ -s "$OUT/boot-fuel.val" ] && [ "$(cat "$OUT/boot-fuel.key" 2>/dev/null)" = "$key" ]; then cat "$OUT/boot-fuel.val"; return 0; fi
+  while ! fuel_ok "$BOOT" "$hi"; do lo="$hi"; hi=$((hi * 2)); done
+  while [ $(( (hi - lo) * 200 )) -gt "$hi" ]; do
+    mid=$(( (lo + hi) / 2 ))
+    if fuel_ok "$BOOT" "$mid"; then hi="$mid"; else lo="$mid"; fi
+  done
+  echo "$lo" > "$OUT/boot-fuel.val"; echo "$key" > "$OUT/boot-fuel.key"; echo "$lo"
+}
+read_wall() {  # read_wall <leg> <compiler> — fresh ABBA on breach, settled by fuel on noise
+  local leg="$1" compiler="$2" pct w b i r bf budget
   cmp -s "$compiler" "$BOOT" && { echo "· wall: the $leg leg's compiler is the boot's own bytes — one compiler, one wall"; return 0; }
   pct=$(grep -E '^selfcompile_wall_pct_max:' "$BASELINE" 2>/dev/null | head -1 | cut -d: -f2 | tr -d ' ')
   [ -n "${pct:-}" ] && [ -s "$OUT/$leg.time" ] && [ -s "$OUT/m1.time" ] || return 0
   w=$(tail -1 "$OUT/$leg.time" | cut -d' ' -f1); b=$(tail -1 "$OUT/m1.time" | cut -d' ' -f1)
   if awk -v w="$w" -v b="$b" -v p="$pct" 'BEGIN { exit !(w * 100 > b * p) }'; then
+    w=""; b=""
     for i in "$BOOT" "$compiler" "$compiler" "$BOOT" "$BOOT" "$compiler"; do
       gen "$i" "$OUT/wall.wat" "$OUT/wall.err"; r=$(tail -1 "$OUT/wall.time" | cut -d' ' -f1)
-      if [ "$i" = "$BOOT" ]; then b=$(awk -v a="$b" -v c="$r" 'BEGIN { print (c < a) ? c : a }'); else w=$(awk -v a="$w" -v c="$r" 'BEGIN { print (c < a) ? c : a }'); fi
+      if [ "$i" = "$BOOT" ]; then b=$([ -z "$b" ] && echo "$r" || awk -v a="$b" -v c="$r" 'BEGIN { print (c < a) ? c : a }')
+      else w=$([ -z "$w" ] && echo "$r" || awk -v a="$w" -v c="$r" 'BEGIN { print (c < a) ? c : a }'); fi
     done
   fi
   MARCH_COST="${MARCH_COST:+$MARCH_COST · }wall ${w}s (boot ${b}s on the same wheel)"
   echo "· wall: the $leg leg ${w}s; the pinned boot on the same wheel ${b}s"
   awk -v w="$w" -v b="$b" -v p="$pct" 'BEGIN { exit !(w * 100 > b * p) }' || return 0
-  echo "✗ WALL RATCHET: ${w}s against the boot's ${b}s on the same wheel (minimums of three), over ${pct}%"
-  echo "  (selfcompile_wall_pct_max in $BASELINE) — the landing pays it down; repin refused."
+  echo "· wall ${w}s > ${pct}% of boot's ${b}s (min of 3 ABBA) — settling deterministically by engine fuel"
+  bf=$(boot_fuel_lo); budget=$(( bf * pct / 100 ))
+  if fuel_ok "$compiler" "$budget"; then
+    echo "✓ fuel tie-breaker: candidate finished within ${budget} fuel (${pct}% of boot's >=${bf}) — wall gap was noise"
+    return 0
+  fi
+  echo "✗ FUEL RATCHET: candidate exceeded ${budget} fuel (${pct}% of boot's >=${bf}) beside wall ${w}s vs ${b}s — repin refused."
   costok=0
 }
-# ── a count that grows with the code it reads, held to the pinned boot's on the
-# same wheel (PLAN §4㉗): both compilers answer one census question over the
-# hermetic root, each answer cached by compiler and wheel as a leg is.
 held_count() {  # held_count <compiler> <name> — the count on the first line of `census unplaced`
   local key; key="$(sha256sum "$1" | cut -d' ' -f1) $(wt_wheel_digest | sha256sum | cut -d' ' -f1)"
   [ -s "$OUT/held-$2.out" ] && [ "$(cat "$OUT/held-$2.key" 2>/dev/null)" = "$key" ] || { wt_wheel_root "$1" "$OUT/held-$2.out" "$OUT/held-$2.err" "" "" "" query src/main.mn "census unplaced"; echo "$key" > "$OUT/held-$2.key"; }
   head -1 "$OUT/held-$2.out" | grep -oE '[0-9]+' | head -1
 }
-cand_held=$(held_count "$OUT/m2.wasm" cand); boot_held=$(held_count "$BOOT" boot)
-held_allow=$(grep -E '^unplaced_over_boot_max:' "$BASELINE" 2>/dev/null | head -1 | cut -d: -f2 | tr -d ' ')
-MARCH_COST="${MARCH_COST:+$MARCH_COST · }unplaced ${cand_held:-?} (boot ${boot_held:-?} on the same wheel)"
-echo "· held: ${cand_held:-?} values the verifier cannot place; the pinned boot on the same wheel ${boot_held:-?}"
-if [ -z "${cand_held:-}" ] || [ -z "${boot_held:-}" ] || [ "$cand_held" -gt $(( boot_held + ${held_allow:-0} )) ]; then
-  echo "✗ HELD RATCHET: ${cand_held:-?} values the verifier cannot place against the boot's ${boot_held:-?} on the same wheel plus ${held_allow:-0} (unplaced_over_boot_max in $BASELINE): the candidate places less than the pin; repin refused."
-  costok=0
-fi
+read_held() {  # read_held <compiler> — ratchets unplaced count against pinned boot on same wheel
+  local cand_held boot_held held_allow
+  cand_held=$(held_count "$1" cand); boot_held=$(held_count "$BOOT" boot)
+  held_allow=$(grep -E '^unplaced_over_boot_max:' "$BASELINE" 2>/dev/null | head -1 | cut -d: -f2 | tr -d ' ')
+  MARCH_COST="${MARCH_COST:+$MARCH_COST · }unplaced ${cand_held:-?} (boot ${boot_held:-?} on the same wheel)"
+  echo "· held: ${cand_held:-?} values the verifier cannot place; the pinned boot on the same wheel ${boot_held:-?}"
+  if [ -z "${cand_held:-}" ] || [ -z "${boot_held:-}" ] || [ "$cand_held" -gt $(( boot_held + ${held_allow:-0} )) ]; then
+    echo "✗ HELD RATCHET: ${cand_held:-?} values the verifier cannot place against the boot's ${boot_held:-?} plus ${held_allow:-0} (unplaced_over_boot_max in $BASELINE) — repin refused."
+    costok=0
+  fi
+}
 # ── the census gate: the m3 leg's error count against census_errors_max, read
 # here so a rise refuses the blessing before the boot is replaced.
 censusok=1
@@ -455,31 +433,26 @@ if [ ! -s "$OUT/m2.wat" ] || [ ! -s "$OUT/m3.wat" ]; then
   fixok=0
 elif [ "$m3rc" = 0 ]; then
   if diff -q "$OUT/m2.wat" "$OUT/m3.wat" >/dev/null 2>&1; then
+    rm -f "$OUT/m3.wasm" "$OUT/m3.wasm.key" "$OUT/m3w.err" "$OUT/m4.wat" "$OUT/m4.err" "$OUT/m4.time" "$OUT/m4.key"
     echo "✓✓ FIXED POINT holds: m2 == m3"
+    read_cost m3 "$OUT/m2.wasm"
+    read_line m3 "$OUT/m2.wasm"
+    read_held "$OUT/m2.wasm"
     read_wall m3 "$OUT/m2.wasm"
     if [ "${MARCH_REPIN:-0}" = 1 ] && ! probe_m4; then
-      # THE DETERMINISM LEG GATES THE BLESSING (2026-10-06): a candidate that
-      # does not reproduce itself is not blessable, and the boot is untouched
-      # because nothing has been copied yet.
       echo "✗ REPIN REFUSED: m3 ≠ m4 — the candidate does not reproduce itself; boot unchanged."
       fixok=0
     elif [ "${MARCH_REPIN:-0}" = 1 ]; then
       bless m2 "CLEAN m2 == m3"
     fi
   else
-    # THE TRANSITION FORM — native, never hand-driven. A change to the wheel's
-    # own EMIT or import surface crosses one generation: m2 is the OLD emit
-    # rendering the new source, m3 the NEW emit — different bytes by design
-    # (PLAN §6's original rule, resurfacing whenever the emit itself moves).
-    # The fixpoint then lands at m3 == m4, and blessing the wrong generation
-    # (m2) is the classic trusting-trust mistake — so the march arbitrates
-    # itself instead of leaving the m4 leg to a human.
     echo "· RATCHET: m2 ≠ m3 ($(diff "$OUT/m2.wat" "$OUT/m3.wat" 2>/dev/null | grep -c '^[<>]') diff lines) — testing the TRANSITION form (m3 == m4)"
-    if wt_asm "$OUT/m3.wat" "$OUT/m3.wasm" 2> "$OUT/m3w.err"; then
-      gen "$OUT/m3.wasm" "$OUT/m4.wat" "$OUT/m4.err"; m4rc=$?; m4done=1
+    if asm_once "$OUT/m3.wat" "$OUT/m3.wasm" "$OUT/m3w.err"; then
+      gen_once "$OUT/m3.wasm" "$OUT/m4.wat" "$OUT/m4.err"; m4rc=$?; m4done=1
       echo "m4: exit=$m4rc, $(wc -l < "$OUT/m4.wat" 2>/dev/null) lines"
       read_cost m4 "$OUT/m3.wasm"
       read_line m4 "$OUT/m3.wasm"
+      read_held "$OUT/m3.wasm"
       read_wall m4 "$OUT/m3.wasm"
       if [ "$m4rc" = 0 ] && diff -q "$OUT/m3.wat" "$OUT/m4.wat" >/dev/null 2>&1; then
         echo "✓✓ TRANSITION: m3 == m4 — the NEW wheel reproduces itself; the m2/m3 diff was the emit change crossing one generation."

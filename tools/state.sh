@@ -12,9 +12,12 @@
 # fix repeats only what the fix changed.
 set -u
 cd "$(dirname "$0")/.." || exit 2
+case "${1:-}" in
+  ""|--board|--quick|--land) [ $# -le 1 ] || { echo "usage: mentl land [--quick | --board]" >&2; exit 2; } ;;
+  *) echo "usage: mentl land [--quick | --board]" >&2; exit 2 ;;
+esac
 source tools/wt-env.sh
 
-# Run one check and print its verdict, the lines that matter and its seconds.
 gate() {
   local label="$1"; shift
   echo "▸ $label"
@@ -31,17 +34,25 @@ gate() {
   return "$rc"
 }
 
-# A check that keeps no answer of its own is kept here, under its compiler and
-# everything it reads.
-kept_gate() {  # kept_gate <label> <name> <compiler> <script> <cmd…>
-  local label="$1" leg="$2" compiler="$3" script="$4" key v; shift 4
-  key=$(wt_memo_key_run "$compiler" src lib tests ide examples "$script" tools/verify-baseline.txt)
+# A check that keeps no answer of its own is keyed by its compiler and exact inputs.
+kept_gate() {  # kept_gate <label> <name> <compiler> <input…> -- <cmd…>
+  local label="$1" leg="$2" compiler="$3" inputs=() key v; shift 3
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do inputs+=("$1"); shift; done; shift
+  key=$(wt_memo_key_run "$compiler" "${inputs[@]}")
   if v=$(wt_memo_hit "$leg" "$key"); then echo "▸ $label"; echo "    $v (kept: these bytes already passed)"; return 0; fi
   gate "$label" "$@" && wt_memo_put "$leg" "$key" "$GATE_LAST"
 }
 
-# Run checks side by side. Each writes what it prints and its exit code to a
-# file; `joined` waits, prints them in starting order, and fails if one failed.
+# Fast worktree perimeter: obey-gate and drift-audit on changed .mn files before compiling.
+PREFLIGHT_DONE=0
+preflight() {
+  [ "$PREFLIGHT_DONE" = 1 ] && return 0
+  gate "OBEY (no ceiling raised, bound dropped, silencer or scaffold growth)" python3 tools/obey-gate.py --worktree || return 1
+  local dirty; mapfile -t dirty < <( { git diff --name-only --diff-filter=ACMR HEAD -- '*.mn'; git ls-files --others --exclude-standard -- '*.mn'; } | sort -u )
+  [ ${#dirty[@]} -eq 0 ] || gate "DRIFT (fluency-trap check on ${#dirty[@]} changed .mn file(s))" bash tools/drift-audit.sh "${dirty[@]}" || return 1
+  PREFLIGHT_DONE=1
+}
+
 SIDE=$(mktemp -d); nside=0; trap 'rm -rf "$SIDE"' EXIT
 side() { nside=$((nside + 1)); ( "$@" > "$SIDE/$nside.out" 2>&1; echo $? > "$SIDE/$nside.rc" ) & }
 joined() {
@@ -51,25 +62,21 @@ joined() {
   [ "$failed" -eq 0 ]
 }
 
-# The board: everything this repository claims, judged by one compiler, the
-# cheapest first. It stops at the first stage that fails, since the work is then
-# what that stage measures.
 board() {  # board <compiler> [--wheel]
   local d judged="$1"
-  kept_gate "FORMAT (every source file as mentl fmt writes it)" format "$1" =format env MENTL_BOOT="$1" mentl fmt --check src lib examples &&
+  preflight &&
+  kept_gate "FORMAT (every source file as mentl fmt writes it)" format "$1" src lib examples =format -- env MENTL_BOOT="$1" mentl fmt --check src lib examples &&
   gate "VERIFY (the bounds, and what no command holds yet)" bash tools/verify.sh ${2:-} &&
-  kept_gate "MARCH (the fixed point, and what the self-compile costs)" march "$PWD/boot/mentl.wasm" tools/march.sh bash tools/march.sh || return 1
-  # A change to what the compiler writes reaches the compiler itself one build
-  # later. The march pins that build, so the rest judges that build.
+  kept_gate "MARCH (the fixed point, and what the self-compile costs)" march "$PWD/boot/mentl.wasm" src lib tools/march.sh tools/verify-baseline.txt -- bash tools/march.sh || return 1
   if cmp -s "$1" .build/march/m2.wasm && [ -s .build/march/m3.wasm ]; then judged="$PWD/.build/march/m3.wasm"; fi
   for d in "${WT_BATTERIES[@]}"; do side gate "BATTERY $d" wt_battery "$judged" "$d"; done
   side gate "FRONTIER (what no first line and no transcript can state yet)" bash tools/frontier-gate.sh "$judged"
   joined &&
-  # The browser part of this gate skips, and says so, on a machine without one.
-  kept_gate "IDE (the page's host, the self-compile on V8, headless Chrome)" ide "$judged" tools/ide-gate.sh env MENTL_IDE_WASM="$judged" bash tools/ide-gate.sh
+  kept_gate "IDE (the page's host, the self-compile on V8, headless Chrome)" ide "$judged" src lib ide examples tools/ide-gate.sh -- env MENTL_IDE_WASM="$judged" bash tools/ide-gate.sh
 }
 
 if [ "${1:-}" = "--land" ]; then
+  preflight || { echo "▸ LAND STOPPED: preflight refused above."; exit 1; }
   C=$(wt_m2_ensure) && wt_m2_place "$C" .build/probe || { echo "✗ the candidate does not build: read .build/m2cache/m2.err"; exit 1; }
   cand="$PWD/.build/probe/m2.wasm"
   if cmp -s "$cand" boot/mentl.wasm; then
@@ -90,18 +97,17 @@ git log --oneline -3 | sed 's/^/    /'
 sc=$(git status --short); echo "    uncommitted: $([ -z "$sc" ] && echo none || echo "$(echo "$sc" | wc -l) file(s)")"
 [ -n "$sc" ] && echo "$sc" | sed 's/^/      /'
 
-# Whether the commit hook is installed, and which boot two of the gates judged.
 echo "▸ STAMPS"
 if [ "$(git config core.hooksPath 2>/dev/null)" = ".githooks" ]; then echo "    commit hook: installed"
 else echo "    commit hook: ✗ NOT INSTALLED, so nothing below is asked of a commit: bash tools/setup-git-hooks.sh"; fi
 boot_sha=$(sha256sum boot/mentl.wasm | cut -d' ' -f1)
-stamped() {  # stamped <what it says> <stamp file> <how to run it>
+stamped() {
   if [ "$(cat "$2" 2>/dev/null)" = "$boot_sha" ]; then echo "    $1: holds for this boot (${boot_sha:0:12})"
   else echo "    $1: not run for this boot (${boot_sha:0:12}): $3"; fi
 }
 stamped "frontier gate" .build/frontier-stamp "bash tools/frontier-gate.sh, which the commit hook asks for"
 stamped "same bytes twice (m3 == m4)" .build/gate/fixpoint-stamp "bash tools/march.sh --fixpoint"
 
-if [ "${1:-}" = "--quick" ]; then gate "VERIFY (the bounds, and what no command holds yet)" bash tools/verify.sh; exit; fi
+if [ "${1:-}" = "--quick" ]; then preflight && gate "VERIFY (the bounds, and what no command holds yet)" bash tools/verify.sh; exit; fi
 if board "$PWD/boot/mentl.wasm"; then echo "▸ THE BOARD IS WHOLE — every gate green."
 else echo "▸ THE BOARD STOPPED at what failed above."; exit 1; fi

@@ -112,57 +112,41 @@ if [ "\${1:-}" = "run" ] && [ -n "\${2:-}" ]; then
   trap 'rm -rf "\$stage"' EXIT
   mentl_wasm compile "\$module" \${answer:+"\$answer"} > "\$stage/module.wat" || exit \$?
   wt_asm "\$stage/module.wat" "\$stage/module.wasm" || exit \$?
-  # Host access follows the medium's read-site roster. Required and optional
-  # literal names are passed only when present in the shell or project .env.
-  # A dynamic env_opt is explicitly marked as whole-environment access: its
-  # name cannot be narrowed before execution, so the host passes its
-  # environment plus .env values not already set in the shell. Only required
-  # names are checked by the module's pre-main launch gate.
+  # Only query the env roster when the emitted module imports WASI environ_get.
   envs=()
-  env_keys=()
-  env_add() {
-    local add_name="\$1" add_value="\$2" existing
-    [ -n "\$add_name" ] || return 0
-    for existing in "\${env_keys[@]}"; do
-      [ "\$existing" = "\$add_name" ] && return 0
-    done
-    env_keys+=("\$add_name")
-    envs+=(--env "\$add_name=\$add_value")
-  }
-  dotenv="\$(mentl_arg_dir "\$source.mn" 2>/dev/null || mentl_arg_dir "\$source" 2>/dev/null || pwd)/.env"
-  while IFS=\$'\t' read -r name mode; do
-    [ -n "\$name" ] || continue
-    if [ "\$mode" = "all optional" ]; then
-      while IFS= read -r -d '' entry; do
-        name="\${entry%%=*}"
-        value="\${entry#*=}"
-        env_add "\$name" "\$value"
-      done < <(env -0)
-      if [ -f "\$dotenv" ]; then
-        while IFS= read -r line || [ -n "\$line" ]; do
-          line="\${line#"\${line%%[![:space:]]*}"}"
-          [[ -z "\$line" || "\$line" == \\#* || "\$line" != *=* ]] && continue
-          name="\${line%%=*}"
-          value="\${line#*=}"
-          env_add "\$name" "\$value"
-        done < "\$dotenv"
+  if grep -q '"environ_get"' "\$stage/module.wat"; then
+    env_keys=()
+    env_add() {
+      local add_name="\$1" add_value="\$2" existing
+      [ -n "\$add_name" ] || return 0
+      for existing in "\${env_keys[@]}"; do [ "\$existing" = "\$add_name" ] && return 0; done
+      env_keys+=("\$add_name"); envs+=(--env "\$add_name=\$add_value")
+    }
+    dotenv="\$(mentl_arg_dir "\$source.mn" 2>/dev/null || mentl_arg_dir "\$source" 2>/dev/null || pwd)/.env"
+    while IFS=\$'\t' read -r name mode; do
+      [ -n "\$name" ] || continue
+      if [ "\$mode" = "all optional" ]; then
+        while IFS= read -r -d '' entry; do env_add "\${entry%%=*}" "\${entry#*=}"; done < <(env -0)
+        if [ -f "\$dotenv" ]; then
+          while IFS= read -r line || [ -n "\$line" ]; do
+            line="\${line#"\${line%%[![:space:]]*}"}"
+            [[ -z "\$line" || "\$line" == \\#* || "\$line" != *=* ]] && continue
+            env_add "\${line%%=*}" "\${line#*=}"
+          done < "\$dotenv"
+        fi
+      elif [[ "\$name" =~ ^[A-Za-z_][A-Za-z0-9_]*\$ ]]; then
+        if [ -n "\${!name+set}" ]; then
+          env_add "\$name" "\${!name}"
+        elif [ -f "\$dotenv" ]; then
+          while IFS= read -r line || [ -n "\$line" ]; do
+            line="\${line#"\${line%%[![:space:]]*}"}"
+            [[ -z "\$line" || "\$line" == \\#* || "\$line" != *=* ]] && continue
+            if [ "\${line%%=*}" = "\$name" ]; then env_add "\$name" "\${line#*=}"; break; fi
+          done < "\$dotenv"
+        fi
       fi
-    elif [[ "\$name" =~ ^[A-Za-z_][A-Za-z0-9_]*\$ ]]; then
-      if [ -n "\${!name+set}" ]; then
-        env_add "\$name" "\${!name}"
-      elif [ -f "\$dotenv" ]; then
-        while IFS= read -r line || [ -n "\$line" ]; do
-          line="\${line#"\${line%%[![:space:]]*}"}"
-          [[ -z "\$line" || "\$line" == \\#* || "\$line" != *=* ]] && continue
-          key="\${line%%=*}"
-          if [ "\$key" = "\$name" ]; then
-            env_add "\$name" "\${line#*=}"
-            break
-          fi
-        done < "\$dotenv"
-      fi
-    fi
-  done < <(mentl_wasm query "\$source" env 2>/dev/null | sed -n 's/^ *\\([^ ]*\\) \\[\\([^]]*\\)\\] read at .*/\\1\t\\2/p' | sort -u)
+    done < <(mentl_wasm query "\$source" env 2>/dev/null | sed -n 's/^ *\\([^ ]*\\) \\[\\([^]]*\\)\\] read at .*/\\1\t\\2/p' | sort -u)
+  fi
   program() { "\$WT" run "\${WT_RUN_FLAGS[@]}" \${envs[@]+"\${envs[@]}"} --dir "\$PWD" --dir /tmp "\$@"; }
   mapfile -t starts < <(sed -n 's/^  (func (export "\\(?? = .*\\)")\$/\\1/p' "\$stage/module.wat")
   if [ -n "\$answer" ] || [ \${#starts[@]} -eq 0 ]; then
@@ -175,16 +159,6 @@ if [ "\${1:-}" = "run" ] && [ -n "\${2:-}" ]; then
   exit 0
 fi
 if [ "\${1:-}" = "space" ]; then
-  # mentl space — the page: stage what ide/space.manifest names and serve the
-  # staged directory with the two isolation headers (the browser needs a
-  # cross-origin-isolated document for the shared memory the session's
-  # channel is). Port override: MENTL_SPACE_PORT. The deployed page is the
-  # same artifact, served by GitHub Pages.
-  #
-  # mentl space <file>:<line>[:<col>] is the WHEEL's: the View the page
-  # paints, as JSON (src/space.mn). The bare verb and \`mentl space <dir>\`
-  # (the page opened on that folder of modules, staged as a project) are the
-  # host's to serve; an address passes through to the module below.
   case "\${2:-}" in
     *:[0-9]*) ;;
     *)
@@ -199,8 +173,7 @@ if [ "\${1:-}" = "space" ]; then
       ;;
   esac
 fi
-# mentl land [--quick | --board] — tools/state.sh: the landing pass, where the tree stands, the board.
-[ "\${1:-}" = "land" ] && exec bash "\$MENTL_HOME/tools/state.sh" "\${2:---land}"
+[ "\${1:-}" = "land" ] && { shift; exec bash "\$MENTL_HOME/tools/state.sh" "\${@:---land}"; }
 exec_rc=0
 mentl_wasm "\$@" || exec_rc=\$?
 exit "\$exec_rc"
