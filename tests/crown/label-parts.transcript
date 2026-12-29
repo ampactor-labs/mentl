@@ -1,0 +1,24 @@
+$ mentl check tests/crown/leak-label-branch-picks-pair.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-branch-picks-pair:23:25 through what `password` is declared to answer at tests/crown/leak-label-branch-picks-pair:23:13-23:83
+[exit 1]
+$ mentl check tests/crown/sound-label-branch-picks-pair.mn
+$ mentl check tests/crown/leak-label-pair-under-secret-branch.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-pair-under-secret-branch:20:6 through what `password` is declared to answer at tests/crown/leak-label-pair-under-secret-branch:20:32-20:43
+[exit 1]
+$ mentl check tests/crown/sound-label-pair-under-public-branch.mn
+$ mentl check tests/crown/leak-label-nested-pair-match.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !untrusted(...) — untrusted enters at tests/crown/leak-label-nested-pair-match:16:27 through what `read_cmd` is declared to answer at tests/crown/leak-label-nested-pair-match:17:18-17:25
+[exit 1]
+$ mentl check tests/crown/sound-label-nested-pair.mn
+$ mentl check tests/crown/leak-label-two-type-params.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-two-type-params:20:30 through what `password` is declared to answer at tests/crown/leak-label-two-type-params:20:13-20:49
+[exit 1]
+$ mentl check tests/crown/sound-label-two-type-params.mn
+$ mentl check tests/crown/leak-label-state-swaps-halves.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-state-swaps-halves:23:35 through what `password` is declared to answer at tests/crown/leak-label-state-swaps-halves:32:3-32:18
+[exit 1]
+$ mentl check tests/crown/sound-label-state-keeps-secret-half.mn
+$ mentl check tests/crown/leak-label-generic-record-update.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-generic-record-update:20:29 through what `password` is declared to answer at tests/crown/leak-label-generic-record-update:20:3-20:41
+[exit 1]
+$ mentl check tests/crown/sound-label-generic-record-update.mn

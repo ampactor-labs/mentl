@@ -1,0 +1,33 @@
+// check: refuse E_RefinementRejected
+// A handler's state starts with a public first half and a secret second half,
+// and an arm turns the two halves round, so the secret reaches the first half.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+effect Vault {
+  flip()
+  get() -> (String, String)
+}
+
+fn password() -> Secret = "hunter2"
+
+fn log_pair(entry: (Public, String)) = match entry {
+  (line, _) => len(line),
+}
+
+handler vault with pair = ("yes", password()) {
+  flip() => match pair {
+    (a, b) => resume() with pair = (b, a),
+  },
+  get() => resume(pair),
+}
+
+fn main() = {
+  flip()
+  log_pair(get())
+} ~> vault

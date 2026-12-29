@@ -328,7 +328,7 @@ fn fields_by_name(fields) =
 
 fn pred_is_provision(pred) = match pred {
   PProvides(_) => true,
-  PWithSelf(_, inner) => pred_is_provision(inner),
+  PWithSelf(_, inner) | PWithPart(_, _, inner) => pred_is_provision(inner),
   PTrue => false,
   PCompare(_, _, _) => false,
   PAnd(_, _) => false,

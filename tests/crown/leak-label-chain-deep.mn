@@ -1,0 +1,21 @@
+// check: refuse E_RefinementRejected
+// A recursive generic type holding a secret two links deep is refused where a
+// chain of public lines is demanded.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Chain = Nil | Cons(a, Chain(a))
+
+fn password() -> Secret = "hunter2"
+
+fn log_chain(xs: Chain(Public)) = match xs {
+  Nil => 0,
+  Cons(line, _) => len(line),
+}
+
+fn main() = log_chain(Cons("yes", Cons(password(), Nil)))

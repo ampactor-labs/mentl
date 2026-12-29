@@ -543,7 +543,7 @@ fn predicate_leans(pred) = match pred {
   PTotalDiv(_, a, b) => value_leans(b) ++ value_leans(a),
   PInBounds(recv, idx) => value_leans(idx) ++ value_leans(recv),
   PSliceBounds(recv, start, end) => value_leans(start) ++ value_leans(end) ++ value_leans(recv),
-  PWithSelf(h, _) => value_leans(h),
+  PWithSelf(h, _) | PWithPart(h, _, _) => value_leans(h),
   PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
   | PProvides(_) => [],
 }
@@ -752,8 +752,8 @@ fn made_safe(claim: ClaimAt) = match claim.pred {
   PTotalDiv(_, _, _) => "the division cannot fail",
   PInBounds(_, _) => "the index stays in bounds",
   PSliceBounds(_, _, _) => "the cut stays inside the sequence",
-  PWithSelf(_, _) | PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_)
-  | PPatternMatch(_, _) | PProvides(_) => "the claim holds",
+  PWithSelf(_, _) | PWithPart(_, _, _) | PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _)
+  | PNot(_) | PBoolNode(_) | PPatternMatch(_, _) | PProvides(_) => "the claim holds",
 }
 
 // WHAT THE DEBT PAID UNLOCKS. A precondition that pays every open claim Trap
@@ -892,7 +892,7 @@ fn authored_return(retty) = match graph_node_body(retty) {
 fn ret_fits(ret, alias) = alias_fits(chase_deep(ret), alias)
 
 fn resting_on(decl, claim: ClaimAt) = match claim_subject(claim.pred) {
-  Some((h, _)) => match value_calls(h, decl) {
+  Some((h, _, _)) => match value_calls(h, decl) {
     [] => [],
     chs => [(claim.pred, chs)],
   },

@@ -1,0 +1,21 @@
+// check: accepted
+// Updating only the secret type-parameter slot of a generic nominal record
+// leaves the public slot untouched, so logging the record holds.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type BoxRec = {first: a, second: b}
+
+fn password() -> Secret = "hunter2"
+
+fn log_box(r: BoxRec(Public, Secret)) = len(r.first)
+
+fn main() = {
+  let clean = BoxRec{first: "ok", second: "init"}
+  log_box({...clean, second: password()})
+}

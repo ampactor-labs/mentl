@@ -1,0 +1,30 @@
+// check: refuse E_RefinementRejected
+// A handler's state is chosen by reading the password, and handed whole to
+// `log_pair`.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+effect Vault {
+  get() -> (String, Int)
+}
+
+fn password() -> Secret = "hunter2"
+
+fn pair_yes() -> (Public, Int) = ("yes", 1)
+
+fn pair_no() -> (Public, Int) = ("no", 2)
+
+fn log_pair(entry: (Public, Int)) = match entry {
+  (line, _) => len(line),
+}
+
+handler vault with pair = if password() == "hunter2" { pair_yes() } else { pair_no() } {
+  get() => resume(pair),
+}
+
+fn main() = log_pair(get()) ~> vault

@@ -1,0 +1,20 @@
+// check: accepted
+// The same local pair logged under a branch whose condition reads no secret.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn attempts() = 3
+
+fn log_pair(entry: (Public, Int)) = match entry {
+  (line, _) => len(line),
+}
+
+fn main() = {
+  let p = ("yes", 1)
+  if attempts() > 2 { log_pair(p) } else { 0 }
+}

@@ -4098,6 +4098,10 @@ type Predicate
   // open, the primitive's own row carries the `Trap`, since that row already
   // says the program can stop there, and the claim stays open at the call.
   | PSliceBounds(Int, Int, Int)
+  // A part-addressed self binder: binds self to the part at a path of the
+  // value node, so a claim about a part stays at the value that was handed over
+  // without adding a field to ClaimAt or minting a synthetic node.
+  | PWithPart(Int, [PartStep], Predicate)
 
 // What one position of a function is handed: nothing yet — no application
 // has reached it, the identity of the join — the values at these nodes, or
@@ -6219,7 +6223,7 @@ fn show_predicate(ref pred) = match pred {
   // The binder renders as its body — the diagnostic reads `self + 1 <= 10`
   // with self SYMBOLIC (the SYNTAX-canonical spelling), never the
   // substituted value.
-  PWithSelf(_, inner) => show_predicate(inner),
+  PWithSelf(_, inner) | PWithPart(_, _, inner) => show_predicate(inner),
   PTotalDiv(op, a, b) => match op {
     BMod => "{show_pred_operand(b)} != 0 (the divisor of {show_pred_atom(a)} % {show_pred_atom(b)})",
     BAdd | BSub | BMul | BDiv | BEq | BNe | BLt | BGt | BLe | BGe | BAnd | BOr | BConcat => "{show_pred_operand(b)} != 0 && {show_pred_atom(a)} / {show_pred_atom(b)} fits (never INT_MIN / -1)",

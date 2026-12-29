@@ -1,0 +1,22 @@
+// check: accepted
+// The same choice over Option(Public), decided by a public value.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn attempts() = 3
+
+fn opt_yes() -> Option(Public) = Some("yes")
+
+fn opt_no() -> Option(Public) = None
+
+fn log_opt(entry: Option(Public)) = match entry {
+  Some(line) => len(line),
+  None => 0,
+}
+
+fn main() = log_opt(if attempts() > 2 { opt_yes() } else { opt_no() })

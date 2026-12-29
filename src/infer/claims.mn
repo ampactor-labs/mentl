@@ -12,6 +12,8 @@ import infer/channel
 
 import infer/chase
 
+import infer/ctx
+
 import infer/guards
 
 import infer/rows
@@ -174,16 +176,60 @@ fn discharge_arg(p, ah, span: ValidSpan, call_h) = {
 // stands on the claim where it was made: a hole's proposals must satisfy
 // it, a reader of a let's binder may lean on its annotation.
 fn claim_refinement(ty, value_handle, said_at) = {
+  let verdict = and_decide(
+    apply_refinement_constraint(ty, value_handle, said_at),
+    claim_label_parts(ty, value_handle, said_at)
+  )
+  note_contract(ty, value_handle)
+  verdict
+}
+
+// An authored return's non-label refinements claimed of its body: any label
+// the return states is the declaration's own statement, never a claim of the
+// body, even through a nominal declaration's fields.
+fn claim_return_refinement(ty, value_handle, said_at) = {
   let verdict = apply_refinement_constraint(ty, value_handle, said_at)
   note_contract(ty, value_handle)
   verdict
+}
+
+// Every label a contract states of a value or any of its parts, raised once
+// per position at the value's own node with the path to that part. The claim
+// never moves to a branch or a part's own node, since what chose the branch
+// is known only above the value handed over.
+fn claim_label_parts(ty, value_handle, said_at) = if program_has_label_decls() {
+  ty_label_parts(ty) |> fold(Some(true), claim_one_label_part(value_handle, said_at, ??, ??))
+} else {
+  Some(true)
+}
+
+fn program_has_label_decls() = match inf_has_labels() {
+  LabelsPresent => true,
+  LabelsNone => false,
+  LabelsUnknown => {
+    let b = program_has_self_call()
+    inf_note_has_labels(if b { LabelsPresent } else { LabelsNone })
+    b
+  },
+}
+
+fn claim_one_label_part(value_handle, said_at, acc, entry) = match entry {
+  (path, pred) => and_decide(
+    acc,
+    verify_claim(
+      value_handle,
+      said_at,
+      subst_self_at(pred, value_handle, path),
+      Refinement(pred, PTrue)
+    )
+  ),
 }
 
 fn apply_refinement_constraint(ty, value_handle, said_at) = match ty {
   TAlias(_, inner) => apply_refinement_constraint(inner, value_handle, said_at),
   // a provision states what a position is handed; it claims nothing
   TRefined(_, PProvides(_)) => Some(true),
-  // a refined structure claims its predicate and its parts
+  // a refined structure claims its non-label predicate and its parts
   TRefined(base, pred) => and_decide(claim_predicate(value_handle, said_at, pred), cross_parts(base, value_handle, said_at)),
   TFun(eps, eret, _, _) => {
     fun_refinement_crossing(eps, eret, value_handle, said_at)
@@ -212,14 +258,16 @@ fn apply_refinement_constraint(ty, value_handle, said_at) = match ty {
   TInt | TFloat | TUnit | TByte | TAddr(_) | TReprPin(_, _) | TCont(_, _, _, _, _) | TValue(_) => Some(true),
 }
 
-// A contract's predicate, claimed of a value. Where every value it can be
-// states the predicate already, the claim was owed where each was made, and
-// this use owes nothing more. A label is claimed at every use, since what
-// chooses between two values can carry a label that neither of them states.
-fn claim_predicate(h, said_at, pred) = if !pred_names_label(pred) && sources_state(pred, value_leaves(h, NoSelf)) {
-  Some(true)
-} else {
-  verify_claim(h, said_at, subst_self(pred, h), Refinement(pred, PTrue))
+// A contract's non-label predicate, claimed of a value. Where every value it
+// can be states the predicate already, the claim was owed where each was made,
+// and this use owes nothing more. Labels are claimed by `claim_label_parts`.
+fn claim_predicate(h, said_at, pred) = {
+  let non_label = pred_without_labels(pred)
+  if non_label == PTrue || sources_state(non_label, value_leaves(h, NoSelf)) {
+    Some(true)
+  } else {
+    verify_claim(h, said_at, subst_self(non_label, h), Refinement(non_label, PTrue))
+  }
 }
 
 // A STRUCTURE claimed under a structured contract is claimed part by part,
@@ -249,7 +297,12 @@ fn fn_parts_verdict(ty, value_handle, said_at) = if contract_holds_fn(ty) {
 }
 
 fn value_parts_verdict(ty, value_handle, said_at) = if ty_carries_refinement(ty) {
-  value_parts(ty) |> fold(Some(true), claim_value_part(value_handle, said_at, ??, ??))
+  let clean = if ty_names_a_label(ty) { ty_without_labels(ty) } else { ty }
+  if ty_carries_refinement(clean) {
+    value_parts(clean) |> fold(Some(true), claim_value_part(value_handle, said_at, ??, ??))
+  } else {
+    Some(true)
+  }
 } else {
   Some(true)
 }
@@ -354,16 +407,14 @@ fn value_part_claim(value_handle, said_at, part) = match value_tails(value_handl
 
 fn claim_value_node(pt, said_at, n) = {
   learn_precondition(n, pt)
-  Some([claim_refinement(pt, n, said_at)])
+  Some([claim_return_refinement(pt, n, said_at)])
 }
 
 // A part of a whole built out of sight is read off the whole's leaves at the
 // part (verify.mn `path_leaves`): where every leaf states the part's
 // refinement — a parameter's precondition, a declared return, a let's claim,
 // each projected to the position — the claim holds on it, and otherwise it
-// is owed here. What can bring a label to the part can bring it to the
-// whole, so the part's labels are claimed of the whole. A structured part is
-// read the same way at each of its own.
+// is owed here. A structured part is read the same way at each of its own.
 fn opaque_value_part(h, path, pt, said_at) = and_decide(
   opaque_surface(h, path, pt, said_at),
   value_parts(pt) |> fold(Some(true), opaque_sub_part(h, path, said_at, ??, ??))
@@ -376,11 +427,6 @@ fn opaque_sub_part(h, path, said_at, acc, part) = match part {
 fn opaque_surface(h, path, pt, said_at) = match demand_refinement(pt) {
   Some((_, pred)) => if sources_state(pred, path_leaves(h, path)) {
     Some(true)
-  } else if pred_names_label(pred) {
-    and_decide(
-      verify_claim(h, said_at, pred_without_labels(pred), Refinement(pred, PTrue)),
-      verify_claim(h, said_at, subst_self(pred_only_labels(pred), h), Refinement(pred, PTrue))
-    )
   } else {
     verify_claim(h, said_at, pred, Refinement(pred, PTrue))
   },
@@ -419,7 +465,8 @@ fn opaque_part(h, path, pt, said_at) = {
       None => (),
     },
   }
-  opaque_value_part(h, path, pt, said_at)
+  let clean = if ty_names_a_label(pt) { ty_without_labels(pt) } else { pt }
+  opaque_value_part(h, path, clean, said_at)
 }
 
 // A part of a learning parameter learns what its function parts cross into.
@@ -531,7 +578,7 @@ fn provided_claims(demand, said_at, ns) =
 // A demand decided against one value handed, at that value's node: the
 // claim's own verdict, then what it stood on.
 fn provided_claim(demand, said_at, n) =
-  apply_refinement_constraint(demand, n, said_at) |> provided_verdict ~> noting_stood
+  and_decide(apply_refinement_constraint(demand, n, said_at), claim_label_parts(demand, n, said_at)) |> provided_verdict ~> noting_stood
 
 // A claim that held on constants and lengths alone is strict. One whose
 // proof stood on a precondition or on a claim still owed is held, and its

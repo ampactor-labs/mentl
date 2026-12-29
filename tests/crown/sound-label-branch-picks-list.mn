@@ -1,0 +1,19 @@
+// check: accepted
+// The same choice between two lists, decided by a public value.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn attempts() = 3
+
+fn lines_yes() -> [Public] = ["yes"]
+
+fn lines_no() -> [Public] = ["no"]
+
+fn log_all(lines: [Public]) = len(lines)
+
+fn main() = log_all(if attempts() > 2 { lines_yes() } else { lines_no() })

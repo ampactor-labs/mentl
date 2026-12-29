@@ -1,0 +1,22 @@
+// check: accepted
+// The same nested pair taken apart two levels deep, reading only the trusted
+// half while the untrusted string sits beside it.
+effect Trust {
+  untrusted(v: String) -> Bool
+}
+
+type Untrusted = String where untrusted(self)
+
+type Trusted = String where !untrusted(self)
+
+fn read_cmd() -> Untrusted = "rm -rf /"
+
+fn exec(cmd: Trusted) = len(cmd)
+
+fn main() = {
+  let ((a, _), _) = (("ls", read_cmd()), "x")
+  let n = match (("ls", read_cmd()), "x") {
+    ((ok, _), _) => exec(ok),
+  }
+  exec(a) + n
+}

@@ -118,6 +118,11 @@ effect InferCtx {
   // were installed before the copy was minted and are copied at the mint.
   inf_open_decl(Int)
   inf_decl_entry() -> Int
+  // Whether the program declares any refinement predicate over a label effect
+  // operation (cached once per judgment pass so label-free programs never
+  // unfold nominal declarations while raising claims).
+  inf_has_labels() -> LabelPresence
+  inf_note_has_labels(LabelPresence)
   // The instance's state as a value: a fork installs an instance seeded with
   // the state of the instance below it, so the frames and marks its option
   // pushes are its own, and a keep adopts the kept option's final state
@@ -125,6 +130,8 @@ effect InferCtx {
   inf_seed() -> CtxSeed
   inf_adopt(CtxSeed)
 }
+
+type LabelPresence = LabelsUnknown | LabelsNone | LabelsPresent
 
 // An install the judgment is inside: the frame depth it opened at, the effect
 // names its arms answer, and the install node.
@@ -135,6 +142,7 @@ type InstallMark = {depth: Int, handled: [EffName], install: Int}
 type CtxSeed = {
   arm_stack: [(Int, Ty)],
   decl_entry: Int,
+  has_labels: LabelPresence,
   install_marks: [InstallMark],
   kept: [[Int]],
   mint_ceiling: Int,

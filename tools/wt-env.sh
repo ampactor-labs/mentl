@@ -391,7 +391,7 @@ wt_m2_ensure() {  # fill $WT_M2CACHE/{m2.wat,m2.wasm,m2.err} for the
 wt_m2_place() {  # copy the cached m2 trio into a consumer's dir so its
                  # downstream paths (diffs, pin_trap, err censuses) read as before
   local C="$1" D="$2" f
-  for f in m2.wat m2.wasm m2.err; do cp -f "$C/$f" "$D/$f"; done
+  mkdir -p "$D" && for f in m2.wat m2.wasm m2.err; do cp -f "$C/$f" "$D/$f"; done
 }
 
 # ── THE UNIFORM GATE MEMO (Hβ.tools.gate-stamp-is-uniform) ─────────────────

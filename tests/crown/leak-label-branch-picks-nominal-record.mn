@@ -1,0 +1,22 @@
+// check: refuse E_RefinementRejected
+// The password chooses between two nominal records built outside the branch,
+// whose declared field is Public.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {at: Int, line: Public}
+
+fn password() -> Secret = "hunter2"
+
+fn log_entry(entry: Entry) = len(entry.line)
+
+fn main() = {
+  let e1 = Entry{at: 1, line: "yes"}
+  let e2 = Entry{at: 2, line: "no"}
+  log_entry(if password() == "hunter2" { e1 } else { e2 })
+}

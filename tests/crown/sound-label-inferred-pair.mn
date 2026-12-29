@@ -1,0 +1,20 @@
+// check: accepted
+// A call that writes no return type builds a pair holding a public line beside
+// a secret. Asking for the first half reads only that half off the body.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn password() -> Secret = "hunter2"
+
+fn make_pair() = ("yes", password())
+
+fn log_pair(entry: (Public, Secret)) = match entry {
+  (line, _) => len(line),
+}
+
+fn main() = log_pair(make_pair())

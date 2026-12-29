@@ -4189,7 +4189,7 @@ fn raised_at_a_call(claim: ClaimAt) = match claim.pred {
     None => false,
   },
   PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-  | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) => false,
+  | PWithSelf(_, _) | PWithPart(_, _, _) | PTotalDiv(_, _, _) | PProvides(_) => false,
 }
 
 fn raised_beside_a_call(claim) = !raised_at_a_call(claim)

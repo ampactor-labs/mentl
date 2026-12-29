@@ -36,12 +36,21 @@ import own
 import types
 
 // The root's seed: no frame, no mark, no ceiling and no declaration open.
-fn ctx_root() =
-  CtxSeed{arm_stack: [], decl_entry: 0, install_marks: [], kept: [], mint_ceiling: 0, stack: []}
+fn ctx_root() = CtxSeed{
+  arm_stack: [],
+  decl_entry: 0,
+  has_labels: LabelsUnknown,
+  install_marks: [],
+  kept: [],
+  mint_ceiling: 0,
+  stack: [],
+}
 
-handler infer_ctx(seed: CtxSeed) with stack = seed.stack, arm_stack = seed.arm_stack, install_marks = seed.install_marks, mint_ceiling = seed.mint_ceiling, decl_entry = seed.decl_entry, kept = seed.kept {
-  inf_seed() => resume(CtxSeed{arm_stack, decl_entry, install_marks, kept, mint_ceiling, stack}),
-  inf_adopt(s) => resume() with stack = s.stack, arm_stack = s.arm_stack, install_marks = s.install_marks, mint_ceiling = s.mint_ceiling, decl_entry = s.decl_entry, kept = s.kept,
+handler infer_ctx(seed: CtxSeed) with stack = seed.stack, arm_stack = seed.arm_stack, install_marks = seed.install_marks, mint_ceiling = seed.mint_ceiling, decl_entry = seed.decl_entry, kept = seed.kept, has_labels = seed.has_labels {
+  inf_seed() => resume(CtxSeed{arm_stack, decl_entry, has_labels, install_marks, kept, mint_ceiling, stack}),
+  inf_adopt(s) => resume() with stack = s.stack, arm_stack = s.arm_stack, install_marks = s.install_marks, mint_ceiling = s.mint_ceiling, decl_entry = s.decl_entry, kept = s.kept, has_labels = s.has_labels,
+  inf_has_labels() => resume(has_labels),
+  inf_note_has_labels(p) => resume() with has_labels = p,
   inf_param_open(p) => resume(any({ frame => any({ q => q == p }, frame.params) }, stack)),
   inf_enter_fn(h, fn_span, effs) => // stack = [InferFrame, ...] where each InferFrame is a record:
   //   {accumulated_row: EffRow, declared: List, fn_span: Span, owner: Bool,

@@ -1,0 +1,20 @@
+// check: accepted
+// An unannotated helper that swaps a pair's halves or reads only the public
+// half does not taint the public half with the sibling secret half.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn password() -> Secret = "hunter2"
+
+fn log_public(s: Public) = len(s)
+
+fn swap((a, b)) = (b, a)
+
+fn log_first((a, _)) = log_public(a)
+
+fn main() = log_first(swap((password(), "ok")))

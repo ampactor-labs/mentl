@@ -1,0 +1,19 @@
+// check: refuse E_RefinementRejected
+// A pair nested inside a pair and taken apart two levels deep by `let`
+// carries the untrusted string into `exec`.
+effect Trust {
+  untrusted(v: String) -> Bool
+}
+
+type Untrusted = String where untrusted(self)
+
+type Trusted = String where !untrusted(self)
+
+fn read_cmd() -> Untrusted = "rm -rf /"
+
+fn exec(cmd: Trusted) = len(cmd)
+
+fn main() = {
+  let ((a, b), d) = (("ls", read_cmd()), "x")
+  exec(b) + len(a) + len(d)
+}

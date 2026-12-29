@@ -1,0 +1,18 @@
+// check: accepted
+// The same recursive generic chain holding only public lines.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Chain = Nil | Cons(a, Chain(a))
+
+fn log_chain(xs: Chain(Public)) = match xs {
+  Nil => 0,
+  Cons(line, _) => len(line),
+}
+
+fn main() = log_chain(Cons("yes", Cons("no", Nil)))

@@ -1,0 +1,23 @@
+// check: refuse E_RefinementRejected
+// The password chooses between two pairs, each declared to hold a public line,
+// and the pair is handed whole to `log_pair`. What chooses between the two
+// pairs reaches the line inside it.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn password() -> Secret = "hunter2"
+
+fn pair_yes() -> (Public, Int) = ("yes", 1)
+
+fn pair_no() -> (Public, Int) = ("no", 2)
+
+fn log_pair(entry: (Public, Int)) = match entry {
+  (line, _) => len(line),
+}
+
+fn main() = log_pair(if password() == "hunter2" { pair_yes() } else { pair_no() })

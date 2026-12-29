@@ -169,8 +169,8 @@ fn left_owing(claims, from) = {
 // A claim is asked part by part, each of its conjuncts apart, so a part that
 // waits on another hole excuses no part the answer leaves open.
 fn asked_by_part(claim: ClaimAt) = match claim_subject(claim.pred) {
-  Some((h, inner)) => conjuncts(inner) |> flat_map(conjunct_asked(claim, h, ??)),
-  None => [(claim, reasked_apart(claim.pred))],
+  Some((h, [], inner)) => conjuncts(inner) |> flat_map(conjunct_asked(claim, h, ??)),
+  Some((_, _, _)) | None => [(claim, reasked_apart(claim.pred))],
 }
 
 // A conjunct the value leaves open is asked of each value it can be: an
@@ -202,10 +202,12 @@ fn still_owes(from, asked) = match asked {
   (_, (verdict, met)) => verdict == ClaimRefused || verdict == ClaimOpen && !any({ h => h >= from && is_a_hole(h) }, met),
 }
 
-// The value a claim is about and what the claim says of it, or None for a
-// claim that names its operands itself.
+// The value a claim is about, the path into it (empty for the whole value),
+// and what the claim says of it, or None for a claim that names its operands
+// itself.
 fn claim_subject(pred) = match pred {
-  PWithSelf(h, inner) => Some((h, inner)),
+  PWithSelf(h, inner) => Some((h, [], inner)),
+  PWithPart(h, path, inner) => Some((h, path, inner)),
   PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
   | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => None,
 }
@@ -281,6 +283,8 @@ fn predicate_decide_at(ref pred, bind) = match pred {
   PPatternMatch(pat, n) => shape_decide(pat, n),
   // bind `self` = sh over inner, through its tails when sh is a join
   PWithSelf(sh, inner) => or_handed(decide_with_self(inner, SelfNode(sh)), AskClaim(pred), bind),
+  // a part-addressed label claim is the influence walk's to decide (`flow_settle`)
+  PWithPart(_, _, _) => None,
   PTotalDiv(op, a, b) => or_handed(total_div_decide(op, a, b, bind), AskClaim(pred), bind),
   // a read's two faces and a cut's three are each asked through their own
   // hand-offs
@@ -333,7 +337,7 @@ fn pred_operands(pred) = match pred {
   PNot(inner) => pred_operands(inner),
   PBoolNode(n) => [n],
   PPatternMatch(_, n) => [n],
-  PWithSelf(sh, inner) => [sh] ++ pred_operands(inner),
+  PWithSelf(sh, inner) | PWithPart(sh, _, inner) => [sh] ++ pred_operands(inner),
   PTotalDiv(_, a, b) => [a, b],
   PInBounds(recv, idx) => [recv, idx],
   PSliceBounds(recv, start, end) => [recv, start, end],
@@ -514,6 +518,7 @@ fn with_operands(pred, swaps) = match pred {
   PBoolNode(n) => PBoolNode(operand_swapped(swaps, n)),
   PPatternMatch(pat, n) => PPatternMatch(pat, operand_swapped(swaps, n)),
   PWithSelf(sh, inner) => PWithSelf(operand_swapped(swaps, sh), with_operands(inner, swaps)),
+  PWithPart(sh, path, inner) => PWithPart(operand_swapped(swaps, sh), path, with_operands(inner, swaps)),
   PTotalDiv(op, a, b) => PTotalDiv(op, operand_swapped(swaps, a), operand_swapped(swaps, b)),
   PProvides(p) => PProvides(p),
   PInBounds(recv, idx) => PInBounds(operand_swapped(swaps, recv), operand_swapped(swaps, idx)),
@@ -1797,7 +1802,8 @@ fn leaf_states(pred, leaf) = match leaf {
 fn pred_covers(stated, asked) = stated == asked || match stated {
   PAnd(a, b) => pred_covers(a, asked) || pred_covers(b, asked),
   PTrue | PCompare(_, _, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-  | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => false,
+  | PWithSelf(_, _) | PWithPart(_, _, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _)
+  | PSliceBounds(_, _, _) => false,
 }
 
 // Whether every leaf meets the predicate, saying what the leaves stand on where all
@@ -2369,7 +2375,7 @@ fn claimed_under(leaves, contract) = leaves |> map(LClaimed(contract, ??))
 // A claim pending over an authored hole is the hole's DEMAND, not a proof
 // of its own: the fill discharges it, and the hole's position carries it.
 fn claim_is_a_holes_demand(pred) = match claim_subject(pred) {
-  Some((h, _)) => is_a_hole(h),
+  Some((h, _, _)) => is_a_hole(h),
   None => false,
 }
 
@@ -2446,12 +2452,24 @@ fn state_path_read(b, writes, path, read, written) = if walking_state(b) {
 // step's position, beside what `written` takes of the stores into its memory.
 fn built_path_read(whole, step, rest, read, written) = match binder_read_by(whole) {
   Some(b) => path_read(b, [step] ++ rest, read, written),
-  None => match built_part(whole, step) {
-    Some(placed) => match written(memory_writes(whole, step)) {
-      Some(stored) => nodes_path_read(Some(placed ++ stored), rest, read, written),
+  None => match step {
+    PartTypeArg(k) => match type_arg_part_steps(whole, k) {
+      Some(placed) => match written(memory_writes(whole, step)) {
+        Some(stored) => read_join(
+          read_all(placed, { (n, sub) => path_read(n, sub ++ rest, read, written) }),
+          nodes_path_read(Some(stored), rest, read, written)
+        ),
+        None => None,
+      },
       None => None,
     },
-    None => None,
+    PartIndex(_) | PartCtor(_, _) | PartField(_) | PartElem | PartRest => match built_part(whole, step) {
+      Some(placed) => match written(memory_writes(whole, step)) {
+        Some(stored) => nodes_path_read(Some(placed ++ stored), rest, read, written),
+        None => None,
+      },
+      None => None,
+    },
   },
 }
 
@@ -2505,37 +2523,129 @@ fn read_join(a, b) = match (a, b) {
   (Some(_), None) | (None, _) => None,
 }
 
-fn built_part(whole, step) = match graph_node_body(whole) {
-  NExpr(MakeTupleExpr(elems)) => match step {
+fn built_part(whole, step) = match expr_at(whole) {
+  Some(MakeTupleExpr(elems)) => match step {
     PartIndex(i) => nth_handle(elems, i),
     PartCtor(_, _) | PartField(_) | PartElem | PartRest | PartTypeArg(_) => None,
   },
-  NExpr(CallExpr(callee, args)) => match graph_node_body(callee) {
-    NExpr(VarRef(made)) => if ref_is_constructor(callee) { construction_part(made, args, step) } else { None },
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => None,
+  Some(CallExpr(callee, args)) => match expr_at(callee) {
+    Some(VarRef(made)) => if ref_is_constructor(callee) { construction_part(made, args, step) } else { None },
+    Some(_) | None => None,
   },
-  NExpr(MakeRecordExpr(fields)) => field_part(fields, step),
-  NExpr(NamedRecordExpr(_, fields)) => field_part(fields, step),
-  NExpr(MakeListExpr(elems)) => match step {
+  Some(MakeRecordExpr(fields)) => field_part(fields, step),
+  Some(NamedRecordExpr(_, fields)) => field_part(fields, step),
+  Some(MakeListExpr(elems)) => match step {
     PartElem => Some(elems),
     PartIndex(_) | PartCtor(_, _) | PartField(_) | PartRest | PartTypeArg(_) => None,
   },
-  NExpr(VarRef(_)) => if ref_is_constructor(whole) { bare_construction_part(step) } else { None },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => None,
+  Some(VarRef(_)) => if ref_is_constructor(whole) { bare_construction_part(step) } else { None },
+  Some(_) | None => None,
 }
 
-// A construction's part: the argument at its constructor's field, and none at
-// another constructor's — a pattern naming that one cannot match this value,
-// so it holds no such part, never one read off the whole. A type argument's
-// values are among the fields: every field, since which field a type
-// argument types is the constructor's declaration, out of this walk's reach
-// (Hβ.verify.type-arg-part-reads-every-field).
+// A construction's part at a direct constructor field: the argument at its
+// field, and none at another constructor's — a pattern naming that one cannot
+// match this value, so it holds no such part, never one read off the whole.
 fn construction_part(made, args, step) = match step {
   PartCtor(cname, i) => if made == cname { nth_handle(args, i) } else { Some([]) },
-  PartTypeArg(_) => Some(args),
-  PartIndex(_) | PartField(_) | PartElem | PartRest => None,
+  PartIndex(_) | PartField(_) | PartElem | PartRest | PartTypeArg(_) => None,
+}
+
+// The nodes placed at a type-argument step (`PartTypeArg(k)`) inside a
+// construction, each paired with the sub-path leading into that child
+// (non-empty when the type parameter stands inside a field's type, such as
+// `Chain(a)` in `Cons(a, Chain(a))`). Only fields whose declared type
+// mentions type parameter `k` are read.
+fn type_arg_part_steps(whole, k) = match expr_at(whole) {
+  Some(CallExpr(callee, args)) => if ref_is_constructor(callee) {
+    match ctor_type_arg_steps(callee, args, k) {
+      Some(pairs) => Some(pairs),
+      None => Some(args |> map({ n => (n, []) })),
+    }
+  } else {
+    None
+  },
+  Some(NamedRecordExpr(head, fields)) => record_type_arg_steps(head, fields, k),
+  Some(VarRef(_)) => if ref_is_constructor(whole) { Some([]) } else { None },
+  Some(_) | None => None,
+}
+
+fn ctor_type_arg_steps(callee, args, k) = match graph_ref_decl(callee) {
+  Some(cd) => match graph_published(cd) {
+    Some((Frozen(_, TFun(cparams, TName(_, tparams, _), _, _)), _, ConstructorScheme(_, _))) => match list_nth(tparams, k) {
+      Some(tp) => match ty_var_root(tp) {
+        Some(root) => Some(zip(args, cparams) |> flat_map({ (arg, cp) => type_param_paths(param_ty(cp), root) |> map({ sub => (arg, sub) }) })),
+        None => None,
+      },
+      None => Some([]),
+    },
+    None | Some(_) => None,
+  },
+  None => None,
+}
+
+fn record_type_arg_steps(head, fields, k) = match graph_ref_decl(head) {
+  Some(d) => match graph_published(d) {
+    Some((Frozen(_, TName(_, tparams, _)), _, RecordSchemeKind(decl_fields))) => match list_nth(tparams, k) {
+      Some(tp) => match ty_var_root(tp) {
+        Some(root) => Some(fields |> flat_map(record_field_arg_steps(decl_fields, root, ??))),
+        None => None,
+      },
+      None => Some([]),
+    },
+    None | Some(_) => None,
+  },
+  None => None,
+}
+
+// The `(field_name, sub_path)` positions of a declared nominal record where
+// type parameter `k` stands, read off the record's declared row tail.
+fn updated_record_arg_fields(h, k) = match record_spelled(fold_resolve(TVar(h))) {
+  Some((_, RowDeclared(decl))) => match graph_published(decl) {
+    Some((binding, _, RecordSchemeKind(decl_fields))) => record_arg_field_paths(binding, decl_fields, k),
+    None | Some(_) => None,
+  },
+  None | Some(_) => None,
+}
+
+fn record_arg_field_paths(binding, decl_fields, k) = match list_nth(type_params_of(binding), k) {
+  Some(tp) => match ty_var_root(tp) {
+    Some(root) => Some(decl_fields |> flat_map({ (fname, dty) => type_param_paths(dty, root) |> map({ sub => (fname, sub) }) })),
+    None => None,
+  },
+  None => Some([]),
+}
+
+fn record_field_arg_steps(decl_fields, root, field) = match field {
+  (fname, v) => match find({ (n, _) => n == fname }, decl_fields) {
+    Some((_, dty)) => type_param_paths(dty, root) |> map({ sub => (v, sub) }),
+    None => [],
+  },
+}
+
+fn ty_var_handle(t) = match t {
+  TVar(h) => Some(h),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
+  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => None,
+}
+
+fn ty_var_root(t) = match ty_var_handle(t) {
+  Some(h) => Some(graph_chase_handle(h)),
+  None => None,
+}
+
+// Every path within a declared field type where the type parameter `root` stands.
+fn type_param_paths(ty, root) = match ty {
+  TVar(h) => if graph_chase_handle(h) == root { [[]] } else { [] },
+  TAlias(_, inner) => type_param_paths(inner, root),
+  TRefined(base, _) => type_param_paths(base, root),
+  TReprPin(_, base) => type_param_paths(base, root),
+  TList(e, _) => type_param_paths(e, root) |> map({ p => [PartElem] ++ p }),
+  TTuple(es, _) => es |> enumerate |> flat_map({ (i, e) => type_param_paths(e, root) |> map({ p => [PartIndex(i)] ++ p }) }),
+  TRecord(fs, _) => fs |> flat_map({ (n, ft) => type_param_paths(ft, root) |> map({ p => [PartField(n)] ++ p }) }),
+  TRecordOpen(fs, _, _) => fs |> flat_map({ (n, ft) => type_param_paths(ft, root) |> map({ p => [PartField(n)] ++ p }) }),
+  TName(_, nargs, _) => nargs |> enumerate |> flat_map({ (i, na) => type_param_paths(na, root) |> map({ p => [PartTypeArg(i)] ++ p }) }),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TCont(_, _, _, _, _) | TValue(_) => [],
 }
 
 // A constructor named bare is a construction with no fields.
@@ -2545,7 +2655,12 @@ fn bare_construction_part(step) = match step {
   PartIndex(_) | PartField(_) | PartElem | PartRest => None,
 }
 
-fn nth_handle(nodes, i) = if i < len(nodes) { Some([list_index(nodes, i)]) } else { None }
+fn list_nth(xs, k) = if k >= 0 && k < len(xs) { Some(xs[k]) } else { None }
+
+fn nth_handle(nodes, i) = match list_nth(nodes, i) {
+  Some(h) => Some([h]),
+  None => None,
+}
 
 fn field_part(fields, step) = match step {
   PartField(name) => match find({ (n, _) => n == name }, fields) {
@@ -3200,7 +3315,7 @@ fn carried_leaves(h, path) = match graph_binder_of(h) {
       NExpr(PipeExpr(PTee, _, _)) => install_ends(h) |> map_option(install_leaves(??, path)),
       NExpr(FieldExpr(recv, fname)) => Some(path_leaves(recv, [PartField(fname)] ++ path)),
       NExpr(IndexExpr(recv, idx)) => Some(path_leaves(recv, [index_step(recv, idx)] ++ path)),
-      NExpr(RecordUpdateExpr(base, fields)) => updated_leaves(base, fields, path),
+      NExpr(RecordUpdateExpr(base, fields)) => updated_leaves(h, base, fields, path),
       NExpr(MakeTupleExpr(_)) | NExpr(MakeRecordExpr(_)) | NExpr(NamedRecordExpr(_, _))
       | NExpr(MakeListExpr(_)) => built_leaves(h, path),
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -3230,24 +3345,34 @@ fn claimed_along(path, leaves, contract) = match contract_at(contract, path) {
 }
 
 fn built_leaves(h, path) = match path {
+  [PartTypeArg(k), ...rest] => type_arg_part_steps(h, k) |> map_option(step_nodes_leaves(??, rest)),
   [step, ...rest] => built_part(h, step) |> map_option(nodes_leaves(??, rest)),
   [] => None,
 }
 
+fn step_nodes_leaves(pairs, rest) = pairs |> flat_map({ (n, sub) => path_leaves(n, sub ++ rest) })
+
 // A part of an updated record: the value written for its field, or what the record
-// it copies holds there. A type's argument can stand in either.
-fn updated_leaves(base, fields, path) = match path {
+// it copies holds there. A type argument is read at the declared record's own
+// positions for that parameter: the written value when updated, else the base
+// record at that field.
+fn updated_leaves(h, base, fields, path) = match path {
+  [PartTypeArg(k), ...rest] => match updated_record_arg_fields(h, k) {
+    Some(positions) => Some(positions |> flat_map(updated_arg_pos_leaves(base, fields, rest, ??))),
+    None => Some(path_leaves(base, path) ++ nodes_leaves(fields |> map({ (_, value) => value }), rest)),
+  },
   [step, ...rest] => match field_part(fields, step) {
     Some(written) => Some(nodes_leaves(written, rest)),
-    None => {
-      let values = match step {
-        PartTypeArg(_) => fields |> map({ (_, value) => value }),
-        PartIndex(_) | PartCtor(_, _) | PartField(_) | PartElem | PartRest => [],
-      }
-      Some(path_leaves(base, path) ++ nodes_leaves(values, rest))
-    },
+    None => Some(path_leaves(base, path)),
   },
   [] => None,
+}
+
+fn updated_arg_pos_leaves(base, fields, rest, pos) = match pos {
+  (fname, sub) => match find({ (n, _) => n == fname }, fields) {
+    Some((_, v)) => path_leaves(v, sub ++ rest),
+    None => path_leaves(base, [PartField(fname)] ++ sub ++ rest),
+  },
 }
 
 // The leaves of each of several nodes at one path.
@@ -3556,7 +3681,7 @@ fn value_occurrences(qs, i, t, path) = match t {
 
 // A nominal type is read as a container of its type arguments' values: the
 // variable standing at argument `k` is reached at `PartTypeArg(k)`, whose
-// parts are the fields of a construction in sight (`built_part`).
+// parts are the fields of a construction in sight (`type_arg_part_steps`).
 // `Option(a)` went unread until H4, so the function `Some(inv)` carries
 // reached no callback, and `opt_apply({ g => g(0) }, Some(inv))` over a
 // generic `opt_apply(f, o)` checked clean under `!Trap` and trapped.
@@ -3677,15 +3802,19 @@ fn op_declared_at(callee) = match graph_ref_decl(callee) {
   None => None,
 }
 
-fn pred_names_label(pred) = match pred {
-  PBoolNode(h) => label_of(h) != None,
-  PNot(inner) => pred_names_label(inner),
-  PAnd(a, b) => pred_names_label(a) || pred_names_label(b),
-  POr(a, b) => pred_names_label(a) || pred_names_label(b),
-  PWithSelf(_, inner) => pred_names_label(inner),
+fn pred_any_bool(check, pred) = match pred {
+  PBoolNode(h) => check(h),
+  PNot(inner) => pred_any_bool(check, inner),
+  PAnd(a, b) => pred_any_bool(check, a) || pred_any_bool(check, b),
+  POr(a, b) => pred_any_bool(check, a) || pred_any_bool(check, b),
+  PWithSelf(_, inner) | PWithPart(_, _, inner) => pred_any_bool(check, inner),
   PTrue | PCompare(_, _, _) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PProvides(_)
   | PInBounds(_, _) | PSliceBounds(_, _, _) => false,
 }
+
+fn is_label_node(h) = label_of(h) != None
+
+fn pred_names_label(pred) = pred_any_bool(is_label_node, pred)
 
 // What a contract states of a label at the value it types: Some(true) that
 // the label holds, Some(false) that it does not, None neither. A conjunction
@@ -3710,7 +3839,7 @@ fn pred_states(pred, label) = match pred {
     None => pred_states(b, label),
   },
   POr(a, b) => either_states(pred_states(a, label), pred_states(b, label)),
-  PWithSelf(_, inner) => pred_states(inner, label),
+  PWithSelf(_, inner) | PWithPart(_, _, inner) => pred_states(inner, label),
   PTrue | PCompare(_, _, _) | PNot(_) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PProvides(_)
   | PInBounds(_, _) | PSliceBounds(_, _, _) => None,
 }
@@ -3729,21 +3858,107 @@ fn either_states(a, b) = match a {
 }
 
 // Whether a contract states the label of the value or of any part of it: a
-// list of untrusted strings holds untrusted values.
-fn ty_carries_label(t, label) = match ty_states(t, label) {
+// list of untrusted strings holds untrusted values, and a nominal record or
+// sum whose declaration states the label of a field does too.
+fn ty_carries_label(t, label) = ty_carries_label_in([], t, label)
+
+fn ty_carries_label_in(seen, t, label) = match ty_states(t, label) {
   Some(s) => s,
   None => match t {
-    TAlias(_, inner) => ty_carries_label(inner, label),
-    TRefined(base, _) => ty_carries_label(base, label),
-    TReprPin(_, base) => ty_carries_label(base, label),
-    TList(e, _) => ty_carries_label(e, label),
-    TTuple(es, _) => any(ty_carries_label(??, label), es),
-    TRecord(fs, _) => any({ (_, ft) => ty_carries_label(ft, label) }, fs),
-    TRecordOpen(fs, _, _) => any({ (_, ft) => ty_carries_label(ft, label) }, fs),
-    TName(_, args, _) => any(ty_carries_label(??, label), args),
+    TAlias(_, inner) => ty_carries_label_in(seen, inner, label),
+    TRefined(base, _) => ty_carries_label_in(seen, base, label),
+    TReprPin(_, base) => ty_carries_label_in(seen, base, label),
+    TList(e, _) => ty_carries_label_in(seen, e, label),
+    TTuple(es, _) => any(ty_carries_label_in(seen, ??, label), es),
+    TRecord(fs, _) => any({ (_, ft) => ty_carries_label_in(seen, ft, label) }, fs),
+    TRecordOpen(fs, _, _) => any({ (_, ft) => ty_carries_label_in(seen, ft, label) }, fs),
+    TName(n, args, _) => any(ty_carries_label_in(seen, ??, label), args) || !any({ s => s == n }, seen) && nominal_carries_label(push(seen, n), n, label),
     TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TCont(_, _, _, _, _)
     | TValue(_) => false,
   },
+}
+
+fn nominal_carries_label(seen, n, label) = {
+  let rec = match declared_record(n, []) {
+    Some(fs) => any({ (_, ft) => ty_carries_label_in(seen, ft, label) }, fs),
+    None => false,
+  }
+  rec || any({ (_, _, dtys) => any(ty_carries_label_in(seen, ??, label), dtys) }, declared_variants(n, []))
+}
+
+// What a contract states of a label at the position it types: Some(true) when
+// it or any part of it carries the label, Some(false) when it states the
+// label's absence, None when it states neither.
+fn ty_label_state(t, label) = match ty_states(t, label) {
+  Some(s) => Some(s),
+  None => if ty_carries_label(t, label) { Some(true) } else { None },
+}
+
+// What a type states of its parts by label: a finite list, one entry for each
+// position, read through aliases, pins, refinements and nominal declarations.
+fn ty_label_parts(ty) = ty_label_parts_at([], [], ty) |> fold([], label_part_add)
+
+fn label_part_add(acc, entry) = if any({ e => e == entry }, acc) { acc } else { push(acc, entry) }
+
+fn ty_label_parts_at(seen, path, ty) = match ty {
+  TAlias(_, inner) => ty_label_parts_at(seen, path, inner),
+  TReprPin(_, base) => ty_label_parts_at(seen, path, base),
+  TRefined(base, pred) => {
+    let here = if pred_names_label(pred) { [(path, pred_only_labels(pred))] } else { [] }
+    here ++ ty_label_parts_at(seen, path, base)
+  },
+  TList(e, _) => ty_label_parts_at(seen, path ++ [PartElem], e),
+  TTuple(es, _) => es |> enumerate |> flat_map({ (i, e) => ty_label_parts_at(seen, path ++ [PartIndex(i)], e) }),
+  TRecord(fs, _) => fs |> flat_map({ (n, ft) => ty_label_parts_at(seen, path ++ [PartField(n)], ft) }),
+  TRecordOpen(fs, _, _) => fs |> flat_map({ (n, ft) => ty_label_parts_at(seen, path ++ [PartField(n)], ft) }),
+  TName(n, args, _) => {
+    let from_args =
+      args |> enumerate |> flat_map({ (k, a) => ty_label_parts_at(seen, path ++ [PartTypeArg(k)], a) })
+    let from_decl =
+      if any({ s => s == n }, seen) { [] } else { nominal_label_parts(push(seen, n), path, n) }
+    from_args ++ from_decl
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TCont(_, _, _, _, _)
+  | TValue(_) => [],
+}
+
+fn nominal_label_parts(seen, path, n) = {
+  let rec = match declared_record(n, []) {
+    Some(fs) => fs |> flat_map({ (fname, fty) => ty_label_parts_at(seen, path ++ [PartField(fname)], fty) }),
+    None => [],
+  }
+  let sum = declared_variants(n, []) |> flat_map({
+    (_, cname, dtys) => dtys |> enumerate |> flat_map({ (i, dty) => ty_label_parts_at(seen, path ++ [PartCtor(cname, i)], dty) }),
+  })
+  rec ++ sum
+}
+
+// Whether any declaration in the linked program defines a label refinement
+// (a refinement over `self` naming an effect operation), run inside an arena
+// so the link list does not outlive the check.
+fn program_has_self_call() = {
+  let decls = link_program()
+  any(decl_has_label_op(decls, ??), decls)
+} ~> arena
+
+fn decl_has_label_op(decls, d) = match stmt_at(d) {
+  Some(RefineStmt(_, _, pred)) => pred_any_bool(bool_is_label_op(decls, ??), node_to_predicate(pred)),
+  Some(_) | None => false,
+}
+
+fn bool_is_label_op(decls, h) = match expr_at(h) {
+  Some(CallExpr(callee, [arg])) => is_self_node(arg) && callee_names_effect_op(decls, callee),
+  Some(_) | None => false,
+}
+
+fn callee_names_effect_op(decls, callee) = op_declared_at(callee) != None || match expr_at(callee) {
+  Some(VarRef(name)) => any(decl_declares_op(name, ??), decls),
+  Some(_) | None => false,
+}
+
+fn decl_declares_op(name: String, d) = match stmt_at(d) {
+  Some(EffectDeclStmt(_, _, ops)) => any({ (oname, _, _, _) => oname == name }, ops),
+  Some(_) | None => false,
 }
 
 // A contract with its labels taken out: what a declaration's body owes of
@@ -3752,7 +3967,11 @@ fn ty_carries_label(t, label) = match ty_states(t, label) {
 // endorsement where they are negated — and never a claim of the body.
 fn ty_without_labels(t) = match t {
   TAlias(n, inner) => TAlias(n, ty_without_labels(inner)),
-  TRefined(base, pred) => TRefined(ty_without_labels(base), pred_without_labels(pred)),
+  TRefined(base, pred) => {
+    let clean_base = ty_without_labels(base)
+    let clean_pred = pred_without_labels(pred)
+    if clean_pred == PTrue { clean_base } else { TRefined(clean_base, clean_pred) }
+  },
   TReprPin(w, base) => TReprPin(w, ty_without_labels(base)),
   TList(e, pl) => TList(ty_without_labels(e), pl),
   TTuple(es, pl) => TTuple(map(ty_without_labels, es), pl),
@@ -3763,10 +3982,19 @@ fn ty_without_labels(t) = match t {
   | TValue(_) => t,
 }
 
+fn pred_and_non_true(a, b) = if a == PTrue { b } else if b == PTrue { a } else { PAnd(a, b) }
+
 fn pred_without_labels(pred) = if pred_names_label(pred) {
   match pred {
-    PAnd(a, b) => PAnd(pred_without_labels(a), pred_without_labels(b)),
-    PWithSelf(s, inner) => PWithSelf(s, pred_without_labels(inner)),
+    PAnd(a, b) => pred_and_non_true(pred_without_labels(a), pred_without_labels(b)),
+    PWithSelf(s, inner) => {
+      let clean = pred_without_labels(inner)
+      if clean == PTrue { PTrue } else { PWithSelf(s, clean) }
+    },
+    PWithPart(s, path, inner) => {
+      let clean = pred_without_labels(inner)
+      if clean == PTrue { PTrue } else { PWithPart(s, path, clean) }
+    },
     PTrue | PCompare(_, _, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
     | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => PTrue,
   }
@@ -3777,8 +4005,9 @@ fn pred_without_labels(pred) = if pred_names_label(pred) {
 // The conjuncts of a predicate that name a label.
 fn pred_only_labels(pred) = if pred_names_label(pred) {
   match pred {
-    PAnd(a, b) => PAnd(pred_only_labels(a), pred_only_labels(b)),
+    PAnd(a, b) => pred_and_non_true(pred_only_labels(a), pred_only_labels(b)),
     PWithSelf(s, inner) => PWithSelf(s, pred_only_labels(inner)),
+    PWithPart(s, path, inner) => PWithPart(s, path, pred_only_labels(inner)),
     PTrue | PCompare(_, _, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
     | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => pred,
   }
@@ -3805,25 +4034,33 @@ fn ty_names_a_label(t) = match t {
 // a declared function's parameter whose contract says nothing of it, which
 // every call of the function hands it; the reach of a declared function,
 // which the calls of it decide; or a node the walk cannot read.
-type FlowAtom = FaSource(Reason) | FaArg(Int) | FaParam(Int) | FaReach(Int) | FaOpen(Int)
+type FlowAtom = FaSource(Reason) | FaArg(Int, [PartStep]) | FaParam(Int, [PartStep]) | FaReach(Int) | FaOpen(Int)
 
-// The nodes a walk has met, each once: a value, a reach, a declaration
-// whose code it asked whether a statement unwinds. A walk carries, beside
-// them, a context: the label and the name its author wrote it by, the
-// declaration whose summary it reads (its parameters are what each call
-// hands them), and every store the program makes into memory.
+// The nodes a walk has met, each once: a value at a path, a reach, a
+// declaration whose code it asked whether a statement unwinds, and the active
+// depth of each handler state being walked. A walk carries, beside them, a
+// context: the label and the name its author wrote it by, the declaration
+// whose summary it reads (its parameters are what each call hands them), and
+// every store the program makes into memory.
 effect FlowWalked {
-  value_met(node: Int) -> Bool
+  value_met(node: Int, path: [PartStep]) -> Bool
+  state_enter(node: Int, path: [PartStep]) -> [PartStep]
+  state_leave()
   reach_met(node: Int) -> Bool
   decl_met(decl: Int) -> Bool
 }
 
-handler flow_walk with values = [], reaches = [], decls = [] {
-  value_met(h) => if any({ v => v == h }, values) {
+handler flow_walk with values = [], states = [], reaches = [], decls = [] {
+  value_met(h, path) => if any({ v => v == (h, path) }, values) {
     resume(true)
   } else {
-    resume(false) with values = push(values, h)
+    resume(false) with values = push(values, (h, path))
   },
+  state_enter(b, path) => {
+    let p = if any(deeper_state(b, len(path), ??), states) { [] } else { path }
+    resume(p) with states = push(states, (b, len(p)))
+  },
+  state_leave() => resume() with states = drop_last(states),
   reach_met(h) => if any({ v => v == h }, reaches) {
     resume(true)
   } else {
@@ -3832,19 +4069,24 @@ handler flow_walk with values = [], reaches = [], decls = [] {
   decl_met(d) => if any({ v => v == d }, decls) { resume(true) } else { resume(false) with decls = push(decls, d) },
 }
 
+fn deeper_state(b, depth, active) = match active {
+  (ab, ad) => ab == b && depth > ad,
+}
+
 fn flow_source(ctx, site, what) = FaSource(LabelEnters(ctx.name, site, Inferred(what)))
 
 // What a declared function does with the label, each read once per settle and
-// stated over its own parameters: what it answers, what it hands the function
-// it is given at a slot at each position, what decides whether it applies
-// that function, and what it stores into the memory it is handed at a slot.
-// A call reads a summary with its own arguments standing for the parameters.
+// stated over its own parameters: what it answers at a path (empty for the
+// whole value), what it hands the function it is given at a slot at each
+// position, what decides whether it applies that function, and what it stores
+// into the memory it is handed at a slot. A call reads a summary with its own
+// arguments standing for the parameters.
 type FlowFact
-  = FfAnswer
+  = FfAnswer([PartStep])
   | FfHand(Int, Int)
   | FfApply(Int)
   | FfWrite(Int)
-  | FfHanded(Int)
+  | FfHanded(Int, [PartStep])
   | FfReach
   // a handler's reading at one install of it: what it hands the function
   // in its configuration at a slot at a position, and whether it applies it
@@ -3862,6 +4104,7 @@ effect FlowSummaries {
   facts_stores() -> [{by: StoreBy, call: Int, local: Bool, owner: Int, roots: Roots}]
   fact_known(decl: Int, label: Int, fact: FlowFact) -> Option(([FlowAtom], Int))
   fact_keep(decl: Int, label: Int, fact: FlowFact, atoms: [FlowAtom])
+  fact_widen(decl: Int, label: Int, fact: FlowFact) -> FlowFact
   fact_reading(decl: Int, label: Int, fact: FlowFact) -> Bool
   fact_enter(decl: Int, label: Int, fact: FlowFact)
   fact_leave()
@@ -3873,11 +4116,35 @@ handler flow_summaries(stores) with memo = wmap_new(256), reading = [], round = 
   facts_stores() => resume(stores),
   fact_known(d, label, fact) => resume(fact_found(wmap_get_all(memo, d), label, fact)),
   fact_keep(d, label, fact, atoms) => resume() with memo = wmap_add(memo, d, (label, fact, atoms, round)), grew = grew || len(atoms) > len(known_atoms(fact_found(wmap_get_all(memo, d), label, fact))),
+  fact_widen(d, label, fact) => resume(widen_fact(reading, d, label, fact)),
   fact_reading(d, label, fact) => resume(any({ r => r == (d, label, fact) }, reading)),
   fact_enter(d, label, fact) => resume() with reading = push(reading, (d, label, fact)),
   fact_leave() => resume() with reading = drop_last(reading),
   facts_round() => resume(round),
   facts_grew() => resume(grew) with grew = false, round = round + 1,
+}
+
+fn fact_path_key(fact) = match fact {
+  FfAnswer(p) => Some((-1, p)),
+  FfHanded(k, p) => Some((k, p)),
+  FfHand(_, _) | FfApply(_) | FfWrite(_) | FfReach | FfHandAt(_, _, _) | FfApplyAt(_, _)
+  | FfPerform(_, _) | FfPerformReach(_) => None,
+}
+
+fn widen_fact(reading, d, label, fact) = match fact_path_key(fact) {
+  Some((slot, path)) => if any(deeper_fact(d, label, slot, len(path), ??), reading) {
+    if slot < 0 { FfAnswer([]) } else { FfHanded(slot, []) }
+  } else {
+    fact
+  },
+  None => fact,
+}
+
+fn deeper_fact(d, label, slot, depth, active) = match active {
+  (ad, al, af) => ad == d && al == label && match fact_path_key(af) {
+    Some((aslot, ap)) => aslot == slot && depth > len(ap),
+    None => false,
+  },
 }
 
 fn fact_found(entries, label, fact) = match find({ (l, f, _, _) => l == label && f == fact }, entries) {
@@ -3891,9 +4158,11 @@ fn known_atoms(known) = match known {
 }
 
 // A summary, read at most once a round. A recursion through one being read
-// reads what the round before left, and the rounds repeat until none grows —
-// the least fixed point.
-fn flow_fact(ctx, d, fact) = {
+// reads what the round before left, and a recursive call asking for a deeper
+// part than the active summary is widened to the whole answer. The rounds
+// repeat until none grows — the least fixed point.
+fn flow_fact(ctx, d, raw_fact) = {
+  let fact = fact_widen(d, ctx.label, raw_fact)
   let known = fact_known(d, ctx.label, fact)
   let prior = known_atoms(known)
   if read_this_round(known, facts_round()) || fact_reading(d, ctx.label, fact) {
@@ -3922,15 +4191,15 @@ fn read_fact(ctx, d, fact) = {
   let inside = ctx_at(ctx, 0, d)
   let outside = ctx_at(ctx, 0, 0)
   match fact {
-    FfAnswer => answers_of(inside, d),
+    FfAnswer(path) => answers_of(inside, d, path),
     FfHand(k, i) => at_param_uses(d, k, hand_use(inside, i, ??)),
     FfApply(k) => at_param_uses(d, k, apply_use(inside, ??)),
     FfWrite(k) => writes_of(inside, d, k),
-    FfHanded(k) => handed_of(outside, d, k),
+    FfHanded(k, path) => handed_of(outside, d, k, path),
     FfReach => reached_of(outside, d),
     FfHandAt(t, k, i) => at_param_uses(d, k, hand_use(ctx_at(ctx, t, owning_fn(t)), i, ??)),
     FfApplyAt(t, k) => at_param_uses(d, k, apply_use(ctx_at(ctx, t, owning_fn(t)), ??)),
-    FfPerform(op, i) => answers_body(d) |> flat_map(performs_in(inside, ??, op, i)),
+    FfPerform(op, i) => answers_body(d) |> flat_map(performs_in(inside, ??, op, i, [])),
     FfPerformReach(op) => answers_body(d) |> flat_map(perform_reach_in(inside, ??, op)),
   } ~> flow_walk
 }
@@ -3939,31 +4208,49 @@ fn read_fact(ctx, d, fact) = {
 // declaration.
 fn ctx_at(ctx, install, self) = {install, label: ctx.label, name: ctx.name, self}
 
-fn atoms_union(prior, more) = more |> fold(prior, atom_add)
+fn atoms_union(prior, more) = more |> fold(prior, atom_add(prior, ??, ??))
 
-fn atom_add(acc, a) = if any(atom_same(a, ??), acc) { acc } else { push(acc, a) }
+fn atom_add(prior, acc, raw) = if any(atom_subsumes(??, raw), acc) {
+  acc
+} else {
+  let a = widen_atom(prior, raw)
+  if any(atom_subsumes(??, a), acc) { acc } else { push(acc, a) }
+}
 
-fn atom_same(a, b) = match a {
-  FaSource(ca) => match b {
-    FaSource(cb) => source_site(ca) == source_site(cb),
-    FaArg(_) | FaParam(_) | FaReach(_) | FaOpen(_) => false,
+fn atom_binder_path(a) = match a {
+  FaArg(b, path) => Some((true, b, path)),
+  FaParam(b, path) => Some((false, b, path)),
+  FaSource(_) | FaReach(_) | FaOpen(_) => None,
+}
+
+fn widen_atom(prior, a) = match atom_binder_path(a) {
+  Some((is_arg, b, path)) => if len(path) > 0 && any(shallower_binder(is_arg, b, len(path), ??), prior) {
+    if is_arg { FaArg(b, []) } else { FaParam(b, []) }
+  } else {
+    a
   },
-  FaArg(x) => match b {
-    FaArg(y) => x == y,
-    FaSource(_) | FaParam(_) | FaReach(_) | FaOpen(_) => false,
-  },
-  FaParam(x) => match b {
-    FaParam(y) => x == y,
-    FaSource(_) | FaArg(_) | FaReach(_) | FaOpen(_) => false,
-  },
-  FaReach(x) => match b {
-    FaReach(y) => x == y,
-    FaSource(_) | FaArg(_) | FaParam(_) | FaOpen(_) => false,
-  },
-  FaOpen(x) => match b {
-    FaOpen(y) => x == y,
-    FaSource(_) | FaArg(_) | FaParam(_) | FaReach(_) => false,
-  },
+  None => a,
+}
+
+fn shallower_binder(is_arg, b, depth, known) = match atom_binder_path(known) {
+  Some((ka, kb, kp)) => ka == is_arg && kb == b && len(kp) < depth,
+  None => false,
+}
+
+fn atom_subsumes(existing, a) = match (atom_binder_path(existing), atom_binder_path(a)) {
+  (Some((ea, x, [])), Some((aa, y, _))) => ea == aa && x == y,
+  (_, _) => atom_same(existing, a),
+}
+
+fn atom_source_site(a) = match a {
+  FaSource(c) => Some(source_site(c)),
+  FaArg(_, _) | FaParam(_, _) | FaReach(_) | FaOpen(_) => None,
+}
+
+fn atom_same(a, b) = match (atom_source_site(a), atom_source_site(b)) {
+  (Some(sa), Some(sb)) => sa == sb,
+  (Some(_), None) | (None, Some(_)) => false,
+  (None, None) => a == b,
 }
 
 fn source_site(chain) = match chain {
@@ -3975,13 +4262,12 @@ fn source_site(chain) = match chain {
   | Accepted(_, _, _) | EffectEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => 0,
 }
 
-// What a declared function answers: its body's value.
-fn answers_of(ctx, d) = answers_body(d) |> flat_map(value_flow(ctx, ??))
+// What a declared function answers at a path: its body's value at that path.
+fn answers_of(ctx, d, path) = answers_body(d) |> flat_map(value_flow(ctx, ??, path))
 
-fn answers_body(d) = match graph_node_body(d) {
-  NStmt(FnStmt(_, _, _, _, body)) => [body],
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => [],
+fn answers_body(d) = match stmt_at(d) {
+  Some(FnStmt(_, _, _, _, body)) => [body],
+  Some(_) | None => [],
 }
 
 // What the performs of an op in code hand at a position: each perform's
@@ -3989,24 +4275,24 @@ fn answers_body(d) = match graph_node_body(d) {
 // calls a function value, whose code is out of sight — that call. A nested
 // install that answers the op absorbs the performs inside it, and a nested
 // declaration performs where it is called.
-fn performs_in(ctx, h, op, i) = match graph_node_body(h) {
-  NExpr(CallExpr(callee, _)) => call_performs(ctx, h, callee, op, i) ++ flat_map(performs_in(ctx, ??, op, i), body_child_handles(graph_node_body(h))),
-  NExpr(PipeExpr(PTee, body, right)) => if install_serves(right, op) { [] } else { performs_in(ctx, body, op, i) } ++ performs_in(ctx, right, op, i),
-  NExpr(PipeExpr(PForward, left, stage)) => stage_performs(ctx, h, op, i) ++ performs_in(ctx, left, op, i) ++ performs_in(ctx, stage, op, i),
+fn performs_in(ctx, h, op, i, path) = match graph_node_body(h) {
+  NExpr(CallExpr(callee, _)) => call_performs(ctx, h, callee, op, i, path) ++ flat_map(performs_in(ctx, ??, op, i, path), body_child_handles(graph_node_body(h))),
+  NExpr(PipeExpr(PTee, body, right)) => if install_serves(right, op) { [] } else { performs_in(ctx, body, op, i, path) } ++ performs_in(ctx, right, op, i, path),
+  NExpr(PipeExpr(PForward, left, stage)) => stage_performs(ctx, h, op, i, path) ++ performs_in(ctx, left, op, i, path) ++ performs_in(ctx, stage, op, i, path),
   NStmt(FnStmt(_, _, _, _, _)) => [],
   body @ (
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_)
-  ) => flat_map(performs_in(ctx, ??, op, i), body_child_handles(body)),
+  ) => flat_map(performs_in(ctx, ??, op, i, path), body_child_handles(body)),
 }
 
-fn call_performs(ctx, call, callee, op, i) = match graph_node_body(callee) {
+fn call_performs(ctx, call, callee, op, i, path) = match graph_node_body(callee) {
   NExpr(VarRef(_)) => if ref_is_constructor(callee) {
     []
   } else {
     match graph_ref_decl(callee) {
       Some(d) => if d == op {
-        applied_arg_flow(ctx, i, call)
+        applied_arg_flow(ctx, i, call, path)
       } else {
         match graph_node_body(d) {
           NStmt(FnStmt(_, _, _, _, _)) => subst_at(ctx, call, d, flow_fact(ctx, d, FfPerform(op, i))),
@@ -4022,8 +4308,8 @@ fn call_performs(ctx, call, callee, op, i) = match graph_node_body(callee) {
   | NRow(_) | NParam(_) => [FaOpen(call)],
 }
 
-fn stage_performs(ctx, pipe, op, i) = match pipe_application(pipe) {
-  Some((callee, _)) => call_performs(ctx, pipe, callee, op, i),
+fn stage_performs(ctx, pipe, op, i, path) = match pipe_application(pipe) {
+  Some((callee, _)) => call_performs(ctx, pipe, callee, op, i, path),
   None => [],
 }
 
@@ -4143,8 +4429,8 @@ fn applied_summarized(call) = match applied_decl(call) {
 // is handed is out of sight.
 fn hand_use(ctx, i, r) = match graph_parent_of(r) {
   Some(q) => match graph_node_body(q) {
-    NExpr(CallExpr(callee, _)) => if callee == r { applied_arg_flow(ctx, i, q) } else { passed_on(ctx, q, r, FfHand(0, i)) },
-    NExpr(PipeExpr(PForward, left, stage)) => if stage == r { if i == 0 { value_flow(ctx, left) } else { [] } } else { [FaOpen(r)] },
+    NExpr(CallExpr(callee, _)) => if callee == r { applied_arg_flow(ctx, i, q, []) } else { passed_on(ctx, q, r, FfHand(0, i)) },
+    NExpr(PipeExpr(PForward, left, stage)) => if stage == r { if i == 0 { value_flow(ctx, left, []) } else { [] } } else { [FaOpen(r)] },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => [FaOpen(r)],
   },
@@ -4186,16 +4472,16 @@ fn at_slot(fact, m) = match fact {
   FfHand(_, i) => FfHand(m, i),
   FfApply(_) => FfApply(m),
   FfWrite(_) => FfWrite(m),
-  FfHanded(_) => FfHanded(m),
+  FfHanded(_, path) => FfHanded(m, path),
   FfHandAt(t, _, i) => FfHandAt(t, m, i),
   FfApplyAt(t, _) => FfApplyAt(t, m),
-  FfAnswer | FfReach | FfPerform(_, _) | FfPerformReach(_) => fact,
+  FfAnswer(_) | FfReach | FfPerform(_, _) | FfPerformReach(_) => fact,
 }
 
 fn at_install(fact, t, m) = match fact {
   FfHand(_, i) => FfHandAt(t, m, i),
   FfApply(_) => FfApplyAt(t, m),
-  FfWrite(_) | FfHanded(_) | FfHandAt(_, _, _) | FfApplyAt(_, _) | FfAnswer | FfReach
+  FfWrite(_) | FfHanded(_, _) | FfHandAt(_, _, _) | FfApplyAt(_, _) | FfAnswer(_) | FfReach
   | FfPerform(_, _) | FfPerformReach(_) => at_slot(fact, m),
 }
 
@@ -4233,108 +4519,182 @@ fn roots_hold(roots, p) = match roots {
 fn subst_at(ctx, call, d, atoms) = flat_map(subst_atom(ctx, call, d, ??), atoms)
 
 fn subst_atom(ctx, call, d, a) = match a {
-  FaArg(b) => if graph_parent_of(b) == Some(d) {
+  FaArg(b, path) => if graph_parent_of(b) == Some(d) {
     match nth_handle(applied_args(call), param_slot(d, b)) {
-      Some(found) => flat_map(value_flow(ctx, ??), found),
+      Some(found) => flat_map(value_flow(ctx, ??, path), found),
       None => [FaOpen(call)],
     }
   } else {
-    [FaParam(b)]
+    [FaParam(b, path)]
   },
-  FaSource(_) | FaParam(_) | FaReach(_) | FaOpen(_) => [a],
+  FaSource(_) | FaParam(_, _) | FaReach(_) | FaOpen(_) => [a],
 }
 
-fn param_slot(d, b) = match graph_node_body(d) {
-  NStmt(FnStmt(_, params, _, _, _)) => node_index(b, params),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => 0,
+fn param_slot(d, b) = match stmt_at(d) {
+  Some(FnStmt(_, params, _, _, _)) => node_index(b, params),
+  Some(_) | None => 0,
 }
 
 // What every call of a function hands its parameters, where a summary's
 // arguments are read beyond the call that hands them.
 fn as_demand(a) = match a {
-  FaArg(b) => FaParam(b),
-  FaSource(_) | FaParam(_) | FaReach(_) | FaOpen(_) => a,
+  FaArg(b, path) => FaParam(b, path),
+  FaSource(_) | FaParam(_, _) | FaReach(_) | FaOpen(_) => a,
 }
 
-// Everything that can bring the label to the value at `h`: what it is built
-// from, read along its edges, and what decides which value it is.
-fn value_flow(ctx, h) = if value_met(h) { [] } else { value_flow_at(ctx, h) }
-
-fn value_flow_at(ctx, h) = match node_const_at(h, NoSelf) {
-  Some(_) => [],
+// Everything that can bring the label to the value at `h` (or to the part of
+// it addressed by `path`, empty for the whole value): what it is built from,
+// read along its edges, and what decides which value it is. A binder node
+// (such as a nested pattern or a destructured parameter) follows its own fact.
+fn value_flow(ctx, h, path) = match graph_binder_of(h) {
+  Some(fact) => binder_fact_flow(ctx, h, fact, path),
   None => match graph_node_body(h) {
-    NExpr(e) => expr_flow(ctx, h, e),
-    NStmt(LetStmt(_, value, _)) => value_flow(ctx, value),
-    NStmt(ExprStmt(x)) => value_flow(ctx, x),
-    NHole(_) => if handed_in(h) { [] } else { [FaOpen(h)] },
-    NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
+    NParam(_) => param_flow(ctx, h, Unstated, path),
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => if value_met(h, path) { [] } else { value_flow_at(ctx, h, path) },
   },
 }
 
-fn expr_flow(ctx, h, e) = match e {
-  VarRef(_) => ref_flow(ctx, h),
-  CallExpr(callee, args) => call_flow(ctx, h, callee, args),
-  LabeledArg(_, v) => value_flow(ctx, v),
-  PipeExpr(kind, left, right) => pipe_flow(ctx, h, kind, left, right),
-  FanoutExpr(branches) => flat_map(value_flow(ctx, ??), branches),
-  IfExpr(c, t, f) => value_flow(ctx, c) ++ value_flow(ctx, t) ++ value_flow(ctx, f),
-  MatchExpr(scrut, arms) => dispatch_flow(ctx, scrut, arms) ++ flat_map(arm_body_flow(ctx, ??), arms),
-  BlockExpr(stmts, final) => value_flow(ctx, final) ++ flat_map(unwind_flow(ctx, ??), stmts),
-  BinOpExpr(_, l, r) => value_flow(ctx, l) ++ value_flow(ctx, r),
-  UnaryOpExpr(_, x) => value_flow(ctx, x),
-  MakeStringExpr(frags) => flat_map(value_flow(ctx, ??), frags),
-  ShowExpr(x) => value_flow(ctx, x),
-  MakeListExpr(xs) => flat_map(value_flow(ctx, ??), xs) ++ stores_flow(ctx, h, RootsAt([h])),
-  MakeTupleExpr(xs) => flat_map(value_flow(ctx, ??), xs),
-  MakeRecordExpr(fields) => flat_map(field_flow(ctx, ??), fields),
-  NamedRecordExpr(head, fields) => flat_map(named_field_flow(ctx, head, ??), fields),
-  RecordUpdateExpr(base, fields) => value_flow(ctx, base) ++ flat_map(field_flow(ctx, ??), fields),
-  FieldExpr(recv, fname) => part_flow(ctx, recv, PartField(fname)),
-  IndexExpr(recv, idx) => part_flow(ctx, recv, index_step(recv, idx)) ++ value_flow(ctx, idx),
-  LambdaExpr(_, body) => value_flow(ctx, body),
+fn value_flow_at(ctx, h, path) = match path {
+  [PartRest, ...rest] => value_flow(ctx, h, rest),
+  _ => if len(path) == 0 && node_const_at(h, NoSelf) != None {
+    []
+  } else {
+    match graph_node_body(h) {
+      NExpr(e) => expr_flow(ctx, h, e, path),
+      NStmt(LetStmt(_, value, _)) => value_flow(ctx, value, path),
+      NStmt(ExprStmt(x)) => value_flow(ctx, x, path),
+      NHole(_) => if handed_in(h) { [] } else { [FaOpen(h)] },
+      NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
+    }
+  },
+}
+
+fn expr_flow(ctx, h, e, path) = match e {
+  VarRef(_) => ref_flow(ctx, h, path),
+  CallExpr(callee, args) => call_flow(ctx, h, callee, args, path),
+  LabeledArg(_, v) => value_flow(ctx, v, path),
+  PipeExpr(kind, left, right) => pipe_flow(ctx, h, kind, left, right, path),
+  FanoutExpr(branches) => indexed_flow(ctx, branches, path),
+  IfExpr(c, t, f) => value_flow(ctx, c, []) ++ value_flow(ctx, t, path) ++ value_flow(ctx, f, path),
+  MatchExpr(scrut, arms) => dispatch_flow(ctx, scrut, arms) ++ flat_map(arm_body_flow(ctx, path, ??), arms),
+  BlockExpr(stmts, final) => value_flow(ctx, final, path) ++ flat_map(unwind_flow(ctx, ??), stmts),
+  BinOpExpr(_, l, r) => value_flow(ctx, l, []) ++ value_flow(ctx, r, []),
+  UnaryOpExpr(_, x) => value_flow(ctx, x, []),
+  MakeStringExpr(frags) => flat_map(value_flow(ctx, ??, []), frags),
+  ShowExpr(x) => value_flow(ctx, x, []),
+  MakeListExpr(xs) => match path {
+    [PartElem, ...rest] => flat_map(value_flow(ctx, ??, rest), xs),
+    _ => flat_map(value_flow(ctx, ??, []), xs),
+  } ++ stores_flow(ctx, h, RootsAt([h])),
+  MakeTupleExpr(xs) => indexed_flow(ctx, xs, path),
+  MakeRecordExpr(fields) => record_fields_flow(ctx, fields, path),
+  NamedRecordExpr(head, fields) => named_record_flow(ctx, h, head, fields, path),
+  RecordUpdateExpr(base, fields) => record_update_flow(ctx, h, base, fields, path),
+  FieldExpr(recv, fname) => value_flow(ctx, recv, [PartField(fname)] ++ path),
+  IndexExpr(recv, idx) => value_flow(ctx, recv, [index_step(recv, idx)] ++ path) ++ value_flow(ctx, idx, []),
+  LambdaExpr(_, body) => value_flow(ctx, body, []),
   ResumeExpr(_, _) => [FaOpen(h)],
   RestExpr(_) => [FaOpen(h)],
   ExprPlaceholder => [FaOpen(h)],
   LitInt(_) | LitFloat(_) | LitString(_) | LitBool(_) | LitUnit => [],
 }
 
-fn field_flow(ctx, field) = match field {
-  (_, v) => value_flow(ctx, v),
+fn indexed_flow(ctx, xs, path) = match path {
+  [PartIndex(i), ...rest] => match list_nth(xs, i) {
+    Some(x) => value_flow(ctx, x, rest),
+    None => flat_map(value_flow(ctx, ??, []), xs),
+  },
+  _ => flat_map(value_flow(ctx, ??, []), xs),
 }
 
-// A field whose declared type states the label is a source whatever is
-// placed in it, as a declared return is whatever its body computes; any
-// other field is what was placed there.
+fn field_flow(ctx, field) = match field {
+  (_, v) => value_flow(ctx, v, []),
+}
+
+fn record_fields_flow(ctx, fields, path) = match path {
+  [PartField(name), ...rest] => match find({ (n, _) => n == name }, fields) {
+    Some((_, v)) => value_flow(ctx, v, rest),
+    None => [],
+  },
+  _ => flat_map(field_flow(ctx, ??), fields),
+}
+
+// A nominal record read whole or at a part: a field whose declared type states
+// the label is a source, one whose declared type states its absence was owed
+// where the record was built, and any other field is what was placed there.
+fn named_record_flow(ctx, h, head, fields, path) = match path {
+  [PartField(name), ...rest] => match declared_field_state(ctx, head, name, rest) {
+    Some(true) => [flow_source(ctx, h, "the field's declared contract")],
+    Some(false) => [],
+    None => match find({ (n, _) => n == name }, fields) {
+      Some((_, v)) => value_flow(ctx, v, rest),
+      None => [],
+    },
+  },
+  [PartTypeArg(k), ...rest] => match record_type_arg_steps(head, fields, k) {
+    Some(pairs) => pairs |> flat_map({ (v, sub) => value_flow(ctx, v, sub ++ rest) }),
+    None => flat_map(named_field_flow(ctx, head, ??), fields),
+  },
+  _ => flat_map(named_field_flow(ctx, head, ??), fields),
+}
+
 fn named_field_flow(ctx, head, field) = match field {
-  (name, v) => if declared_field_carries(ctx, head, name) {
-    [flow_source(ctx, v, "the field's declared contract")]
-  } else {
-    value_flow(ctx, v)
+  (name, v) => match declared_field_state(ctx, head, name, []) {
+    Some(true) => [flow_source(ctx, v, "the field's declared contract")],
+    Some(false) => [],
+    None => value_flow(ctx, v, []),
   },
 }
 
-// Whether a nominal record's declaration states the label at a field, read
-// along the record's name to its declaration.
-fn declared_field_carries(ctx, head, name) = match graph_ref_decl(head) {
+// What a nominal record's declaration states of the label at a field and
+// sub-path, read along the record's name to its declaration.
+fn declared_field_state(ctx, head, name, rest) = match graph_ref_decl(head) {
   Some(v) => match graph_published(v) {
     Some((_, _, RecordSchemeKind(fields))) => match find({ (n, _) => n == name }, fields) {
-      Some((_, t)) => ty_carries_label(t, ctx.label),
-      None => false,
+      Some((_, t)) => contract_at(t, rest) |> and_then(ty_label_state(??, ctx.label)),
+      None => None,
     },
-    None | Some(_) => false,
+    None | Some(_) => None,
   },
-  None => false,
+  None => None,
 }
 
-fn arm_body_flow(ctx, arm) = match arm {
-  (_, body) => value_flow(ctx, body),
+// A record update read at a field or type parameter: the written field if
+// updated (standing on any contract already claimed of the written value by a
+// declared record's field check), otherwise the base record at that field.
+fn record_update_flow(ctx, h, base, fields, path) = match path {
+  [PartField(name), ...rest] => match find({ (n, _) => n == name }, fields) {
+    Some((_, v)) => updated_field_flow(ctx, v, rest),
+    None => value_flow(ctx, base, path),
+  },
+  [PartTypeArg(k), ...rest] => match updated_record_arg_fields(h, k) {
+    Some(positions) => positions |> flat_map(updated_arg_pos_flow(ctx, base, fields, rest, ??)),
+    None => value_flow(ctx, base, path) ++ flat_map(field_flow(ctx, ??), fields),
+  },
+  _ => value_flow(ctx, base, path) ++ flat_map(field_flow(ctx, ??), fields),
+}
+
+fn updated_field_flow(ctx, v, rest) = match claims_state_at(ctx, v, rest) {
+  Some(true) => [flow_source(ctx, v, "the field's declared contract")],
+  Some(false) => [],
+  None => value_flow(ctx, v, rest),
+}
+
+fn updated_arg_pos_flow(ctx, base, fields, rest, pos) = match pos {
+  (fname, sub) => match find({ (n, _) => n == fname }, fields) {
+    Some((_, v)) => updated_field_flow(ctx, v, sub ++ rest),
+    None => value_flow(ctx, base, [PartField(fname)] ++ sub ++ rest),
+  },
+}
+
+fn arm_body_flow(ctx, path, arm) = match arm {
+  (_, body) => value_flow(ctx, body, path),
 }
 
 // A match of two or more arms dispatches on its scrutinee, so which arm
 // answers is the scrutinee's to decide; a match of one arm asserts its shape
 // and decides nothing.
-fn dispatch_flow(ctx, scrut, arms) = if len(arms) >= 2 { value_flow(ctx, scrut) } else { [] }
+fn dispatch_flow(ctx, scrut, arms) = if len(arms) >= 2 { value_flow(ctx, scrut, []) } else { [] }
 
 // A statement that can unwind past its block, or run what follows it more
 // than once, decides whether and how often everything after it runs, so
@@ -4342,18 +4702,18 @@ fn dispatch_flow(ctx, scrut, arms) = if len(arms) >= 2 { value_flow(ctx, scrut) 
 fn unwind_flow(ctx, s) = if stmt_alters(s) { subtree_flow(ctx, s) } else { [] }
 
 fn subtree_flow(ctx, h) =
-  value_flow(ctx, h) ++ flat_map(subtree_flow(ctx, ??), body_child_handles(graph_node_body(h)))
+  value_flow(ctx, h, []) ++ flat_map(subtree_flow(ctx, ??), body_child_handles(graph_node_body(h)))
 
 // A reference reads its binder, along the reference's own edge.
-fn ref_flow(ctx, r) = if is_self_node(r) {
+fn ref_flow(ctx, r, path) = if is_self_node(r) {
   [FaOpen(r)]
 } else if ref_is_constructor(r) {
   []
 } else {
   match binder_read_by(r) {
-    Some(b) => binder_flow(ctx, b),
+    Some(b) => binder_flow(ctx, b, path),
     None => match graph_ref_decl(r) {
-      Some(d) => fn_value_flow(ctx, r, d),
+      Some(d) => fn_value_flow(ctx, r, d, path),
       None => [FaOpen(r)],
     },
   }
@@ -4364,17 +4724,17 @@ fn ref_flow(ctx, r) = if is_self_node(r) {
 // declared return or what its summary answers beyond its arguments, an op's
 // declared return or every value an arm resumes it with. A handler, a type or
 // a constructor named as a value answers no value of its own.
-fn fn_value_flow(ctx, r, d) = match graph_published(d) {
-  Some((_, _, EffectOpScheme(_, _, _))) => match ret_states(d, ctx.label) {
+fn fn_value_flow(ctx, r, d, path) = match graph_published(d) {
+  Some((_, _, EffectOpScheme(_, _, _))) => match ret_states(d, path, ctx.label) {
     Some(true) => [flow_source(ctx, r, "what the op is declared to answer")],
     Some(false) => [],
-    None => flat_map(arm_resume_flow(ctx, ??), serving_arms(d)),
+    None => flat_map(arm_resume_flow(ctx, path, ??), serving_arms(d)),
   },
   None | Some(_) => match graph_node_body(d) {
-    NStmt(FnStmt(_, _, _, _, _)) => match ret_states(d, ctx.label) {
+    NStmt(FnStmt(_, _, _, _, _)) => match ret_states(d, path, ctx.label) {
       Some(true) => [flow_source(ctx, r, "what `{decl_name(d)}` is declared to answer")],
       Some(false) => [],
-      None => flow_fact(ctx, d, FfAnswer) |> filter({ a => !is_arg(a) }),
+      None => flow_fact(ctx, d, FfAnswer(path)) |> filter({ a => !is_arg(a) }),
     },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => [],
@@ -4382,63 +4742,84 @@ fn fn_value_flow(ctx, r, d) = match graph_published(d) {
 }
 
 fn is_arg(a) = match a {
-  FaArg(_) => true,
-  FaSource(_) | FaParam(_) | FaReach(_) | FaOpen(_) => false,
+  FaArg(_, _) => true,
+  FaSource(_) | FaParam(_, _) | FaReach(_) | FaOpen(_) => false,
 }
 
-fn binder_flow(ctx, b) = match graph_binder_of(b) {
-  Some(fact) => match fact {
-    ParamFact(f) => param_flow(ctx, b, f.pre),
-    PartFact(f) => if value_met(b) { [] } else { declared_flow(ctx, f.declared, b, part_flow(ctx, f.whole, f.step)) },
-    StateFact(f) => if value_met(b) {
-      []
-    } else {
-      flat_map(value_flow(ctx, ??), f.writes) ++ stores_flow(ctx, b, RootsAt([b]))
-    },
-  },
+fn binder_flow(ctx, b, path) = match graph_binder_of(b) {
+  Some(fact) => binder_fact_flow(ctx, b, fact, path),
   None => match graph_node_body(b) {
-    NExpr(_) => let_flow(ctx, b),
-    NParam(_) => param_flow(ctx, b, Unstated),
+    NExpr(_) => let_flow(ctx, b, path),
+    NParam(_) => param_flow(ctx, b, Unstated, path),
     NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => [FaOpen(b)],
   },
 }
 
-// A contract a part was declared with states the label, or its absence, of
-// whatever the part holds; otherwise the part is what was placed there.
-fn declared_flow(ctx, declared, at, beneath) = match declared {
-  Some(c) => match ty_states(c, ctx.label) {
-    Some(true) => [flow_source(ctx, at, "the field's declared contract")],
-    Some(false) => [],
-    None => beneath,
+fn binder_fact_flow(ctx, b, fact, path) = match fact {
+  ParamFact(f) => param_flow(ctx, b, f.pre, path),
+  PartFact(f) => if value_met(b, path) {
+    []
+  } else {
+    declared_flow(ctx, f.declared, b, path, value_flow(ctx, f.whole, [f.step] ++ path)) ++ stores_flow(ctx, b, roots_of(b))
   },
+  StateFact(f) => {
+    let p = state_enter(b, path)
+    let atoms = if value_met(b, p) {
+      []
+    } else {
+      flat_map(value_flow(ctx, ??, p), f.writes) ++ stores_flow(ctx, b, RootsAt([b]))
+    }
+    state_leave()
+    atoms
+  },
+}
+
+// A contract a part was declared with states the label, or its absence, of
+// whatever the part holds at `path`; otherwise the part is what was placed
+// there.
+fn declared_flow(ctx, declared, at, path, beneath) = match declared |> and_then(contract_at(??, path)) |> and_then(ty_label_state(??, ctx.label)) {
+  Some(true) => [flow_source(ctx, at, "the field's declared contract")],
+  Some(false) => [],
   None => beneath,
 }
 
-// A let is its value, under every contract the let claimed of it: a claim of
-// the label's absence is owed where the let stands and a reader may stand on
-// it, and a claim of the label is a source.
-fn let_flow(ctx, b) = match claims_state(ctx, b) {
+// A let is its value at `path`, under every contract the let claimed of it: a
+// claim of the label's absence at `path` is owed where the let stands and a
+// reader may stand on it, and a claim of the label is a source.
+fn let_flow(ctx, b, path) = match claims_state_at(ctx, b, path) {
   Some(false) => [],
   Some(true) => [flow_source(ctx, b, "the let's annotation")],
-  None => value_flow(ctx, b) ++ stores_flow(ctx, b, roots_of(b)),
+  None => value_flow(ctx, b, path) ++ stores_flow(ctx, b, roots_of(b)),
 }
 
-fn claims_state(ctx, b) =
-  graph_claims_of(b) |> map(ty_states(??, ctx.label)) |> fold(None, either_states)
+fn claims_state_at(ctx, b, path) =
+  graph_claims_of(b) |> map({ c => contract_at(c, path) |> and_then(ty_label_state(??, ctx.label)) }) |> fold(None, combine_claim_states)
+
+// Combine multiple independent claims standing on one node: any claim stating
+// the label wins (soundness), else any claim stating its absence holds, else
+// unstated.
+fn combine_claim_states(a, b) = match a {
+  Some(true) => Some(true),
+  Some(false) => match b {
+    Some(true) => Some(true),
+    Some(false) | None => Some(false),
+  },
+  None => b,
+}
 
 // A parameter is what its function is handed: a declared function's
 // parameter is what every call of it hands, owed there; an arm's is what
 // every perform of its op hands; a handler's configuration what every install
 // of it hands; a function literal's what it is applied to where it is
 // applied.
-fn param_flow(ctx, b, pre) = if value_met(b) {
+fn param_flow(ctx, b, pre, path) = if value_met(b, path) {
   []
 } else {
   match graph_parent_of(b) {
     Some(p) => match graph_node_body(p) {
-      NStmt(FnStmt(_, _, _, _, _)) => fn_param_flow(ctx, p, b, pre),
-      NStmt(HandlerDeclStmt(_, _, config, _, arms, _)) => handler_param_flow(ctx, p, b, config, arms),
-      NExpr(LambdaExpr(params, body)) => lambda_param_flow(ctx, p, b, params, body),
+      NStmt(FnStmt(_, _, _, _, _)) => fn_param_flow(ctx, p, b, pre, path),
+      NStmt(HandlerDeclStmt(_, _, config, _, arms, _)) => handler_param_flow(ctx, p, b, config, arms, path),
+      NExpr(LambdaExpr(params, body)) => lambda_param_flow(ctx, p, b, params, body, path),
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
       | NRow(_) | NParam(_) => [FaOpen(b)],
     },
@@ -4447,16 +4828,15 @@ fn param_flow(ctx, b, pre) = if value_met(b) {
 }
 
 // A declared function's parameter, beside what it is handed, holds what the
-// function itself stores into the memory it is handed.
-fn fn_param_flow(ctx, d, b, pre) = {
-  let stated = match pre_contract(pre) {
-    Some(c) => if ty_carries_label(c, ctx.label) { Some(true) } else { ty_states(c, ctx.label) },
-    None => None,
-  }
+// function itself stores into the memory it is handed. A part whose type
+// states nothing of the label asks what each call hands at `path`.
+fn fn_param_flow(ctx, d, b, pre, path) = {
+  let stated =
+    pre_contract(pre) |> and_then(contract_at(??, path)) |> and_then(ty_label_state(??, ctx.label))
   let handed = match stated {
     Some(true) => [flow_source(ctx, b, "the parameter's annotation")],
     Some(false) => [],
-    None => if ctx.self == d { [FaArg(b)] } else { [FaParam(b)] },
+    None => if ctx.self == d { [FaArg(b, path)] } else { [FaParam(b, path)] },
   }
   let k = param_slot(d, b)
   let written = if writes_param(d, k) { flow_fact(ctx, d, FfWrite(k)) } else { [] }
@@ -4469,17 +4849,17 @@ fn fn_param_flow(ctx, d, b, pre) = {
 // at the install being read, each perform of the body it governs; anywhere
 // else, every perform of the op. A configuration parameter is what the
 // install hands it, or what every install does.
-fn handler_param_flow(ctx, hd, b, config, arms) = match find({ arm => any({ a => a == b }, arm.args) }, arms) {
+fn handler_param_flow(ctx, hd, b, config, arms, path) = match find({ arm => any({ a => a == b }, arm.args) }, arms) {
   Some(arm) => match graph_ref_decl(arm.op) {
     Some(op) => {
       let i = node_index(b, arm.args)
-      match op_param_states(op, i, ctx.label) {
+      match op_param_states(op, i, path, ctx.label) {
         Some(true) => [flow_source(ctx, b, "what the op is declared to be handed")],
         Some(false) => [],
         None => if installed_here(ctx, hd) {
-          install_body(ctx.install) |> flat_map(performs_in(ctx_at(ctx, 0, ctx.self), ??, op, i))
+          install_body(ctx.install) |> flat_map(performs_in(ctx_at(ctx, 0, ctx.self), ??, op, i, path))
         } else {
-          flat_map(applied_arg_flow(ctx, i, ??), graph_applies_of(op))
+          flat_map(applied_arg_flow(ctx, i, ??, path), graph_applies_of(op))
         },
       }
     },
@@ -4487,19 +4867,19 @@ fn handler_param_flow(ctx, hd, b, config, arms) = match find({ arm => any({ a =>
   },
   None => if any({ c => c == b }, config) {
     if installed_here(ctx, hd) {
-      install_config_at(ctx_at(ctx, 0, ctx.self), ctx.install, node_index(b, config))
+      install_config_at(ctx_at(ctx, 0, ctx.self), ctx.install, node_index(b, config), path)
     } else {
-      config_flow(ctx, hd, node_index(b, config))
+      config_flow(ctx, hd, node_index(b, config), path)
     }
   } else {
     [FaOpen(b)]
   },
 }
 
-fn install_config_at(ctx, t, i) = match graph_node_body(t) {
+fn install_config_at(ctx, t, i, path) = match graph_node_body(t) {
   NExpr(PipeExpr(PTee, _, right)) => match graph_node_body(right) {
     NExpr(CallExpr(_, args)) => match nth_handle(args, i) {
-      Some(found) => flat_map(value_flow(ctx, ??), found),
+      Some(found) => flat_map(value_flow(ctx, ??, path), found),
       None => [FaOpen(right)],
     },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -4514,21 +4894,22 @@ fn node_index(h, nodes) = match find({ (_, n) => n == h }, enumerate(nodes)) {
   None => len(nodes),
 }
 
-// What an application hands at a position.
-fn applied_arg_flow(ctx, i, app) = match nth_handle(applied_args(app), i) {
-  Some(found) => flat_map(value_flow(ctx, ??), found),
+// What an application hands at a position, read at `path`.
+fn applied_arg_flow(ctx, i, app, path) = match nth_handle(applied_args(app), i) {
+  Some(found) => flat_map(value_flow(ctx, ??, path), found),
   None => [FaOpen(app)],
 }
 
 // A handler's configuration is what each install of it hands: the handler
 // applied to its arguments.
-fn config_flow(ctx, hd, i) = graph_refs_of(hd) |> flat_map(install_config_flow(ctx, i, ??))
+fn config_flow(ctx, hd, i, path) =
+  graph_refs_of(hd) |> flat_map(install_config_flow(ctx, i, path, ??))
 
-fn install_config_flow(ctx, i, r) = match graph_parent_of(r) {
+fn install_config_flow(ctx, i, path, r) = match graph_parent_of(r) {
   Some(q) => match graph_node_body(q) {
     NExpr(CallExpr(callee, args)) => if callee == r {
       match nth_handle(args, i) {
-        Some(found) => flat_map(value_flow(ctx, ??), found),
+        Some(found) => flat_map(value_flow(ctx, ??, path), found),
         None => [FaOpen(q)],
       }
     } else {
@@ -4545,19 +4926,26 @@ fn install_config_flow(ctx, i, r) = match graph_parent_of(r) {
 // where it is applied in place, what the callee hands it where it is handed
 // to a declared function, and what every call of it hands where a let binds
 // it.
-fn lambda_param_flow(ctx, lam, b, params, body) = match graph_parent_of(lam) {
+fn lambda_param_flow(ctx, lam, b, params, body, path) = match graph_parent_of(lam) {
   Some(q) => match graph_node_body(q) {
-    NExpr(PipeExpr(PForward, left, stage)) => if stage == lam { value_flow(ctx, left) } else { [FaOpen(b)] },
-    NExpr(PipeExpr(PFeedback, lhs, _)) => if lhs == lam { value_flow(ctx, body) } else { [FaOpen(b)] },
+    NExpr(PipeExpr(PForward, left, stage)) => if stage == lam { value_flow(ctx, left, path) } else { [FaOpen(b)] },
+    NExpr(PipeExpr(PFeedback, lhs, _)) => if lhs == lam {
+      let p = state_enter(b, path)
+      let atoms = value_flow(ctx, body, p)
+      state_leave()
+      atoms
+    } else {
+      [FaOpen(b)]
+    },
     NExpr(CallExpr(callee, args)) => if callee == lam {
-      applied_arg_flow(ctx, node_index(b, params), q)
+      applied_arg_flow(ctx, node_index(b, params), q, path)
     } else if any({ a => a == lam }, args) {
       passed_on(ctx, q, lam, FfHand(0, node_index(b, params)))
     } else {
       [FaOpen(b)]
     },
     NStmt(LetStmt(pat, value, _)) => if value == lam {
-      graph_refs_of(pat) |> flat_map(called_arg_flow(ctx, node_index(b, params), ??))
+      graph_refs_of(pat) |> flat_map(called_arg_flow(ctx, node_index(b, params), path, ??))
     } else {
       [FaOpen(b)]
     },
@@ -4567,9 +4955,9 @@ fn lambda_param_flow(ctx, lam, b, params, body) = match graph_parent_of(lam) {
   None => [FaOpen(b)],
 }
 
-fn called_arg_flow(ctx, i, r) = match graph_parent_of(r) {
+fn called_arg_flow(ctx, i, path, r) = match graph_parent_of(r) {
   Some(q) => match graph_node_body(q) {
-    NExpr(CallExpr(callee, _)) => if callee == r { applied_arg_flow(ctx, i, q) } else { [FaOpen(r)] },
+    NExpr(CallExpr(callee, _)) => if callee == r { applied_arg_flow(ctx, i, q, path) } else { [FaOpen(r)] },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => [FaOpen(r)],
   },
@@ -4618,21 +5006,31 @@ fn applied_args(app) = match graph_node_body(app) {
   | NRow(_) | NParam(_) => [],
 }
 
-// A call: a constructor builds its parts, a literal applied in place is its
-// body, an op is every value its arms resume it with, a declared function is
-// its return as its declaration states it or as its body computes it from
-// what it was handed, and a function value is what it computes from what it
-// was handed.
-fn call_flow(ctx, h, callee, args) = if ref_is_constructor(callee) {
-  flat_map(value_flow(ctx, ??), args)
+// A call: a constructor builds its parts (read at `path` through its declared
+// field types), a literal applied in place is its body, an op is every value
+// its arms resume it with, a declared function is its return as its
+// declaration states it or as its body computes it from what it was handed,
+// and a function value is what it computes from what it was handed.
+fn call_flow(ctx, h, callee, args, path) = if ref_is_constructor(callee) {
+  match path {
+    [] => flat_map(value_flow(ctx, ??, []), args),
+    [PartTypeArg(k), ...rest] => match type_arg_part_steps(h, k) {
+      Some(pairs) => pairs |> flat_map({ (n, sub) => value_flow(ctx, n, sub ++ rest) }),
+      None => flat_map(value_flow(ctx, ??, []), args),
+    },
+    [step, ...rest] => match built_part(h, step) {
+      Some(nodes) => flat_map(value_flow(ctx, ??, rest), nodes),
+      None => flat_map(value_flow(ctx, ??, []), args),
+    },
+  }
 } else {
   match graph_node_body(callee) {
-    NExpr(LambdaExpr(_, body)) => value_flow(ctx, body),
+    NExpr(LambdaExpr(_, body)) => value_flow(ctx, body, path),
     NExpr(VarRef(_)) => match graph_ref_decl(callee) {
       Some(d) => match graph_published(d) {
-        Some((_, _, EffectOpScheme(_, _, _))) => perform_flow(ctx, h, d, args),
+        Some((_, _, EffectOpScheme(_, _, _))) => perform_flow(ctx, h, d, args, path),
         None | Some(_) => match graph_node_body(d) {
-          NStmt(FnStmt(_, _, _, _, _)) => declared_call_flow(ctx, h, d),
+          NStmt(FnStmt(_, _, _, _, _)) => declared_call_flow(ctx, h, d, path),
           NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
           | NRow(_) | NParam(_) => function_flow(ctx, callee, args),
         },
@@ -4649,7 +5047,7 @@ fn call_flow(ctx, h, callee, args) = if ref_is_constructor(callee) {
 // hole, whether it stands in the call or a let holds it.
 fn function_flow(ctx, callee, args) = match hole_applied(callee) {
   Some(hole) => [FaOpen(hole)],
-  None => value_flow(ctx, callee) ++ flat_map(value_flow(ctx, ??), args),
+  None => value_flow(ctx, callee, []) ++ flat_map(value_flow(ctx, ??, []), args),
 }
 
 fn hole_applied(callee) = match binder_read_by(callee) {
@@ -4657,12 +5055,12 @@ fn hole_applied(callee) = match binder_read_by(callee) {
   None => if is_a_hole(callee) { Some(callee) } else { None },
 }
 
-// A call of a declared function: what its declaration states, else what its
-// summary answers, read with this call's arguments.
-fn declared_call_flow(ctx, h, d) = match ret_states(d, ctx.label) {
+// A call of a declared function: what its written return states at `path`,
+// else what its summary answers at `path`, read with this call's arguments.
+fn declared_call_flow(ctx, h, d, path) = match ret_states(d, path, ctx.label) {
   Some(true) => [flow_source(ctx, h, "what `{decl_name(d)}` is declared to answer")],
   Some(false) => [],
-  None => subst_at(ctx, h, d, flow_fact(ctx, d, FfAnswer)),
+  None => subst_at(ctx, h, d, flow_fact(ctx, d, FfAnswer(path))),
 }
 
 fn decl_name(d) = match graph_node_body(d) {
@@ -4671,25 +5069,30 @@ fn decl_name(d) = match graph_node_body(d) {
   | NRow(_) | NParam(_) => "the declaration",
 }
 
-// What a declaration's published return states of the label.
-fn ret_states(d, label) = match published_fn_ty(d) {
-  Some(TFun(_, ret, _, _)) => {
-    let r = bound_ty(ret)
-    if ty_carries_label(r, label) { Some(true) } else { ty_states(r, label) }
-  },
-  None | Some(_) => None,
+// What a declaration's WRITTEN return annotation states of the label at
+// `path`. An unannotated function's inferred return states no label, so
+// callers read its body (including any condition that chose between answers).
+fn ret_states(d, path, label) = if has_written_return(d) {
+  match published_fn_ty(d) {
+    Some(TFun(_, ret, _, _)) => contract_at(bound_ty(ret), path) |> and_then(ty_label_state(??, label)),
+    None | Some(_) => None,
+  }
+} else {
+  None
 }
 
-// What an op's declaration states of the label at one of its parameters.
-fn op_param_states(op, i, label) = match published_fn_ty(op) {
-  Some(TFun(params, _, _, _)) => if i < len(params) {
-    match some_param_ty(list_index(params, i)) {
-      Some(t) => if ty_carries_label(t, label) { Some(true) } else { ty_states(t, label) },
-      None => None,
-    }
-  } else {
-    None
+fn has_written_return(d) = match graph_published(d) {
+  Some((_, _, EffectOpScheme(_, _, _))) => true,
+  None | Some(_) => match stmt_at(d) {
+    Some(FnStmt(_, _, ret_ann, _, _)) => is_written_type(ret_ann),
+    Some(_) | None => false,
   },
+}
+
+// What an op's declaration states of the label at one of its parameters,
+// projected to `path`.
+fn op_param_states(op, i, path, label) = match published_fn_ty(op) {
+  Some(TFun(params, _, _, _)) => list_nth(params, i) |> and_then(some_param_ty) |> and_then(contract_at(??, path)) |> and_then(ty_label_state(??, label)),
   None | Some(_) => None,
 }
 
@@ -4701,24 +5104,22 @@ fn published_fn_ty(d) = match graph_published(d) {
   None => None,
 }
 
-fn bound_ty(t) = match t {
-  TVar(h) => match graph_chase(h) {
+fn bound_ty(t) = match ty_var_handle(t) {
+  Some(h) => match graph_chase(h) {
     GNode(NBound(inner), _) => if inner == t { t } else { bound_ty(inner) },
     GNode(_, _) => t,
   },
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-  | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => t,
+  None => t,
 }
 
-// A perform: what its op declares it answers — a source where the label
-// holds, nothing where it is absent, since every arm owes that at each
-// resume — else every value an arm serving the op resumes it with, and what
-// it was handed.
-fn perform_flow(ctx, h, op, args) = match ret_states(op, ctx.label) {
+// A perform: what its op declares it answers at `path` — a source where the
+// label holds, nothing where it is absent, since every arm owes that at each
+// resume — else every value an arm serving the op resumes it with at `path`,
+// and what it was handed.
+fn perform_flow(ctx, h, op, args, path) = match ret_states(op, path, ctx.label) {
   Some(true) => [flow_source(ctx, h, "what the op is declared to answer")],
   Some(false) => [],
-  None => flat_map(value_flow(ctx, ??), args) ++ flat_map(arm_resume_flow(ctx, ??), serving_arms(op)),
+  None => flat_map(value_flow(ctx, ??, []), args) ++ flat_map(arm_resume_flow(ctx, path, ??), serving_arms(op)),
 }
 
 // Every arm serving an op, read off the op's references: an arm names the op
@@ -4734,7 +5135,7 @@ fn arm_named_by(r) = match graph_parent_of(r) {
   None => [],
 }
 
-fn arm_resume_flow(ctx, arm) = flat_map(value_flow(ctx, ??), resumed_values(arm.body))
+fn arm_resume_flow(ctx, path, arm) = flat_map(value_flow(ctx, ??, path), resumed_values(arm.body))
 
 // The values a body resumes with, wherever its resumes stand.
 fn resumed_values(h) = match graph_node_body(h) {
@@ -4749,25 +5150,25 @@ fn resumed_values(h) = match graph_node_body(h) {
 // arm's answer, and where an arm answers in place of the body, everything
 // that decides whether the body reached that perform; a feedback is its
 // body; a fanout is its branches.
-fn pipe_flow(ctx, h, kind, left, right) = match kind {
+fn pipe_flow(ctx, h, kind, left, right, path) = match kind {
   PForward => match graph_node_body(right) {
-    NExpr(LambdaExpr(_, body)) => value_flow(ctx, body),
+    NExpr(LambdaExpr(_, body)) => value_flow(ctx, body, path),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => match pipe_application(h) {
-      Some((callee, _)) => stage_call_flow(ctx, h, callee),
+      Some((callee, _)) => stage_call_flow(ctx, h, callee, path),
       None => function_flow(ctx, right, [left]),
     },
   },
-  PTee => value_flow(ctx, left) ++ tee_answer_flow(ctx, left, right),
-  PFeedback => value_flow(ctx, left),
-  PFanout(_) => value_flow(ctx, left) ++ value_flow(ctx, right),
+  PTee => value_flow(ctx, left, path) ++ tee_answer_flow(ctx, left, right, path),
+  PFeedback => value_flow(ctx, left, path),
+  PFanout(_) => value_flow(ctx, left, []) ++ value_flow(ctx, right, []),
 }
 
-fn stage_call_flow(ctx, pipe, callee) = match graph_ref_decl(callee) {
+fn stage_call_flow(ctx, pipe, callee, path) = match graph_ref_decl(callee) {
   Some(d) => match graph_published(d) {
-    Some((_, _, EffectOpScheme(_, _, _))) => perform_flow(ctx, pipe, d, applied_args(pipe)),
+    Some((_, _, EffectOpScheme(_, _, _))) => perform_flow(ctx, pipe, d, applied_args(pipe), path),
     None | Some(_) => match graph_node_body(d) {
-      NStmt(FnStmt(_, _, _, _, _)) => declared_call_flow(ctx, pipe, d),
+      NStmt(FnStmt(_, _, _, _, _)) => declared_call_flow(ctx, pipe, d, path),
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
       | NRow(_) | NParam(_) => function_flow(ctx, callee, applied_args(pipe)),
     },
@@ -4775,73 +5176,16 @@ fn stage_call_flow(ctx, pipe, callee) = match graph_ref_decl(callee) {
   None => function_flow(ctx, callee, applied_args(pipe)),
 }
 
-fn tee_answer_flow(ctx, body, right) = match tee_arms(right) {
+fn tee_answer_flow(ctx, body, right, path) = match tee_arms(right) {
   Some(arms) => {
     let answers = flat_map({ arm => arm_tails(arm.body) }, arms)
     if len(answers) == 0 {
       []
     } else {
-      flat_map(value_flow(ctx, ??), answers) ++ subtree_flow(ctx, body)
+      flat_map(value_flow(ctx, ??, path), answers) ++ subtree_flow(ctx, body)
     }
   },
   None => [FaOpen(right)],
-}
-
-// A part read off its whole: the node it is where the whole was built in
-// sight, through every branch the whole was chosen by, and what the whole's
-// own contract states there where it was not.
-fn part_flow(ctx, whole, step) =
-  part_flow_at(ctx, whole, step) ++ stores_flow(ctx, whole, roots_of(whole))
-
-fn part_flow_at(ctx, whole, step) = match graph_node_body(whole) {
-  NExpr(VarRef(_)) => match binder_read_by(whole) {
-    Some(b) => binder_part_flow(ctx, b, step),
-    None => value_flow(ctx, whole),
-  },
-  NExpr(IfExpr(c, t, f)) => value_flow(ctx, c) ++ part_flow(ctx, t, step) ++ part_flow(ctx, f, step),
-  NExpr(MatchExpr(scrut, arms)) => dispatch_flow(ctx, scrut, arms) ++ flat_map({ (_, body) => part_flow(ctx, body, step) }, arms),
-  NExpr(BlockExpr(stmts, final)) => part_flow(ctx, final, step) ++ flat_map(unwind_flow(ctx, ??), stmts),
-  NExpr(NamedRecordExpr(head, _)) => match step {
-    PartField(name) => if declared_field_carries(ctx, head, name) {
-      [flow_source(ctx, whole, "the field's declared contract")]
-    } else {
-      built_flow(ctx, whole, step)
-    },
-    PartIndex(_) | PartCtor(_, _) | PartElem | PartRest | PartTypeArg(_) => built_flow(ctx, whole, step),
-  },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => built_flow(ctx, whole, step),
-}
-
-fn built_flow(ctx, whole, step) = match built_part(whole, step) {
-  Some(nodes) => flat_map(value_flow(ctx, ??), nodes),
-  None => value_flow(ctx, whole),
-}
-
-fn binder_part_flow(ctx, b, step) = match graph_binder_of(b) {
-  Some(fact) => match fact {
-    ParamFact(f) => match pre_contract(f.pre) {
-      Some(c) => match contract_part(c, step) {
-        Some(pc) => match ty_states(pc, ctx.label) {
-          Some(true) => [flow_source(ctx, b, "the parameter's annotation at the part")],
-          Some(false) => [],
-          None => param_flow(ctx, b, f.pre),
-        },
-        None => param_flow(ctx, b, f.pre),
-      },
-      None => param_flow(ctx, b, f.pre),
-    },
-    PartFact(_) => binder_flow(ctx, b),
-    StateFact(_) => binder_flow(ctx, b),
-  },
-  None => match graph_node_body(b) {
-    NExpr(_) => match claims_state(ctx, b) {
-      Some(false) => [],
-      Some(true) => [flow_source(ctx, b, "the let's annotation")],
-      None => part_flow(ctx, b, step),
-    },
-    NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => binder_flow(ctx, b),
-  },
 }
 
 // What a call writes into memory, read off the op its callee names: every op
@@ -5699,7 +6043,7 @@ fn store_atoms(ctx, s) = write_atoms(if s.local { ctx } else { ctx_at(ctx, 0, 0)
 
 fn write_atoms(at, s) = match s.by {
   ByRaw => match graph_node_body(s.call) {
-    NExpr(CallExpr(_, args)) => flat_map(value_flow(at, ??), args),
+    NExpr(CallExpr(_, args)) => flat_map(value_flow(at, ??, []), args),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => [FaOpen(s.call)],
   },
@@ -6375,9 +6719,9 @@ fn reach_flow(ctx, h) = match graph_parent_of(h) {
 }
 
 fn reach_step(ctx, h, p) = match graph_node_body(p) {
-  NExpr(IfExpr(c, _, _)) => if c == h { [] } else { value_flow(ctx, c) } ++ reach_flow(ctx, p),
+  NExpr(IfExpr(c, _, _)) => if c == h { [] } else { value_flow(ctx, c, []) } ++ reach_flow(ctx, p),
   NExpr(MatchExpr(scrut, arms)) => if scrut == h { [] } else { dispatch_flow(ctx, scrut, arms) } ++ reach_flow(ctx, p),
-  NExpr(BinOpExpr(op, l, r)) => if r == h && short_circuits(op) { value_flow(ctx, l) } else { [] } ++ reach_flow(ctx, p),
+  NExpr(BinOpExpr(op, l, r)) => if r == h && short_circuits(op) { value_flow(ctx, l, []) } else { [] } ++ reach_flow(ctx, p),
   NExpr(BlockExpr(stmts, _)) => flat_map(unwind_flow(ctx, ??), stmts_before(stmts, h)) ++ reach_flow(ctx, p),
   NExpr(LambdaExpr(_, _)) => lambda_reach(ctx, p),
   NStmt(FnStmt(_, _, _, _, _)) => if ctx.self == p { [] } else { [FaReach(p)] },
@@ -6476,7 +6820,7 @@ fn pred_labels(pred) = match pred {
   PNot(inner) => pred_labels(inner),
   PAnd(a, b) => pred_labels(a) ++ pred_labels(b),
   POr(a, b) => pred_labels(a) ++ pred_labels(b),
-  PWithSelf(_, inner) => pred_labels(inner),
+  PWithSelf(_, inner) | PWithPart(_, _, inner) => pred_labels(inner),
   PTrue | PCompare(_, _, _) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PProvides(_)
   | PInBounds(_, _) | PSliceBounds(_, _, _) => [],
 }
@@ -6514,7 +6858,7 @@ fn fact_line(verdict, c: ClaimAt) = {
 
 fn fn_label_facts(d, fname, op, name) = match published_fn_ty(d) {
   Some(TFun(params, ret, _, _)) => {
-    let answers = match ret_states(d, op) {
+    let answers = match ret_states(d, [], op) {
       Some(true) => ["`{fname}` answers {name}"],
       Some(false) => ["`{fname}` endorses: what it answers carries no {name}"],
       None => answer_label_facts(d, fname, op, name),
@@ -6528,7 +6872,7 @@ fn fn_label_facts(d, fname, op, name) = match published_fn_ty(d) {
 // handed: a source its return tails reach, or the places out of sight.
 fn answer_label_facts(d, fname: String, op, name) = {
   let ctx = {install: 0, label: op, name, self: 0}
-  let atoms = until_settled(flow_fact(ctx, d, ??), FfAnswer) ~> flow_summaries(flow_stores())
+  let atoms = until_settled(flow_fact(ctx, d, ??), FfAnswer([])) ~> flow_summaries(flow_stores())
   match first_source(atoms) {
     Some(chain) => ["what `{fname}` answers carries {name}: {show_reason(chain)}"],
     None => atoms |> places_open |> map({ h => "what `{fname}` answers is out of sight at {site_address(h)}" }),
@@ -6541,7 +6885,7 @@ fn param_label_fact(fname: String, op, name: String, p) = match ty_states(bound_
   None => [],
 }
 
-fn walked_flow(ctx, h) = value_flow(ctx, h) ~> flow_walk
+fn walked_flow(ctx, h) = value_flow(ctx, h, []) ~> flow_walk
 
 fn value_label_facts(value, op, name) = {
   let ctx = {install: 0, label: op, name, self: 0}
@@ -6564,13 +6908,15 @@ fn label_literal(pred) = match pred {
     None => None,
   },
   PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PPatternMatch(_, _)
-  | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => None,
+  | PWithSelf(_, _) | PWithPart(_, _, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _)
+  | PSliceBounds(_, _, _) => None,
 }
 
 fn conjuncts(pred) = match pred {
   PAnd(a, b) => conjuncts(a) ++ conjuncts(b),
   PTrue | PCompare(_, _, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-  | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => [pred],
+  | PWithSelf(_, _) | PWithPart(_, _, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _)
+  | PSliceBounds(_, _, _) => [pred],
 }
 
 fn label_name(lit) = match graph_node_body(lit) {
@@ -6583,22 +6929,20 @@ fn label_name(lit) = match graph_node_body(lit) {
 // one reaches it, and the places out of sight that leave it open.
 fn flow_verdict(v) = {chain: None, open: [], verdict: v}
 
-// One literal read at a subject: whether a source can reach its value. What
-// every call hands a parameter and whether a function runs are summaries of
-// their own, read through until only sources and what the walk cannot read
-// remain.
-fn literal_verdict(subject, lit, op, holds) = {
+// One literal read at a subject and path: whether a source can reach that part
+// of its value or what decides whether the site runs. What every call hands a
+// parameter and whether a function runs are summaries of their own, read
+// through until only sources and what the walk cannot read remain.
+fn literal_verdict(subject, path, lit, op, holds) = {
   let ctx = {install: 0, label: op, name: label_name(lit), self: 0}
-  let atoms = expand(ctx, value_flow(ctx, subject) ++ reach_flow(ctx, subject) ~> flow_walk)
-  match first_source(atoms) {
-    Some(chain) => {chain: Some(chain), open: [], verdict: Some(holds)},
-    None => match places_open(atoms) {
-      [] => flow_verdict(Some(!holds)),
-      open @ [h, ..._] => {
-        chain: Some(Inferred("what can reach it is out of sight at {site_address(h)}")),
-        open,
-        verdict: None,
-      },
+  let atoms = expand(ctx, value_flow(ctx, subject, path) ++ reach_flow(ctx, subject) ~> flow_walk)
+  match atoms <| (first_source, places_open) {
+    (Some(chain), _) => {chain: Some(chain), open: [], verdict: Some(holds)},
+    (None, []) => flow_verdict(Some(!holds)),
+    (None, open @ [h, ..._]) => {
+      chain: Some(Inferred("what can reach it is out of sight at {site_address(h)}")),
+      open,
+      verdict: None,
     },
   }
 }
@@ -6609,32 +6953,33 @@ fn expand(ctx, atoms) = expand_from(ctx, atoms, [], [])
 
 fn expand_from(ctx, todo, seen, out) = match todo {
   [] => out,
-  [a, ...rest] => if any(atom_same(a, ??), seen) {
+  [a, ...rest] => if any(atom_subsumes(??, a), seen) {
     expand_from(ctx, rest, seen, out)
   } else {
+    let seen1 = push(seen, a)
     match a {
-      FaArg(b) => expand_from(ctx, rest ++ handed(ctx, b), push(seen, a), out),
-      FaParam(b) => expand_from(ctx, rest ++ handed(ctx, b), push(seen, a), out),
-      FaReach(fd) => expand_from(ctx, rest ++ flow_fact(ctx, fd, FfReach), push(seen, a), out),
-      FaSource(_) | FaOpen(_) => expand_from(ctx, rest, push(seen, a), push(out, a)),
+      FaArg(b, path) => expand_from(ctx, rest ++ map(widen_atom(seen1, ??), handed(ctx, b, path)), seen1, out),
+      FaParam(b, path) => expand_from(ctx, rest ++ map(widen_atom(seen1, ??), handed(ctx, b, path)), seen1, out),
+      FaReach(fd) => expand_from(ctx, rest ++ flow_fact(ctx, fd, FfReach), seen1, out),
+      FaSource(_) | FaOpen(_) => expand_from(ctx, rest, seen1, push(out, a)),
     }
   },
 }
 
-fn handed(ctx, b) = match graph_parent_of(b) {
-  Some(fd) => flow_fact(ctx, fd, FfHanded(param_slot(fd, b))),
+fn handed(ctx, b, path) = match graph_parent_of(b) {
+  Some(fd) => flow_fact(ctx, fd, FfHanded(param_slot(fd, b), path)),
   None => [FaOpen(b)],
 }
 
-// What every call of a declared function hands its parameter at a slot: the
-// argument at each call, and what decides whether the call runs; where the
-// function is handed on as a value, what the function it is handed to hands
-// it there, and anywhere else values out of sight.
-fn handed_of(ctx, d, k) =
-  (graph_applies_of(d) |> flat_map({ app => slot_flow(ctx, app, k) ++ reach_flow(ctx, app) })) ++ (graph_refs_of(d) |> filter(escapes) |> flat_map(escape_hand(ctx, k, ??)))
+// What every call of a declared function hands its parameter at a slot and
+// path: the argument at each call, and what decides whether the call runs;
+// where the function is handed on as a value, what the function it is handed
+// to hands it there, and anywhere else values out of sight.
+fn handed_of(ctx, d, k, path) =
+  (graph_applies_of(d) |> flat_map({ app => slot_flow(ctx, app, k, path) ++ reach_flow(ctx, app) })) ++ (graph_refs_of(d) |> filter(escapes) |> flat_map(escape_hand(ctx, k, ??)))
 
-fn slot_flow(ctx, app, k) = match nth_handle(applied_args(app), k) {
-  Some(found) => flat_map(value_flow(ctx, ??), found),
+fn slot_flow(ctx, app, k, path) = match nth_handle(applied_args(app), k) {
+  Some(found) => flat_map(value_flow(ctx, ??, path), found),
   None => [FaOpen(app)],
 }
 
@@ -6674,22 +7019,25 @@ fn places_open(atoms) = atoms |> flat_map(atom_open) |> in_text_order(node_site)
 
 fn atom_source(a) = match a {
   FaSource(chain) => [chain],
-  FaArg(_) | FaParam(_) | FaReach(_) | FaOpen(_) => [],
+  FaArg(_, _) | FaParam(_, _) | FaReach(_) | FaOpen(_) => [],
 }
 
 fn atom_open(a) = match a {
   FaOpen(h) => [h],
-  FaSource(_) | FaArg(_) | FaParam(_) | FaReach(_) => [],
+  FaSource(_) | FaArg(_, _) | FaParam(_, _) | FaReach(_) => [],
 }
 
 // A claim decided: each conjunct of its predicate a label read by the walk or
 // a value read by the fragment, joined as the conjunction joins them; a label
 // under a disjunction or a further negation stays open.
-fn claim_verdict(subject, pred) =
-  fold(flow_verdict(Some(true)), verdict_and, map(conjunct_verdict(subject, ??), conjuncts(pred)))
+fn claim_verdict(subject, path, pred) = fold(
+  flow_verdict(Some(true)),
+  verdict_and,
+  map(conjunct_verdict(subject, path, ??), conjuncts(pred))
+)
 
-fn conjunct_verdict(subject, c) = match label_literal(c) {
-  Some((lit, op, holds)) => literal_verdict(subject, lit, op, holds),
+fn conjunct_verdict(subject, path, c) = match label_literal(c) {
+  Some((lit, op, holds)) => literal_verdict(subject, path, lit, op, holds),
   None => if pred_names_label(c) {
     flow_verdict(None)
   } else {
@@ -6725,13 +7073,13 @@ fn label_noted(settled) = match settled {
   (claim, asked) => reasked_noted(claim, asked),
 }
 
-// One claim decided. A claim with no value to read, a contract claimed of a
-// part of a value built out of sight, stays owed where it was raised. An open
-// claim carries what is out of sight as its why, and is noted at the holes the
-// walk met and nowhere else, since every settle asks it again.
+// One claim decided, reading its subject at the path its predicate names. A
+// claim with no value to read stays owed where it was raised. An open claim
+// carries what is out of sight as its why, and is noted at the holes the walk
+// met and nowhere else, since every settle asks it again.
 fn settle_claim(claim: ClaimAt) = {
   let out = match claim_subject(claim.pred) {
-    Some((subject, inner)) => claim_verdict(subject, inner),
+    Some((subject, path, inner)) => claim_verdict(subject, path, inner),
     None => flow_verdict(None),
   }
   let why = match out.chain {
@@ -6787,7 +7135,7 @@ fn pred_domain(pred) = match pred {
   PNot(_) => dom_top(),
   PBoolNode(_) => DUndecided,
   PPatternMatch(_, _) => DUndecided,
-  PWithSelf(_, inner) => pred_domain(inner),
+  PWithSelf(_, inner) | PWithPart(_, _, inner) => pred_domain(inner),
   // a precondition on two operands states nothing about `self`
   PTotalDiv(_, _, _) => dom_top(),
   PInBounds(_, _) | PSliceBounds(_, _, _) => dom_top(),
@@ -6975,6 +7323,9 @@ fn member_end(wider, open, acc, v) = wider(acc, point_word(v, open))
 // into every node_const_at. One binder resolves every `self`, top-level and
 // nested, the same way; carry the handle, read live, mint nothing.
 fn subst_self(pred, value_handle) = PWithSelf(value_handle, pred)
+
+fn subst_self_at(pred, value_handle, path) =
+  if len(path) == 0 { PWithSelf(value_handle, pred) } else { PWithPart(value_handle, path, pred) }
 
 // Whether a contract that states a range of whole numbers already holds of a
 // value where the value stands: on the value's own leaves and the conditions
@@ -7209,38 +7560,19 @@ fn owed_of(pred) = {
 
 fn without_presence(pred) = match pred {
   PBoolNode(h) => if label_of(h) == None { pred } else { PTrue },
-  PAnd(a, b) => match without_presence(a) {
-    PTrue => without_presence(b),
-    oa @ (
-      PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-      | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _)
-    ) => match without_presence(b) {
-      PTrue => oa,
-      ob @ (
-        PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-        | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _)
-      ) => PAnd(oa, ob),
-    },
+  PAnd(a, b) => pred_and_non_true(without_presence(a), without_presence(b)),
+  POr(a, b) => {
+    let oa = without_presence(a)
+    let ob = without_presence(b)
+    if oa == PTrue || ob == PTrue { PTrue } else { POr(oa, ob) }
   },
-  POr(a, b) => match without_presence(a) {
-    PTrue => PTrue,
-    oa @ (
-      PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-      | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _)
-    ) => match without_presence(b) {
-      PTrue => PTrue,
-      ob @ (
-        PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-        | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _)
-      ) => POr(oa, ob),
-    },
+  PWithSelf(s, inner) => {
+    let owed = without_presence(inner)
+    if owed == PTrue { PTrue } else { PWithSelf(s, owed) }
   },
-  PWithSelf(s, inner) => match without_presence(inner) {
-    PTrue => PTrue,
-    owed @ (
-      PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-      | PWithSelf(_, _) | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _)
-    ) => PWithSelf(s, owed),
+  PWithPart(s, path, inner) => {
+    let owed = without_presence(inner)
+    if owed == PTrue { PTrue } else { PWithPart(s, path, owed) }
   },
   PTrue | PCompare(_, _, _) | PNot(_) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PProvides(_)
   | PInBounds(_, _) | PSliceBounds(_, _, _) => pred,
@@ -7313,7 +7645,7 @@ fn classify_predicate(pred) with Pure = match pred {
   PBoolNode(_) => "graph-deferred",
   PPatternMatch(_, _) => "shape",
   // the binder classifies as its body
-  PWithSelf(_, inner) => classify_predicate(inner),
+  PWithSelf(_, inner) | PWithPart(_, _, inner) => classify_predicate(inner),
   PTotalDiv(_, _, _) => "partiality",
   PInBounds(_, _) | PSliceBounds(_, _, _) => "partiality",
   PProvides(_) => "provision",
@@ -7335,7 +7667,7 @@ fn predicate_to_smt(ref pred) = match pred {
   PPatternMatch(_, n) => handle_to_smt(n),
   // The self binder renders as its body — `self` stays symbolic in SMT-LIB
   // (the solver's declared variable), exactly the diagnostic's reading.
-  PWithSelf(_, inner) => predicate_to_smt(inner),
+  PWithSelf(_, inner) | PWithPart(_, _, inner) => predicate_to_smt(inner),
   PTotalDiv(op, a, b) => match op {
     BMod => "(distinct {handle_to_smt(b)} 0)",
     BAdd | BSub | BMul | BDiv | BEq | BNe | BLt | BGt | BLe | BGe | BAnd | BOr | BConcat => "(and (distinct {handle_to_smt(b)} 0) (or (distinct {handle_to_smt(b)} (- 1)) (distinct {handle_to_smt(a)} (- 2147483648))))",

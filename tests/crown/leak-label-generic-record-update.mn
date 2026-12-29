@@ -1,0 +1,21 @@
+// check: refuse E_RefinementRejected
+// Updating the public type-parameter slot of a generic nominal record with a
+// secret refuses where the updated record is logged.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type BoxRec = {first: a, second: b}
+
+fn password() -> Secret = "hunter2"
+
+fn log_box(r: BoxRec(Public, Secret)) = len(r.first)
+
+fn main() = {
+  let clean = BoxRec{first: "ok", second: password()}
+  log_box({...clean, first: password()})
+}

@@ -1,0 +1,24 @@
+// check: accepted
+// A generic type with two type parameters holds a public line in its first
+// parameter and a secret in its second, built both in sight and inside a call
+// that states no return type. Only the fields typed by the first parameter are
+// read where `Public` is asked of it.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Tagged = Tagged(a, b)
+
+fn password() -> Secret = "hunter2"
+
+fn make_tagged() = Tagged("yes", password())
+
+fn log_first(item: Tagged(Public, Secret)) = match item {
+  Tagged(line, _) => len(line),
+}
+
+fn main() = log_first(Tagged("yes", password())) + log_first(make_tagged())

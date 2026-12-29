@@ -122,7 +122,9 @@ fn claim_authored_return(ret_ann, body_node, name, span: ValidSpan) = match grap
     (resolved_ann, _) => {
       // A label the return states is the declaration's statement — a source,
       // or an endorsement where it is negated — and never a claim of the body.
-      claim_refinement(ty_without_labels(resolved_ann), body_node, ret_ann)
+      let clean =
+        if ty_names_a_label(resolved_ann) { ty_without_labels(resolved_ann) } else { resolved_ann }
+      claim_return_refinement(clean, body_node, ret_ann)
       ()
     },
   },

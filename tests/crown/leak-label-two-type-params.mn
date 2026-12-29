@@ -1,0 +1,20 @@
+// check: refuse E_RefinementRejected
+// The same two-parameter type, now placing the secret in the first parameter
+// where `Public` is demanded.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Tagged = Tagged(a, b)
+
+fn password() -> Secret = "hunter2"
+
+fn log_first(item: Tagged(Public, Secret)) = match item {
+  Tagged(line, _) => len(line),
+}
+
+fn main() = log_first(Tagged(password(), "yes"))

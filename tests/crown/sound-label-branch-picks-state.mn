@@ -1,0 +1,29 @@
+// check: accepted
+// The same handler state pair, chosen by a public value.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+effect Vault {
+  get() -> (String, Int)
+}
+
+fn attempts() = 3
+
+fn pair_yes() -> (Public, Int) = ("yes", 1)
+
+fn pair_no() -> (Public, Int) = ("no", 2)
+
+fn log_pair(entry: (Public, Int)) = match entry {
+  (line, _) => len(line),
+}
+
+handler vault with pair = if attempts() > 2 { pair_yes() } else { pair_no() } {
+  get() => resume(pair),
+}
+
+fn main() = log_pair(get()) ~> vault

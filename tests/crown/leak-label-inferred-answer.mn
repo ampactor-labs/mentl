@@ -1,0 +1,25 @@
+// check: refuse E_RefinementRejected
+// A function with no written return annotation chooses between two pairs by
+// reading the password. Its inferred return type states no label, so the body
+// and the branch condition inside it are read where the pair is logged.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn password() -> Secret = "hunter2"
+
+fn pair_yes() -> (Public, Int) = ("yes", 1)
+
+fn pair_no() -> (Public, Int) = ("no", 2)
+
+fn pick() = if password() == "hunter2" { pair_yes() } else { pair_no() }
+
+fn log_pair(entry: (Public, Int)) = match entry {
+  (line, _) => len(line),
+}
+
+fn main() = log_pair(pick())

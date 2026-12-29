@@ -30,9 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `55e7daaa3a46` (pin 714: what a handler's state, a list or an install
-  can hold is read over every run that writes it), on wasmtime
-  36.0.17.
+- The pin is `c213d8cd265f` (pin 715: a claim can address a part of a value, and
+  the label check reads the exact part path), on wasmtime 36.0.17.
   `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -55,12 +54,11 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now:
-  - First, close the remaining false proofs on composite values. Since pin 714,
-    what a handler's state, a list or an install holds is read across every run
-    that writes it. Next, a claim can target a part of a value (`T5e`), closing
-    secret leaks through half of a pair, and every value owes every rule its
-    nested type states (`T5c`), closing eleven ways division by zero passes the
-    check today (§7).
+  - First, close the remaining false proofs on composite values. Since pin 715,
+    a claim can target a part of a value and the label check reads the exact
+    part path, closing secret leaks through branches and nested pairs. Next,
+    every value owes every rule its nested type states (`T5c`), closing eleven
+    ways division by zero passes the check today (§7).
   - Second, enforce Morgan's rule of 2026-12-26 that what a program does not
     use cannot change it (§4㊷), built on one reach column and handle-keyed
     lowering rather than filters or string mangling. Every name a declaration
@@ -1838,7 +1836,7 @@ the landing that closes it.
   the install, and the arm's parameter `xs` at itself, never at the list
   the perform handed the arm, so the store meets no read and is dropped
   (§11.B, K1b, a test of K4 and K7). Both still build on pin 714 and run to 8.
-- The label check misses routes through patterns, handlers and stored data
+- The label check misses routes through handlers and stored data
   (found 2026-12-06, each run again on pin 714 on 2026-12-26). The programs
   share five lines: `effect Trust { untrusted(v: String) -> Bool }`, `type
   Untrusted = String where untrusted(self)`, `type Trusted = String where
@@ -1846,9 +1844,6 @@ the landing that closes it.
   exec(cmd: Trusted) = len(cmd)`. Each passes `mentl check` with no message
   about the label, as the two above do. Its run hands `exec` the untrusted
   string (exit 8), or a constant that the untrusted string chose (exit 2):
-  - a pair nested in a pair and taken apart two levels deep, `match
-    (("ls", read_cmd()), "x") { ((_, c), _) => exec(c) }`, and the same
-    through `let ((a, b), d) = …` and `exec(b)` (§11.B, T5e);
   - an arm that stores into the list its operation is handed, `put_in(xs,
     v) => { let _ = list_set(xs, 0, v) resume() }` with `put_in(cmds,
     read_cmd())` and then `exec(cmds[0])`, also with the handler
@@ -1880,44 +1875,6 @@ the landing that closes it.
   naming where the label entered. On pin 679 a refusal in a file with
   several functions named another function's call of the source as where
   the label entered (not run again on pin 681).
-  One more route was found on 2026-12-22, on pins 696 and 697, and stands on
-  pin 712: a secret that chooses which pair is handed on whole, each pair
-  answered by a call that states no secret is in it. The whole program checks
-  clean, and what it logs depends on the password (exit 3):
-
-  ```
-  effect Secrecy {
-    secret(v: String) -> Bool
-  }
-
-  type Secret = String where secret(self)
-
-  type Public = String where !secret(self)
-
-  fn password() -> Secret = "hunter2"
-
-  fn pair_yes() -> (Public, Int) = ("yes", 1)
-
-  fn pair_no() -> (Public, Int) = ("no", 2)
-
-  fn log_pair(entry: (Public, Int)) = match entry {
-    (line, _) => len(line),
-  }
-
-  fn main() = log_pair(if password() == "hunter2" { pair_yes() } else { pair_no() })
-  ```
-
-  A pair that is handed on under the secret's branch leaks too, on pin 712
-  (2026-12-26): over the same lines, `fn main() = {`, `let p = ("yes", 1)`, `if
-  password() == "hunter2" { log_pair(p) } else { 0 }`, `}` exits 3. With one line in
-  place of the pair, `fn log_line(line: Public) = len(line)`, it is refused.
-  A claim's subject is a whole value, so for a part of a value built out of
-  sight the check would have to ask about the whole, and that refuses a
-  correct program whose pair holds a secret beside a public line. The form
-  is a claim whose subject is a part (§11.B, T5e). L5a closed the routes where
-  the chosen value is claimed directly
-  (tests/crown/leak-label-branch-picks-*.mn): until then a value already
-  typed `Public` was never asked again where it was used.
 - A function stored in a field by a function polymorphic in its row is
   lost to the field's readers (2026-12-07, pin 681). With `type Holds =
   Holds(() -> Int)` and `fn wrap(g) = Holds(() => g())`, `fn use_it(h)
@@ -3803,15 +3760,17 @@ measured, and what must be measured before their box is exact.
 On 2026-12-24 Morgan asked that a project be thought of as one graph (§4㊵),
 and on 2026-12-26 he accepted the rule that what a program does not use cannot
 change it (§4㊷), projected with equal elegance in the page and at a terminal.
-T5e and T5c stand first because they close active false proofs on composite
-values. Every name a declaration writes stands below it in the graph since pin
-712. F5k builds the single reach column on the graph that gates diagnostics,
-module initializers and lowering alike; F5l and F5m read that column for call
-preconditions and missing cases; F5i has Mentl write explicit import lists; and
-K3a keys lowering and emission by `Node` handle before F5c and F5g let two
-files declare the same name or rename an import, so no string-mangling patch
-is ever built. F5d, F5e and L2 then complete whole-project graph commands and
-edge-hole execution in both the page and the terminal.
+A claim can target a part of a value and the label check follows exact part
+paths since pin 715. T5c stands next because it closes the remaining false
+proofs on nested composite types. Every name a declaration writes stands below
+it in the graph since pin 712. F5k builds the single reach column on the graph
+that gates diagnostics, module initializers and lowering alike; F5l and F5m
+read that column for call preconditions and missing cases; F5i has Mentl write
+explicit import lists; and K3a keys lowering and emission by `Node` handle
+before F5c and F5g let two files declare the same name or rename an import, so
+no string-mangling patch is ever built. F5d, F5e and L2 then complete
+whole-project graph commands and edge-hole execution in both the page and the
+terminal.
 
 A module is a scope (§4㊵, §11.4). Since pin 710 a file sees its own
 declarations, those of the files its own import lines name, and the prelude's,
@@ -3820,50 +3779,6 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- T5e. A claim can be about a part of a value, and the label check reads the part it is
-  asked about. T5c stands on it.
-  - What a person sees. A secret that chooses between two pairs is refused where the pair
-    is logged, and the refusal names where the secret enters. The same choice made by a
-    public value checks clean, and so does a pair that holds a secret beside a public
-    line.
-  - Fails today on pin 714, each in §7: the pair that a secret chooses and the pair
-    logged under a secret's branch (both exit 3), and an untrusted string in a pair
-    inside a pair (exit 8). The same choice over a list, an `Option`, a record and a
-    function's answer leaks too (exit 3).
-  - The cause. A claim's subject is a whole value, so the check takes an `if` apart
-    before it asks about half of a pair, and what chose the branch is never asked. The
-    label walk reads a part one step into a value built in sight, and beyond that the
-    whole. The walk over the other rules reads a path of any length since pin 714.
-  - The form. A claim names a node and the path from it to the part: an index, a
-    constructor's field, a record's field, an element, a type's argument. An empty path
-    is the whole value. The claim stays at the value that was handed over, and is never
-    moved to a branch or to the part's own node, since what chose the branch is known
-    only above it.
-  - What a type states of its parts by label is a finite list, one entry for each
-    position, read through aliases, pins and rules. Each entry is asked once.
-  - The label walk reads a path through each place a value comes from: a branch and what
-    chose it, a `let`, a pattern inside a pattern, a value built in sight, a contract
-    stated there, a call's answer, a state's writes. A value met at one path is marked
-    for that path alone.
-  - Where the walk ends. A part of a state that is met again deeper than it was first met
-    is read as the whole state, and so is a part of a recursive call's answer. For a label
-    that is safe: the whole carries every label that a part does.
-  - A part of a constructor is read by the type parameter it stands for. Only the fields
-    that the declaration types by that parameter are read, so a `Pair(a, b)` whose `a`
-    is public and whose `b` is a secret is accepted where only `a` is asked about.
-  - A function's inferred answer states no label. What a function answers is read off its
-    body, where the condition that chose between two answers is read as well.
-  - Why no node is made for the part. A node that no code wrote has no parent, so the
-    conditions on its path are lost, three readers take it for a `??` that nobody filled,
-    and a part asked twice is told twice.
-  - It leaves alone what decides whether a store or a resume runs (K1f), a list handed to
-    an operation (K1b), the stores of §7 that the reading function does not make (K7c),
-    and a part of a parameter whose type states nothing of it, which stays what each call
-    hands the whole parameter.
-  - Programs to break it with: each red one with its public twin; a pair in a pair, a
-    list, a record, an `Option` and a handler's state, each chosen by a secret and by a
-    public value; a pair made by a call that states nothing of its half; a type with two
-    parameters of which one is secret; a state that turns its two halves round.
 - T5c. A value owes everything its type states.
   - What a person sees. `share(0)` is refused at the `0`, and the refusal says which
     type's rule the 0 breaks. A function chosen between two is asked what each of the two

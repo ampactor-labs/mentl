@@ -1,0 +1,20 @@
+// check: accepted
+// The same choice between two records answered by calls, decided by a public
+// value.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn attempts() = 3
+
+fn rec_yes() -> {at: Int, line: Public} = {at: 1, line: "yes"}
+
+fn rec_no() -> {at: Int, line: Public} = {at: 2, line: "no"}
+
+fn log_rec(entry: {at: Int, line: Public}) = len(entry.line)
+
+fn main() = log_rec(if attempts() > 2 { rec_yes() } else { rec_no() })
