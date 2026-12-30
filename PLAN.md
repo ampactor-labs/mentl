@@ -54,11 +54,15 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now:
-  - First, close the remaining false proofs on composite values. Since pin 715,
-    a claim can target a part of a value and the label check reads the exact
-    part path, closing secret leaks through branches and nested pairs. Next,
-    every value owes every rule its nested type states (`T5c`), closing eleven
-    ways division by zero passes the check today (§7).
+  - First, what the compiler claims of a value and of its parts. Since pin 715 the
+    label check asks about the exact part of a value, so a secret no longer leaks
+    through a branch or a pair inside a pair. Next, what chose a value is told apart
+    from what the value holds (T5f). Until then a secret still leaks through a
+    function that says it answers a declared type, three ways of which pin 714
+    refused, and a program that logs the names from a list of users is refused
+    because each user also holds a password (§7). Then a value owes everything its
+    type states (T5c), since a division by zero gets past the check in eleven ways
+    (§7).
   - Second, enforce Morgan's rule of 2026-12-26 that what a program does not
     use cannot change it (§4㊷), built on one reach column and handle-keyed
     lowering rather than filters or string mangling. Every name a declaration
@@ -1286,7 +1290,10 @@ what stands between them.
   the final arm's runtime tag check **only** when the written arms cover every
   declared constructor of the type; whenever `F5m` excuses an unbuilt constructor,
   the final written arm keeps its tag test and an unmatched tag traps, making silent
-  tag confusion impossible (F5m).
+  tag confusion impossible (F5m). The gain is that nobody writes a made-up value for a
+  case that is never met. The cost: where one person builds a `Box` and another,
+  elsewhere, writes a match without an arm for it, each of their programs builds, and
+  the two together do not.
 One gate at the root asks one question: can `main` get there? It refuses a mistake, a
 `??`, an open claim (⑮), a row nobody decided (㉛), an effect nobody answers and a
 missing case.
@@ -1875,6 +1882,53 @@ the landing that closes it.
   naming where the label entered. On pin 679 a refusal in a file with
   several functions named another function's call of the source as where
   the label entered (not run again on pin 681).
+- A declared type that calls its own field public hides what chose the value. The
+  whole program, on pin 715 (2026-12-30):
+
+  ```
+  import io
+
+  effect Secrecy {
+    secret(v: String) -> Bool
+  }
+
+  type Secret = String where secret(self)
+
+  type Public = String where !secret(self)
+
+  type Entry = {line: Public, n: Int}
+
+  fn password() -> Secret = "hunter2"
+
+  fn log_line(line: Public) = print_string("{line}\n")
+
+  fn choose(c, a: Entry, b: Entry) -> Entry = if c { a } else { b }
+
+  fn main() = {
+    let yes = Entry{line: "yes", n: 1}
+    let no = Entry{line: "no", n: 2}
+    log_line(choose(password() == "hunter2", yes, no).line)
+    0
+  }
+  ```
+
+  `mentl check` says nothing, and the run prints `yes`, so the log says what the
+  password is. Pin 714 refused it, and pin 715 refuses it where `choose` is written
+  without `-> Entry`. Six more programs do the same. Each stands over the same
+  declarations and its run prints `yes`:
+  - `choose` with `-> [Entry]`, handed two lists and read as `choose(…)[0].line`, and
+    `choose` with `-> (Entry, Int)`, taken apart by `let (picked, _) = choose(…)` and
+    logged as `picked.line`. Pin 714 refused both.
+  - `log_entry(choose(…))` over `fn log_entry(e: Entry) = print_string("{e.line}\n")`,
+    and the same entry handed to an operation declared `write(e: Entry)`. Pin 714 let
+    both through.
+  - `type Msg = Say(Public, Int)`, with `one` and `two` built above, `let Say(line, _) =
+    if password() == "hunter2" { one } else { two }` and `log_line(line)`; and the same
+    taken apart by a `match` over `type Note = Quiet | Loud(Public)`. Pin 714 let both
+    through.
+  The field's own claim was asked when each entry was built. It says nothing of what
+  chose between two finished entries, and the check stops there as though it did
+  (`declared_call_flow` and `declared_flow`, src/verify.mn; §11.B, T5f).
 - A function stored in a field by a function polymorphic in its row is
   lost to the field's readers (2026-12-07, pin 681). With `type Holds =
   Holds(() -> Int)` and `fn wrap(g) = Holds(() => g())`, `fn use_it(h)
@@ -2290,6 +2344,59 @@ the landing that closes it.
     (T5c).
   - `let steps: [Positive] = [2, 4, 5]` at the top of a file leaves `0 < self` open,
     also in a program that stores nothing into a list (§11.B, K7c).
+- A right program is refused where a value holds a secret beside a public part, and a
+  match, a length or a stage stands between the value and the public part. The whole
+  program, on pins 714 and 715 (2026-12-30):
+
+  ```
+  import io
+
+  effect Secrecy {
+    secret(v: String) -> Bool
+  }
+
+  type Secret = String where secret(self)
+
+  type Public = String where !secret(self)
+
+  type User = {name: Public, password: Secret}
+
+  fn load() = [User{name: "ann", password: "hunter2"}, User{name: "bob", password: "swordfish"}]
+
+  fn log_line(line: Public) = print_string("{line}\n")
+
+  fn main() = {
+    load() |> each({ u => log_line(u.name) })
+    0
+  }
+  ```
+
+  It logs two names and no password. `mentl check` refuses it at the call of `log_line`,
+  and says that the secret enters at the password that `load` writes. With one user in
+  place of the list it is accepted. Each of these is right and is refused too, over the
+  same declarations:
+  - `log_line(names |> join(", "))` where `names` is `load() |> map({ u => u.name })`,
+    and `log_line(all)` where `all` is `users |> fold("", (acc, u) => "{acc}{u.name} ")`;
+  - a walk that logs `u.name` under `[u, ...rest]` and calls itself with `rest`;
+  - `log_line("{len(users)} users")`;
+  - `match lookup("ann") { Some(u) => log_line(u.name), None => log_line("nobody") }`,
+    where `lookup` answers `Some(ann())` or `None`;
+  - `log_line(name)` after `let (name, size) = ann() <| ({ u => u.name }, { u =>
+    len(u.password) })`;
+  - `log_line("fine")` in the first arm of a match over `("ok", password())` whose
+    patterns are `("ok", _)` and `(_, _)`.
+  A match learns which constructor stands there, and a length how many elements there
+  are. The check counts each as learning everything the value holds (`dispatch_flow`,
+  src/verify.mn), and it reads what a stage hands its function whole (§11.B, T5f). A
+  ninth is refused because a path that grows with each round is read as the whole value:
+  over `type Users = Nobody | And(User, Users)`, a function that calls itself down the
+  chain and answers the last user's name (§11.B, T5g).
+- A rule about one field of a record is told as open, whatever stands in the field. Over
+  the labels above, `type Row = {line: String, n: Int}`, `type Clean = Row where
+  !secret(self.line)` and `fn log_row(r: Clean) = print_string("{r.line}\n")`, the call
+  `log_row(Row{line: password(), n: 1})` leaves its claim open, builds and prints the
+  password (pin 715, 2026-12-30). And a handler whose state starts at `User{name: "",
+  password: ""}` leaves the claim of the first `""` open (§11.B, T5f).
 - The verifier reads no range through a division, and no `if` around a
   product. Measured on 2026-12-21 on pin 696 with `type Part = Int where
   0 <= self && self <= 1000`. `fn half(t: Part) -> Part = t / 2` and `fn
@@ -3760,9 +3867,10 @@ measured, and what must be measured before their box is exact.
 On 2026-12-24 Morgan asked that a project be thought of as one graph (§4㊵),
 and on 2026-12-26 he accepted the rule that what a program does not use cannot
 change it (§4㊷), projected with equal elegance in the page and at a terminal.
-A claim can target a part of a value and the label check follows exact part
-paths since pin 715. T5c stands next because it closes the remaining false
-proofs on nested composite types. Every name a declaration writes stands below
+The label check follows a path to the exact part of a value since pin 715. T5f
+stands next, since it closes a leak that pin 714 refused, and T5c after it, since
+it closes the other false proofs and reads the form of a claim about a part. Every
+name a declaration writes stands below
 it in the graph since pin 712. F5k builds the single reach column on the graph
 that gates diagnostics, module initializers and lowering alike; F5l and F5m
 read that column for call preconditions and missing cases; F5i has Mentl write
@@ -3779,6 +3887,56 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
+- T5f. The label check tells which value stands at a place from what that value holds.
+  - What a person sees. A program that logs each user's name from a list of users
+    checks clean, though each user also holds a password. A secret that chooses between
+    two finished entries is refused where the entry's line is logged, whatever type the
+    function that chose says it answers.
+  - Fails today on pin 715, each in §7: the seven programs whose runs print `yes`, of
+    which pin 714 refused three, and the eight right programs that are refused.
+  - The cause is one. The check has no name for which value stands at a place, apart
+    from what the value holds. So a match over a list of users counts as reading every
+    password in it. And where a declared type calls its own field public the check stops,
+    though that says what may be put into the field, and nothing of what chose the value
+    later.
+  - The form. A value has a case: which constructor a sum holds, how many elements a list
+    has. A number is its own case. A pair or a record has none, so what chose between two
+    pairs belongs to each of their parts. A path to a part may end in the case.
+    - A match learns the case at each place that its patterns test. A literal in a
+      pattern reads the number or the text it is compared with. `len` reads the case of
+      its list. `==`, an order, a hash and a printing read everything, as today.
+    - Nothing decided the case of a value that is built in sight. A branch adds what
+      chose it, at every path. A store into a list leaves the case alone, and a list made
+      from others takes the cases of those.
+    - A label on a whole value covers its case, so the length of a password is a secret.
+    - Where a declared type calls its own field public, one thing is left to ask: what
+      chose the value that holds the field, which is that value's case. What an author
+      writes in the annotation itself vouches as before. `-> Public` and `-> (Public,
+      Int)` do, and `-> Entry` does not.
+    - What a function hands to the function it was given, and what a perform hands to an
+      arm, is read at the part that is asked about, as an answer is (`FfHand` and
+      `FfPerform`, src/verify.mn, have no path today).
+    - A rule that names a field, `!secret(self.line)`, is a claim about that part.
+  - Why, by others' documents (read 2026-12-30). Flow Caml infers such labels for ML. Its
+    lists have two of them, one for the elements and one for the structure, which is "the
+    information leaked by testing whether the list is empty", and `length` answers at the
+    second (its manual, 2.1.3). A sum's label is "how much information is obtained by
+    determining whether the value was built using a left or right injection", and a pair
+    has none, since "all of the information carried by a tuple is in fact carried by its
+    components" (Pottier and Simonet, "Information Flow Inference for ML", 5.1).
+  - It leaves alone what decides whether a store or a resume runs (K1f), a list handed to
+    an operation (K1b), and the stores that the reading function does not make (K7c).
+  - Not yet exact: what `++`, `push`, `slice` and the rest state of a case, which their
+    own bodies say through raw reads of memory today; and the cost. `names |> join(", ")`
+    in a six-line program takes 1.5 seconds to check on pin 715 and 0.4 on pin 714, and no
+    longer where five more stages stand in the pipeline.
+  - Programs to break it with: each right one beside its twin that logs the password;
+    `len(password())`; a list whose length a secret decided, and an `Option` that a secret
+    made; a `filter` by a secret and then a length; an index computed from a secret; a
+    choice inside a choice; `-> Box(Public)` over `type Box = {value: a}`.
+- T5g. A chain that holds a secret beside a public part is read part by part, however long
+  it is. A path that passes one step twice stands for that step any number of times. Pin
+  715 reads such a path as the whole value, which is safe and refuses §7's last program.
 - T5c. A value owes everything its type states.
   - What a person sees. `share(0)` is refused at the `0`, and the refusal says which
     type's rule the 0 breaks. A function chosen between two is asked what each of the two
@@ -3791,6 +3949,12 @@ then means.
     src/infer/claims.mn, guards.mn and channel.mn read a piece each: the outermost rule
     alone, an alias by its name, the whole value and none of its parts, or the first of
     two demands. The walk over a type's parts unfolds a type that holds itself.
+  - A claim has one form, a node and the path to the part, and an empty path is the whole
+    value. Pin 715 added a second form beside the first: `PWithPart` names a part and
+    `PWithSelf` the whole value, and 26 patterns of the compiler's source name the new
+    one. The check of ranges leaves it undecided (`predicate_decide_at`, src/verify.mn),
+    so only a label can be asked of a part. This landing begins by making the two forms
+    one, which both checks read.
   - The form is one obligation: what a source owes a type. A source is a node, a part of a
     node, what a type states of a value that nobody can see, or nothing known.
     - A type's rules are asked from the innermost out, so one mistake is one message.
@@ -4116,7 +4280,8 @@ then means.
   take apart a `TName` or an `EffName` (`mentl query src/main.mn "refs of
   TName"`), and the places that spell an effect in a text
   (`Hβ.modules.vocabulary-held-by-declaration`, including `effect_yield_facts` in
-  `src/lower.mn:1503`).
+  `src/lower.mn:1503`). Not yet known: how one file uses two types that share a
+  constructor's name, since no list can enter a constructor alone (§4㊶).
 - F5e. A command reads the graph its file stands in (§4㊵). The link's walk
   takes every file of the project's folder as a start (`walk_from`,
   src/driver.mn), so the context holds each file as a module with its import
@@ -5000,7 +5165,11 @@ F17. A source file holds one subject (§4⑲). The pin serves what makes the cut
     an effect's argument is read as a type is anywhere else (`frag_arg_same`,
     src/effects.mn, compares such arguments by where they stand).
 - K1f, a test of the label check's form (§4⑥): what decides whether a store, a
-  state's write or a resume runs (§7's implicit flows).
+  state's write or a resume runs (§7's implicit flows). §4㉞ leaves to be measured
+  whether a label rides a value's type or is asked along the edges. Pottier and Simonet
+  write that a directed view of the flow is essential, since it is more precise than one
+  that unification builds ("Information Flow Inference for ML", 5.2), which speaks for
+  the edges.
 - K2. The face's contract part: each declaration publishes the claim nodes its
   body raised, beside its parameters' stated and learned preconditions (`F5l`)
   and guard rows. The read of the whole verdict column, its two filters
