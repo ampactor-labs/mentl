@@ -197,7 +197,7 @@ fn board_bounds() = [
   Bound({ceiling: 0, question: QRootsUnder("examples", CsRootResult)}),
   // The functions that thread an index through their own call, where a stage over
   // the list belongs (`mentl query src/main.mn "census iteration"`).
-  Bound({ceiling: 303, question: QCensus(CsIterationCostume)}),
+  Bound({ceiling: 302, question: QCensus(CsIterationCostume)}),
   // The match arms that list three or more constructors with only `_` for their
   // arguments (`mentl query src/main.mn "census wildcard-roster"`). A constructor
   // added to a sum must be added to each of them. A default that answers the empty
@@ -227,7 +227,7 @@ fn board_bounds() = [
   // A path that names no file.
   Bound({ceiling: 0, question: QCensus(CsProseClass(PcPathNoFile))}),
   // A commit's hash. History is git's.
-  Bound({ceiling: 28, question: QCensus(CsProseClass(PcCommit))}),
+  Bound({ceiling: 25, question: QCensus(CsProseClass(PcCommit))}),
   // A numbered citation of the archived specifications.
   Bound({ceiling: 15, question: QCensus(CsProseClass(PcSpecCitation))}),
   // How something was, where a comment says how it is.

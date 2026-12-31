@@ -1714,7 +1714,7 @@ fn owed_words(hole_h, claim: ClaimAt, asked) = {
   let fact = "with it here, `{show_predicate(claim.pred)}` at {place}"
   match asked {
     (verdict, met) => if verdict == ClaimRefused {
-      "{fact} is false{label_entry(claim.why)}"
+      "{fact} is false{unwrap_or(label_entry(claim) |> map_option({ entry => ", since {entry}" }), "")}"
     } else {
       match find(is_a_hole, met) {
         Some(other) => "{fact} is not proven while the hole at {site_address(other)} is open",
@@ -2010,10 +2010,9 @@ fn reason_adds(r, adds: String) with !Mutate = match r {
   Inferred(msg) => Inferred("{msg} {adds}"),
   Declared(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
-  | StateBinding(_, _) => Inferred("{show_reason(r)} {adds}"),
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => Inferred("{show_reason(r)} {adds}"),
 }
 
 fn marked_candidate(m) with Pure = match m {

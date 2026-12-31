@@ -26,21 +26,15 @@ import verify
 // could trap. A Float division is total in the substrate (IEEE answers inf
 // and NaN) and raises no claim; an operand whose type is still a variable
 // is judged as an integer, since it may be instantiated at one.
-fn partiality_gate(handle, op, lh, rh, span: ValidSpan) = match op {
-  BDiv => partiality_claim(handle, op, lh, rh, span),
-  BMod => partiality_claim(handle, op, lh, rh, span),
+fn partiality_gate(handle, op, lh, rh) = match op {
+  BDiv | BMod => partiality_claim(handle, op, lh, rh),
   BAdd | BSub | BMul | BEq | BNe | BLt | BGt | BLe | BGe | BAnd | BOr | BConcat => (),
 }
 
-fn partiality_claim(handle, op, lh, rh, span: ValidSpan) = if ty_is_float(chase_deep(TVar(lh))) {
+fn partiality_claim(handle, op, lh, rh) = if ty_is_float(chase_deep(TVar(lh))) {
   ()
 } else {
-  verify_claim(
-    handle,
-    handle,
-    PTotalDiv(op, lh, rh),
-    Located(span, Inferred("integer division is partial"))
-  ) |> trap_where_stood(handle) ~> noting_stood
+  partial_owes(handle, PTotalDiv(op, lh, rh)) |> trap_where_stood(handle) ~> noting_stood
   ()
 }
 

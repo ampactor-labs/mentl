@@ -157,7 +157,7 @@ fn diag_message(d) with !Mutate = match d {
   EEffectMismatch(declared, inferred, why, _) => effect_breach(declared, inferred, why) ~> var_names,
   EPurityViolated(row, _) => "expected Pure but found effects: {show_effrow(row)}",
   EFootprintExceeded(claimed, need, heap_base, parts, _) => "main claims a footprint of {int_to_str(claimed)} bytes, but its start already needs {int_to_str(need)} bytes: the heap starts at byte {int_to_str(heap_base)}, above the static data, and `_start` allocates {int_to_str(need - heap_base)} bytes more before main runs ({join("; ", map(start_part_text, parts))}). Raise the claim to {int_to_str(need)} bytes or more{if any(holds_journal, parts) { ", or open no arena" } else { "" }}.",
-  ERefinementRejected(pred, _, why) => "refinement predicate proven false at compile time: {show_predicate(pred)}{label_entry(why)}",
+  ERefinementRejected(claim, span) => refused_words(claim, span),
   // drift-audit: ignore — diagnostic message string
   EVerifyUnencodable(_) => "refinement predicate operand cannot be encoded for the solver — obligation accrued as pending",
   VPending(count, _) => "{int_to_str(count)} verification obligations pending",
@@ -328,7 +328,6 @@ fn fields_by_name(fields) =
 
 fn pred_is_provision(pred) = match pred {
   PProvides(_) => true,
-  PWithSelf(_, inner) | PWithPart(_, _, inner) => pred_is_provision(inner),
   PTrue => false,
   PCompare(_, _, _) => false,
   PAnd(_, _) => false,
@@ -704,7 +703,6 @@ fn reason_phrase(reason) with !Mutate = match reason {
   Instantiation(name, _) => "an instance of {name}",
   Placeholder(_) => "authored here",
   MissingVar(name) => "{name} is unresolved",
-  Refinement(_, _) => "a refinement",
   Located(_, inner) => reason_phrase(inner),
   InferredCallReturn(name, _) => "the call to {name}",
   InferredPipeResult(v, _) => "through {v}",
@@ -739,9 +737,9 @@ fn enters_path(caller: String, next) with !Mutate = match next {
   Inferred(what) => what,
   Declared(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => show_reason(next),
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => show_reason(next),
 }
 
 // One hop: who calls or installs what at the site, then the rest of the path
@@ -751,10 +749,9 @@ fn enters_hop(caller: String, site, body, next) with !Mutate = match next {
   Inferred(what) => "at {site_address(site)}, {what}",
   Declared(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
-  | StateBinding(_, _) => "{caller} {site_phrase(body)} at {site_address(site)} → {enters_path(site_callee(body), next)}",
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => "{caller} {site_phrase(body)} at {site_address(site)} → {enters_path(site_callee(body), next)}",
 }
 
 // Where the path ends: the operation that performs the effect, and where the
@@ -763,10 +760,9 @@ fn op_terminal(ename: String, site, next) with !Mutate = match next {
   Declared(op) => "`{op}` is an operation of {ename}, declared at {site_address(site)}",
   Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
-  | StateBinding(_, _) => "{show_reason(next)}, an operation of {ename} declared at {site_address(site)}",
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => "{show_reason(next)}, an operation of {ename} declared at {site_address(site)}",
 }
 
 // A refused effect claim in words: the clause, the effect it does not allow,
@@ -796,9 +792,9 @@ fn effect_breach(declared, inferred, why) = {
     Declared(name) => "{name} is declared {clause}, and a function {name} calls comes from here and uses {row_breach(declared, inferred)}, which that clause does not allow",
     Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
     | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-    | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-    | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-    | Accepted(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => "the declaration says {clause}, and the code here uses {row_breach(declared, inferred)}, which that clause does not allow: {show_reason(why)}",
+    | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+    | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+    | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => "the declaration says {clause}, and the code here uses {row_breach(declared, inferred)}, which that clause does not allow: {show_reason(why)}",
   }
 }
 
@@ -862,9 +858,9 @@ fn negating_decl_on_path(ename, reason) = match reason {
   },
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => None,
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => None,
 }
 
 fn decl_negating(ename, decl) = match decl {
@@ -886,9 +882,9 @@ fn unlocated(reason) with Pure = match reason {
   Located(_, inner) => unlocated(inner),
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => reason,
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | InferredCallReturn(_, _)
+  | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => reason,
 }
 
 // The effects a row uses that a declared clause does not allow: each name
@@ -921,20 +917,54 @@ fn enters_tail(next) with !Mutate = match next {
   Inferred(what) => what,
   Declared(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
-  | StateBinding(_, _) => show_reason(next),
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => show_reason(next),
 }
 
-// A refused claim of information flow says where the label enters it.
-fn label_entry(why) with !Mutate = match why {
-  LabelEnters(_, _, _) => " — {show_reason(why)}",
-  Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
+// A refused claim in words: what does not hold, of which value, and for a rule the type
+// that states it. A value that is told where it is used was made elsewhere, so the place
+// where it was made is said too.
+fn refused_words(claim: ClaimAt, span) with !Mutate = {
+  let cause = unwrap_or(label_entry(claim) |> map_option({ entry => "{entry}, so " }), "")
+  let rule = "`{show_predicate(claim.pred)}`"
+  match rule_type(claim.pred) {
+    Some(name) => "{cause}{rule}, the rule of `{name}`, does not hold of {value_words(claim, span)}",
+    None => "{cause}{rule} does not hold",
+  }
+}
+
+fn value_words(claim: ClaimAt, span) with !Mutate = {
+  let value = match claim.about {
+    Some([_, ..._]) => "a part of the value",
+    Some([]) | None => "the value",
+  }
+  if span_eq(graph_span_of(claim.node), span) {
+    value
+  } else {
+    "{value} made at {site_address(claim.node)} and used"
+  }
+}
+
+// Where the label enters, for a refused claim of information flow.
+fn label_entry(claim: ClaimAt) with !Mutate = match claim.why {
+  Some(entry @ LabelEnters(_, _, _)) => Some(show_reason(entry)),
+  Some(Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | EffectEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => "",
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | EffectEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _))
+  | None => None,
+}
+
+// Why a claim was raised, in words: what was found out about it, or the type whose rule it
+// is. A claim that no type states is an operation's own, such as a division's.
+fn claim_reason(claim: ClaimAt) with !Mutate = match claim.why {
+  Some(found) => enters_tail(found),
+  None => match rule_type(claim.pred) {
+    Some(name) => "the rule of `{name}`",
+    None => "the program stops here where it does not hold",
+  },
 }
 
 fn show_reason(ref reason) with !Mutate = match reason {
@@ -954,7 +984,6 @@ fn show_reason(ref reason) with !Mutate = match reason {
   Instantiation(name, inner) => "instantiate {name} → {show_reason(inner)}",
   Placeholder(span) => "placeholder at {show_span(span)}",
   MissingVar(name) => "unbound variable: {name}",
-  Refinement(p, q) => "refinement: {show_predicate(p)} ∧ {show_predicate(q)}",
   Located(span, inner) => "at {show_span(span)}: {show_reason(inner)}",
   // RX.2 — high-intent structured variants
   InferredCallReturn(callee, inner) => "call to '{callee}' → {show_reason(inner)}",
@@ -987,7 +1016,7 @@ fn reason_line(reason) with !Mutate = match reason {
   Located(_, inner) => show_reason(inner),
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => show_reason(reason),
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | InferredCallReturn(_, _)
+  | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => show_reason(reason),
 }

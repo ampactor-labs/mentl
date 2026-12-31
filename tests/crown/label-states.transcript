@@ -1,7 +1,7 @@
 $ mentl check tests/crown/leak-label-state-starts-at-config.mn
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !untrusted(...) — untrusted enters at tests/crown/leak-label-state-starts-at-config:25:33 through what `read_cmd` is declared to answer at tests/crown/leak-label-state-starts-at-config:25:13-25:24
+! verify: E_RefinementRejected error: untrusted enters at tests/crown/leak-label-state-starts-at-config:25:33 through what `read_cmd` is declared to answer, so `!untrusted(...)`, the rule of `Trusted`, does not hold of the value at tests/crown/leak-label-state-starts-at-config:25:18-25:23
 [exit 1]
 $ mentl check tests/crown/leak-label-state-starts-at-call.mn
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !untrusted(...) — untrusted enters at tests/crown/leak-label-state-starts-at-call:20:26 through what `read_cmd` is declared to answer at tests/crown/leak-label-state-starts-at-call:24:13-24:24
+! verify: E_RefinementRejected error: untrusted enters at tests/crown/leak-label-state-starts-at-call:20:26 through what `read_cmd` is declared to answer, so `!untrusted(...)`, the rule of `Trusted`, does not hold of the value at tests/crown/leak-label-state-starts-at-call:24:18-24:23
 [exit 1]
 $ mentl check tests/crown/sound-label-state-starts-trusted.mn

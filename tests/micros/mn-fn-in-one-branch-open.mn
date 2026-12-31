@@ -1,0 +1,18 @@
+// check: pending 16:16
+// The record is one of two. The first stands in sight and holds `inc`, which takes any
+// number. The second is what `made` answers, and holds `inv`, which takes only a number
+// more than 0, where `at_zero` calls it with 0. Both branches are asked, so the claim is
+// told as open, and the run stops at the division.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) with !Trap = 100 / n
+
+fn inc(n: Int) -> Int = n + 1
+
+fn made() = {f: inv}
+
+fn at_zero(r: {f: (Int) -> Int}) = r.f(0)
+
+fn picked(c) = at_zero(if c { {f: inc} } else { made() })
+
+fn main() = picked(false)

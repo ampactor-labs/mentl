@@ -1,0 +1,15 @@
+// expect: refuse E_EffectMismatch
+// `use_it` says that the function in its record takes any whole number, and calls it with
+// 0. `made` puts `inv` there, two levels down, and `inv` takes only a number more than 0.
+// A function is asked for what it takes at whatever depth it stands, so the claim is told
+// where the record is handed over, and `main`, which says that nothing in it can fail, is
+// refused.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) with !Trap = 100 / n
+
+fn made() = {n: 1, ops: {f: inv}}
+
+fn use_it(r: {n: Int, ops: {f: (Int) -> Int}}) with !Trap = r.ops.f(0)
+
+fn main() with !Trap = use_it(made())

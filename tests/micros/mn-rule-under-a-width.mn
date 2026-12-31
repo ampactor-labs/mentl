@@ -1,0 +1,21 @@
+// expect: 0
+// A width can be written over a type that has a name, and over one that has a rule. It
+// says how many bytes the number takes and changes nothing else. So a `Wide` is a `Plain`,
+// which is a `Float`, and a `WideTruncatable` keeps the rule of the type beneath its width,
+// which is what lets the conversion in `whole` state that it cannot fail.
+type Plain = Float
+
+type Wide = Plain repr f64
+
+type WideTruncatable = Truncatable repr f64
+
+fn kept(x: Wide) = x
+
+fn whole(x: WideTruncatable) with !Trap = float_to_int(x)
+
+fn whole_field(r: {x: WideTruncatable}) with !Trap = float_to_int(r.x)
+
+fn main() with !Trap = {
+  let changed = if kept(1.0) == 1.0 { 0 } else { 100 }
+  changed + whole(5.5) + whole_field({x: 2.0}) - 7
+}

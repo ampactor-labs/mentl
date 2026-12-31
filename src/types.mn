@@ -2213,14 +2213,26 @@ type PartStep
   | PartRest
   | PartTypeArg(Int)
 
-// What `self` resolves to while a predicate is decided: nothing (a bare
-// claim — `self` is undecidable), the VALUE NODE a claim was raised over
-// (PWithSelf's binder, read live through its joins), or a GROUND CONSTANT
-// — the implication read, which asks a refinement whether it admits one
-// point (verify.mn's contract_excludes). It was a handle with 0 for "none", the
-// flag-as-int the drift catalog names; the three readings are three
-// constructors now.
-type SelfBind = NoSelf | SelfNode(Int) | SelfVal(LitValue)
+// The parts that a value has by its type alone, each with the step that reaches
+// it: a list's elements, a product's fields, and what stands for each parameter
+// of a declared type, wherever its constructors hold it. The fields that a
+// declaration writes are not among them, since what they state is owed where the
+// value is built. So a type that holds itself comes to an end: a chain of numbers
+// has its numbers as a part, and no chain.
+fn value_parts(ty) = match ty {
+  TList(e, _) => [(PartElem, e)],
+  TTuple(es, _) => es |> enumerate |> map({ (i, e) => (PartIndex(i), e) }),
+  TRecord(fs, _) | TRecordOpen(fs, _, _) => fs |> map({ (n, t) => (PartField(n), t) }),
+  TName(_, args, _) => args |> enumerate |> map({ (k, a) => (PartTypeArg(k), a) }),
+  TAlias(_, inner) | TRefined(inner, _) | TReprPin(_, inner) => value_parts(inner),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TCont(_, _, _, _, _)
+  | TValue(_) => [],
+}
+
+// What `self` means while a predicate is decided: nothing, where the claim names
+// its own operands; the part at a path of a value, the whole of it where the path
+// is empty; or a constant, where a rule is asked whether it admits that one value.
+type SelfBind = NoSelf | SelfNode(Int, [PartStep]) | SelfVal(LitValue)
 
 // A refinement is a fact about a VALUE, and the edges the value flowed
 // through say what it is. Its unification class says nothing: a cell holds
@@ -2491,10 +2503,11 @@ fn concat_callee() with Pure = "list_concat"
 
 fn interpolation_callee() with Pure = "str_concat"
 
-// `xs[i]` calls the checked read where its bounds claim is open and the
-// traversal beneath it where the fragment proved the claim (`PInBounds`,
-// TRAP) — what the lowering performs, so what the judgment charges.
-fn subscript_callee(proven) with Pure = if proven { "list_index_unchecked" } else { "list_index" }
+// `xs[i]` calls the read that checks its index where the claim that the index
+// lies inside the list (`PInBounds`) is open, and the one without a check where the
+// claim is decided. A program in which it is broken is not built. The lowering
+// performs the same call, so the judgment charges what will run.
+fn subscript_callee(decided) with Pure = if decided { "list_index_unchecked" } else { "list_index" }
 
 fn list_rest_callee() with Pure = "slice"
 
@@ -2666,7 +2679,6 @@ type Reason
   | Instantiation(String, Reason)
   | Placeholder(Span)
   | MissingVar(String)
-  | Refinement(Predicate, Predicate)
   // spec I13 — site-annotated reasoning edge
   // RX.2 — high-intent structured variants (replacing mechanism-speak strings)
   | Located(Span, Reason)
@@ -3262,9 +3274,9 @@ fn reason_place(reason) = match reason {
   Located(span, _) => Some(span),
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => None,
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | InferredCallReturn(_, _)
+  | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => None,
 }
 
 // The place a reason carries, or 0:0 where it carries none. The
@@ -4039,7 +4051,8 @@ type Divergence
   | DivBehavior
 
 // A claim's decidable shape: the operands are handles into the graph, read
-// live where the claim is decided.
+// live where the claim is decided. `self` among them is the part of a value that
+// the claim is about, which the claim says beside its predicate (`ClaimAt`).
 type Predicate
   = PTrue
   // op over two operand node HANDLES — graph_node_body resolves each Expr live; the AST lives in the graph, the predicate carries the edge
@@ -4051,14 +4064,6 @@ type Predicate
   | PBoolNode(Int)
   // the scrutinee node's value matches the pattern node — match-narrowing
   | PPatternMatch(Int, Int)
-  // the `self` BINDER: the value-node handle self resolves
-  // to, carried WITH the predicate as data. self may sit
-  // NESTED inside an arithmetic operand (`self + 1`), where a
-  // physical operand swap cannot reach without minting a
-  // rewritten node — the binder threads through
-  // predicate_decide_at into every node_const_at instead.
-  // Appended LAST so existing variant tags are unshifted.
-  | PWithSelf(Int, Predicate)
   // A PARTIAL PRIMITIVE's precondition, as the claim it is (C5,
   // 2026-09-30): the operator, the dividend node and the divisor node of
   // an integer `/` or `%`. Integer division traps on a zero divisor, and
@@ -4098,10 +4103,6 @@ type Predicate
   // open, the primitive's own row carries the `Trap`, since that row already
   // says the program can stop there, and the claim stays open at the call.
   | PSliceBounds(Int, Int, Int)
-  // A part-addressed self binder: binds self to the part at a path of the
-  // value node, so a claim about a part stays at the value that was handed over
-  // without adding a field to ClaimAt or minting a synthetic node.
-  | PWithPart(Int, [PartStep], Predicate)
 
 // What one position of a function is handed: nothing yet — no application
 // has reached it, the identity of the join — the values at these nodes, or
@@ -4881,7 +4882,8 @@ type DiagKind
   // needs, the byte the heap starts at above the static data, and what the
   // start allocates before main runs, each part a label and its bytes
   | EFootprintExceeded(Int, Int, Int, [(StartPart, Int)], Span)
-  | ERefinementRejected(Predicate, Span, Reason)
+  // the refused claim, of the value that breaks it, and where it is told
+  | ERefinementRejected(ClaimAt, Span)
   // a predicate operand the SMT renderer
   // cannot encode — accrues as undischarged
   // (never a fabricated `true` at the proof gate)
@@ -5178,7 +5180,7 @@ fn diag_span(d) with Pure = match d {
   EEffectMismatch(_, _, _, s) => s,
   EPurityViolated(_, s) => s,
   EFootprintExceeded(_, _, _, _, s) => s,
-  ERefinementRejected(_, s, _) => s,
+  ERefinementRejected(_, s) => s,
   EVerifyUnencodable(s) => s,
   VPending(_, s) => s,
   EOwnershipViolation(_, s) => s,
@@ -5263,7 +5265,7 @@ fn diag_source(d) with Pure = match d {
   EEffectMismatch(_, _, _, _) => "effects",
   EPurityViolated(_, _) => "effects",
   EFootprintExceeded(_, _, _, _, _) => "emit",
-  ERefinementRejected(_, _, _) => "verify",
+  ERefinementRejected(_, _) => "verify",
   EVerifyUnencodable(_) => "verify",
   VPending(_, _) => "verify",
   EOwnershipViolation(_, _) => "ownership",
@@ -5349,7 +5351,7 @@ fn diag_arm(d) with Pure = match d {
   EEffectMismatch(_, _, _, _) => OnEffects,
   EPurityViolated(_, _) => OnEffects,
   EFootprintExceeded(_, _, _, _, _) => OnEffects,
-  ERefinementRejected(_, _, _) => OnVerify,
+  ERefinementRejected(_, _) => OnVerify,
   EVerifyUnencodable(_) => OnVerify,
   VPending(_, _) => OnVerify,
   EOwnershipViolation(_, _) => OnOwnership,
@@ -5434,7 +5436,7 @@ fn diag_code(d) with Pure = match d {
   EEffectMismatch(_, _, _, _) => "E_EffectMismatch",
   EPurityViolated(_, _) => "E_PurityViolated",
   EFootprintExceeded(_, _, _, _, _) => "E_FootprintExceeded",
-  ERefinementRejected(_, _, _) => "E_RefinementRejected",
+  ERefinementRejected(_, _) => "E_RefinementRejected",
   EVerifyUnencodable(_) => "E_VerifyUnencodable",
   VPending(_, _) => "V_Pending",
   EOwnershipViolation(_, _) => "E_OwnershipViolation",
@@ -5500,7 +5502,7 @@ fn diag_severity(d) with Pure = match d {
   | ERowAliasNegation(_, _) | ERecordFieldExtra(_, _, _) | ERecordFieldMissing(_, _, _)
   | EPatternInexhaustive(_, _) | ECatchAllOverSum(_, _, _) | EPatternAlternationBindingMismatch(_, _)
   | EIfMissingElse(_) | EEffectMismatch(_, _, _, _) | EPurityViolated(_, _)
-  | EFootprintExceeded(_, _, _, _, _) | ERefinementRejected(_, _, _) | EOwnershipViolation(_, _)
+  | EFootprintExceeded(_, _, _, _, _) | ERefinementRejected(_, _) | EOwnershipViolation(_, _)
   | ERegionEscape(_, _) | EMissingModule(_, _, _) | EHandlerStateShadowsOp(_, _, _)
   | EFnShadowsOp(_, _, _) | EOpShadowsPrimitive(_, _, _) | EOpShadowsOp(_, _, _, _)
   | EDuplicateFnName(_, _) | EDuplicateTypeName(_, _) | EDuplicateBinder(_, _, _)
@@ -5549,7 +5551,7 @@ fn diag_applicability(d) with Pure = match d {
   EShapeUnprovable(_, _) => MaybeIncorrect,
   EInstantiationDepth(_, _) => Unspecified,
   EArithOnAggregate(_, _, _) => Unspecified,
-  ERefinementRejected(_, _, _) => Unspecified,
+  ERefinementRejected(_, _) => Unspecified,
   EVerifyUnencodable(_) => Unspecified,
   ETypeMismatch(_, _, _, _) => Unspecified,
   ETypeArityMismatch(_, _, _) => Unspecified,
@@ -5760,12 +5762,22 @@ effect LowerScope {
   ls_judgment_note(Int, ([Int], Ty))
 }
 
-// One claim the judgment raised: the node it is about, what it claims, the node
-// it was said at and why it was raised. The first is the value a refinement is
-// claimed of, the operation a partial operation's claim guards, the pattern a
-// shape claim guards, or the function value a crossing demand is made of. A claim
-// stands where it was said, whose module and span are read where it is printed.
-type ClaimAt = {node: Int, pred: Predicate, said_at: Int, why: Reason}
+// One claim the judgment raised: the node it is about, what it claims, and the node
+// it was said at. The first is the value a refinement is claimed of, the operation a
+// partial operation's claim guards, the pattern a shape claim guards, or the
+// function value a crossing demand is made of. Which part of that value the claim is
+// about is a path from its node: the steps down to the part, no step for the whole
+// value, or None where the claim names its own operands or no node holds the value. A
+// claim stands where it was said, whose module and span are read where it is
+// printed. What it claims says why it was raised, so the last field holds only what
+// was found out beside that: where a label enters, or what a pattern leaves out.
+type ClaimAt = {
+  about: Option([PartStep]),
+  node: Int,
+  pred: Predicate,
+  said_at: Int,
+  why: Option(Reason),
+}
 
 // What the judgment or the settle decided of a claim (`graph_verdict_note`), the
 // only record of the claim. Open: the verifier cannot decide it. Unsettled:
@@ -5902,10 +5914,9 @@ fn declared_var_name(h) = match graph_reason_at(h) {
   Declared(n) => if is_var_spelling(n) { Some(n) } else { None },
   Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
-  | StateBinding(_, _) => None,
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => None,
 }
 
 fn is_var_spelling(n) = byte_len(n) > 0 && byte_at(n, 0) >= 97 && byte_at(n, 0) <= 122
@@ -6220,10 +6231,6 @@ fn show_predicate(ref pred) = match pred {
   PNot(p) => "!{show_predicate(p)}",
   PBoolNode(n) => show_pred_operand(n),
   PPatternMatch(p, n) => "{show_pred_operand(n)} matches {show_pat(p)}",
-  // The binder renders as its body — the diagnostic reads `self + 1 <= 10`
-  // with self SYMBOLIC (the SYNTAX-canonical spelling), never the
-  // substituted value.
-  PWithSelf(_, inner) | PWithPart(_, _, inner) => show_predicate(inner),
   PTotalDiv(op, a, b) => match op {
     BMod => "{show_pred_operand(b)} != 0 (the divisor of {show_pred_atom(a)} % {show_pred_atom(b)})",
     BAdd | BSub | BMul | BDiv | BEq | BNe | BLt | BGt | BLe | BGe | BAnd | BOr | BConcat => "{show_pred_operand(b)} != 0 && {show_pred_atom(a)} / {show_pred_atom(b)} fits (never INT_MIN / -1)",
@@ -6231,6 +6238,33 @@ fn show_predicate(ref pred) = match pred {
   PProvides(provided) => show_provided(provided),
   PInBounds(recv, idx) => "0 <= {show_pred_operand(idx)} && {show_pred_operand(idx)} < len({show_pred_operand(recv)})",
   PSliceBounds(recv, start, end) => "0 <= {show_pred_operand(start)} && {show_pred_operand(start)} <= {show_pred_operand(end)} && {show_pred_operand(end)} <= len({show_pred_operand(recv)})",
+}
+
+// The nodes that a predicate reads, in the order they are written.
+fn pred_operands(pred) = match pred {
+  PTrue => [],
+  PProvides(_) => [],
+  PCompare(_, l, r) => [l, r],
+  PAnd(a, b) => pred_operands(a) ++ pred_operands(b),
+  POr(a, b) => pred_operands(a) ++ pred_operands(b),
+  PNot(inner) => pred_operands(inner),
+  PBoolNode(n) => [n],
+  PPatternMatch(_, n) => [n],
+  PTotalDiv(_, a, b) => [a, b],
+  PInBounds(recv, idx) => [recv, idx],
+  PSliceBounds(recv, start, end) => [recv, start, end],
+}
+
+// The type whose declaration states a rule. What a division or an index needs of its
+// operands stands in the code that performs it, and no type states it.
+fn rule_type(rule) =
+  pred_operands(rule) |> find_map({ node => enclosing_decl(node) |> and_then(rule_named) })
+
+// The name of a type that is declared with a rule.
+fn rule_named(d) = match graph_node_body(d) {
+  NStmt(RefineStmt(name, _, _)) => Some(name),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => None,
 }
 
 fn show_provided(provided) = match provided {
@@ -6253,18 +6287,16 @@ fn show_cmp_op(ref op) with Pure = match op {
   BAdd | BSub | BMul | BDiv | BMod | BAnd | BOr | BConcat => "?",
 }
 
-// Resolve a predicate operand HANDLE to its Expr live and render it. A
-// parameter no author named (`minted_param_name`) is the argument it holds.
+// What a rule or a claim reads, as its author wrote it. A parameter that no author named
+// (`minted_param_name`) is the argument it holds.
 fn show_pred_operand(handle) = match graph_node_body(handle) {
   NExpr(VarRef(name)) => if minted_param_name(name) { "the argument" } else { name },
   NExpr(LitInt(n)) => int_to_str(n),
   NExpr(LitFloat(f)) => float_to_str(f),
   NExpr(LitString(s)) => "\"{s}\"",
   NExpr(CallExpr(callee, _)) => "{show_callee_name(callee)}(...)",
-  // The predicate grammar's compound operands render recursively — a
-  // refinement's `-1.0 <= self` carries UnaryOpExpr(UNeg, LitFloat) on the
-  // left, and `self % 2` carries a BinOpExpr; both rendered `<expr>` before,
-  // fabricating away the exact bound the diagnostic exists to teach.
+  NExpr(FieldExpr(whole, field)) => "{show_pred_atom(whole)}.{field}",
+  NExpr(IndexExpr(whole, at)) => "{show_pred_atom(whole)}[{show_pred_operand(at)}]",
   NExpr(UnaryOpExpr(UNeg, inner)) => "-{show_pred_operand(inner)}",
   NExpr(UnaryOpExpr(UNot, inner)) => "!{show_pred_operand(inner)}",
   NExpr(BinOpExpr(op, l, r)) => "{show_pred_atom(l)} {binop_to_str(op)} {show_pred_atom(r)}",
@@ -6272,10 +6304,8 @@ fn show_pred_operand(handle) = match graph_node_body(handle) {
   | NRow(_) | NParam(_) => "<expr>",
 }
 
-// An operand standing beside an operator keeps the parentheses its source
-// needs when it is itself an operation: the partiality claim of
-// `100 / (k - 1)` rendered `100 / k - 1`, a different program (measured on
-// boot 8b071ba3 at the caret's Verify facet and in `mentl check`'s line alike).
+// The same beside an operator, where an operation keeps its parentheses: `100 / (k - 1)`
+// and `100 / k - 1` are two programs.
 fn show_pred_atom(handle) = match graph_node_body(handle) {
   NExpr(BinOpExpr(_, _, _)) => "({show_pred_operand(handle)})",
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)

@@ -1,0 +1,52 @@
+// expect: 0
+// A rule on what a type holds, where the type holds itself. A chain is a number and
+// another chain, a tree has two trees below it, and a plant holds beds that hold plants.
+// Every number put into one is asked for the rule, and the type itself is not asked for
+// what it is made of, so the check comes to an end. All of the numbers here are more than
+// 0, and `main` can say that no division fails.
+type Positive = Int where 0 < self
+
+type Chain = End | Link(a, Chain(a))
+
+type Tree = Leaf | Branch(Tree(a), a, Tree(a))
+
+type Plant = Plant(a, Beds(a))
+
+type Beds = Bare | Bed(Plant(a), Beds(a))
+
+fn chain_sum(c: Chain(Positive)) with !Trap = match c {
+  End => 0,
+  Link(x, more) => 100 / x + chain_sum(more),
+}
+
+fn tree_sum(t: Tree(Positive)) with !Trap = match t {
+  Leaf => 0,
+  Branch(left, x, right) => tree_sum(left) + 100 / x + tree_sum(right),
+}
+
+fn plant_sum(p: Plant(Positive)) with !Trap = match p {
+  Plant(x, beds) => 100 / x + beds_sum(beds),
+}
+
+fn beds_sum(b: Beds(Positive)) with !Trap = match b {
+  Bare => 0,
+  Bed(p, more) => plant_sum(p) + beds_sum(more),
+}
+
+fn chains_sum(c: Chain(Chain(Positive))) with !Trap = match c {
+  End => 0,
+  Link(inner, more) => chain_sum(inner) + chains_sum(more),
+}
+
+fn maybe_sum(o: Option(Chain(Positive))) with !Trap = match o {
+  Some(c) => chain_sum(c),
+  None => 0,
+}
+
+fn main() with !Trap = {
+  let named = Link(5, Link(20, End))
+  let chains = chain_sum(named) + maybe_sum(Some(Link(10, End)))
+  let trees = tree_sum(Branch(Branch(Leaf, 2, Leaf), 4, Leaf))
+  let plants = plant_sum(Plant(5, Bed(Plant(10, Bare), Bare)))
+  chains + trees + plants + chains_sum(Link(Link(5, End), Link(Link(4, End), End))) - 185
+}

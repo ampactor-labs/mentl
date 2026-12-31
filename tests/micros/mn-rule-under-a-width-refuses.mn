@@ -1,0 +1,11 @@
+// expect: refuse E_RefinementRejected
+// The rule stands beneath the width that is written over it. A whole number of 32 bits
+// cannot hold 30 billion, so each of these conversions would stop the run. The number is
+// refused where it is written, handed over by itself and in a record's field.
+type WideTruncatable = Truncatable repr f64
+
+fn whole(x: WideTruncatable) with !Trap = float_to_int(x)
+
+fn whole_field(r: {x: WideTruncatable}) with !Trap = float_to_int(r.x)
+
+fn main() = whole(30000000000.0) + whole_field({x: 30000000000.0})

@@ -1,16 +1,16 @@
 $ mentl check tests/micros/mn-record-update-owes-its-field.mn
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:19:45-19:46
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:24:38-24:39
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:29:26-29:27
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:33:63-33:64
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:35:38-35:39
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:37:55-37:56
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:39:66-39:67
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:41:48-41:49
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:44:46-44:47
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:49:30-49:31
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:54:26-54:27
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-record-update-owes-its-field:61:36-61:52
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:19:45-19:46
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:24:38-24:39
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:29:26-29:27
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:33:63-33:64
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:35:38-35:39
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:37:55-37:56
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:39:66-39:67
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:41:48-41:49
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:44:46-44:47
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:49:30-49:31
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:54:26-54:27
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-record-update-owes-its-field:26:38 and used at tests/micros/mn-record-update-owes-its-field:61:36-61:52
 ! verify: 12 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-record-update-owes-its-field traps` lists each with its claim
 [exit 1]
 $ mentl check tests/micros/mn-record-update-keeps-its-type.mn
@@ -35,7 +35,6 @@ $ mentl check tests/micros/mn-record-rest-is-a-plain-record.mn
 ! verify: 3 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-record-rest-is-a-plain-record traps` lists each with its claim
 [exit 1]
 $ mentl check tests/micros/mn-type-argument-asked-of-a-field.mn
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-type-argument-asked-of-a-field:21:11-21:41
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: 0 < self at tests/micros/mn-type-argument-asked-of-a-field:21:44-21:60
-! verify: 2 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-type-argument-asked-of-a-field traps` lists each with its claim
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-type-argument-asked-of-a-field:21:38-21:39
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-type-argument-asked-of-a-field:21:57-21:58
 [exit 1]

@@ -1,0 +1,56 @@
+// expect: refuse E_RefinementRejected
+// One 0 in each value, where the value's type states that every number in it is more than
+// 0: in the second link of a chain, in a branch of a tree, in a plant that stands in the
+// bed of another, in a chain inside a chain, in a chain inside an option, and in a chain
+// that has a name. Each is refused at the 0, or where the name is used when the chain was
+// made elsewhere (rules.transcript).
+type Positive = Int where 0 < self
+
+type Chain = End | Link(a, Chain(a))
+
+type Tree = Leaf | Branch(Tree(a), a, Tree(a))
+
+type Plant = Plant(a, Beds(a))
+
+type Beds = Bare | Bed(Plant(a), Beds(a))
+
+fn chain_sum(c: Chain(Positive)) = match c {
+  End => 0,
+  Link(x, more) => 100 / x + chain_sum(more),
+}
+
+fn tree_sum(t: Tree(Positive)) = match t {
+  Leaf => 0,
+  Branch(left, x, right) => tree_sum(left) + 100 / x + tree_sum(right),
+}
+
+fn plant_sum(p: Plant(Positive)) = match p {
+  Plant(x, beds) => 100 / x + beds_sum(beds),
+}
+
+fn beds_sum(b: Beds(Positive)) = match b {
+  Bare => 0,
+  Bed(p, more) => plant_sum(p) + beds_sum(more),
+}
+
+fn chains_sum(c: Chain(Chain(Positive))) = match c {
+  End => 0,
+  Link(inner, more) => chain_sum(inner) + chains_sum(more),
+}
+
+fn maybe_sum(o: Option(Chain(Positive))) = match o {
+  Some(c) => chain_sum(c),
+  None => 0,
+}
+
+fn named_sum() = {
+  let named = Link(5, Link(0, End))
+  chain_sum(named)
+}
+
+fn main() = {
+  let chains = chain_sum(Link(5, Link(0, End))) + maybe_sum(Some(Link(0, End))) + named_sum()
+  let trees = tree_sum(Branch(Branch(Leaf, 0, Leaf), 4, Leaf))
+  let plants = plant_sum(Plant(5, Bed(Plant(0, Bare), Bare)))
+  chains + trees + plants + chains_sum(Link(Link(5, End), Link(Link(0, End), End)))
+}

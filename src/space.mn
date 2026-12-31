@@ -438,10 +438,9 @@ fn node_cells(v, h) = {
     Located(_, Accepted(text, _, _)) => [cell_at(OnWhy, CellProven, "accepted", sp, "accepted `{text}`")],
     Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
     | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-    | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-    | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-    | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
-    | StateBinding(_, _) => [],
+    | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+    | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+    | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => [],
   }
   let served = match served_at(h) {
     Some((en, s)) => [served_cell(en, s, sp, v.name)],
@@ -558,7 +557,7 @@ fn decided_noted(noted) = match noted {
 // hole's position — filling it discharges the claim — so it is not a second
 // position beside the hole.
 fn module_owed(noted) = match noted {
-  (claim, _) => if is_owed(noted) && !claim_is_a_holes_demand(claim.pred) { [claim] } else { [] },
+  (claim, _) => if is_owed(noted) && !claim_is_a_holes_demand(claim) { [claim] } else { [] },
 }
 
 fn claim_is_marked(pred) = match pred {
@@ -570,7 +569,6 @@ fn claim_is_marked(pred) = match pred {
   PNot(_) => true,
   PBoolNode(_) => true,
   PPatternMatch(_, _) => true,
-  PWithSelf(_, inner) | PWithPart(_, _, inner) => claim_is_marked(inner),
   PTotalDiv(_, _, _) => true,
   PInBounds(_, _) | PSliceBounds(_, _, _) => true,
 }
@@ -856,9 +854,9 @@ fn chain_note(v, chain) = match chain {
   },
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => match why_lines(chain, v, 0, None) {
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => match why_lines(chain, v, 0, None) {
     [] => NoteTypeChain("", []),
     [first, ...rest] => NoteTypeChain(first, rest),
   },
@@ -1026,7 +1024,7 @@ fn module_tightenings(target) = filter({ (_, _, _, _, dmod) => dmod == target },
 fn debt_fact(target, claim) = LedgerObligation(
   obligation_text(claim),
   show_predicate(claim.pred),
-  show_reason(claim.why),
+  claim_reason(claim),
   target,
   graph_span_of(claim.said_at)
 )
@@ -1294,41 +1292,39 @@ fn note_json(n) = match n {
   NoteTypeChain(first, hops) => JObj([("kind", JStr("type-chain")), ("text", JStr(first)), ("hops", JArr(map(JStr, hops)))]),
 }
 
-// The Lens's lead sentence over a diagnostic: the medium's own words for
-// what the top report means. A capability a row forbids, an effect nothing
-// handles, a name out of scope and a claim proven false each lead with their
-// sentence; a step the medium takes by itself is offered as one; every other
-// report leads with its message, which already says what it is.
+// The sentence the page's panel puts before the top report. A capability that a
+// row forbids, an effect that nothing handles and a name out of scope each have
+// one of their own. A step that Mentl can take by itself is offered as one.
+// Every other report says by itself what is wrong.
 fn diag_lead(d, msg) = match d {
   EEffectMismatch(_, _, _, _) => "this path performs a capability its row forbids. {msg}",
   EPurityViolated(_, _) => "this path performs a capability its row forbids. {msg}",
   EEffectUnhandled(_, _, _, _) => "this path performs an effect no handler around it answers. {msg}",
   EMissingVariable(_, _) => "a name here isn't in scope — check the spelling or the import. {msg}",
-  ERefinementRejected(_, _, _) => "a claim is proven false — the value cannot meet its bound. {msg}",
-  PExpectedToken(_, _) | PCommentInChain(_) | PUnclosedConstruct(_, _) | PUnexpectedToken(_, _)
-  | ERedundantBraces(_) | ELambdaFence(_) | ERedundantFnOnLambda(_) | ELambdaAsOrOr(_)
-  | EOrphanHandlerAttach(_) | ENotAKeyword(_, _) | EEffArgNotLiteral(_) | EInternalInvariant(_, _)
-  | WRedundantWhere(_) | WCommentRefUnresolved(_, _, _) | ETypeMismatch(_, _, _, _)
-  | ETypeArityMismatch(_, _, _) | EConstructorArity(_, _, _, _) | EHandlerArmArity(_, _, _, _)
-  | EFnArityMismatch(_, _, _) | EOccursCheck(_, _, _) | EMissingImport(_, _, _, _, _)
-  | EDuplicateImport(_, _) | ENotARecordType(_, _) | EResumeOutsideArm(_)
-  | EResumeWorldMismatch(_, _, _) | EUnknownArgLabel(_, _) | EZeroDelayFeedback(_)
-  | EInitPerformsOwnOp(_, _, _, _) | EHandlerInexhaustive(_, _, _, _) | EResumeOfNever(_, _, _)
-  | EComputedDelayDepth(_) | ERestOutsideDestructure(_) | ERowAliasCycle(_, _)
-  | EModuleValueCycle(_, _) | EImportCycle(_, _, _) | EDeclaredRowContradiction(_, _)
-  | EMalformedNumericLiteral(_, _, _) | ERowAliasNegation(_, _) | ERecordFieldExtra(_, _, _)
-  | ERecordFieldMissing(_, _, _) | EPatternInexhaustive(_, _) | ECatchAllOverSum(_, _, _)
-  | EPatternAlternationBindingMismatch(_, _) | EIfMissingElse(_) | TOverDeclared(_, _, _, _)
-  | TRowInventory(_, _, _, _) | TWordSlotBox(_, _, _) | TPolyRecursionSignature(_, _)
-  | TOwnUnconsumed(_, _) | TOwnAcrossReplay(_, _) | EUseAfterMove(_, _) | EVerifyUnencodable(_)
-  | VPending(_, _) | EOwnershipViolation(_, _) | ERegionEscape(_, _) | EMissingModule(_, _, _)
-  | EFootprintExceeded(_, _, _, _, _) | EHandlerStateShadowsOp(_, _, _) | EFnShadowsOp(_, _, _)
-  | EOpShadowsPrimitive(_, _, _) | EOpShadowsOp(_, _, _, _) | EDuplicateFnName(_, _)
-  | EDuplicateTypeName(_, _) | EDuplicateBinder(_, _, _) | EEmittedNameCollision(_, _)
-  | EUnresolvedType(_, _, _) | EThreadedBranchEffect(_, _, _) | EDerivativeUnreachable(_, _)
-  | EEnvNameUngrounded(_) | EUnresolvedHole(_, _) | EFieldOffsetUnprovable(_, _)
-  | EShapeUnprovable(_, _) | EInstantiationDepth(_, _) | EArithOnAggregate(_, _, _)
-  | EHandlerChainShape(_, _) => if diag_applies_itself(d) { "a step the medium can take: {msg}" } else { msg },
+  ERefinementRejected(_, _) | PExpectedToken(_, _) | PCommentInChain(_) | PUnclosedConstruct(_, _)
+  | PUnexpectedToken(_, _) | ERedundantBraces(_) | ELambdaFence(_) | ERedundantFnOnLambda(_)
+  | ELambdaAsOrOr(_) | EOrphanHandlerAttach(_) | ENotAKeyword(_, _) | EEffArgNotLiteral(_)
+  | EInternalInvariant(_, _) | WRedundantWhere(_) | WCommentRefUnresolved(_, _, _)
+  | ETypeMismatch(_, _, _, _) | ETypeArityMismatch(_, _, _) | EConstructorArity(_, _, _, _)
+  | EHandlerArmArity(_, _, _, _) | EFnArityMismatch(_, _, _) | EOccursCheck(_, _, _)
+  | EMissingImport(_, _, _, _, _) | EDuplicateImport(_, _) | ENotARecordType(_, _)
+  | EResumeOutsideArm(_) | EResumeWorldMismatch(_, _, _) | EUnknownArgLabel(_, _)
+  | EZeroDelayFeedback(_) | EInitPerformsOwnOp(_, _, _, _) | EHandlerInexhaustive(_, _, _, _)
+  | EResumeOfNever(_, _, _) | EComputedDelayDepth(_) | ERestOutsideDestructure(_)
+  | ERowAliasCycle(_, _) | EModuleValueCycle(_, _) | EImportCycle(_, _, _)
+  | EDeclaredRowContradiction(_, _) | EMalformedNumericLiteral(_, _, _) | ERowAliasNegation(_, _)
+  | ERecordFieldExtra(_, _, _) | ERecordFieldMissing(_, _, _) | EPatternInexhaustive(_, _)
+  | ECatchAllOverSum(_, _, _) | EPatternAlternationBindingMismatch(_, _) | EIfMissingElse(_)
+  | TOverDeclared(_, _, _, _) | TRowInventory(_, _, _, _) | TWordSlotBox(_, _, _)
+  | TPolyRecursionSignature(_, _) | TOwnUnconsumed(_, _) | TOwnAcrossReplay(_, _)
+  | EUseAfterMove(_, _) | EVerifyUnencodable(_) | VPending(_, _) | EOwnershipViolation(_, _)
+  | ERegionEscape(_, _) | EMissingModule(_, _, _) | EFootprintExceeded(_, _, _, _, _)
+  | EHandlerStateShadowsOp(_, _, _) | EFnShadowsOp(_, _, _) | EOpShadowsPrimitive(_, _, _)
+  | EOpShadowsOp(_, _, _, _) | EDuplicateFnName(_, _) | EDuplicateTypeName(_, _)
+  | EDuplicateBinder(_, _, _) | EEmittedNameCollision(_, _) | EUnresolvedType(_, _, _)
+  | EThreadedBranchEffect(_, _, _) | EDerivativeUnreachable(_, _) | EEnvNameUngrounded(_)
+  | EUnresolvedHole(_, _) | EFieldOffsetUnprovable(_, _) | EShapeUnprovable(_, _)
+  | EInstantiationDepth(_, _) | EArithOnAggregate(_, _, _) | EHandlerChainShape(_, _) => if diag_applies_itself(d) { "a step the medium can take: {msg}" } else { msg },
 }
 
 // A diagnostic on the wire carries its own lead — the sentence the page
@@ -1833,7 +1829,7 @@ fn why_lines(reason, v, depth, decl) = if depth > 7 {
     EffectEnters(eff, site, next) => enters_lines(eff, site, next, v),
     Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | FnReturn(_, _) | FnParam(_, _, _)
     | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _) | Unified(_, _)
-    | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _) | InferredCallReturn(_, _)
+    | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | InferredCallReturn(_, _)
     | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | LabelEnters(_, _, _)
     | ChainInstall(_, _) | StateBinding(_, _) => ["{reason_phrase(reason)}"] ++ why_deeper(reason, v, depth, None),
   }
@@ -1864,10 +1860,9 @@ fn enters_lines(eff: String, site, next, v) = match graph_node_body(site) {
     Inferred(what) => ["{what}, at {site_address(site)}"],
     Declared(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
     | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-    | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-    | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-    | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
-    | StateBinding(_, _) => ["{site_phrase(body)}, at {site_address(site)}"] ++ enters_rest(next, v),
+    | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+    | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+    | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => ["{site_phrase(body)}, at {site_address(site)}"] ++ enters_rest(next, v),
   },
 }
 
@@ -1875,9 +1870,9 @@ fn enters_rest(next, v) = match next {
   EffectEnters(eff, site, deeper) => enters_lines(eff, site, deeper, v),
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => why_lines(next, v, 0, None),
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => why_lines(next, v, 0, None),
 }
 
 // The hops beneath one hop. Only a variable lookup hands down the
@@ -1900,8 +1895,8 @@ fn why_deeper(inner, v, depth, decl) = match inner {
   IfBranch(br) => why_lines(br, v, depth + 1, None),
   Instantiation(_, br) => why_lines(br, v, depth + 1, None),
   Declared(_) | Inferred(_) | Fresh(_) | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_)
-  | Placeholder(_) | MissingVar(_) | Refinement(_, _) | Located(_, _) | DefaultReason(_, _)
-  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => [],
+  | Placeholder(_) | MissingVar(_) | Located(_, _) | DefaultReason(_, _) | LabelEnters(_, _, _)
+  | ChainInstall(_, _) | StateBinding(_, _) => [],
 }
 
 // The value + comment ledes at a binding hop — both read LIVE from the
@@ -1921,9 +1916,9 @@ fn binding_ledes(span, inner, v) = match inner {
   // A hop that binds nothing carries no lede.
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | Unified(_, _)
-  | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _) | Located(_, _)
-  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => "",
+  | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _) | InferredCallReturn(_, _)
+  | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => "",
 }
 
 fn span_line_of(s) with Pure = match s {

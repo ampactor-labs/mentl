@@ -13,8 +13,6 @@ import infer/ctx
 
 import infer/demands
 
-import infer/guards
-
 import infer/rows
 
 import infer/schemes
@@ -245,7 +243,7 @@ fn unify_types(a, ref b, span: ValidSpan, reason) = {
                 FnReturn(owner, _) => report(TPolyRecursionSignature(owner, span)),
                 Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | MatchBranch(_, _)
                 | ListElement(_) | IfBranch(_) | LetBinding(_, _) | Unified(_, _) | Instantiation(_, _)
-                | Placeholder(_) | MissingVar(_) | Refinement(_, _) | Located(_, _) | InferredCallReturn(_, _)
+                | Placeholder(_) | MissingVar(_) | Located(_, _) | InferredCallReturn(_, _)
                 | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
                 | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => (),
               }
@@ -733,30 +731,18 @@ fn infer_index_force(rh, ih, handle, span: ValidSpan) = {
   graph_bind(exp_r, TList(TVar(elem_h), place_none), Located(span, Inferred("subscript receiver")))
   unify(rh, exp_r, span, Inferred("subscript receiver"))
   graph_bind(handle, TVar(elem_h), Located(span, Inferred("subscript result")))
-  // PARTIALITY IS A ROW FACT, one primitive over (TRAP): the read traps
-  // where `0 <= i < len(xs)` fails, so the site raises that precondition as
-  // the claim it is (PInBounds) and reads the claim's verdict — proven, the
-  // read is the unchecked traversal and charges no Trap; refuted, the read
-  // is refused at the site; open, the checked read's own row carries the
-  // Trap.
-  // An open claim is the site's own row fact, as an open division's is: the
-  // Trap is charged here, read off the claim, never only through whichever
-  // callee the link happens to carry (a program judged with no library
-  // still traps at the read), and the note is the verdict the lowering reads
-  // to choose the read it emits (`claim_open_at`). A proven claim leaves the
-  // Trap where its proof stood, as a proven division's does
-  // (`trap_where_stood`).
-  let proven = verify_claim(
-    handle,
-    handle,
-    PInBounds(rh, ih),
-    Located(span, Inferred("a sequence read is partial"))
-  ) |> trap_where_stood(handle) ~> noting_stood
+  // A read needs its index to lie inside the list, and claims that here
+  // (`PInBounds`). Where the claim is proven, the read is the one without a check,
+  // and the `Trap` goes where the proof stood (`trap_where_stood`). A broken claim
+  // is refused where the read stands. An open one puts `Trap` in the row here, so
+  // that a program judged without the library says it too. The lowering reads the
+  // verdict to choose the read that it emits (`claim_open_at`).
+  let decided = partial_owes(handle, PInBounds(rh, ih)) |> trap_where_stood(handle) ~> noting_stood
   // The sugar calls what its lowering performs: `xs[i]` emits the read the
   // claim's verdict chose, so the node is linked to it and charges its
   // declared row (`sugar_calls`). The tuple-const route stays chargeless:
   // its extraction is compile-time.
-  sugar_calls(handle, handle, subscript_callee(proven))
+  sugar_calls(handle, handle, subscript_callee(decided))
 }
 
 // A record row variable's write: what it is bound to learns the reads the
@@ -939,8 +925,7 @@ fn written_owes(stated, used_at, out: LeftOut) = match (find({ (name, _) => name
 // function owes it. The claim is said where the value is written, or at the use of
 // a general function that decided which type the record is of.
 fn field_owes(stated, v, said_at) = {
-  learn_precondition(v, stated)
-  claim_refinement(stated, v, said_at)
+  learn_and_claim(stated, v, said_at)
   ()
 }
 

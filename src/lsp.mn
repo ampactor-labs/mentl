@@ -269,7 +269,7 @@ fn claim_diagnostic(claim: ClaimAt) = diagnostic_at(
   graph_span_of(claim.said_at),
   1,
   "V_Pending",
-  "{show_predicate(claim.pred)}: {show_reason(claim.why)}"
+  "{show_predicate(claim.pred)}: {claim_reason(claim)}"
 )
 
 fn diagnostic_at(span, severity, code, msg) = match span {

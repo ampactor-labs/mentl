@@ -30,8 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `d011c2d2459b` (pin 716: a field's rule is no promise about what chose
-  the value that holds the field), on wasmtime 36.0.17. `mentl land --quick` says
+- The pin is `2b56059a8ade` (pin 717: a value owes every rule that its type states,
+  and so does each of its parts), on wasmtime 36.0.17. `mentl land --quick` says
   where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -54,15 +54,15 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now:
-  - First, what the compiler claims of a value and of its parts. A value owes every rule
-    its type states, and so does each part of it (T5c), a function handed over is asked
-    about each value it will be handed (T5g), and each function a call can reach is asked
-    (T5h). Today a division by zero gets past the check in twelve ways, and what a
-    password chose gets past it where one function is handed to another. The
-    label check also refuses right programs, such as one that logs the names from a list
-    of users who each hold a password (§7). Nothing is added to it for them: the evaluator
-    reads what a value depends on, and the check leaves (§11.2). A secret is then a
-    promise on its own type, `String with !Console` (§4㊸).
+  - First, what the compiler claims of a function. A function handed over is asked about
+    each value it will be handed (T5g), and each function a call can reach is asked (T5h).
+    §7 opens with ten ways in which a division by zero gets past the check today, through
+    a function that was handed over, stored or chosen. What a password chose gets past it
+    too, where one function is handed to another. The label check also refuses right
+    programs, such as one that logs the names from a list of users who each hold a
+    password (§7). Nothing is added to it for them: the evaluator reads what a value
+    depends on, and the check leaves (§11.2). A secret is then a promise on its own type,
+    `String with !Console` (§4㊸).
   - Second, enforce Morgan's rule of 2026-12-26 that what a program does not
     use cannot change it (§4㊷), built on one reach column and handle-keyed
     lowering rather than filters or string mangling. Every name a declaration
@@ -1602,10 +1602,11 @@ it was last run on and what closes it. Where a program was not kept, the
 entry describes it well enough to write it again as the failing test of
 the landing that closes it.
 
-- A value is not asked everything that its type states (§11.B, T5c, T5g and T5h). Each
-  program below opens with the same three declarations and goes on as its line says. On
-  pin 716 (2026-12-31) `mentl check` accepts each one, and each run stops with "integer
-  divide by zero" (exit 134) unless its line says otherwise.
+- A function is not asked for everything that it demands, where it is handed over, stored
+  or chosen (§11.B, T5g and T5h). Each program below opens with the same three
+  declarations and goes on as its line says. On pin 717 (2026-12-31) `mentl check` accepts
+  each one, and each run stops with "integer divide by zero" (exit 134) unless its line
+  says otherwise.
 
   ```
   type Positive = Int where 0 < self
@@ -1615,20 +1616,6 @@ the landing that closes it.
   fn inv(n: Positive) with !Trap = 100 / n
   ```
 
-  - A type built on another type's rule: `type Small = Positive where self < 10`, `fn
-    share(n: Small) with !Trap = 100 / n` and `fn main() with !Trap = share(0)` (T5c).
-    With 12 in place of the 0 it is refused, since 12 is not less than 10. A third type
-    over the two hides both: with `type Tiny = Small where self != 7` and `fn share(n:
-    Tiny) with !Trap = 100 / n`, `share(0)` is accepted, and so is `share(200)`, whose run
-    ends well with a value that `Small` rules out.
-  - A label written over a range: `effect Trust { untrusted(v: String) -> Bool }`, `type
-    Short = [Int] where len(self) < 3`, `type Cmd = Short where !untrusted(self)`, `fn
-    exec(cmd: Cmd) = len(cmd)` and `fn main() = exec([1, 2, 3, 4])`. The run exits 4, with
-    a list that `Short` rules out (T5c).
-  - A function two levels deep in what a call built: `fn mk() = {ops: {f: inv}, n: 1}`,
-    `fn use_it(r: {ops: {f: (Int) -> Int}, n: Int}) with !Trap = r.ops.f(0)` and `fn main()
-    with !Trap = use_it(mk())` (T5c). With the function one level deep, `{f: inv, n: 1}`,
-    it is refused.
   - A function chosen between two that each state a rule on a part: `fn low_den(r:
     {den: Low}) = r.den`, `fn inv_den(r: {den: Positive}) with !Trap = 100 / r.den`,
     `fn pick(c) = if c { low_den } else { inv_den }` and `fn main() with !Trap =
@@ -1981,7 +1968,7 @@ the landing that closes it.
   label, and neither does the compiler (asked of 24 programs and of src/main.mn with a
   reporting build). A promise on the value needs no marked output (§4㊸; §11.B, R13).
 - A function that is handed to another function is not asked what the type of its
-  parameter states of a field. The whole program, on pin 716 (2026-12-31):
+  parameter states of a field. The whole program, on pin 717 (2026-12-31):
 
   ```
   import io
@@ -2356,30 +2343,9 @@ the landing that closes it.
   obligations, claims left open at explicit calls, and places that can trap
   with no claim. No command says how the counts relate (§11.3, §11.10,
   §11.13).
-- `mentl check` itself stops with "call stack exhausted" (exit 134) where a rule stands
-  on the elements of a type that holds itself. The whole program, on pin 712
-  (2026-12-26), which is right and worth 0:
-
-  ```
-  type Positive = Int where 0 < self
-
-  type Chain = End | Link(a, Chain(a))
-
-  fn total(t: Chain(Positive)) = match t {
-    End => 0,
-    Link(x, more) => 100 / x + total(more),
-  }
-
-  fn main() = total(Link(5, Link(20, End))) - 25
-  ```
-
-  A tree does the same, and so do a chain of chains, an option of a chain, two types that
-  hold each other (`type Tree = Node(a, Forest(a))` and `type Forest = Bare |
-  Grow(Tree(a), Forest(a))`), and a chain that a function builds and hands on (pin 716).
-  To say what `Chain(Positive)` states, the check unfolds the type, and the type holds
-  itself (`opaque_value_part`, src/infer/claims.mn; §11.B, T5c).
-- `mentl check` stops the same way on a handler whose arm installs the handler again and
-  names what that install answers. The whole program, on pin 714 (2026-12-26):
+- `mentl check` itself stops with "call stack exhausted" (exit 134) on a handler whose arm
+  installs the handler again and names what that install answers. The whole program, on
+  pin 717 (2026-12-31):
 
   ```
   effect Ask {
@@ -2410,16 +2376,14 @@ the landing that closes it.
   The walk that asks where a value's memory was made goes from the install to the arm
   and back again (`roots_walk_stops`, src/verify.mn). K7b deletes that walk (§11.B).
 - Right programs that are refused under `!Trap`, or that leave a claim open. Each opens
-  with the three declarations that head this section, and each was run on pin 712 or
-  714 (2026-12-26).
+  with the three declarations that head this section, and each was run on pin 717
+  (2026-12-31).
   - `fn run_inv(f) = inv(f())` and `fn main() with !Trap = run_inv(() => 5) - 20` is
     refused, since the function handed over is paid for though its claim is proven
     (§11.B, T5g).
   - `type Small = Positive where self < 10`, `fn over(f: (Small) -> Int) = f(5)` and `fn
     main() = over(inv) - 20` leaves `0 < self` open, since two rules are compared by the
     names of their types (T5g).
-  - `type Plain = Float`, `type Wide = Plain repr f64` and `fn kept(x: Wide) = x` refuse
-    `kept(1.0)` with "Float vs Plain" (T5c).
   - `fn all_of(xs: [Positive]) = xs |> map(inv) |> sum` leaves `0 < self` open (T5g), and
     `fn wrap(f) = { x => f(x) }` with `fn main() with !Trap = wrap(inv)(5) - 20` is
     refused (§11.3, `Hβ.verify.higher-order-refinement`).
@@ -2432,17 +2396,35 @@ the landing that closes it.
     does not rely on `d` either, though each install owes it (§11.3).
   - `fn mk() = {den: 5}` and `fn den_inv(r: {den: Positive}) with !Trap = 100 / r.den`
     with `fn main() with !Trap = den_inv(mk()) - 20` is refused, since the body of `mk`
-    is not read at a part of its answer (§11.3).
-  - `fn swapped(cells: [Positive]) = {`, `let first = cells[0]`, `let _ =
-    list_set(cells, 0, cells[1])`, `let _ = list_set(cells, 1, first)`, `100 /
-    cells[0]`, `}` with `fn main() = swapped([4, 20]) - 5` leaves `0 < self` open at `[4,
-    20]`, since the list is asked as `swapped` leaves it and not as it is handed over
-    (K7c, since only a store's place says when it was made).
+    is not read at a part of its answer. It is refused as well where `mk` states `->
+    {den: Positive}`, or answers `Some(5)` under `-> Option(Positive)`: what stands on a
+    stated answer alone is paid for, and the 5 beneath it is not read (§11.3).
+  - `fn share(r) with !Trap = if 0 < r.den { 100 / r.den } else { 0 }` is refused, since a
+    guard over a field is no fact about the field. With `let d = r.den` in front, and `d`
+    in place of both reads, it is accepted (§11.3).
+  - Over `fn den_inv(r: {den: Positive}) = 100 / r.den`, a record is asked for the rule
+    where it was built, and a guard that stands around the use alone counts for nothing.
+    `fn guarded(x) = {`, `let r = {den: x}`, `if 0 < x { den_inv(r) } else { 0 }`, `}`
+    with `fn main() = guarded(0)` is refused at the 0, and so is `fn guarded(r) = if 0 <
+    r.den { den_inv(r) } else { 0 }` with `guarded({den: 0})`. A record built under the
+    guard is accepted (§11.3).
+  - `fn emptied(cells: [Positive]) = {`, `let first = cells[0]`, `let _ = list_set(cells,
+    0, 0)`, `100 / first`, `}` with `fn main() = emptied([4, 20]) - 25` leaves `0 < self`
+    open at the call, since the list is asked as `emptied` leaves it and not as it is
+    handed over (K7c, since only a store's place says when it was made).
   - `let steps: [Positive] = [2, 4, 5]` at the top of a file leaves `0 < self` open,
     also in a program that stores nothing into a list (§11.B, K7c).
+- A rule about a length is left open even where the list or the text is written in place,
+  so the right program and the wrong one look the same. Over `type Short = [Int] where
+  len(self) < 3` and `fn short(xs: Short) = len(xs)`, `mentl check` tells "pending
+  comparison len(...) < 3" at `short([1, 2])` and at `short([1, 2, 3, 4])` alike, and
+  both build. A text under `type Pin = String where len(self) == 4` does the same (pin
+  717, 2026-12-31). The lengths of a value written in place are known where an index is
+  checked (`seq_lengths`, src/verify.mn), and a comparison does not read them
+  (`LLength`; §11.3).
 - A right program is refused where a value holds a secret beside a public part, and a
   match, a length or a stage stands between the value and the public part. The whole
-  program, on pins 714 to 716 (2026-12-31):
+  program, on pins 714 to 717 (2026-12-31):
 
   ```
   import io
@@ -2467,7 +2449,7 @@ the landing that closes it.
   }
   ```
 
-  It logs two names and no password. `mentl check` refuses it at the call of `log_line`,
+  It logs two names and no password. `mentl check` refuses it at the `u.name` it logs,
   and says that the secret enters at the password that `load` writes. With one user in
   place of the list it is accepted. Each of these is right and is refused too, over the
   same declarations:
@@ -2507,13 +2489,17 @@ the landing that closes it.
   `lookup` finds (tests/crown/sound-label-found-by-name.mn). It is not enough inside a
   stage such as `each`, where the check asks what decided that the stage runs its
   function, and reads the whole list for that.
-- A rule about one field of a record is told as open, whatever stands in the field. Over
-  the labels above, `type Row = {line: String, n: Int}`, `type Clean = Row where
+- A label that a rule states of one field is told as open, whatever stands in the field.
+  Over the labels above, `type Row = {line: String, n: Int}`, `type Clean = Row where
   !secret(self.line)` and `fn log_row(r: Clean) = print_string("{r.line}\n")`, the call
   `log_row(Row{line: password(), n: 1})` leaves its claim open, builds and prints the
-  password (pin 715, 2026-12-30; §11.B, T5c, which gives a claim about a part one form).
-  And a handler whose state starts at `User{name: "", password: ""}` leaves the claim of
-  the first `""` open, whose cause has not been traced.
+  password (pin 717, 2026-12-31). A rule that states a number's range is decided there:
+  under `type Few = Row where self.n < 5` a row that holds a 9 is refused. The label check
+  reads a label of a whole value alone, and nothing is added to it: the evaluator reads
+  what a value depends on (§11.2), and until then T1d refuses such a declaration. Today a
+  person writes the label on the field's own type, `type Row = {line: Public, n: Int}`.
+- A handler whose state starts at `User{name: "", password: ""}` leaves the claim of the
+  first `""` open (pin 715, 2026-12-30). The cause has not been traced.
 - The verifier reads no range through a division, and no `if` around a
   product. Measured on 2026-12-21 on pin 696 with `type Part = Int where
   0 <= self && self <= 1000`. `fn half(t: Part) -> Part = t / 2` and `fn
@@ -2628,11 +2614,11 @@ the landing that closes it.
   over a local first bound to `at` is proven, as it is over a function's
   parameter (a scratch program, 2026-11-12; §11.3, a handler is a
   judgment unit). Where the value the state starts at breaks the claim,
-  the correct program is refused outright (2026-12-21, pin 696). With
+  the correct program is refused outright (2026-12-31, pin 717). With
   `handler reader with place = -1`, the arm `let xs = [7, 8, 9]` and then
   `resume(if 0 <= place && place < 3 { xs[place] } else { 0 }) with place
-  = place + 1` is told "refinement predicate proven false at compile
-  time: 0 <= place && place < len(xs)". Started at 0 it is left pending,
+  = place + 1` is told "`0 <= place && place < len(xs)` does not hold", at
+  the read. Started at 0 it is left pending,
   and with `let here = place` read in its place it checks and runs to 7.
 - A rule that relates two values is left pending, so the right formula and
   a wrong one look the same. Measured on 2026-12-21 on pin 696, the whole
@@ -4045,9 +4031,8 @@ measured, and what must be measured before their box is exact.
 On 2026-12-24 Morgan asked that a project be thought of as one graph (§4㊵),
 and on 2026-12-26 he accepted the rule that what a program does not use cannot
 change it (§4㊷), projected with equal elegance in the page and at a terminal.
-T5c, T5g and T5h stand first, since they close the false proofs that open §7 and a leak,
-and give a claim about a part one form. Every name a declaration writes stands below it
-in the graph since pin 712. F5k builds the single reach column on the graph that gates
+T5g and T5h stand first, since they close the false proofs that open §7 and a leak.
+Every name a declaration writes stands below it in the graph since pin 712. F5k builds the single reach column on the graph that gates
 diagnostics, module initializers and lowering alike; F5l and F5m read that column for call
 preconditions and missing cases; F5i has Mentl write explicit import lists; and K3a keys
 lowering and emission by `Node` handle before F5c and F5g let two files declare the same
@@ -4062,57 +4047,15 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- T5c. A value owes every rule that its type states, and so does each part of it.
-  - What a person sees. Over `type Small = Positive where self < 10`, `share(0)` is
-    refused at the `0`, and the refusal says which type's rule the 0 breaks. A chain or a
-    tree with a rule on its elements is checked, where `mentl check` runs out of stack
-    today. A width may be written over a type that has a rule of its own.
-  - Fails today, each in §7 (pin 716): `share(0)`; the same with a third type over the
-    two, and a value that breaks the middle rule alone; a label written over a range,
-    whose range nobody asks; a function two levels deep in what a call built; the chain
-    and four programs like it; and `kept(1.0)`.
-  - The cause. What a type states of a value is asked by two walks, one for values and one
-    for the functions inside them (`value_parts_verdict` and `fn_parts_verdict`,
-    src/infer/claims.mn). Each asks the outermost rule alone. Where the value is out of
-    sight, the first unfolds a declared type into its fields, so a type that holds itself
-    never ends, and the second looks one level deep.
-  - First, a claim says what it is about. Its subject stands twice today, in the claim and
-    again inside the rule (`PWithSelf` for the whole value and `PWithPart` for a part). The
-    claim keeps it once, as the path from the claim's node to the part, and a claim that
-    names its own operands, as a division's does, has none. This step changes no answer.
-  - Then one obligation takes the place of both walks.
-    - A type's rules are asked from the innermost out, and none is asked over one that is
-      broken, so one mistake is one message.
-    - A value built in sight is asked part by part, where each part was written. One out of
-      sight is asked by the path to the part.
-    - A declared type is asked through its arguments alone, since what its own fields state
-      was asked where the value was built. So a type that holds itself comes to an end, and
-      no number says when.
-    - A function at a part, however deep, is asked as one that is handed over whole.
-    - A width is gone through, here and where a declared type is read (`quantify_ctor_ty`,
-      src/infer/register.mn). The two land together, since a width that hid the rule
-      beneath it would be a false proof.
-  - What leaves: the two walks, the index loop over a call's arguments
-    (`discharge_arg_refinements`), and the two forms of a rule that name a subject.
-  - Measured. No type of the compiler, of the library it links, of the grid controller or
-    of lessons 1, 7, 9 and 12 is built on another type's rule, so no proof that they have
-    today rests on the question nobody asked. `mentl query src/main.mn "refs of
-    PWithSelf"` lists 35 places, and `PWithPart` stands at 31.
-  - Left to others: what a function demands of what it will be handed (T5g), which
-    functions a value can be (T5h), and a declared type's argument that stands only inside
-    the type of a function the value holds, `type Maker = Maker(() -> a)` (§7).
-  - Programs to break it with, one for each way a value comes to have such a type: an
-    argument, a constructor's field, a record's field, a declared answer, an operation's
-    parameter, what an arm resumes with, a `let`, a handler's configuration, a list's
-    element and a function handed across. Then three types deep; a chain of chains, an
-    option of a chain, and two types that hold each other; one branch in sight beside one
-    out of sight; and a value already proven, which owes nothing a second time.
 - T5g. A function handed to another one is asked about each value it will be handed there.
   - What a person sees. `[{den: 0}] |> map(den_inv)` is refused at the `0`, as
     `den_inv({den: 0})` is. `xs |> map(inv)` over `xs: [Positive]` is proven. A password
     that reaches the log through a function handed to another one is refused.
-  - Fails today, each in §7 (pin 716): the six programs of its first entry that name this
-    box, `apply_to(show, …)` and its pair, and four right programs.
+  - Fails today, each in §7 (pin 717): the six programs of its first entry that name this
+    box, `apply_to(show, …)` and its pair, and four right programs. And one mistake is told
+    twice. Over `fn run(f) = f(0)`, `fn main() with !Trap = run(inv)` is told that `main`
+    uses `Trap` and that the rule of `Positive` does not hold, where the second says it
+    all. A direct call tells it once (tests/micros/mn-one-mistake-one-message.mn).
   - The cause. Where a function crosses into a position, the outermost rule of its
     parameter alone is asked, and none where the rule stands on a part
     (`provision_verdict`, src/infer/claims.mn). Two contracts are compared by the names of
@@ -4121,8 +4064,11 @@ then means.
   - The form. What a callee hands the function it was given is read at the call. A value
     that flows from the callee's own parameter is that call's argument, and a value whose
     type is a variable of the callee's signature is one that the arguments hand in at that
-    variable. Each is asked as T5c asks any value, at every rule and every part, and the
-    labels that the function's parameter states are asked with them.
+    variable. Each is asked by the one obligation that asks any value, at every rule and
+    every part (`type_owed`, src/infer/claims.mn), and the labels that the function's
+    parameter states are asked with them. What a crossing pays is decided as what an
+    argument pays is (`pay_guard`, src/infer/guards.mn): nothing where the claim is broken,
+    since the program does not build.
   - What it must not prove. A callee that calls itself can hand on something else than it
     was given: `count_down(inv, 3)` divides by 0 over `fn count_down(f, n) = if n < 0 { 0 }
     else { f(n) + count_down(f, n - 1) }`. So a parameter stands for the call's argument
@@ -4131,10 +4077,14 @@ then means.
     on something it computed (`f(x + 1)`), are the other two programs to write first.
   - Two contracts are compared by the rules they state. A second demand joins the first, so
     a caller owes both.
+  - The words. Where a function stands inside a record that a call built, the refusal names
+    the inner call: over `fn made() = {f: inv}` and `fn use_it(r: {f: (Int) -> Int}) with
+    !Trap = r.f(0)`, `use_it(made())` says "a value handed to `made`", where `use_it` is
+    meant (`decl_entry`, src/infer/enters.mn).
 - T5h. Each function that a call can reach is asked, and no two are joined into one.
   - What a person sees. A function chosen between two, one that another function answers and
     one taken out of a list or a record are each asked for what they themselves demand.
-  - Fails today, each in §7 (pin 716): the five programs of its first entry that name this
+  - Fails today, each in §7 (pin 717): the five programs of its first entry that name this
     box.
   - The cause. A call with two callees asks one contract joined from both, and the join
     keeps the first where they differ at a part (`contract_meet`, `ret_join`,
@@ -6128,7 +6078,13 @@ through the calls. A label's
 claim on a part read off a call's answer is read through the callee's
 return tails. It is proven where the callee built the part in sight, and
 owed, naming the site, where it did not
-(`Hβ.verify.part-of-a-call-answer`). A refinement that a callback requires
+(`Hβ.verify.part-of-a-call-answer`). A guard over a part is to be a fact of that
+part. The conditions on a path are about terms, and a term names a binder, so
+`0 < r.den` names nothing today (`term_of_in`, src/verify.mn). A term is to name a
+binder and the path into it. A rule that is asked where a value was built is to count
+the conditions where the value is used as well. And a rule about a length is to read
+what a list or a text written in place holds, as an index's bound does
+(`seq_lengths`). A refinement that a callback requires
 of the values a callee passes it is judged where the callee passes them
 (`Hβ.verify.higher-order-refinement`), with its stage face built. So is what a
 function demands that another function stores: what a general function answers is

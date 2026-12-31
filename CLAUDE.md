@@ -530,7 +530,8 @@ The hooks and gates enforce these rules. They are not suggestions.
   it is itself wrong, and improve it before anything is added. That day about
   ten functions each read a piece of what a type states, and a division by
   zero got past them in 22 ways. The box that would have patched each of them
-  became the boxes that give the question one place (PLAN §11.B, T5c, T5g, T5h).
+  became the landings that give the question one place, of which PLAN §11.B
+  still holds T5g and T5h.
 - **PLAN §11 is the only list of open work.** A gap found inside a box is a
   stop, never a second piece of work done on the side: record it in §11
   under the design that owns it, and never park it anywhere else.

@@ -182,7 +182,7 @@ fn col_put_verdict(col, seed, decided: (ClaimAt, ClaimVerdict)) = match decided 
 
 // Whether a verdict at the same node is another claim's.
 fn other_claim(claim: ClaimAt, noted: (ClaimAt, ClaimVerdict)) = match noted {
-  (was, _) => was.node != claim.node || was.pred != claim.pred,
+  (was, _) => was.node != claim.node || was.about != claim.about || was.pred != claim.pred,
 }
 
 // The nodes that hold a verdict, this instance's own or those of the versions
@@ -531,7 +531,7 @@ fn claim_stands(module, parent, seed, superseded, claim: ClaimAt) =
 
 // Whether two claims say one thing of one node at one place, whatever raised each.
 fn claims_alike(a: ClaimAt, b: ClaimAt) =
-  a.node == b.node && a.said_at == b.said_at && a.pred == b.pred
+  a.node == b.node && a.about == b.about && a.said_at == b.said_at && a.pred == b.pred
 
 // Every node that names a declaration: each use of it, each name in an import's
 // list that brings it, and each node whose comment mentions it.
@@ -1159,16 +1159,16 @@ fn accept_wrap(reason, text, proof) = match reason {
     Accepted(_, _, _) => reason,
     Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
     | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-    | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-    | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-    | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => Located(sp, Accepted(text, proof, inner)),
+    | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+    | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | EffectEnters(_, _, _)
+    | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => Located(sp, Accepted(text, proof, inner)),
   },
   Accepted(_, _, _) => reason,
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | EffectEnters(_, _, _)
-  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => Accepted(text, proof, reason),
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | InferredCallReturn(_, _)
+  | InferredPipeResult(_, _) | DefaultReason(_, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _)
+  | ChainInstall(_, _) | StateBinding(_, _) => Accepted(text, proof, reason),
 }
 
 // The op-based face of the state-passed occurs family — for bracketed
@@ -1472,7 +1472,7 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
         FnReturn(owner, _) => push(g1, (TPolyRecursionSignature(owner, reason_span_or_zero(reason)), dm)),
         Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | MatchBranch(_, _)
         | ListElement(_) | IfBranch(_) | LetBinding(_, _) | Unified(_, _) | Instantiation(_, _)
-        | Placeholder(_) | MissingVar(_) | Refinement(_, _) | Located(_, _) | InferredCallReturn(_, _)
+        | Placeholder(_) | MissingVar(_) | Located(_, _) | InferredCallReturn(_, _)
         | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
         | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => g1,
       },
@@ -2461,9 +2461,9 @@ fn chain_of_reason(reason) = match reason {
   Located(_, inner) => chain_of_reason(inner),
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | StateBinding(_, _) => None,
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | InferredCallReturn(_, _)
+  | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
+  | LabelEnters(_, _, _) | StateBinding(_, _) => None,
 }
 
 // The body under some installs that stand one over another: what is left of the

@@ -1,11 +1,10 @@
-// claims.mn — a refinement claimed of a value
+// claims.mn — what a value owes where it is placed
 //
-// A value placed where a refined type is wanted owes the refinement: at an
-// argument, a let's annotation, a field or a return. The claim is raised here,
-// part by part where the value is built in sight. A function that crosses into
-// a refined position is judged against what the position provides and demands.
-import effects
-
+// A value owes every rule that the type of its place states: at an argument, at a
+// let's annotation, in a field, or as a return. The claims are raised here, of the
+// value and of each of its parts, and each part in sight is asked where it stands.
+// A function that is handed over is judged against what its place hands it and
+// against what is done with its answer.
 import graph
 
 import infer/channel
@@ -62,29 +61,24 @@ fn call_owes(callees, args, call_h, span: ValidSpan) = {
   }
 }
 
-// A contract is owed where the application fills its parameters: each
-// refined one claims of its argument (`discharge_arg`).
+// A contract is owed where the application fills its parameters: each argument
+// owes what its parameter states (`discharge_arg`).
 fn contract_owes(t, args, call_h, span: ValidSpan) = match t {
-  TFun(dps, _, _, _) => if len(dps) == len(args) { discharge_arg_refinements(dps, args, 0, span, call_h) } else { () },
+  TFun(dps, _, _, _) => if len(dps) == len(args) { zip(dps, args) |> each(slot_owed(call_h, span, ??)) } else { () },
   TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
   | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
   | TAlias(_, _) | TValue(_) => (),
 }
 
-fn discharge_arg_refinements(dps, arg_handles, i, span: ValidSpan, call_h) = if i >= len(dps) || i >= len(arg_handles) {
-  ()
-} else {
-  let p = list_index(dps, i)
-  let ah = list_index(arg_handles, i)
-  // An authored hole holds no value yet and raises nothing; the slot's
-  // contract is noted on it so what is proposed there satisfies what the
-  // parameter demands — the partial path's law (unify_args_positionally),
-  // met here by an applied call holding a value hole (`choose(??) + 1`).
+// One parameter with the argument that fills it. A hole its author wrote holds
+// no value yet, so what the parameter states is noted on it, for what will be
+// proposed there. A parameter handed back to its own position owes nothing.
+fn slot_owed(call_h, span: ValidSpan, slot) = {
+  let (p, ah) = slot
   match graph_node_body(ah) {
     NHole(id) => if id == 0 { discharge_arg(p, ah, span, call_h) } else { note_contract(param_ty(p), ah) },
     NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => if handed_to_itself(p, ah) { () } else { discharge_arg(p, ah, span, call_h) },
   }
-  discharge_arg_refinements(dps, arg_handles, i + 1, span, call_h)
 }
 
 // A call from inside a binding group into one of its members that is judged
@@ -159,38 +153,43 @@ fn discharge_arg(p, ah, span: ValidSpan, call_h) = {
   }
 }
 
-// Peel the resolved annotation to its refinement. A transparent alias recurses
-// to its inner type; a TRefined discharges its (self-substituted) predicate
-// against the value node; any other resolved type carries no refinement
-// obligation here (base-type unification lives at the CALLERS — the let's
-// adopting unify in apply_let_annotation, the return's ann pin — so this
-// projection stays purely the refinement's discharge).
-// The verdict comes back: Some(true) when the claim held (or there was none
-// to raise), Some(false) refuted, None open — a guarded precondition's call
-// site reads it to decide who pays the row the precondition guards.
+// What a type states of a value is owed by whoever places the value there: at
+// an argument, at a let's annotation, in a field or as a return. The claim is
+// decided here. Then the type is noted on the value and on each value its
+// branches can give (`note_contract`), and a later reader stands on the claim:
+// what is proposed at a hole has to satisfy it, and a use of a let may rely on
+// its annotation.
 //
-// Every claim site — a return, an argument, a let annotation, a lambda's
-// result — raises through `claim_refinement`, which decides the claim and
-// notes the contract on the value's node and on every tail the node joins:
-// a claim about a join is a claim about each value it takes. A later reader
-// stands on the claim where it was made: a hole's proposals must satisfy
-// it, a reader of a let's binder may lean on its annotation.
-fn claim_refinement(ty, value_handle, said_at) = {
-  let verdict = and_decide(
-    apply_refinement_constraint(ty, value_handle, said_at),
-    claim_label_parts(ty, value_handle, said_at)
-  )
-  note_contract(ty, value_handle)
+// The answer is `Some(true)` where all of it holds, `Some(false)` where one rule
+// is broken, and None where one is open. A call reads it to know who pays the
+// row that a precondition guards.
+fn claim_refinement(ty, h, said_at) = {
+  let verdict = all_owed(ty, h, said_at)
+  note_contract(ty, h)
   verdict
 }
 
-// An authored return's non-label refinements claimed of its body: any label
-// the return states is the declaration's own statement, never a claim of the
-// body, even through a nominal declaration's fields.
-fn claim_return_refinement(ty, value_handle, said_at) = {
-  let verdict = apply_refinement_constraint(ty, value_handle, said_at)
-  note_contract(ty, value_handle)
+fn all_owed(ty, h, said_at) =
+  and_decide(type_owed(labels_aside(ty), h, [], said_at), claim_label_parts(ty, h, said_at))
+
+// The same without the labels, where none is owed. A label in a function's
+// return is its author's word and no claim about the body, and a part of a value
+// has its labels claimed of the whole.
+fn claim_rules(ty, h, said_at) = {
+  let rules = labels_aside(ty)
+  let verdict = type_owed(rules, h, [], said_at)
+  note_contract(rules, h)
   verdict
+}
+
+fn labels_aside(ty) =
+  if program_has_label_decls() && ty_names_a_label(ty) { ty_without_labels(ty) } else { ty }
+
+// A parameter of a function that is still being judged learns what it is handed
+// to, so each call of the function owes that too.
+fn learn_and_claim(stated, h, said_at) = {
+  learn_precondition(h, stated)
+  claim_refinement(stated, h, said_at)
 }
 
 // Every label a contract states of a value or any of its parts, raised once
@@ -216,278 +215,101 @@ fn program_has_label_decls() = match inf_has_labels() {
 fn claim_one_label_part(value_handle, said_at, acc, entry) = match entry {
   (path, pred) => and_decide(
     acc,
-    verify_claim(
-      value_handle,
-      said_at,
-      subst_self_at(pred, value_handle, path),
-      Refinement(pred, PTrue)
-    )
+    verify_claim(ClaimAt{about: Some(path), node: value_handle, pred, said_at, why: None})
   ),
 }
 
-fn apply_refinement_constraint(ty, value_handle, said_at) = match ty {
-  TAlias(_, inner) => apply_refinement_constraint(inner, value_handle, said_at),
-  // a provision states what a position is handed; it claims nothing
+// What a type states of the part of `h` at `path`, `[]` being the whole of it. A
+// rule stands on the type that it refines. So the innermost is asked first, and
+// none is asked over one that is broken: a mistake is told once, by the rule it
+// breaks.
+fn type_owed(ty, h, path, said_at) = match ty {
+  TAlias(_, inner) | TReprPin(_, inner) => type_owed(inner, h, path, said_at),
+  // What a position is handed is no rule of it.
   TRefined(_, PProvides(_)) => Some(true),
-  // a refined structure claims its non-label predicate and its parts
-  TRefined(base, pred) => and_decide(claim_predicate(value_handle, said_at, pred), cross_parts(base, value_handle, said_at)),
+  TRefined(base, rule) => match type_owed(base, h, path, said_at) {
+    Some(false) => Some(false),
+    beneath @ (Some(true) | None) => and_decide(beneath, rule_owed(rule, h, path, said_at)),
+  },
   TFun(eps, eret, _, _) => {
-    fun_refinement_crossing(eps, eret, value_handle, said_at)
+    function_owed(eps, eret, h, path, said_at)
     Some(true)
   },
-  TList(_, _) => cross_parts(ty, value_handle, said_at),
-  TTuple(_, _) => cross_parts(ty, value_handle, said_at),
-  TRecord(_, _) => cross_parts(ty, value_handle, said_at),
-  TRecordOpen(_, _, _) => cross_parts(ty, value_handle, said_at),
-  TName(_, _, _) => cross_parts(ty, value_handle, said_at),
+  TList(_, _) | TTuple(_, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TName(_, _, _) => parts_owed(ty, h, path, said_at),
+  // A position whose type is a variable states no use of what stands there. A
+  // function in sight carries its own contract to wherever it is applied. A
+  // parameter that still learns has only what its uses taught it, so it learns
+  // here that it is used out of sight.
   TVar(_) => {
-    // A position whose contract is a variable states no use of what it is
-    // handed. A function in sight carries its own contract on to wherever it
-    // is applied, and a learning parameter's — whose contract is only what
-    // its uses here teach it — is handed on (`hand_on_value`), its
-    // structures' parts included. The arm crossed a function into the shape
-    // it was unified with until H4: `Some(inv)` under `!Trap` paid the
-    // guard of the function it held and refused (boot e23392f6), and a
-    // caller's function inside a list handed to `fn keep_list(xs) = xs` and
-    // applied off the result crossed nothing and trapped. A structured
-    // contract with variable parts — `fold`'s `[a]` — is the channel's to
-    // judge (`cross_parts`).
-    hand_on_value(value_handle)
+    if len(path) == 0 { hand_on_value(h) }
     Some(true)
   },
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TReprPin(_, _) | TCont(_, _, _, _, _) | TValue(_) => Some(true),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TCont(_, _, _, _, _) | TValue(_) => Some(true),
 }
 
-// A contract's non-label predicate, claimed of a value. Where every value it
-// can be states the predicate already, the claim was owed where each was made,
-// and this use owes nothing more. Labels are claimed by `claim_label_parts`.
-fn claim_predicate(h, said_at, pred) = {
-  let non_label = pred_without_labels(pred)
-  if non_label == PTrue || sources_state(non_label, value_leaves(h, NoSelf)) {
-    Some(true)
-  } else {
-    verify_claim(h, said_at, subst_self(non_label, h), Refinement(non_label, PTrue))
-  }
+// One rule. Where every value that can stand there states the rule already, it
+// was owed where each was made, and this use owes nothing more.
+fn rule_owed(rule, h, path, said_at) = if sources_state(rule, path_leaves(h, path)) {
+  Some(true)
+} else {
+  verify_claim(ClaimAt{about: Some(path), node: h, pred: rule, said_at, why: None})
 }
 
-// A STRUCTURE claimed under a structured contract is claimed part by part,
-// and its verdict is theirs, met: every part holds, or one is refuted, or one
-// is owed. A VALUE part built in sight is claimed where it stands — `{den: 0}`
-// under `{den: Positive}` refuses at the `0` — and a value part of a whole
-// built out of sight is read off the whole's leaves at the part, or owed. A
-// FUNCTION part crosses into its contract (H4·D): each element of `[inv]`
-// into the element contract a parameter learned where its body applied
-// `fs[0]`, a part of a learning parameter teaching it, a part of any other
-// value read off its class, which is lossy. Until S4 a structure crossed its
-// function parts alone and answered held, while a callee ASSUMED its value
-// parts (`r.den` read as Positive under `r: {den: Positive}`), so
-// `den_inv({den: 0})` under `!Trap` checked clean and divided by zero on boots
-// e23392f6 and 1a68ecc0 — and so did a tuple's part, a list's element taken
-// by a pattern, a nested record, and a record a `let` built or an
-// unannotated parameter filled.
-fn cross_parts(ty, value_handle, said_at) = and_decide(
-  fn_parts_verdict(ty, value_handle, said_at),
-  value_parts_verdict(ty, value_handle, said_at)
-)
-
-fn fn_parts_verdict(ty, value_handle, said_at) = if contract_holds_fn(ty) {
-  contract_parts(ty) |> fold(Some(true), cross_part(value_handle, said_at, ??, ??))
+// Each part that the type states something of. A part whose type is a variable
+// is one that the receiver never used itself, and it is judged where the receiver
+// hands it on (`channel_crossing`).
+fn parts_owed(ty, h, path, said_at) = if states_something(ty) {
+  value_parts(ty) |> filter({ (_, part) => states_something(part) }) |> map(part_owed(h, path, said_at, ??)) |> all_held
 } else {
   Some(true)
 }
 
-fn value_parts_verdict(ty, value_handle, said_at) = if ty_carries_refinement(ty) {
-  let clean = if ty_names_a_label(ty) { ty_without_labels(ty) } else { ty }
-  if ty_carries_refinement(clean) {
-    value_parts(clean) |> fold(Some(true), claim_value_part(value_handle, said_at, ??, ??))
-  } else {
-    Some(true)
-  }
-} else {
-  Some(true)
+fn states_something(ty) = ty_carries_refinement(ty) || contract_holds_fn(ty)
+
+fn part_owed(h, path, said_at, part) = {
+  let (step, ty) = part
+  owed_at(ty, h, path ++ [step], said_at)
 }
 
-// A contract's parts that hold a function, each with its step.
-fn contract_parts(ty) = match ty {
-  TList(e, _) => fn_parts([(PartElem, e)]),
-  TTuple(es, _) => fn_parts(es |> enumerate |> map(index_step_of)),
-  TRecord(fs, _) => fn_parts(fs |> map(field_step)),
-  TRecordOpen(fs, _, _) => fn_parts(fs |> map(field_step)),
-  TName(_, args, _) => fn_parts(args |> enumerate |> map(type_arg_step)),
-  TAlias(_, inner) => contract_parts(inner),
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TRefined(_, _)
-  | TReprPin(_, _) | TCont(_, _, _, _, _) | TValue(_) => [],
-}
+fn all_held(verdicts) = verdicts |> fold(Some(true), and_decide)
 
-// A contract's parts that carry a refinement and hold no function — a part
-// holding one is a function part, whose crossing claims the refinements
-// inside it as it goes. A nominal contract's parts are the fields of its
-// constructors, or of its record, at their declared types read at the
-// contract's arguments, those fields the arguments reach: a field with a
-// refinement of its own is claimed where the value is built.
-fn value_parts(ty) = match ty {
-  TList(e, _) => refined_parts([(PartElem, e)]),
-  TTuple(es, _) => refined_parts(es |> enumerate |> map(index_step_of)),
-  TRecord(fs, _) => refined_parts(fs |> map(field_step)),
-  TRecordOpen(fs, _, _) => refined_parts(fs |> map(field_step)),
-  TName(n, args, _) => refined_parts(fields_reached(n, args)),
-  TAlias(_, inner) => value_parts(inner),
-  TRefined(base, _) => value_parts(base),
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TReprPin(_, _)
-  | TCont(_, _, _, _, _) | TValue(_) => [],
-}
-
-fn refined_parts(parts) = parts |> filter(part_is_refined)
-
-fn part_is_refined(part) = match part {
-  (_, t) => ty_carries_refinement(t) && !contract_holds_fn(t),
-}
-
-// The fields that a declared type's arguments reach, of its constructors or of
-// its record.
-fn fields_reached(n, args) =
-  (zip(declared_variants(n, []), declared_variants(n, args)) |> flat_map(argument_fields)) ++ record_fields_reached(n, args)
-
-// A constructor's fields its type's arguments reach: those whose declared
-// type the arguments changed, each at its grounded type.
-fn argument_fields(pair) = match pair {
-  (declared, grounded) => match declared {
-    (_, cname, dtys) => match grounded {
-      (_, _, gtys) => zip(dtys, gtys) |> enumerate |> flat_map(argument_field(cname, ??)),
-    },
+// What is asked of the part of `h` at `path`. A part in sight is asked where it
+// stands, each branch and each child for itself. A part out of sight is asked of
+// the whole by its path, which reads where the whole came from (`path_leaves`).
+fn owed_at(ty, h, path, said_at) = match path {
+  [] => placed_owed(ty, h, said_at),
+  [_, ..._] => match pieces_at(h, path) {
+    Some(pieces) => pieces |> map({ (n, left) => owed_at(ty, n, left, said_at) }) |> all_held,
+    None => type_owed(ty, h, path, said_at),
   },
 }
 
-fn argument_field(cname, slot) = match slot {
-  (i, pair) => match pair {
-    (d, g) => if d == g { [] } else { [(PartCtor(cname, i), g)] },
+// A parameter without a type of its own that stands where a part does learns what
+// the part owes, as one that is handed over by itself does.
+fn placed_owed(ty, h, said_at) = {
+  learn_precondition(h, ty)
+  claim_rules(ty, h, said_at)
+}
+
+// A function placed where a function type is wanted crosses into it.
+fn function_owed(eps, eret, h, path, said_at) = match path {
+  [] => fun_refinement_crossing(eps, eret, h, said_at),
+  [_, ..._] => unseen_crossing(eps, eret, h, path, said_at),
+}
+
+// The function at a part out of sight. A parameter that still learns learns the
+// use that the position makes of it. Any other function crosses as the contract
+// that the value's own type states there.
+fn unseen_crossing(eps, eret, h, path, said_at) = match learning_path(h) {
+  Some((b, at)) => transport_at(b, at ++ path, eps, eret),
+  None => match contract_at(chase_deep(TVar(h)), path) {
+    Some(stated) => stated_crossing(stated, eps, eret, h, said_at),
+    None => (),
   },
 }
 
-// A declared record's fields its type's arguments reach, each at its grounded type.
-fn record_fields_reached(n, args) = match (declared_record(n, []), declared_record(n, args)) {
-  (Some(declared), Some(grounded)) => zip(declared, grounded) |> flat_map({ ((name, d), (_, g)) => if d == g { [] } else { [(PartField(name), g)] } }),
-  (_, _) => [],
-}
-
-fn index_step_of(slot) = match slot {
-  (i, e) => (PartIndex(i), e),
-}
-
-fn type_arg_step(slot) = match slot {
-  (k, a) => (PartTypeArg(k), a),
-}
-
-fn field_step(f) = match f {
-  (n, t) => (PartField(n), t),
-}
-
-fn claim_value_part(value_handle, said_at, acc, part) =
-  and_decide(acc, value_part_claim(value_handle, said_at, part))
-
-fn claim_tail_part(said_at, part, acc, tail) =
-  and_decide(acc, value_part_claim(tail, said_at, part))
-
-// One value part claimed. A join's part is that part of every value the join
-// can take, so it is claimed at each tail, as a claim about a whole join is
-// (verify.mn's `decide_with_self`): a tail built in sight at the node the
-// part is, and a tail out of sight, such as a call, off its own leaves at
-// the part. Where the whole was built in sight, the claim stands at every
-// node the part can be, and an unannotated parameter placed there learns the
-// contract, as one handed straight in does.
-fn value_part_claim(value_handle, said_at, part) = match value_tails(value_handle) {
-  Some(tails) => tails |> fold(Some(true), claim_tail_part(said_at, part, ??, ??)),
-  None => match part {
-    (step, pt) => match part_read(value_handle, step, claim_value_node(pt, said_at, ??)) {
-      Some(verdicts) => verdicts |> fold(Some(true), and_decide),
-      None => opaque_value_part(value_handle, [step], pt, said_at),
-    },
-  },
-}
-
-fn claim_value_node(pt, said_at, n) = {
-  learn_precondition(n, pt)
-  Some([claim_return_refinement(pt, n, said_at)])
-}
-
-// A part of a whole built out of sight is read off the whole's leaves at the
-// part (verify.mn `path_leaves`): where every leaf states the part's
-// refinement — a parameter's precondition, a declared return, a let's claim,
-// each projected to the position — the claim holds on it, and otherwise it
-// is owed here. A structured part is read the same way at each of its own.
-fn opaque_value_part(h, path, pt, said_at) = and_decide(
-  opaque_surface(h, path, pt, said_at),
-  value_parts(pt) |> fold(Some(true), opaque_sub_part(h, path, said_at, ??, ??))
-)
-
-fn opaque_sub_part(h, path, said_at, acc, part) = match part {
-  (step, sub) => and_decide(acc, opaque_value_part(h, path ++ [step], sub, said_at)),
-}
-
-fn opaque_surface(h, path, pt, said_at) = match demand_refinement(pt) {
-  Some((_, pred)) => if sources_state(pred, path_leaves(h, path)) {
-    Some(true)
-  } else {
-    verify_claim(h, said_at, pred, Refinement(pred, PTrue))
-  },
-  None => Some(true),
-}
-
-// A part whose contract is still a cell is one the receiver never applied:
-// what it does with the value — hand it on to a generic callee's callback —
-// is judged where it hands it (`channel_crossing`), not here, and reading
-// the cell's class would judge the function against whatever unification
-// merged into it.
-fn fn_parts(parts) = parts |> filter({ (_, t) => contract_holds_fn(t) })
-
-fn cross_part(value_handle, said_at, acc, part) = match part {
-  (step, pt) => and_decide(
-    acc,
-    match part_read(value_handle, step, cross_node(pt, said_at, ??)) {
-      Some(verdicts) => verdicts |> fold(Some(true), and_decide),
-      None => opaque_part(value_handle, [step], pt, said_at),
-    }
-  ),
-}
-
-fn cross_node(pt, said_at, n) = Some([apply_refinement_constraint(pt, n, said_at)])
-
-// A function part of a whole built out of sight: a learning parameter's part
-// learns it, any other is read off the class; the refinements beside the
-// functions in it are claimed off the whole's leaves as any value part is.
-fn opaque_part(h, path, pt, said_at) = {
-  match learning_path(h) {
-    Some(at) => match at {
-      (b, lp) => teach_part(b, lp ++ path, pt),
-    },
-    None => match contract_at(chase_deep(TVar(h)), path) {
-      Some(ct) => class_part(ct, pt, h, said_at),
-      None => (),
-    },
-  }
-  let clean = if ty_names_a_label(pt) { ty_without_labels(pt) } else { pt }
-  opaque_value_part(h, path, clean, said_at)
-}
-
-// A part of a learning parameter learns what its function parts cross into.
-fn teach_part(b, path, pt) = match fn_usage(pt) {
-  Some(usage) => match usage {
-    (kps, kret) => transport_at(b, path, kps, kret),
-  },
-  None => contract_parts(pt) |> each({ (step, sub) => teach_part(b, path ++ [step], sub) }),
-}
-
-// A part read off a value's class crosses as the function contract the
-// class states there.
-fn class_part(ct, pt, h, said_at) = match fn_usage(pt) {
-  Some(usage) => match usage {
-    (kps, kret) => match fn_usage(ct) {
-      Some(stated) => match stated {
-        (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, h, said_at),
-      },
-      None => (),
-    },
-  },
+fn stated_crossing(stated, eps, eret, h, said_at) = match fn_usage(stated) {
+  Some((sps, sret)) => cross_contract_at(sps, sret, eps, eret, None, h, said_at),
   None => (),
 }
 
@@ -578,7 +400,7 @@ fn provided_claims(demand, said_at, ns) =
 // A demand decided against one value handed, at that value's node: the
 // claim's own verdict, then what it stood on.
 fn provided_claim(demand, said_at, n) =
-  and_decide(apply_refinement_constraint(demand, n, said_at), claim_label_parts(demand, n, said_at)) |> provided_verdict ~> noting_stood
+  all_owed(demand, n, said_at) |> provided_verdict ~> noting_stood
 
 // A claim that held on constants and lengths alone is strict. One whose
 // proof stood on a precondition or on a claim still owed is held, and its
@@ -682,7 +504,7 @@ fn cross_result(aret, eret, body, value_handle, said_at) = match fn_usage(eret) 
               ()
             },
             None => {
-              verify_claim(value_handle, said_at, pred, Refinement(pred, PTrue))
+              verify_claim(ClaimAt{about: None, node: value_handle, pred, said_at, why: None})
               ()
             },
           }
@@ -846,16 +668,8 @@ fn source_into(usage, call_h, span: ValidSpan, src) = match usage {
   Some(found) => match found {
     (kps, kret) => match src {
       SrcLeaf(leaf) => cross_leaf(kps, kret, leaf, call_h, leaf),
-      SrcPart(h, path) => match learning_path(h) {
-        Some(at) => match at {
-          (b, lp) => transport_at(b, lp ++ path, kps, kret),
-        },
-        None => match contract_at(chase_deep(TVar(h)), path) {
-          Some(ct) => class_part(ct, TFun(kps, kret, mk_ef_pure(), place_none), h, call_h),
-          None => (),
-        },
-      },
-      SrcContract(c, at) => class_part(c, TFun(kps, kret, mk_ef_pure(), place_none), at, call_h),
+      SrcPart(h, path) => unseen_crossing(kps, kret, h, path, call_h),
+      SrcContract(c, at) => stated_crossing(c, kps, kret, at, call_h),
       SrcUnknown => usage_of_unknown(usage, call_h, call_h),
     },
   },

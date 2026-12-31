@@ -532,28 +532,22 @@ fn refuse_catch_all(scrut, arms) = match catch_all_arm(scrut, arms) {
   None => (),
 }
 
-// A destructuring pattern's shape, claimed of its value as a partial read's
-// precondition is (the TRAP law at `infer_index_force`), and located at the
-// node that charges the Trap a mismatch is, the let or the match, so the
-// claim stands where the program can stop: proven, it costs nothing;
-// refuted, it is refused there (E_RefinementRejected); open, that node's
-// row carries the Trap, and `with !Trap` refuses it until the shape is proven
-// or matched. The value walk decides it (`shape_decide`, verify.mn) from
-// what the value's edges say it is.
-fn claim_shape(scrut, handle, witness: String, arm) = match arm {
-  (pat, _) => {
-    let at = graph_span_of(pat)
-    let proven = match verify_claim(
-      pat,
-      pat,
-      PPatternMatch(pat, scrut),
-      Located(at, Inferred("a destructuring pattern is partial: `{witness}` escapes it"))
-    ) {
-      Some(held) => held,
-      None => false,
-    }
-    if proven { () } else { inf_add_row_at(pat, trap_row()) }
-  },
+// A destructuring pattern states the shape of its value, as an index states that
+// it lies inside its list. The claim stands at the pattern, where the program
+// would stop. A proven one costs nothing, a broken one is refused there, and an
+// open one puts `Trap` in the row, until the shape is proven or matched. The value
+// walk decides it from what the value can be (`shape_decide`, verify.mn). The claim
+// carries a value that the pattern leaves out, which only the reading of the whole
+// pattern says.
+fn claim_shape(pat, scrut, witness: String) = {
+  verify_claim(ClaimAt{
+    about: None,
+    node: pat,
+    pred: PPatternMatch(pat, scrut),
+    said_at: pat,
+    why: Some(Inferred("the pattern leaves out `{witness}`")),
+  }) |> trap_where_stood(pat) ~> noting_stood
+  ()
 }
 
 // An arm's parameters take the op's declared parameter types, positionally:
@@ -699,34 +693,20 @@ fn claim_param_shapes(params) = params |> each({
   p => {
     let pat = param_pat(p)
     match uncovered([[pat_of(pat)]], 1) {
-      Some(witness) => claim_shape(p, p, join(", ", witness), (pat, p)),
+      Some(witness) => claim_shape(pat, p, join(", ", witness)),
       None => (),
     }
   },
 })
 
-// Apply a let-binding's `: T` annotation as a refinement constraint on the
-// value node. The value's node HANDLE is live here (unlike the generic TRefined
-// arm of unify_types, which carries only the predicate + span), so subst_self
-// binds `self` to the value and Verify decides the predicate on the literal —
-// `let bad: Sample = 1.5` rejects, `let ok: Sample = 0.5` compiles; a
-// non-constant value stays V_Pending (node_const → None). Resolve the annotation
-// through its alias edge (quantify_ctor_ty — the same resolution build_param_types
-// uses), then discharge the refinement. The annotation's node is a cell holding
-// the type it declares.
+// The type written on a `let`. Its value owes every rule that the type states, and has the
+// type itself: `let bad: Sample = 1.5` is refused at the 1.5, and so is `let x: Int = "hi"`.
+// A claim that is left open stays owed and never becomes a fact of the name, since a reader
+// of the name reads its value. The annotation's own node holds the type it declares.
 fn apply_let_annotation(ann, ann_ty, value_handle, span: ValidSpan) = match quantify_ctor_ty(ann_ty, [], Located(span, Inferred("let annotation"))) {
   (resolved, _q) => {
     graph_bind(ann, resolved, Located(graph_span_of(ann), Inferred("let annotation")))
-    // The refinement is a CLAIM about the value, decided where the value
-    // is made; a reader of the binder reads the value itself (the value
-    // walk follows the reference's link to it), so an open claim stays
-    // debt and never becomes a fact. It used to be rebound onto the value's
-    // class whatever its verdict — `let k: Positive = e - 1` read Positive
-    // at `100 / k` while `0 < e - 1` was still owed (P0).
     claim_refinement(resolved, value_handle, ann)
-    // The base unify: the annotation is a real CONSTRAINT, not decoration —
-    // `let x: Int = "hi"` refused here (measured passing clean before this
-    // edge existed).
     unify_types(TVar(value_handle), resolved, span, Inferred("let annotation pins the value"))
     note_binder_bounds(value_handle)
   },

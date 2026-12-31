@@ -45,12 +45,13 @@ fn inf_add_row_owner_at(h, row) = {
 
 // A partial operation's Trap, by the verdict of the claim that it is total.
 // A proven claim leaves the Trap where its proof stood (`guard_stood`), an
-// open one charges it at the site, and a refuted one is reported where the
-// claim was raised. The answer is whether the claim held.
+// open one charges it at the site, and a broken one was refused where it was
+// raised, which says the mistake once. The answer is whether the claim is
+// decided, so that nothing is left to check while the program runs.
 fn trap_where_stood(handle, verdict) = match verdict {
   Some(held) => {
     if held { guard_stood(trap_row(), handle) } else { () }
-    held
+    true
   },
   None => {
     inf_add_row_at(handle, trap_row())

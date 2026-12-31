@@ -1,0 +1,36 @@
+// expect: refuse E_RefinementRejected
+// What an update writes is a part of the record that it makes, however deep. `wrong` writes
+// a 0 into the divisor of an inner record and then updates another field, `boxed` writes it
+// into the field that holds the type's parameter, and `called` puts a function that divides
+// in place of one that does not, and calls it with 0. `righted` writes the 0 and then
+// writes over it, so it owes nothing. rules.transcript holds where the three are refused.
+type Positive = Int where 0 < self
+
+type Box = {at: Int, value: a}
+
+fn inv(n: Positive) with !Trap = 100 / n
+
+fn succ(n: Int) = n + 1
+
+fn share(b: Box(Positive)) = 100 / b.value
+
+fn inner_share(r: {in: {den: Positive, k: Int}, n: Int}) = 100 / r.in.den
+
+fn wrong(r: {in: {den: Positive, k: Int}, n: Int}) =
+  inner_share({...{...r, in: {den: 0, k: 1}}, n: 2})
+
+fn righted(r: {in: {den: Positive, k: Int}, n: Int}) =
+  inner_share({...{...r, in: {den: 0, k: 1}}, in: {den: 5, k: 2}})
+
+fn boxed(b: Box(Positive)) = share({...b, value: 0})
+
+fn called() = {
+  let ops = {f: succ, n: 1}
+  let changed = {...ops, f: inv}
+  changed.f(0)
+}
+
+fn main() = {
+  let r = {in: {den: 4, k: 0}, n: 0}
+  righted(r) + wrong(r) + boxed(Box{at: 1, value: 5}) + called()
+}

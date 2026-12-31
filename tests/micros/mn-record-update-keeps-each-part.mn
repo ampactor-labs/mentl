@@ -1,0 +1,20 @@
+// expect: 0
+// An update writes some fields and copies the rest, so each part that it does not write is
+// the copied record's own, and what is known of that part still holds. Here a declared
+// record keeps the field that holds its type's parameter, a plain record keeps a record
+// that it holds, and an inner update keeps the inner divisor. `main` can say that none of
+// the three divisions fails.
+type Positive = Int where 0 < self
+
+type Box = {at: Int, value: a}
+
+fn share(b: Box(Positive)) with !Trap = 100 / b.value
+
+fn inner_share(r: {in: {den: Positive, k: Int}, n: Int}) with !Trap = 100 / r.in.den
+
+fn main() with !Trap = {
+  let box = Box{at: 1, value: 5}
+  let plain = {in: {den: 4, k: 0}, n: 0}
+  let kept = inner_share({...plain, n: 0}) + inner_share({...plain, in: {...plain.in, k: 0}})
+  share({...box, at: 0}) + kept - 70
+}

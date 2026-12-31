@@ -358,9 +358,9 @@ fn caret_span_from_reason(reason) = match reason {
   Located(sp, _) => sp,
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-  | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => span_zero(),
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | InferredCallReturn(_, _)
+  | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => span_zero(),
 }
 
 // Proximity decay constants — literal floats, not learned. Per

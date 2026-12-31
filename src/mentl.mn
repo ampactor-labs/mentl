@@ -485,7 +485,7 @@ fn row_suggestion(c) = match c {
 fn open_obligations(h) =
   verdicts_below(h) |> flat_map(claim_kept(face_owes, ??)) |> filter(not_a_holes_demand)
 
-fn not_a_holes_demand(claim: ClaimAt) = !claim_is_a_holes_demand(claim.pred)
+fn not_a_holes_demand(claim) = !claim_is_a_holes_demand(claim)
 
 // ── The precondition: an open obligation discharged ────────────────────
 //
@@ -508,7 +508,7 @@ fn precondition_suggestions(f, owed) = {
 // the applier's own parameter (tests/teach/need-is-own.mn) — or on a
 // lambda's inside the body, and neither is a position this declaration's
 // head can state.
-fn own_leans(f, claim: ClaimAt) = predicate_leans(claim.pred) |> flat_map(own_lean(f, ??))
+fn own_leans(f, claim) = claim_leans(claim) |> flat_map(own_lean(f, ??))
 
 fn own_lean(f, lean) = match lean {
   (b, name) => match f.ty {
@@ -539,11 +539,15 @@ fn lean_at_slot(b, name: String, ip) = match ip {
   (i, _) => (b, name, i),
 }
 
+fn claim_leans(claim: ClaimAt) = match claim.about {
+  Some(_) => value_leans(claim.node),
+  None => predicate_leans(claim.pred),
+}
+
 fn predicate_leans(pred) = match pred {
   PTotalDiv(_, a, b) => value_leans(b) ++ value_leans(a),
   PInBounds(recv, idx) => value_leans(idx) ++ value_leans(recv),
   PSliceBounds(recv, start, end) => value_leans(start) ++ value_leans(end) ++ value_leans(recv),
-  PWithSelf(h, _) | PWithPart(h, _, _) => value_leans(h),
   PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
   | PProvides(_) => [],
 }
@@ -752,8 +756,8 @@ fn made_safe(claim: ClaimAt) = match claim.pred {
   PTotalDiv(_, _, _) => "the division cannot fail",
   PInBounds(_, _) => "the index stays in bounds",
   PSliceBounds(_, _, _) => "the cut stays inside the sequence",
-  PWithSelf(_, _) | PWithPart(_, _, _) | PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _)
-  | PNot(_) | PBoolNode(_) | PPatternMatch(_, _) | PProvides(_) => "the claim holds",
+  PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
+  | PProvides(_) => "the claim holds",
 }
 
 // WHAT THE DEBT PAID UNLOCKS. A precondition that pays every open claim Trap
@@ -779,9 +783,9 @@ fn chain_sites(chain) = match chain {
   EffectEnters(eff, site, next) => if chain_enters(eff, next) { chain_sites(next) } else { [site] },
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => [],
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => [],
 }
 
 fn unlocked_labels(trap_free) = if trap_free { capability_labels([CTrapFree]) } else { [] }
@@ -795,9 +799,9 @@ fn restate_param(b, contract) = match graph_binder_of(b) {
   None => (),
 }
 
-fn obligation_holds(claim: ClaimAt) = verdict_holds(predicate_decide(claim.pred))
+fn obligation_holds(claim) = verdict_holds(claim_decided(claim))
 
-fn obligation_refuted(claim: ClaimAt) = verdict_refuted(predicate_decide(claim.pred))
+fn obligation_refuted(claim) = verdict_refuted(claim_decided(claim))
 
 fn verdict_holds(v) = match v {
   Some(held) => held,
@@ -843,22 +847,15 @@ fn no_later_mint(apps, h) = !any(later_mint_of(h, ??), apps)
 fn later_mint_of(h, h2) =
   h2 > h && graph_module_of(h2) == graph_module_of(h) && graph_span_of(h2) == graph_span_of(h)
 
-// The claim an application raises at its argument under the candidate — the
-// call site's own two steps (`discharge_arg`: an unannotated parameter
-// handed straight in learns the precondition, then the claim) — its verdict
-// written in the fork the candidate is counted in, which `speculate` drops,
-// and its refutation narrated to no one.
+// What an application would owe at its argument under the candidate, claimed as a
+// call claims it. The verdict is written in the fork that the candidate is counted
+// in, which `speculate` drops, and a refusal is told to no one.
 fn claim_at_call(contract, i, app_h) = {
   let args = application_args(app_h)
   if i < len(args) { dry_claim(contract, args[i]) } else { Some(true) }
 }
 
-fn dry_claim(contract, arg) = learn_then_claim(contract, arg) ~> diag_quiet
-
-fn learn_then_claim(contract, ah) = {
-  learn_precondition(ah, contract)
-  claim_refinement(contract, ah, ah)
-}
+fn dry_claim(contract, arg) = learn_and_claim(contract, arg, arg) ~> diag_quiet
 
 // ── The return contract: callers' open claims discharged ───────────────
 //
@@ -891,10 +888,10 @@ fn authored_return(retty) = match graph_node_body(retty) {
 
 fn ret_fits(ret, alias) = alias_fits(chase_deep(ret), alias)
 
-fn resting_on(decl, claim: ClaimAt) = match claim_subject(claim.pred) {
-  Some((h, _, _)) => match value_calls(h, decl) {
+fn resting_on(decl, claim: ClaimAt) = match claim.about {
+  Some(_) => match value_calls(claim.node, decl) {
     [] => [],
-    chs => [(claim.pred, chs)],
+    chs => [(claim, chs)],
   },
   None => [],
 }
@@ -969,13 +966,9 @@ fn return_as(contract, ch) = match graph_chase(ch) {
   GNode(_, _) => (),
 }
 
-fn rest_holds(r) = match r {
-  (pred, _) => verdict_holds(predicate_decide(pred)),
-}
+fn rest_holds(r) = fst_of(r) |> obligation_holds
 
-fn rest_refuted(r) = match r {
-  (pred, _) => verdict_refuted(predicate_decide(pred)),
-}
+fn rest_refuted(r) = fst_of(r) |> obligation_refuted
 
 // THE ANNOTATION THE JUDGMENT DERIVES, LIFTED.
 //

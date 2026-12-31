@@ -328,7 +328,7 @@ fn infer_seq_op(cname, fh, args, handle, answer, span: ValidSpan) = {
   // The row the call charges is its face's: where the face's claim held, the
   // row of the form beneath the primitive's check, which the lowering calls;
   // otherwise the primitive's own (`proven_form`).
-  match proven_form(cname, args, handle, span) {
+  match proven_form(cname, args, handle) {
     Some(d) => calls_form(handle, handle, d),
     None => inf_add_row_at(handle, mutation_masked(handle, fh, substrate_row(fh), args)),
   }
@@ -337,42 +337,30 @@ fn infer_seq_op(cname, fh, args, handle, answer, span: ValidSpan) = {
   fresh
 }
 
-// A partial sequence primitive's precondition is a claim on its face, decided
-// at every explicit call exactly as `xs[i]` decides its own, so the two
-// spellings of one read carry one claim. Proven, the call is the form beneath
-// the check (`proven_twin`), whose declaration this answers so that the call
-// is linked to it, charges its row, and is lowered to it (`calls_form`);
-// refuted, the call is refused where it stands, since a read or a cut
-// the text fixes out of range is the program's meaning; open, the call keeps
-// the primitive, the primitive's own declared row carries the `Trap`, and the
-// claim is owed at the call, where `mentl check` prints it and the settle
-// asks it again (`owe_face_claim`).
-fn proven_form(cname, args, call, span: ValidSpan) = match face_claim(cname, args) {
-  Some(pred) => face_form(cname, pred, call, span) ~> noting_stood,
+// What a sequence primitive needs of its arguments is claimed at every explicit
+// call, as `xs[i]` claims it, so the two spellings of one read owe one thing.
+// Where the claim is decided, the call is the form beneath the check
+// (`proven_twin`). This answers its declaration, and the call is linked to it,
+// charges its row and is lowered to it (`calls_form`). A broken claim is refused
+// at the call, which says the mistake once. Where the claim is open, the call
+// keeps the primitive, whose own row says `Trap`, and `mentl check` prints the
+// claim.
+fn proven_form(cname, args, call) = match face_claim(cname, args) {
+  Some(pred) => face_form(cname, pred, call) ~> noting_stood,
   None => None,
 }
 
-fn face_form(cname, pred, call, span: ValidSpan) = match predicate_decide(pred) {
-  Some(true) => {
-    // The Trap stays where the proof stood, as a proven division's does
-    // (`trap_where_stood`).
+// A proven claim is written nowhere, since the call's link to the form beneath
+// the check says it.
+fn face_form(cname, pred, call) = {
+  let verdict = predicate_decide(pred)
+  if verdict == Some(true) {
     guard_stood(trap_row(), call)
-    match proven_twin(cname) {
-      Some(twin) => vocabulary_decl(twin),
-      None => None,
-    }
-  },
-  Some(false) | None => owe_face_claim(pred, call, span),
-}
-
-// A face claim the fragment refutes or leaves open is written at the call:
-// the first is refused where it stands, and the second stays open where
-// `mentl check` prints it; the call keeps the primitive.
-// A proven one keeps no entry, because the call's link to the form beneath
-// the check already records it (`calls_form`).
-fn owe_face_claim(pred, call, span: ValidSpan) = {
-  verify_claim(call, call, pred, Located(span, Inferred("a sequence primitive's precondition")))
-  None
+  } else {
+    partial_owes(call, pred)
+    ()
+  }
+  if verdict == None { None } else { proven_twin(cname) |> and_then(vocabulary_decl) }
 }
 
 // The claim a primitive's face states of the arguments of a call with every

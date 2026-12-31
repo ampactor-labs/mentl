@@ -2074,7 +2074,7 @@ fn infer_binop(handle, op, lh, rh, span: ValidSpan) = {
     } else {
       unify(lh, rh, span, OpConstraint(lbl, Inferred("left"), Inferred("right")))
       numeric_demand(lh, op, span)
-      partiality_gate(handle, op, lh, rh, span)
+      partiality_gate(handle, op, lh, rh)
       graph_bind(
         handle,
         TVar(lh),
@@ -2203,7 +2203,7 @@ fn infer_match_arms(arms, scrut, result_h, handle, span: ValidSpan) = {
   // `([h, ...t]) => h` and the arm list `mentl fmt` writes it as are one graph.
   match uncovered(flat_map(arm_row, arms), 1) {
     Some(witness) => match arms {
-      [arm] => claim_shape(scrut, handle, join(", ", witness), arm),
+      [(pat, _)] => claim_shape(pat, scrut, join(", ", witness)),
       [] | [_, _, ..._] => report(EPatternInexhaustive(join(", ", witness), span)),
     },
     None => (),

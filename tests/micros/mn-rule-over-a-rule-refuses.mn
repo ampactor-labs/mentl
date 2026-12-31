@@ -1,0 +1,59 @@
+// expect: refuse E_RefinementRejected
+// A value owes every rule that its type states, down to the lowest. A `Tiny` is less than
+// 10. It is less than 100 as well, since a `Small` is, and more than 0, since a `Positive`
+// is. Each function here writes a value that one of the types beneath `Tiny` rules out, and
+// each does so in another way. rules.transcript holds where each is refused and whose rule
+// it breaks. If only the top rule were asked, the program would build and divide by zero.
+type Positive = Int where 0 < self
+
+type Small = Positive where self < 100
+
+type Tiny = Small where self < 10
+
+type Odd = Small where self != 6
+
+type Holds = Holds(Tiny)
+
+type Row = {den: Tiny, n: Int}
+
+effect Ask {
+  put(n: Tiny) -> Int
+  ask() -> Tiny
+}
+
+handler answers(t: Tiny) {
+  put(n) => resume(100 / n),
+  ask() => resume(0),
+}
+
+fn share(n: Tiny) = 100 / n
+
+fn by_argument() = share(0)
+
+fn by_pipe() = 0 |> share
+
+fn on_one_branch(c) = share(if c { 5 } else { 0 })
+
+fn as_an_answer() -> Tiny = 0
+
+fn in_a_constructor() = Holds(0)
+
+fn in_a_record() = Row{den: 0, n: 1}
+
+fn in_a_let() = {
+  let t: Tiny = 0
+  t
+}
+
+fn in_a_list(xs: [Tiny]) = len(xs)
+
+fn to_an_operation() = put(0)
+
+fn past_the_middle(n: Odd) = 100 / n
+
+fn main() = {
+  let _ = in_a_constructor()
+  let _ = in_a_record()
+  let told = by_argument() + by_pipe() + on_one_branch(false) + as_an_answer() + in_a_let()
+  told + in_a_list([1, 0]) + to_an_operation() + ask() + past_the_middle(200)
+} ~> answers(0)

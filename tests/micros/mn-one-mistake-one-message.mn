@@ -1,0 +1,39 @@
+// expect: refuse E_RefinementRejected
+// Each function holds one mistake and says that nothing in it can fail. Each mistake is told
+// once, where the wrong value or the wrong operation stands (rules.transcript). The refusal
+// says all there is to say, so the clause that the mistake breaks as well is not told beside
+// it.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) with !Trap = 100 / n
+
+fn by_call() with !Trap = inv(0)
+
+fn by_pipe() with !Trap = 0 |> inv
+
+fn on_one_branch(c) with !Trap = inv(if c { 5 } else { 0 })
+
+fn by_let() with !Trap = {
+  let k: Positive = 0
+  k
+}
+
+fn by_answer() -> Positive with !Trap = 0
+
+fn by_division() with !Trap = 1 / 0
+
+fn by_index() with !Trap = [1, 2][5]
+
+fn by_cut() with !Trap = slice([1, 2, 3], 1, 5)
+
+fn by_pattern() with !Trap = {
+  let Some(v) = None
+  v + 1
+}
+
+fn by_a_field() with !Trap = {
+  let row = {den: 0, n: 1}
+  row.n / row.den
+}
+
+fn main() = 0

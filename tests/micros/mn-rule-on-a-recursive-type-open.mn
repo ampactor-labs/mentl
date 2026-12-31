@@ -1,0 +1,19 @@
+// check: pending 19:13
+// `grown` builds the chain and says nothing of what its links hold, so where `chain_sum`
+// asks that every number is more than 0, the numbers are out of sight. The claim is told
+// as open, at the call, though the program is right and runs to 0. `made` states what it
+// answers, so nothing is left open where it is called.
+type Positive = Int where 0 < self
+
+type Chain = End | Link(a, Chain(a))
+
+fn chain_sum(c: Chain(Positive)) = match c {
+  End => 0,
+  Link(x, more) => 100 / x + chain_sum(more),
+}
+
+fn grown(n) = if n == 0 { End } else { Link(n, grown(n - 1)) }
+
+fn made() -> Chain(Positive) = Link(4, End)
+
+fn main() = chain_sum(grown(3)) + chain_sum(made()) - 208

@@ -1,0 +1,65 @@
+$ mentl check tests/micros/mn-rule-over-a-rule.mn
+$ mentl check tests/micros/mn-rule-over-a-rule-refuses.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:26:19-26:20
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:31:26-31:27
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:33:16-33:17
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:35:47-35:48
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:37:29-37:30
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:39:31-39:32
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:41:29-41:30
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:44:17-44:18
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:50:28-50:29
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:58:24-58:25
+! verify: E_RefinementRejected error: `self < 100`, the rule of `Small`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:58:74-58:77
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:59:14-59:15
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-rule-over-a-rule-refuses traps` lists each with its claim
+[exit 1]
+$ mentl check tests/micros/mn-rule-beneath-a-label-refuses.mn
+! verify: E_RefinementRejected error: `self < 10`, the rule of `Short`, does not hold of the value at tests/micros/mn-rule-beneath-a-label-refuses:16:30-16:32
+[exit 1]
+$ mentl check tests/micros/mn-rule-on-a-recursive-type.mn
+$ mentl check tests/micros/mn-rule-on-a-recursive-type-refuses.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-rule-on-a-recursive-type-refuses:47:28 and used at tests/micros/mn-rule-on-a-recursive-type-refuses:48:3-48:19
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-on-a-recursive-type-refuses:52:39-52:40
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-on-a-recursive-type-refuses:52:71-52:72
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-on-a-recursive-type-refuses:53:44-53:45
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-on-a-recursive-type-refuses:54:45-54:46
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-on-a-recursive-type-refuses:55:69-55:70
+[exit 1]
+$ mentl check tests/micros/mn-rule-on-a-recursive-type-open.mn
+! verify: pending comparison 0 < self at tests/micros/mn-rule-on-a-recursive-type-open:19:13-19:32
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-rule-on-a-recursive-type-open:19:13-19:32
+! verify: 2 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-rule-on-a-recursive-type-open traps` lists each with its claim
+$ mentl check tests/micros/mn-rule-under-a-width.mn
+$ mentl check tests/micros/mn-rule-under-a-width-refuses.mn
+! verify: E_RefinementRejected error: `-2147483649.0 < self && self < 2147483648.0`, the rule of `Truncatable`, does not hold of the value at tests/micros/mn-rule-under-a-width-refuses:11:19-11:32
+! verify: E_RefinementRejected error: `-2147483649.0 < self && self < 2147483648.0`, the rule of `Truncatable`, does not hold of the value at tests/micros/mn-rule-under-a-width-refuses:11:52-11:65
+[exit 1]
+$ mentl check tests/micros/mn-record-update-keeps-each-part.mn
+$ mentl check tests/micros/mn-record-update-writes-a-part-refuses.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-writes-a-part-refuses:20:36-20:37
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-writes-a-part-refuses:25:50-25:51
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-writes-a-part-refuses:30:13-30:14
+[exit 1]
+$ mentl check tests/micros/mn-fn-two-levels-deep-refuses.mn
+! effects: E_EffectMismatch error: main is declared `with !Trap`, which does not allow Trap, and main uses Trap: at tests/micros/mn-fn-two-levels-deep-refuses:15:31, a value handed to `made` at tests/micros/mn-fn-two-levels-deep-refuses:15:1-15:38
+! verify: pending comparison 0 < self at tests/micros/mn-fn-two-levels-deep-refuses:15:24-15:38
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-fn-two-levels-deep-refuses:15:24-15:38
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-fn-two-levels-deep-refuses traps` lists each with its claim
+[exit 1]
+$ mentl check tests/micros/mn-fn-in-one-branch-open.mn
+! verify: pending comparison 0 < self at tests/micros/mn-fn-in-one-branch-open:16:16-16:58
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-fn-in-one-branch-open:16:16-16:58
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-fn-in-one-branch-open traps` lists each with its claim
+$ mentl check tests/micros/mn-one-mistake-one-message.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-one-mistake-one-message:10:31-10:32
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-one-mistake-one-message:12:27-12:28
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-one-mistake-one-message:14:56-14:57
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-one-mistake-one-message:17:21-17:22
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-one-mistake-one-message:21:41-21:42
+! verify: E_RefinementRejected error: `0 != 0 && 1 / 0 fits (never INT_MIN / -1)` does not hold at tests/micros/mn-one-mistake-one-message:23:31-23:36
+! verify: E_RefinementRejected error: `0 <= 5 && 5 < len(<expr>)` does not hold at tests/micros/mn-one-mistake-one-message:25:28-25:37
+! verify: E_RefinementRejected error: `0 <= 1 && 1 <= 5 && 5 <= len(<expr>)` does not hold at tests/micros/mn-one-mistake-one-message:27:26-27:48
+! verify: E_RefinementRejected error: `None matches Some(v)` does not hold at tests/micros/mn-one-mistake-one-message:30:7-30:14
+! verify: E_RefinementRejected error: `row.den != 0 && row.n / row.den fits (never INT_MIN / -1)` does not hold at tests/micros/mn-one-mistake-one-message:36:3-36:18
+[exit 1]

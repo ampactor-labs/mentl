@@ -23,8 +23,6 @@ import infer/unify
 
 import types
 
-import verify
-
 // The word primitives (types.mn's `Primitive`) are declared by the judgment
 // itself, since no body in source can be one instruction: each declaration is
 // a cell minted in the prelude's module, which every module reaches, its face
@@ -109,22 +107,15 @@ fn row_cap_form(row) = match chase_row_deep(row, 0) {
   EfRow(_, _, _) => false,
 }
 
-// Value-proof R2 at the return: an authored `->` is claimed of the judged
-// body node, the let annotation's twin — `fn choose() -> Positive = 1`
-// proves 0 < 1 on the literal, a non-constant body stays honest V_Pending,
-// and a function crossing into a stated function type pays what it demands
-// beyond what the type provides. Read after the body, so the decide reads
-// judged cells, with the IH already visible through the slot pinned before
-// the body (the old post-body rebind landed after this decide and the decl's
-// own obligation read the join's bare base; probe-measured 2026-08-12).
+// A return that its author wrote is claimed of the body once the body is judged:
+// `fn choose() -> Positive = 1` owes that 0 is less than 1, and a function given
+// where the return is a function type pays what it asks beyond what that type
+// hands it. A label in the return is the author's word, and no claim about the
+// body.
 fn claim_authored_return(ret_ann, body_node, name, span: ValidSpan) = match graph_node_body(ret_ann) {
   NTypeAnn(ann_ty) => match quantify_ctor_ty(ann_ty, [], Located(span, Declared(name))) {
-    (resolved_ann, _) => {
-      // A label the return states is the declaration's statement — a source,
-      // or an endorsement where it is negated — and never a claim of the body.
-      let clean =
-        if ty_names_a_label(resolved_ann) { ty_without_labels(resolved_ann) } else { resolved_ann }
-      claim_return_refinement(clean, body_node, ret_ann)
+    (stated, _) => {
+      claim_rules(stated, body_node, ret_ann)
       ()
     },
   },
@@ -387,8 +378,12 @@ fn quantify_ctor_ty(ty, qmap, owner) = match ty {
       None => (TRecordOpen(fs2, v, pl), q2),
     },
   },
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-  | TAlias(_, _) | TValue(_) => (ty, qmap),
+  // A width stands over a type, whose names are read as any other's are.
+  TReprPin(width, base) => match quantify_ctor_ty(base, qmap, owner) {
+    (b2, q2) => (TReprPin(width, b2), q2),
+  },
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TRefined(_, _) | TCont(_, _, _, _, _) | TAlias(_, _)
+  | TValue(_) => (ty, qmap),
 }
 
 // A name an author wrote in a type (parser.mn's written_type_name): resolved
@@ -795,9 +790,9 @@ fn register_one_op(effect_name, eff_name, op) = match op {
             Located(fn_span, _) => report(EFnShadowsOp(op_name, effect_name, fn_span)),
             Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
             | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-            | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-            | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-            | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => (),
+            | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | InferredCallReturn(_, _)
+            | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
+            | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => (),
           },
           // A DIFFERENT effect already claims this name. The env holds one
           // entry per name, so this write replaces rather than joins, and

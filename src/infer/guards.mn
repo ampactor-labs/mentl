@@ -260,10 +260,13 @@ fn guards_nothing_row(row) = match row {
   EfRow(_, _, _) => false,
 }
 
-fn pay_guard(row, contract, call_h, verdict) = if claim_held(verdict) && ty_carries_refinement(contract) {
-  guard_stood(row, call_h)
-} else {
-  pay_row(row, call_h)
+// The row that a precondition guards, at a call. Where the claim holds, the row goes
+// where its proof stood. Where the claim is open, the call pays the row. A claim that is
+// broken was refused where it was raised, and that says the mistake once.
+fn pay_guard(row, contract, call_h, verdict) = match verdict {
+  Some(true) => if ty_carries_refinement(contract) { guard_stood(row, call_h) } else { pay_row(row, call_h) },
+  Some(false) => (),
+  None => pay_row(row, call_h),
 }
 
 // A guard that owes nothing: a lambda's (born guarding nothing) or a
@@ -279,11 +282,6 @@ fn guard_owes_nothing(row) = match row {
     GNode(_, _) => false,
   },
   EfRow(_, _, _) => guards_nothing_row(row),
-}
-
-fn claim_held(verdict) = match verdict {
-  Some(held) => held,
-  None => false,
 }
 
 // An UNANNOTATED parameter handed straight to a refined one LEARNS that
@@ -832,8 +830,7 @@ fn demand_refinement(t) = match surface_refinement(t) {
     (n, pred) => match pred {
       PProvides(_) => None,
       PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-      | PWithSelf(_, _) | PWithPart(_, _, _) | PTotalDiv(_, _, _) | PInBounds(_, _)
-      | PSliceBounds(_, _, _) => Some((n, pred)),
+      | PTotalDiv(_, _, _) | PInBounds(_, _) | PSliceBounds(_, _, _) => Some((n, pred)),
     },
   },
   None => None,
@@ -860,19 +857,9 @@ type ChannelSource = SrcLeaf(Int) | SrcPart(Int, [PartStep]) | SrcContract(Ty, I
 
 fn fn_positions(i, t, path) = match t {
   TFun(ps, _, _, _) => [(i, path, ps)],
-  TList(e, _) => fn_positions(i, e, path ++ [PartElem]),
-  TTuple(es, _) => es |> enumerate |> flat_map({ (k, e) => fn_positions(i, e, path ++ [PartIndex(k)]) }),
-  TRecord(fs, _) => fs |> flat_map({ (n, ft) => fn_positions(i, ft, path ++ [PartField(n)]) }),
-  TRecordOpen(fs, _, _) => fs |> flat_map({ (n, ft) => fn_positions(i, ft, path ++ [PartField(n)]) }),
-  TName(_, args, _) => args |> enumerate |> flat_map(type_arg_positions(i, path, ??)),
-  TAlias(_, inner) => fn_positions(i, inner, path),
-  TRefined(base, _) => fn_positions(i, base, path),
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TReprPin(_, _) | TCont(_, _, _, _, _)
-  | TValue(_) => [],
-}
-
-fn type_arg_positions(i, path, slot) = match slot {
-  (k, a) => fn_positions(i, a, path ++ [PartTypeArg(k)]),
+  TAlias(_, inner) | TRefined(inner, _) | TReprPin(_, inner) => fn_positions(i, inner, path),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TList(_, _) | TTuple(_, _) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => value_parts(t) |> flat_map({ (step, part) => fn_positions(i, part, path ++ [step]) }),
 }
 
 // The learning parameter a source is a function of — itself, or a part of

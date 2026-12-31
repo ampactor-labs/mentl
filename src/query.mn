@@ -1152,9 +1152,9 @@ fn node_is_ghost(h) with !Mutate = match graph_node_body(h) {
     Placeholder(_) => !authored_hole(h),
     Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
     | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-    | Unified(_, _) | Instantiation(_, _) | MissingVar(_) | Refinement(_, _) | Located(_, _)
-    | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
-    | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => false,
+    | Unified(_, _) | Instantiation(_, _) | MissingVar(_) | Located(_, _) | InferredCallReturn(_, _)
+    | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _) | EffectEnters(_, _, _)
+    | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => false,
   },
 }
 
@@ -3942,16 +3942,15 @@ fn why_expand(reason, depth) = if depth > 20 {
         Fresh(_) => reason,
         Declared(_) | Inferred(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
         | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-        | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-        | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-        | Accepted(_, _, _) | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
-        | StateBinding(_, _) => why_expand(resolved, depth + 1),
+        | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+        | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+        | EffectEnters(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => why_expand(resolved, depth + 1),
       },
     },
     EffectEnters(eff, site, next) => EffectEnters(eff, site, why_expand(next, depth + 1)),
-    Declared(_) | Inferred(_) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-    | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | LabelEnters(_, _, _)
-    | ChainInstall(_, _) | StateBinding(_, _) => reason,
+    Declared(_) | Inferred(_) | Placeholder(_) | MissingVar(_) | InferredCallReturn(_, _)
+    | InferredPipeResult(_, _) | DefaultReason(_, _) | LabelEnters(_, _, _) | ChainInstall(_, _)
+    | StateBinding(_, _) => reason,
   }
 }
 
@@ -3966,9 +3965,9 @@ fn chain_enters(e, chain) = match chain {
   EffectEnters(eff, _, _) => eff == e,
   Declared(_) | Inferred(_) | Fresh(_) | OpConstraint(_, _, _) | VarLookup(_, _) | FnReturn(_, _)
   | FnParam(_, _, _) | MatchBranch(_, _) | ListElement(_) | IfBranch(_) | LetBinding(_, _)
-  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Refinement(_, _)
-  | Located(_, _) | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _)
-  | Accepted(_, _, _) | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => false,
+  | Unified(_, _) | Instantiation(_, _) | Placeholder(_) | MissingVar(_) | Located(_, _)
+  | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
+  | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => false,
 }
 
 // The traps facet lists every place where the program can stop with a trap.
@@ -4189,7 +4188,7 @@ fn raised_at_a_call(claim: ClaimAt) = match claim.pred {
     None => false,
   },
   PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-  | PWithSelf(_, _) | PWithPart(_, _, _) | PTotalDiv(_, _, _) | PProvides(_) => false,
+  | PTotalDiv(_, _, _) | PProvides(_) => false,
 }
 
 fn raised_beside_a_call(claim) = !raised_at_a_call(claim)

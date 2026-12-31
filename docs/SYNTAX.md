@@ -1397,7 +1397,7 @@ let tagged = {...event, timestamp: now(), processed: true}
 
 `{...existing, field: new_value, ...}` creates a new record by copying `existing`'s fields and overwriting or adding the listed fields. The update is non-destructive: the original record is unchanged (ownership preserved).
 
-**An update keeps every field it does not write.** Its type is the written fields in front of a copy of the base past them: the copy is the base's row without the written names, a relation the two rows' free ends carry, so a field added to either row reaches the other, whichever is known first. A field the base holds under a written name stays with the base: the new record holds one field of that name, the written one, and in a plain record it has the written value's type. Every other field of the base is kept, including those not known where the update is judged. So `fn with_b(r, b) = {...r, b}` hands back every field its caller passed in: over `{a: 1, b: 2, c: 3}` it overwrites `b`, over `{a: 4, c: 6, z: 1}` it adds one, and each record shape is built in its own copy of `with_b`, whose layout the emit reads under that copy (tests/micros/mn-record-update-keeps-the-row.mn, mn-record-update-shadows-the-field.mn, mn-record-update-in-a-stage.mn, mn-record-update-copies-the-base.mn). An update joins the record it copies, and a function threading a record through its own recursion by updates returns the shape it was handed: `if c { sc } else { {...sc, fb: 1} }` is one record, and so is `{...walk(sc, n - 1), fb: 1}` returned beside `sc` (mn-record-update-joins-its-base.mn, mn-record-update-through-recursion.mn).
+**An update keeps every field it does not write.** Its type is the written fields in front of a copy of the base past them: the copy is the base's row without the written names, a relation the two rows' free ends carry, so a field added to either row reaches the other, whichever is known first. A field the base holds under a written name stays with the base: the new record holds one field of that name, the written one, and in a plain record it has the written value's type. Every other field of the base is kept, including those not known where the update is judged. So `fn with_b(r, b) = {...r, b}` hands back every field its caller passed in: over `{a: 1, b: 2, c: 3}` it overwrites `b`, over `{a: 4, c: 6, z: 1}` it adds one, and each record shape is built in its own copy of `with_b`, whose layout the emit reads under that copy (tests/micros/mn-record-update-keeps-the-row.mn, mn-record-update-shadows-the-field.mn, mn-record-update-in-a-stage.mn, mn-record-update-copies-the-base.mn). An update joins the record it copies, and a function threading a record through its own recursion by updates returns the shape it was handed: `if c { sc } else { {...sc, fb: 1} }` is one record, and so is `{...walk(sc, n - 1), fb: 1}` returned beside `sc` (mn-record-update-joins-its-base.mn, mn-record-update-through-recursion.mn). What is proven of a field that an update copies is kept with it, and a value that it writes is asked for the rule of the field it is put in, however deep the record stands (mn-record-update-keeps-each-part.mn, mn-record-update-writes-a-part-refuses.mn).
 
 **An update of a declared record is a value of the same type, where it writes only fields the type has.** Each value it writes owes what the type states of its field, as in `R{…}`. Over `type R = {den: Positive, n: Int}` and an `r` of that type, `{...r, den: 0}` is refused at the `0`, and `{...r, n: "x"}` is refused where it is written (tests/micros/mn-record-update-owes-its-field.mn, mn-record-update-takes-no-other-type.mn). A type's own parameter may change: `{...b, value: "x"}` over a `b: Box(Int)` is a `Box(String)`. An update that writes a field the type does not have makes a plain record. In a function that names no type, each use decides: `fn with_den(r, d) = {...r, den: d}` makes an `R` of an `R`, and there `d` owes what `R` states, at that use. What `d` can be is read over every call of the function, so one call that hands it a wrong value leaves the claim open at each such use (tests/micros/mn-record-update-by-a-general-function.mn, mn-record-update-by-a-general-function-open.mn).
 
@@ -1611,7 +1611,7 @@ type ValidPort = Int where self >= 1024 && self <= 65535
 type Sample = Float where -1.0 <= self && self <= 1.0
 ```
 
-Creates `TRefined(TAlias("X", Y), pred)`. The alias names the type, and the refinement narrows it with a predicate. Verify discharges the predicate at construction sites.
+Creates `TRefined(TAlias("X", Y), pred)`. The alias names the type, and the refinement narrows it with a predicate. Verify discharges the predicate at construction sites. `Y` may have a rule of its own, and a value then owes both (§«Refinement types»).
 
 **Representation-pinned alias**: `type X = Y repr <width>` (optionally with `where pred`).
 
@@ -1626,7 +1626,9 @@ The parser accepts the written `repr <width>` suffix (`parse_repr_pin` after
 any type-declaration base), and the bare-width parameter pin (`s: f64`,
 `s: f32`, `i64`, `v128`) creates the same `TReprPin` in type-atom position.
 The pin is transparent to typing: the type's identity is the base type's,
-and `repr_of`'s own arm is the only reader of the width. Both spellings parse
+and `repr_of`'s own arm is the only reader of the width. The base may be a
+type with a name or a rule of its own, and the rule holds beneath the width
+(tests/micros/mn-rule-under-a-width.mn). Both spellings parse
 to the same pin, so the formatter picks the spelling by position: a pin on a
 type declaration's right-hand side is printed with its suffix
 (`type Coeff = Float repr f64`), and a pin in an annotation is printed bare
@@ -1736,6 +1738,30 @@ let p: ValidPort = 8080  // statically discharged
 let bad: Sample = 1.5    // E_RefinementRejected — 1.5 violates the Sample bounds
 ```
 
+**A type can be built on a type that has a rule of its own, and its values owe
+both rules.** Over `type Positive = Int where 0 < self`, `type Small = Positive
+where self < 10` and `fn share(n: Small) with !Trap = 100 / n`, a 12 breaks the
+rule of `Small` and a 0 breaks the rule of `Positive`. The rules are asked from
+the lowest type up, and none is asked over one that is broken, so a value is told
+the first rule that it breaks (tests/micros/mn-rule-over-a-rule.mn,
+mn-rule-over-a-rule-refuses.mn). A rule holds in the same way beneath a label and
+beneath a width (mn-rule-beneath-a-label-refuses.mn, mn-rule-under-a-width.mn).
+
+**A mistake is told once, where the wrong value stands.** The refusal names the
+rule, the type that states it and the place of the value. For `share(if c { 5 }
+else { 0 })` that is the 0 in the branch, and neither the call nor the 5
+(tests/micros/mn-rule-over-a-rule-refuses.mn, where `share` takes a type built on
+three rules):
+
+```
+verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:35:47-35:48
+```
+
+A value that was made elsewhere is told by both places, "does not hold of the
+value made at … and used at …". Under `with !Trap` the clause is broken as well,
+and nothing more is said (tests/micros/mn-one-mistake-one-message.mn;
+rules.transcript holds every answer).
+
 **A claim over a join is decided as the AND of the claim over each
 tail.** `fn note_hz(k: Int)
 -> Hz = match k { 0 => 220.0, 1 => 261.63, _ => 440.0 }` discharges because
@@ -1840,7 +1866,13 @@ fields, read at the type's arguments: `Option(Positive)` requires
 `Positive` of `Some`'s field and nothing of `None`, and `Result(Positive,
 String)` nothing of `Err`'s. The fields of a declared record are read the same way:
 over `type Box = {at: Int, value: a}`, `Box(Positive)` requires it of `value`
-(tests/micros/mn-type-argument-asked-of-a-field.mn). A part of a value built in code that the
+(tests/micros/mn-type-argument-asked-of-a-field.mn). A declared type is asked for what
+its arguments state and never for what it is made of, so a type that holds itself is
+asked to its end: over `type Chain = End | Link(a, Chain(a))`, `Chain(Positive)` asks
+the number in every link (tests/micros/mn-rule-on-a-recursive-type.mn,
+mn-rule-on-a-recursive-type-refuses.mn). A function that stands in a part, however
+deep, is asked for what it demands of its own arguments
+(mn-fn-two-levels-deep-refuses.mn). A part of a value built in code that the
 analysis cannot inspect is read from the value. The part holds where every
 source states it at that part (a parameter's precondition, a declared
 return, a let's claim). Otherwise its contract is an open claim, and the row
@@ -1971,8 +2003,9 @@ enters at a position declared to hold it: a function's declared return, a
 parameter, a field, a let's annotation, or what an op is declared to be
 passed. Absence is a claim: `exec(cmd: Trusted)` requires it of every
 argument, and a value that the label can reach is rejected there
-(`E_RefinementRejected`). The error names where the label entered (`untrusted
-enters at main:20:30 through what read_cmd is declared to answer`). What can
+(`E_RefinementRejected`). The error names where the label entered (``untrusted
+enters at tests/micros/mn-flow-explicit:19:30 through what `read_cmd` is declared
+to answer``). What can
 reach a value is everything the value is computed from (an operand, a
 splice, a field placed in a record, a value stored in place into memory it
 reads, an arm's answer, a state's writes), and everything that decides
@@ -4061,7 +4094,7 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 | `E_MalformedNumericLiteral` | a number the lexer cannot read as one, named with everything that runs on from it: `10px`, `1.2.3`, `0b1012`, `0x`, `1.`, `.5`, `1.5e3`; or one that an Int does not hold (tests/micros/mn-text-refused.transcript) | `MaybeIncorrect` | the message says what is wrong with the number |
 | `P_CommentInChain` | a comment between two stages of a `|>` chain, between two branches of a `><`, or among the stages of a `<|` (§Comments). A stage's intent belongs on its own declaration, whose first line the caret shows wherever the stage is used (tests/micros/mn-comment-in-chain-refuses.mn) | `MaybeIncorrect` | move the comment above the statement, or make the stage a named function and comment its declaration |
 | `P_UnclosedConstruct` | EOF inside a construct (a block, match arms, effect operations, a type's variants) before its closer. It is reported once, at the end of input, and the rest of the file is never read as the construct's members. A string that nothing closes is in this class, at its opening quotes: one between `"` ends with its line, and one between `"""` before the next line that opens a declaration, so the code below either is read as code | `MaybeIncorrect` | close the construct or remove its opening token |
-| `E_RefinementRejected`| a value violates a refinement predicate, a partial primitive's precondition is refuted by constants (`1 / 0`, `INT_MIN / -1`; §«Partiality»), or a destructuring pattern's shape is refuted by how the value was built (`let Some(v) = None`; §«Exhaustiveness») | `Unspecified`        | adjust value or widen refinement               |
+| `E_RefinementRejected`| a value violates a refinement predicate, a partial primitive's precondition is refuted by constants (`1 / 0`, `INT_MIN / -1`; §«Partiality»), or a destructuring pattern's shape is refuted by how the value was built (`let Some(v) = None`; §«Exhaustiveness»). The message names the rule, the type that states it and the place of the wrong value, and one mistake is told once (tests/micros/rules.transcript) | `Unspecified`        | adjust value or widen refinement               |
 | `E_EffectMismatch`    | the declared row does not subsume the body row. The Reason names the declaration and, for a function, the chain of sites through which the first refused effect enters, up to the op where the chain reaches one. Each site is a `module:line:col` that names what the effect crosses there (a callee, a stage, a handler, a function value entered) or the construct that charges it (`rendering the value`, `building the list`). The span stays the declaration's, since its clause is what the body violates. An install whose arms perform an effect that the installing declaration forbids is in this class: what an arm performs enters the install's row (§«`~>` — tee»; tests/micros/mn-handler-arm-forbidden-refuses.mn) | `MaybeIncorrect`     | widen the declaration, or install an absorbing handler at the site the chain names |
 | `E_PurityViolated`    | `with Pure` body performs non-empty effects   | `MaybeIncorrect`     | remove `with Pure` or absorb the effect        |
 | `E_ZeroDelayFeedback` | `x <~ delay(0)`: a cycle with no delay, where the prior value would be the value being computed; one arm of the depth read, covering both the `delay` and `Delay` spellings | `MaybeIncorrect` | raise the delay to at least 1 |

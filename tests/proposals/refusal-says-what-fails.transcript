@@ -36,7 +36,7 @@ $ mentl tests/proposals/limit-divisor-itself.mn:8:33
 $ mentl tests/proposals/limit-answer-asks.mn:9:28
   Query: ?? : (Int) -> Int with e
   Propose: plain  — inferred from the in-scope function plain — row Pure admitted, since power states no row
-    · refused takes — refinement predicate proven false at compile time: 0 <= self && self <= 100
+    · refused takes — `0 <= self && self <= 100`, the rule of `Percent`, does not hold of the value
   Topology: stage 1 of 1 of the |> at tests/proposals/limit-answer-asks:9:21
   Effects: whatever its position permits — a hole states no row
   Why: the call to ??, at tests/proposals/limit-answer-asks:9
@@ -46,7 +46,7 @@ $ mentl tests/proposals/limit-answer-asks.mn:9:28
 $ mentl tests/proposals/limit-secret.mn:19:27
   Query: ?? : (String) -> String with e
   Propose: digest  — inferred from the in-scope function digest — row Memory + Alloc + Address + MemoryWrite admitted, since main states no row — adds Alloc + Address + MemoryWrite to main's row
-    · refused shout — with it here, `!secret(...)` at tests/proposals/limit-secret:19:13 is false — secret enters at tests/proposals/limit-secret:19:13 through what `password` is declared to answer
+    · refused shout — with it here, `!secret(...)` at tests/proposals/limit-secret:19:13 is false, since secret enters at tests/proposals/limit-secret:19:13 through what `password` is declared to answer
     · to keep main's row as it is, write `with !Alloc + !Address + !MemoryWrite` on main
   Topology: stage 1 of 2 of the |> at tests/proposals/limit-secret:19:13
   Effects: whatever its position permits — a hole states no row

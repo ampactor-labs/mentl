@@ -256,7 +256,7 @@ type ProvidedVerdict = PvStrict | PvHeld | PvOpen
 // A demand nothing here can prove, owed as debt at the node it stands at: the
 // function value crossing, or the call that hands a source nothing names.
 fn open_demand(pred, at, said_at) = {
-  verify_claim(at, said_at, pred, Refinement(pred, PTrue))
+  verify_claim(ClaimAt{about: None, node: at, pred, said_at, why: None})
   PvOpen
 }
 

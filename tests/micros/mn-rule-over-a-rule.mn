@@ -1,0 +1,32 @@
+// expect: 0
+// A type can be built on a type that has a rule of its own, and its values then keep
+// both rules. Each value here does. One is written in place, one was tested by a guard,
+// one is what a function states that it answers, one has a name whose type states the
+// rule, and one passes from a type to the type beneath it. So nothing is left to prove,
+// and `main` can say that no division in it fails.
+type Positive = Int where 0 < self
+
+type Small = Positive where self < 10
+
+type Tiny = Small where self != 7
+
+fn share(n: Small) with !Trap = 100 / n
+
+fn passed_on(n: Small) with !Trap = share(n)
+
+fn passed_down(n: Tiny) with !Trap = share(n)
+
+fn guarded(n) with !Trap = if 0 < n && n < 10 { share(n) } else { 0 }
+
+fn of_list(xs: [Small]) with !Trap = match xs {
+  [x, ..._] => share(x),
+  [] => 0,
+}
+
+fn chosen(c) -> Small = if c { 5 } else { 4 }
+
+fn main() with !Trap = {
+  let kept: Small = 5
+  let asked = passed_on(5) + passed_down(5) + guarded(5) + guarded(0)
+  asked + of_list([5, 4]) + share(chosen(true)) + share(kept) - 120
+}

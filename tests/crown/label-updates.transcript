@@ -1,7 +1,7 @@
 $ mentl check tests/crown/leak-label-update-writes.mn
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !untrusted(...) — untrusted enters at tests/crown/leak-label-update-writes:22:52 through what `read_cmd` is declared to answer at tests/crown/leak-label-update-writes:22:52-22:62
+! verify: E_RefinementRejected error: untrusted enters at tests/crown/leak-label-update-writes:22:52 through what `read_cmd` is declared to answer, so `!untrusted(...)`, the rule of `Trusted`, does not hold of the value at tests/crown/leak-label-update-writes:22:52-22:62
 [exit 1]
 $ mentl check tests/crown/leak-label-general-update-writes.mn
-! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !untrusted(...) — untrusted enters at tests/crown/leak-label-general-update-writes:23:52 through what `read_cmd` is declared to answer at tests/crown/leak-label-general-update-writes:23:21-23:29
+! verify: E_RefinementRejected error: untrusted enters at tests/crown/leak-label-general-update-writes:23:52 through what `read_cmd` is declared to answer, so `!untrusted(...)`, the rule of `Trusted`, does not hold of the value made at tests/crown/leak-label-general-update-writes:21:35 and used at tests/crown/leak-label-general-update-writes:23:21-23:29
 [exit 1]
 $ mentl check tests/crown/sound-label-update-writes.mn

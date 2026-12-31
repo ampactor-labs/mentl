@@ -1,0 +1,16 @@
+// expect: refuse E_RefinementRejected
+// `Trusted` is built on `Short`, which has a rule of its own: a number less than 10. The
+// label above it says only where a number may have come from, so a `Trusted` owes both. The
+// 5 keeps both rules. The 12 came from no stranger, and is refused by the rule of `Short`
+// (rules.transcript).
+effect Trust {
+  untrusted(n: Int) -> Bool
+}
+
+type Short = Int where self < 10
+
+type Trusted = Short where !untrusted(self)
+
+fn waits(n: Trusted) = n
+
+fn main() = waits(5) + waits(12)
