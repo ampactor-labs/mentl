@@ -1,0 +1,43 @@
+// expect: 0
+// A function literal that an operator applies where it stands runs there: a pipe's stage, a
+// share's branches and the body of a feedback line. So it reads the list as the code above
+// it left it, and what is stored below it comes later. `main` cannot trap.
+fn stage(x) with !Trap = {
+  let table = [4, 5]
+  x |> { n => n + 100 / table[0] }
+}
+
+fn share(x) with !Trap = {
+  let table = [4, 5]
+  let (a, b) = x <| ({ n => n + 100 / table[0] }, { n => n + 100 / table[1] })
+  a + b
+}
+
+fn sides(x) with !Trap = {
+  let table = [4, 5]
+  let (a, b) = (x + 100 / table[0]) >< (x + 100 / table[1])
+  a + b
+}
+
+fn line(x) with !Trap = {
+  let table = [4, 5]
+  { prev => prev + 100 / table[0] + x } <~ delay(1)
+}
+
+fn arms(x) with !Trap = {
+  let table = [4, 5]
+  match x {
+    0 => 100 / table[0],
+    _ => 100 / table[1],
+  }
+}
+
+// The element is taken out of the list before a function value needs it.
+fn taken_out(x) with !Trap = {
+  let table = [4, 5]
+  let low = table[0]
+  let first = () => x + 100 / low
+  first()
+}
+
+fn main() with !Trap = stage(0) + share(0) + sides(0) + line(0) + arms(0) + taken_out(0) - 190

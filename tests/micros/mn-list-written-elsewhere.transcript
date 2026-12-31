@@ -1,0 +1,10 @@
+$ mentl check tests/micros/mn-list-written-elsewhere.mn
+! verify: pending partiality table[0] != 0 && 100 / table[0] fits (never INT_MIN / -1) at tests/micros/mn-list-written-elsewhere:9:20-9:34
+! verify: pending partiality xs[0] != 0 && 100 / xs[0] fits (never INT_MIN / -1) at tests/micros/mn-list-written-elsewhere:14:16-14:27
+! verify: pending partiality xs[0] != 0 && 100 / xs[0] fits (never INT_MIN / -1) at tests/micros/mn-list-written-elsewhere:22:21-22:32
+! verify: pending partiality xs[0] != 0 && 100 / xs[0] fits (never INT_MIN / -1) at tests/micros/mn-list-written-elsewhere:30:37-30:48
+! verify: pending partiality xs[0] != 0 && 100 / xs[0] fits (never INT_MIN / -1) at tests/micros/mn-list-written-elsewhere:40:5-40:16
+! verify: pending partiality xs[0] != 0 && 100 / xs[0] fits (never INT_MIN / -1) at tests/micros/mn-list-written-elsewhere:51:13-51:24
+! verify: pending partiality xs[0] != 0 && 100 / xs[0] fits (never INT_MIN / -1) at tests/micros/mn-list-written-elsewhere:63:15-63:26
+! verify: V_Pending VerificationPending: 7 verification obligations pending at tests/micros/mn-list-written-elsewhere:9:20-9:34
+! verify: 14 place(s) can stop this program with a trap, 7 of them inside the library through the program's calls; `mentl query tests/micros/mn-list-written-elsewhere traps` lists each with its claim

@@ -1,0 +1,84 @@
+// transcript
+// What a function answers is what it computes, and its signature says nothing of that. Each
+// function below writes a list and answers a number that nobody handed it, though its answer
+// has the type of something that was handed in. `low` asks for a number below 5 and gets an
+// 8 or a 9 at each of its calls, so each call is told.
+type Low = Int where self < 5
+
+type Maker = Maker(() -> a)
+
+effect Give {
+  give() -> a
+}
+
+handler sums(x) {
+  give() => resume(x + x),
+}
+
+effect Keep {
+  keep(v: a)
+  latest() -> a
+}
+
+handler holding(start) with kept = start {
+  keep(v) => resume() with kept = v,
+  latest() => resume(kept),
+}
+
+fn low(n: Low) with !Trap = if n < 5 { 1 } else { 0 }
+
+fn doubled(notes, x) = {
+  let _ = list_set(notes, 0, 1)
+  x + x
+}
+
+fn paired(notes, x) = {
+  let _ = list_set(notes, 0, 1)
+  (x + x, 1)
+}
+
+// A handler inside the function answers the sum.
+fn given(notes, x) = {
+  let _ = list_set(notes, 0, 1)
+  give() ~> sums(x)
+}
+
+// A function that was handed in makes the number.
+fn from_maker(notes, x, mk) = {
+  let _ = list_set(notes, 0, 1)
+  if len(notes) > 5 { x } else { mk()() }
+}
+
+// A function that was handed in writes the number.
+fn told_back(notes, x, g) = {
+  let _ = list_set(notes, 0, 1)
+  let cell = [x]
+  let _ = g({ v => list_set(cell, 0, v) })
+  cell[0]
+}
+
+// The number was kept in the handler's state by what was handed in.
+fn kept_by(notes, body, x) = {
+  let _ = list_set(notes, 0, 1)
+  let _ = body()
+  latest()
+} ~> holding(x)
+
+// A declared type holds the function that makes it.
+fn made(notes, x, m) = {
+  let _ = list_set(notes, 0, 1)
+  match m {
+    Maker(f) => if len(notes) > 5 { x } else { f() },
+  }
+}
+
+fn main() = {
+  let a = low(doubled([0], 4))
+  let b = low(paired([0], 4)[0])
+  let c = low(given([0], 4))
+  let d = low(from_maker([0], 4, () => () => 9))
+  let e = low(told_back([0], 4, { put => put(9) }))
+  let f = low(kept_by([0], () => keep(9), 4))
+  let g = low(made([0], 4, Maker(() => 9)))
+  a + b + c + d + e + f + g
+}

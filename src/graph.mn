@@ -533,6 +533,14 @@ fn claim_stands(module, parent, seed, superseded, claim: ClaimAt) =
 fn claims_alike(a: ClaimAt, b: ClaimAt) =
   a.node == b.node && a.about == b.about && a.said_at == b.said_at && a.pred == b.pred
 
+// A claim's edge entered at one more place it waits on. A claim asked again through the
+// same place is noted there once.
+fn claim_waits_at(claim, edge, seed, in_edges, place) = if col_all(place, in_edges, seed, version_in_edges) |> flat_map(claim_waiting) |> any(claims_alike(claim, ??)) {
+  in_edges
+} else {
+  col_push(place, in_edges, seed, version_in_edges, edge)
+}
+
 // Every node that names a declaration: each use of it, each name in an import's
 // list that brings it, and each node whose comment mentions it.
 fn namers_of(d) = graph_refs_of(d) ++ graph_listings_of(d) ++ graph_comment_refs_of(d)
@@ -1043,6 +1051,9 @@ fn pipe_application(pipe) = match graph_node_body(pipe) {
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => None,
 }
+
+// The function a pipe's stage applies: the callee it names, or the stage itself.
+fn stage_applied(stage) = unwrap_or(stage_named_callee(stage), stage)
 
 fn stage_named_callee(stage) = match graph_node_body(stage) {
   NExpr(VarRef(_)) => Some(stage),
@@ -1692,12 +1703,8 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // decided goes with the fork.
   resume() with epoch = epoch + 1, verdicts = col_put_verdict(verdicts, seed, decided),
   graph_verdicts_of(h) => resume(sp_col_all(h, verdicts, seed, version_verdicts)),
-  graph_await_note(place, claim) => // A claim asked again through the same place is noted there once.
-  if col_all(place, in_edges, seed, version_in_edges) |> flat_map(claim_waiting) |> any(claims_alike(claim, ??)) {
-    resume()
-  } else {
-    resume() with in_edges = col_push(place, in_edges, seed, version_in_edges, AwaitedBy(claim))
-  },
+  graph_await_note(places, claim) => // The claim has one edge, which every place it waits on holds.
+  resume() with in_edges = places |> fold(in_edges, claim_waits_at(claim, AwaitedBy(claim), seed, ??, ??)),
   graph_awaits_of(place) => resume(col_all(place, in_edges, seed, version_in_edges) |> flat_map(claim_waiting) |> filter(claim_stands(module, parent, seed, superseded, ??))),
   graph_verdicts_held() => // Every claim of the program the link holds now, with its verdict, in the
   // order of the nodes: written by this instance or by a version below it.
@@ -3516,5 +3523,40 @@ handler lookup_ty_graph with spec_pairs = [], spec_enc = "" {
         NRowFree(_) => resume(TUnit),
       }
     },
+  },
+}
+
+// Where a node stands as the function an application applies: a pipe's
+// stage, with the value piped; a share's branch, with the input shared; a
+// call's callee, with the arguments written.
+type Applying = StageOf(Int, Int) | BranchOf(Int) | CalleeOf(Int, [Int]) | AppliedByNone
+
+fn applying(h) = match graph_parent_of(h) {
+  Some(p) => match expr_at(p) {
+    Some(PipeExpr(PForward, left, stage)) => if stage == h { StageOf(p, left) } else { AppliedByNone },
+    Some(CallExpr(callee, args)) => if callee == h { CalleeOf(p, args) } else { AppliedByNone },
+    Some(MakeTupleExpr(_)) => shared_to(p),
+    Some(_) | None => AppliedByNone,
+  },
+  None => AppliedByNone,
+}
+
+fn shared_to(stages) = match graph_parent_of(stages) {
+  Some(share) => match expr_at(share) {
+    Some(PipeExpr(PFanout(FanShare), input, right)) => if right == stages { BranchOf(input) } else { AppliedByNone },
+    Some(_) | None => AppliedByNone,
+  },
+  None => AppliedByNone,
+}
+
+// Whether a function literal runs where it stands, once and in the order of the text: as
+// a pipe's stage, as a share's branch or as the body of a feedback line. A literal that a
+// call applies runs after the arguments, which stand below it.
+fn runs_in_place(lit) = match applying(lit) {
+  StageOf(_, _) | BranchOf(_) => true,
+  CalleeOf(_, _) => false,
+  AppliedByNone => match graph_parent_of(lit) |> and_then(expr_at) {
+    Some(PipeExpr(PFeedback, body, _)) => body == lit,
+    Some(_) | None => false,
   },
 }

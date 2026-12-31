@@ -1,0 +1,10 @@
+$ mentl check tests/micros/mn-call-answer-is-computed.mn
+! verify: pending comparison self < 5 at tests/micros/mn-call-answer-is-computed:76:11-76:31
+! verify: pending comparison self < 5 at tests/micros/mn-call-answer-is-computed:77:11-77:33
+! verify: pending comparison self < 5 at tests/micros/mn-call-answer-is-computed:78:11-78:29
+! verify: pending comparison self < 5 at tests/micros/mn-call-answer-is-computed:79:11-79:49
+! verify: pending comparison self < 5 at tests/micros/mn-call-answer-is-computed:80:11-80:52
+! verify: pending comparison self < 5 at tests/micros/mn-call-answer-is-computed:81:11-81:46
+! verify: pending comparison self < 5 at tests/micros/mn-call-answer-is-computed:82:11-82:44
+! verify: V_Pending VerificationPending: 7 verification obligations pending at tests/micros/mn-call-answer-is-computed:76:11-76:31
+! verify: 8 place(s) can stop this program with a trap, 7 of them inside the library through the program's calls; `mentl query tests/micros/mn-call-answer-is-computed traps` lists each with its claim

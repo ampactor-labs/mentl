@@ -1,0 +1,30 @@
+// expect: 0
+// What a call answers is what the called function computes there, and so is each part of
+// it: a field of a record, a half of a pair, what an option holds, and what the last stage
+// of a pipe builds. None of these functions states a rule for its answer, and `main` cannot
+// trap.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) with !Trap = 100 / n
+
+fn den_inv(r: {den: Positive}) with !Trap = 100 / r.den
+
+fn share(o: Option(Positive)) with !Trap = match o {
+  Some(n) => 100 / n,
+  None => 0,
+}
+
+fn mk() = {den: 5}
+
+fn two() = (4, 5)
+
+fn found(c) = if c { Some(5) } else { None }
+
+fn over(d) = {den: d + 1}
+
+fn halves() with !Trap = {
+  let (a, b) = two()
+  inv(a) + inv(b)
+}
+
+fn main() with !Trap = den_inv(mk()) + halves() + share(found(true)) + den_inv(4 |> over) - 105

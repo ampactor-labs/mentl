@@ -29,7 +29,7 @@ $ mentl check tests/micros/mn-rule-on-a-recursive-type-refuses.mn
 $ mentl check tests/micros/mn-rule-on-a-recursive-type-open.mn
 ! verify: pending comparison 0 < self at tests/micros/mn-rule-on-a-recursive-type-open:19:13-19:32
 ! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-rule-on-a-recursive-type-open:19:13-19:32
-! verify: 2 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-rule-on-a-recursive-type-open traps` lists each with its claim
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-rule-on-a-recursive-type-open traps` lists each with its claim
 $ mentl check tests/micros/mn-rule-under-a-width.mn
 $ mentl check tests/micros/mn-rule-under-a-width-refuses.mn
 ! verify: E_RefinementRejected error: `-2147483649.0 < self && self < 2147483648.0`, the rule of `Truncatable`, does not hold of the value at tests/micros/mn-rule-under-a-width-refuses:11:19-11:32

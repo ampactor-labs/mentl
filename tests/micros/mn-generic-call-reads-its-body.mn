@@ -1,0 +1,16 @@
+// expect: 25
+// `head_or` works on a list of anything, and what it answers is read in its body: the
+// first element of the list it was handed, or the other value. Both are more than 0 here,
+// so `inv` owes nothing.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) = 100 / n
+
+fn head_or(xs, d) = match xs {
+  [h, ..._] => h,
+  [] => d,
+}
+
+fn use(xs: [Positive], d: Positive) with !Trap = inv(head_or(xs, d))
+
+fn main() = use([4], 2)

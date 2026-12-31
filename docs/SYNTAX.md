@@ -1790,17 +1790,20 @@ parameter's refinement, a `let`'s annotation, or a constructor field's
 declared contract. A join takes every tail. A part that a pattern took apart
 is the argument at that position where the whole value was built. A call of a
 declaration whose body is visible is what that body computes at the call's
-arguments, under the postcondition the callee states. Each tail is a value
+arguments, under the postcondition the callee states, and a part of the
+answer, such as a record's field or a half of a pair, is read in the same
+body (tests/micros/mn-part-of-a-call-answer.mn). Each tail is a value
 the call may take: together the tails can prove a claim, and no single tail
 refutes one. When the reading reaches a body it has already entered, down
 another branch or through another call, that body is read as what its
-declaration publishes, so a reading costs the declarations it reaches. A
-generic call is read by its signature: a result at a quantified variable is
-one of the values passed in at that variable. A perform is what the op's
+declaration publishes, so a reading costs the declarations it reaches. The
+type of an answer says nothing of the value. An answer that has the type of
+a parameter can be a value the function made, as `x + x` is
+(mn-call-answer-is-computed.transcript). A perform is what the op's
 providers resume with, each a value it may take, and an install that pins
 the op's effect answers only for the instance it serves
 (tests/micros/mn-call-reads-the-callee.mn,
-mn-perform-reads-the-providers.mn, mn-generic-result-by-signature.mn). A
+mn-perform-reads-the-providers.mn, mn-generic-call-reads-its-body.mn). A
 claim at an argument reads a call the same way: `want(five())` is proven
 where `five` answers 5 (mn-refine-call-at-argument.mn). A comparison with
 a constant reads both ends of what the other side can be, so a value known
@@ -1889,20 +1892,29 @@ replaced it. What a store puts there is read for every run that can make it,
 and never with the arguments of the one call being judged
 (tests/micros/mn-written-by-another-run.mn). A slot stored from itself, as
 `list_set(cells, 0, cells[0] + 1)` stores one, holds a value nothing bounds
-(mn-list-slot-from-itself.mn). The writers are read in the frame where the
-memory is read (the declaration or handler that holds the read, and every
-function and literal inside it), and through each callee the memory is passed
-to, by what the callee's own code stores into the parameter. A store that some
-other function makes is not found yet (`PLAN.md` §7; K7c). Some memory is not
-visible to the analysis: memory that the frame passes to a place where its
-later writes cannot be tracked (into another value, a resume, a state's
-update, or a function value whose row can carry `Mutate`); memory older than
-the frame, where the frame calls code that writes older memory; and every
-memory in a frame that holds a write the walk cannot place. A parameter's precondition
-and a state's writes hold where they are made, but a store the frame makes
-after them may replace the values they guaranteed. A handler's arms run in
-any order, so its memory is read once every arm is judged, and a claim that
-is open before then is checked again when the judgment settles
+(mn-list-slot-from-itself.mn).
+
+The writers are looked for in the function or the handler that made the memory
+or was handed it, in every function nested there, and in each callee the memory
+is passed to, by what the callee's own code stores into the parameter. A
+function's code runs in the order of its text, so a store that stands below a
+read comes after it. A handler's arm, a nested function and a function value
+can run after code that stands below them. So a claim in one of those waits
+until the function around it is judged whole, and is asked again then
+(tests/micros/mn-list-written-elsewhere.transcript). A function literal that an
+operator applies where it stands runs there: a pipe's stage, a share's branch
+and the body of a feedback line read the list as the code above them left it
+(mn-list-read-where-it-stands.mn). Any function can write a list that stands at
+the top of a file, so a claim about its elements is told as open
+(`PLAN.md` §7; K7c).
+
+Some memory is not visible to the analysis: memory that the function passes to a
+place where its later writes cannot be tracked (into another value, a resume, a
+state's update, or a function value whose row can carry `Mutate`); memory older
+than the function, where the function calls code that writes older memory; and
+every memory in a function that holds a write the walk cannot place. A
+parameter's precondition and a state's writes hold where they are made, but a
+store the function makes after them may replace the values they guaranteed
 (tests/micros/mn-memory-written-*.mn).
 
 **A function's contract travels with the function.** The compiler infers a

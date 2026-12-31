@@ -1,0 +1,76 @@
+// transcript
+// A list is asked of all the code that can have written it before it is read, wherever that
+// code stands. Each read below meets the 0 that other code stored, and each is told.
+let table = [4, 5]
+
+fn poke() = list_set(table, 0, 0)
+
+// Another function writes the list at the top of the file.
+fn table_reads() = 100 / table[0]
+
+// The function around writes what the nested one reads.
+fn nested_reads() = {
+  let xs = [4, 5]
+  fn first() = 100 / xs[0]
+  let _ = list_set(xs, 0, 0)
+  first()
+}
+
+// The function value is called below the store.
+fn literal_reads() = {
+  let xs = [4, 5]
+  let first = () => 100 / xs[0]
+  let _ = list_set(xs, 0, 0)
+  first()
+}
+
+// A stage runs where it stands, and this one stands inside a function value.
+fn stage_in_a_literal_reads() = {
+  let xs = [4, 5]
+  let first = () => 1 |> { i => i + 100 / xs[0] }
+  let _ = list_set(xs, 0, 0)
+  first()
+}
+
+// What was handed in writes the list before it is read.
+fn handed_writes() = {
+  let xs = [4, 5]
+  fn first(f) = {
+    let _ = f()
+    100 / xs[0]
+  }
+  first(() => list_set(xs, 0, 0))
+}
+
+// The second round reads what the first one stored.
+fn second_round_reads() = {
+  let xs = [4, 5]
+  fn rounds(n) = if n == 0 {
+    0
+  } else {
+    let r = 100 / xs[0]
+    let _ = list_set(xs, 0, 0)
+    r + rounds(n - 1)
+  }
+  rounds(2)
+}
+
+// A feedback line's body runs once a tick, and each tick reads what the last one stored.
+fn second_tick_reads() = {
+  let xs = [4, 5]
+  fn step(x) = {
+    prev => {
+      let r = 100 / xs[0]
+      let _ = list_set(xs, 0, 0)
+      prev + r + x
+    },
+  } <~ delay(1)
+  let _ = step(1)
+  step(1)
+}
+
+fn main() = {
+  let _ = poke()
+  let a = table_reads() + nested_reads() + literal_reads() + stage_in_a_literal_reads()
+  a + handed_writes() + second_round_reads() + second_tick_reads()
+}

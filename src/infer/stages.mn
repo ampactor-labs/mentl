@@ -247,29 +247,6 @@ fn claimed_in_place(h, contract) = {
 // own, which that value meets through the hole's type.
 fn answer_cell() = mint(Inferred("what the answer gives where it stands"))
 
-// Where a node stands as the function an application applies: a pipe's
-// stage, with the value piped; a share's branch, with the input shared; a
-// call's callee, with the arguments written.
-type Applying = StageOf(Int, Int) | BranchOf(Int) | CalleeOf(Int, [Int]) | AppliedByNone
-
-fn applying(h) = match graph_parent_of(h) {
-  Some(p) => match expr_at(p) {
-    Some(PipeExpr(PForward, left, stage)) => if stage == h { StageOf(p, left) } else { AppliedByNone },
-    Some(CallExpr(callee, args)) => if callee == h { CalleeOf(p, args) } else { AppliedByNone },
-    Some(MakeTupleExpr(_)) => shared_to(p),
-    Some(_) | None => AppliedByNone,
-  },
-  None => AppliedByNone,
-}
-
-fn shared_to(stages) = match graph_parent_of(stages) {
-  Some(share) => match expr_at(share) {
-    Some(PipeExpr(PFanout(FanShare), input, right)) => if right == stages { BranchOf(input) } else { AppliedByNone },
-    Some(_) | None => AppliedByNone,
-  },
-  None => AppliedByNone,
-}
-
 // A literal standing as the stage is the values bound to its parameters
 // where the pipe stands (lower.mn's lower_applied_in_place): its body was
 // judged in this frame, so what it writes is already this frame's, and the

@@ -4628,9 +4628,9 @@ effect GraphWrite {
   // takes away takes the claims it said with it, and leaves none behind. A column
   // of the version, so a fork's verdicts go with it.
   graph_verdict_note((ClaimAt, ClaimVerdict))
-  // A claim entered once among the in-edges of a place its verdict was read
+  // A claim entered once among the in-edges of each place its verdict was read
   // through. A column of the version, so a fork's edges go with it.
-  graph_await_note(place: Int, claim: ClaimAt)
+  graph_await_note(places: [Int], claim: ClaimAt)
   // The arena-roots column's write: the judgment notes, at the install node
   // of each `~>` that opens an arena, what may root its extent, a column of
   // the version so a restored judgment's answer goes with it.
