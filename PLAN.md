@@ -54,9 +54,11 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now:
-  - First, what the compiler claims of a value and of its parts. A value owes everything
-    its type states (T5c), since a division by zero gets past the check in eleven ways,
-    and what a password chose gets past it where one function is handed to another. The
+  - First, what the compiler claims of a value and of its parts. A value owes every rule
+    its type states, and so does each part of it (T5c), a function handed over is asked
+    about each value it will be handed (T5g), and each function a call can reach is asked
+    (T5h). Today a division by zero gets past the check in twelve ways, and what a
+    password chose gets past it where one function is handed to another. The
     label check also refuses right programs, such as one that logs the names from a list
     of users who each hold a password (§7). Nothing is added to it for them: the evaluator
     reads what a value depends on, and the check leaves (§11.2). A secret is then a
@@ -1600,10 +1602,10 @@ it was last run on and what closes it. Where a program was not kept, the
 entry describes it well enough to write it again as the failing test of
 the landing that closes it.
 
-- A value is not asked everything that its type states (§11.B, T5c). Each program
-  below opens with the same three declarations and goes on as its line says. On pin
-  712 (2026-12-26) `mentl check` accepts each one, and each run stops with "integer
-  divide by zero" (exit 134).
+- A value is not asked everything that its type states (§11.B, T5c, T5g and T5h). Each
+  program below opens with the same three declarations and goes on as its line says. On
+  pin 716 (2026-12-31) `mentl check` accepts each one, and each run stops with "integer
+  divide by zero" (exit 134) unless its line says otherwise.
 
   ```
   type Positive = Int where 0 < self
@@ -1614,40 +1616,52 @@ the landing that closes it.
   ```
 
   - A type built on another type's rule: `type Small = Positive where self < 10`, `fn
-    share(n: Small) with !Trap = 100 / n` and `fn main() with !Trap = share(0)`. With
-    12 in place of the 0 it is refused, since 12 is not less than 10.
+    share(n: Small) with !Trap = 100 / n` and `fn main() with !Trap = share(0)` (T5c).
+    With 12 in place of the 0 it is refused, since 12 is not less than 10. A third type
+    over the two hides both: with `type Tiny = Small where self != 7` and `fn share(n:
+    Tiny) with !Trap = 100 / n`, `share(0)` is accepted, and so is `share(200)`, whose run
+    ends well with a value that `Small` rules out.
+  - A label written over a range: `effect Trust { untrusted(v: String) -> Bool }`, `type
+    Short = [Int] where len(self) < 3`, `type Cmd = Short where !untrusted(self)`, `fn
+    exec(cmd: Cmd) = len(cmd)` and `fn main() = exec([1, 2, 3, 4])`. The run exits 4, with
+    a list that `Short` rules out (T5c).
+  - A function two levels deep in what a call built: `fn mk() = {ops: {f: inv}, n: 1}`,
+    `fn use_it(r: {ops: {f: (Int) -> Int}, n: Int}) with !Trap = r.ops.f(0)` and `fn main()
+    with !Trap = use_it(mk())` (T5c). With the function one level deep, `{f: inv, n: 1}`,
+    it is refused.
   - A function chosen between two that each state a rule on a part: `fn low_den(r:
     {den: Low}) = r.den`, `fn inv_den(r: {den: Positive}) with !Trap = 100 / r.den`,
     `fn pick(c) = if c { low_den } else { inv_den }` and `fn main() with !Trap =
     pick(false)({den: 0})`. A pair does the same in place of the record, and so do an
-    `Option` and a record that may hold more fields, `{den: Positive, ...}`.
+    `Option` and a record that may hold more fields, `{den: Positive, ...}` (T5h).
   - A function chosen between two that each apply what they are handed: `fn at_five(f) =
     f(5)`, `fn at_zero(f) = f(0)`, `fn pick(c) = if c { at_five } else { at_zero }` and
-    `fn main() with !Trap = pick(false)(inv)`.
+    `fn main() with !Trap = pick(false)(inv)` (T5h).
   - A function that one of two functions answers: `fn succ(n) = n + 1`, `fn give_succ()
     = succ`, `fn give_inv() = inv`, `fn pick(c) = if c { give_succ } else { give_inv }`
-    and `fn main() with !Trap = pick(false)()(0)`.
+    and `fn main() with !Trap = pick(false)()(0)` (T5h).
   - A function that another function stores: `fn inc(x: Int) -> Int = x + 1`, `fn both(g,
     h) = [g, h]`, `fn use_it(o: [(Int) -> Int]) = o |> map({ f => f(0) }) |> sum` and
     `fn main() = use_it(both(inv, inc))`. With the two turned round one claim is left
     open. A record's field is the same: `type Loose = {f: (Int) -> Int, n: Int}`, `fn
     run(o: Loose) = o.f(0)`, `fn with_f(o, g) = {...o, f: g}` and `fn main() =
-    run(with_f(Loose{f: { x => x }, n: 1}, inv))`.
+    run(with_f(Loose{f: { x => x }, n: 1}, inv))` (T5h).
   - A function in a record that a stage takes: `fn use_f(r) = r.f(0)` and `fn main() =
-    [{f: inv}] |> map(use_f) |> sum`.
+    [{f: inv}] |> map(use_f) |> sum` (T5g).
   - A rule on a part of what a stage takes: `fn den_inv(r: {den: Positive}) with !Trap =
     100 / r.den` and `fn main() = [{den: 0}] |> map(den_inv) |> sum`. `den_inv({den:
-    0})` is refused.
+    0})` is refused (T5g).
   - A rule on a part of what a function answers: `fn run(f: () -> {den: Positive}) =
-    inv(f().den)` and `fn main() = run(() => {den: 0})`.
+    inv(f().den)` and `fn main() = run(() => {den: 0})` (T5g).
   - Two rules on what one function answers, of which the first alone is kept: `fn low(n:
     Low) = n`, `fn run_low(f) = low(f())`, `fn run_inv(f) = inv(f())`, `fn both_of(f) =
-    run_low(f) + run_inv(f)` and `fn main() = both_of(() => 0)`.
+    run_low(f) + run_inv(f)` and `fn main() = both_of(() => 0)` (T5g).
   - A function handed on to another one that was handed in beside it: `fn run(g, h) =
     {`, `let first = h()`, `first + g(h)`, `}` and `fn main() = run({ k => inv(k()) },
-    () => 0)`. Without the line that calls `h` first it is refused.
+    () => 0)`. Without the line that calls `h` first it is refused (T5g).
   - A claim that is told as open where `!Trap` still stands: `fn run_inv(f) = inv(f())`,
-    `fn apply_it(r, k) = r(() => k)` and `fn main() with !Trap = apply_it(run_inv, 0)`.
+    `fn apply_it(r, k) = r(() => k)` and `fn main() with !Trap = apply_it(run_inv, 0)`
+    (T5g).
 - A claim is told as open, and `!Trap` still stands. The whole program, on pin 714
   (2026-12-26):
 
@@ -2004,7 +2018,7 @@ the landing that closes it.
   "hunter2" { "yes" } else { "no" }, 1)`. `show` counts on the line of what it is handed,
   so whoever hands it something owes that line. Where `show` itself is handed over, the
   check asks for the outermost rule of its parameter alone, and an `Entry` has none there
-  (`provision_verdict`, src/infer/claims.mn; §11.B, T5c).
+  (`provision_verdict`, src/infer/claims.mn; §11.B, T5g).
 - A function stored in a field by a function polymorphic in its row is
   lost to the field's readers (2026-12-07, pin 681). With `type Holds =
   Holds(() -> Int)` and `fn wrap(g) = Holds(() => g())`, `fn use_it(h)
@@ -2359,9 +2373,11 @@ the landing that closes it.
   fn main() = total(Link(5, Link(20, End))) - 25
   ```
 
-  A tree does the same, and so does a value that a call answers. To say what
-  `Chain(Positive)` states, the check unfolds the type, and the type holds itself
-  (`opaque_value_part`, src/infer/claims.mn; §11.B, T5c).
+  A tree does the same, and so do a chain of chains, an option of a chain, two types that
+  hold each other (`type Tree = Node(a, Forest(a))` and `type Forest = Bare |
+  Grow(Tree(a), Forest(a))`), and a chain that a function builds and hands on (pin 716).
+  To say what `Chain(Positive)` states, the check unfolds the type, and the type holds
+  itself (`opaque_value_part`, src/infer/claims.mn; §11.B, T5c).
 - `mentl check` stops the same way on a handler whose arm installs the handler again and
   names what that install answers. The whole program, on pin 714 (2026-12-26):
 
@@ -2398,18 +2414,22 @@ the landing that closes it.
   714 (2026-12-26).
   - `fn run_inv(f) = inv(f())` and `fn main() with !Trap = run_inv(() => 5) - 20` is
     refused, since the function handed over is paid for though its claim is proven
-    (§11.B, T5c).
+    (§11.B, T5g).
   - `type Small = Positive where self < 10`, `fn over(f: (Small) -> Int) = f(5)` and `fn
     main() = over(inv) - 20` leaves `0 < self` open, since two rules are compared by the
-    names of their types (T5c).
+    names of their types (T5g).
   - `type Plain = Float`, `type Wide = Plain repr f64` and `fn kept(x: Wide) = x` refuse
     `kept(1.0)` with "Float vs Plain" (T5c).
-  - `fn all_of(xs: [Positive]) = xs |> map(inv) |> sum` leaves `0 < self` open, and `fn
-    wrap(f) = { x => f(x) }` with `fn main() with !Trap = wrap(inv)(5) - 20` is refused
-    (§11.3, `Hβ.verify.higher-order-refinement`).
+  - `fn all_of(xs: [Positive]) = xs |> map(inv) |> sum` leaves `0 < self` open (T5g), and
+    `fn wrap(f) = { x => f(x) }` with `fn main() with !Trap = wrap(inv)(5) - 20` is
+    refused (§11.3, `Hβ.verify.higher-order-refinement`).
   - `fn run_pos(f: () -> Positive) with !Trap = 100 / f()` is refused, since a division
-    does not rely on what a function is declared to answer. An arm of `handler shares(d:
-    Positive)` does not rely on `d` either, though each install owes it (§11.3).
+    does not rely on what a function is declared to answer (T5g). So over `type Maker =
+    Maker(() -> a)` a function that takes a `Maker(Positive)` cannot divide by what the
+    function in it answers, and with `inv(f())` in place of the division the claim is told
+    as open, since the type's argument stands only inside a function's type and no rule
+    asks it of the function that was put there. An arm of `handler shares(d: Positive)`
+    does not rely on `d` either, though each install owes it (§11.3).
   - `fn mk() = {den: 5}` and `fn den_inv(r: {den: Positive}) with !Trap = 100 / r.den`
     with `fn main() with !Trap = den_inv(mk()) - 20` is refused, since the body of `mk`
     is not read at a part of its answer (§11.3).
@@ -2417,7 +2437,7 @@ the landing that closes it.
     list_set(cells, 0, cells[1])`, `let _ = list_set(cells, 1, first)`, `100 /
     cells[0]`, `}` with `fn main() = swapped([4, 20]) - 5` leaves `0 < self` open at `[4,
     20]`, since the list is asked as `swapped` leaves it and not as it is handed over
-    (T5c).
+    (K7c, since only a store's place says when it was made).
   - `let steps: [Positive] = [2, 4, 5]` at the top of a file leaves `0 < self` open,
     also in a program that stores nothing into a list (§11.B, K7c).
 - A right program is refused where a value holds a secret beside a public part, and a
@@ -4025,10 +4045,10 @@ measured, and what must be measured before their box is exact.
 On 2026-12-24 Morgan asked that a project be thought of as one graph (§4㊵),
 and on 2026-12-26 he accepted the rule that what a program does not use cannot
 change it (§4㊷), projected with equal elegance in the page and at a terminal.
-T5c stands next, since it closes eleven false proofs and a leak (§7) and gives a claim
-about a part one form. Every name a declaration writes stands below it in the graph
-since pin 712. F5k builds the single reach column on the graph that gates diagnostics,
-module initializers and lowering alike; F5l and F5m read that column for call
+T5c, T5g and T5h stand first, since they close the false proofs that open §7 and a leak,
+and give a claim about a part one form. Every name a declaration writes stands below it
+in the graph since pin 712. F5k builds the single reach column on the graph that gates
+diagnostics, module initializers and lowering alike; F5l and F5m read that column for call
 preconditions and missing cases; F5i has Mentl write explicit import lists; and K3a keys
 lowering and emission by `Node` handle before F5c and F5g let two files declare the same
 name or rename an import, so no string-mangling patch is ever built. F5d, F5e and L2
@@ -4042,56 +4062,89 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- T5c. A value owes everything its type states.
-  - What a person sees. `share(0)` is refused at the `0`, and the refusal says which
-    type's rule the 0 breaks. A function chosen between two is asked what each of the two
-    demands. A chain or a tree with a rule on its elements is checked, where `mentl check`
-    runs out of stack today.
-  - Fails today, each in §7: the eleven programs at its head, the chain and the three
-    right programs that name this box (pin 712), and `show`, which another function
-    applies to an entry that the password chose (pin 716).
-  - The cause. No place in the compiler says what a type states of a value and of its
-    parts, nor how two such statements compare. About ten functions in
-    src/infer/claims.mn, guards.mn and channel.mn read a piece each: the outermost rule
-    alone, an alias by its name, the whole value and none of its parts, or the first of
-    two demands. The walk over a type's parts unfolds a type that holds itself.
-  - A claim has one form, a node and the path to the part, and an empty path is the whole
-    value. Pin 715 added a second form beside the first: `PWithPart` names a part and
-    `PWithSelf` the whole value, and 26 patterns of the compiler's source name the new
-    one. The check of ranges leaves it undecided (`predicate_decide_at`, src/verify.mn),
-    so only a label can be asked of a part. This landing begins by making the two forms
-    one, which both checks read.
-  - The form is one obligation: what a source owes a type. A source is a node, a part of a
-    node, what a type states of a value that nobody can see, or nothing known.
-    - A type's rules are asked from the innermost out, so one mistake is one message.
-    - A value built in sight is asked at each part that the type's arguments reach. One
-      built out of sight is asked through its type's arguments, so a type that holds
-      itself comes to an end.
-    - A function is asked position by position. What it will be handed owes what its
-      parameters state, the rules of a declared type's fields among them, and what it
-      answers owes what is wanted of it.
-    - What a callee hands the function it was given is read at the call: where that is
-      another parameter of the callee, it is that call's argument.
-  - Two functions are never joined into one contract. A call asks each function that its
-    callee can be, and a published answer names the functions it can be. So the functions
-    that join two contracts leave, and with them SYNTAX's sentence on "the meet of every
-    function the position can hold".
-  - Two contracts are compared by the rules they state, and never by a type's name.
-  - A width pin is gone through as an alias is (`quantify_ctor_ty`,
-    src/infer/register.mn).
-  - Measured. No type of the compiler, of its library, of the grid controller or of
-    lessons 1, 7, 9 and 12 is built on another type's rule, so no proof that they have
-    today rests on the question nobody asked.
-  - Left to others: a function out of sight, such as an operation's answer or a list's
-    element that was written over (K7), and a function that a state takes on after the
-    call (§11.3, a handler is a judgment unit).
+- T5c. A value owes every rule that its type states, and so does each part of it.
+  - What a person sees. Over `type Small = Positive where self < 10`, `share(0)` is
+    refused at the `0`, and the refusal says which type's rule the 0 breaks. A chain or a
+    tree with a rule on its elements is checked, where `mentl check` runs out of stack
+    today. A width may be written over a type that has a rule of its own.
+  - Fails today, each in §7 (pin 716): `share(0)`; the same with a third type over the
+    two, and a value that breaks the middle rule alone; a label written over a range,
+    whose range nobody asks; a function two levels deep in what a call built; the chain
+    and four programs like it; and `kept(1.0)`.
+  - The cause. What a type states of a value is asked by two walks, one for values and one
+    for the functions inside them (`value_parts_verdict` and `fn_parts_verdict`,
+    src/infer/claims.mn). Each asks the outermost rule alone. Where the value is out of
+    sight, the first unfolds a declared type into its fields, so a type that holds itself
+    never ends, and the second looks one level deep.
+  - First, a claim says what it is about. Its subject stands twice today, in the claim and
+    again inside the rule (`PWithSelf` for the whole value and `PWithPart` for a part). The
+    claim keeps it once, as the path from the claim's node to the part, and a claim that
+    names its own operands, as a division's does, has none. This step changes no answer.
+  - Then one obligation takes the place of both walks.
+    - A type's rules are asked from the innermost out, and none is asked over one that is
+      broken, so one mistake is one message.
+    - A value built in sight is asked part by part, where each part was written. One out of
+      sight is asked by the path to the part.
+    - A declared type is asked through its arguments alone, since what its own fields state
+      was asked where the value was built. So a type that holds itself comes to an end, and
+      no number says when.
+    - A function at a part, however deep, is asked as one that is handed over whole.
+    - A width is gone through, here and where a declared type is read (`quantify_ctor_ty`,
+      src/infer/register.mn). The two land together, since a width that hid the rule
+      beneath it would be a false proof.
+  - What leaves: the two walks, the index loop over a call's arguments
+    (`discharge_arg_refinements`), and the two forms of a rule that name a subject.
+  - Measured. No type of the compiler, of the library it links, of the grid controller or
+    of lessons 1, 7, 9 and 12 is built on another type's rule, so no proof that they have
+    today rests on the question nobody asked. `mentl query src/main.mn "refs of
+    PWithSelf"` lists 35 places, and `PWithPart` stands at 31.
+  - Left to others: what a function demands of what it will be handed (T5g), which
+    functions a value can be (T5h), and a declared type's argument that stands only inside
+    the type of a function the value holds, `type Maker = Maker(() -> a)` (§7).
   - Programs to break it with, one for each way a value comes to have such a type: an
     argument, a constructor's field, a record's field, a declared answer, an operation's
     parameter, what an arm resumes with, a `let`, a handler's configuration, a list's
-    element and a function handed across. Then three types deep, a label below a range
-    (`type Cmd = Trusted where len(self) < 10`), a value already proven, which owes
-    nothing a second time, and each program of §7 with its two functions, its two types
-    and its two branches turned round.
+    element and a function handed across. Then three types deep; a chain of chains, an
+    option of a chain, and two types that hold each other; one branch in sight beside one
+    out of sight; and a value already proven, which owes nothing a second time.
+- T5g. A function handed to another one is asked about each value it will be handed there.
+  - What a person sees. `[{den: 0}] |> map(den_inv)` is refused at the `0`, as
+    `den_inv({den: 0})` is. `xs |> map(inv)` over `xs: [Positive]` is proven. A password
+    that reaches the log through a function handed to another one is refused.
+  - Fails today, each in §7 (pin 716): the six programs of its first entry that name this
+    box, `apply_to(show, …)` and its pair, and four right programs.
+  - The cause. Where a function crosses into a position, the outermost rule of its
+    parameter alone is asked, and none where the rule stands on a part
+    (`provision_verdict`, src/infer/claims.mn). Two contracts are compared by the names of
+    their types (`refined_as`), and a second demand on one answer is dropped
+    (`learned_result`, src/infer/guards.mn).
+  - The form. What a callee hands the function it was given is read at the call. A value
+    that flows from the callee's own parameter is that call's argument, and a value whose
+    type is a variable of the callee's signature is one that the arguments hand in at that
+    variable. Each is asked as T5c asks any value, at every rule and every part, and the
+    labels that the function's parameter states are asked with them.
+  - What it must not prove. A callee that calls itself can hand on something else than it
+    was given: `count_down(inv, 3)` divides by 0 over `fn count_down(f, n) = if n < 0 { 0 }
+    else { f(n) + count_down(f, n - 1) }`. So a parameter stands for the call's argument
+    only where every call from inside the callee's own group hands it back to its own
+    position. A callee that writes a list before it hands on an element, and one that hands
+    on something it computed (`f(x + 1)`), are the other two programs to write first.
+  - Two contracts are compared by the rules they state. A second demand joins the first, so
+    a caller owes both.
+- T5h. Each function that a call can reach is asked, and no two are joined into one.
+  - What a person sees. A function chosen between two, one that another function answers and
+    one taken out of a list or a record are each asked for what they themselves demand.
+  - Fails today, each in §7 (pin 716): the five programs of its first entry that name this
+    box.
+  - The cause. A call with two callees asks one contract joined from both, and the join
+    keeps the first where they differ at a part (`contract_meet`, `ret_join`,
+    src/infer/guards.mn). Unification keeps one function's demands where two meet.
+  - The form. A call asks each function its callee can be, and a published answer names the
+    functions it can be. So the functions that join two contracts leave, and with them
+    SYNTAX's sentence on "the meet of every function the position can hold".
+  - Left to others: a function out of sight, such as an operation's answer or a list's
+    element that was written over (K7), and a function that a state takes on after the call
+    (§11.3, a handler is a judgment unit).
 - F5k. What `main` reaches is one column on the graph, written when the judgment ends,
   and diagnostics, module initializers and lowering all read that one column.
   - What a person sees. A half-written function in an unreached declaration stops
