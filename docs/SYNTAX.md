@@ -276,7 +276,7 @@ mn-effect-name-nested-fn-type.mn).
 
 **A lowercase name in a row is a row variable**: the case rule applies to a row as it applies to a type. `f: () -> a with e` takes a callback that may perform anything, and `e` written again anywhere in the same signature (another parameter's type, or the declaration's own clause) is the same variable, just as a type variable named twice is. A parenthesized group is a row term that the clause folds as a whole, applying the group's outer connective to what the group spells. `with Alloc + (e - Intern)` is the row of a body that absorbs `Intern` around the callback and pays for the install, and the medium writes such a row back in this form.
 
-**`with` means the same thing in each of its three uses.** Everywhere it appears it reads as *"this construct is accompanied by, or carries, X"*, and the three uses are one concept, not an overload: a function carries effects (`fn f() with E`); a handler carries state (`handler h with s = init`); a resume carries a state update (`resume(v) with s = s + 1`). The grammar distinguishes them by position (a row after a signature, or `name = init` bindings after a handler or resume), and the meaning stays the same. (Installing a handler does not use `with`; it uses the `~>` verb.)
+**`with` means the same thing in each of its three uses.** Everywhere it appears it reads as *"this construct is accompanied by, or carries, X"*, and the three uses are one concept, not an overload: a function carries effects (`fn f() with E`); a handler carries state (`handler h with s = init`); a resume carries a state update (`resume(v) with s = s + 1`). The grammar distinguishes them by position (a row after a signature, or `name = init` bindings after a handler or resume), and the meaning stays the same. (Installing a handler does not use `with`; it uses the `~>` verb.) A type is to carry a promise the same way, `String with !Console` (§«Refinement types»; decided, not built: R13).
 
 ### Return type omission
 
@@ -1991,6 +1991,39 @@ terminates. `mentl query
 <file> "flow of NAME"` shows what a function returns, endorses and requires
 (`tests/micros/mn-flow-*.mn`; tests/micros/flow.transcript holds what
 `mentl check` says about each at its sink).
+
+**A type can say what may be done with its values** (`PLAN.md` §4㊸; decided, not
+built: R13). `where` says what a value is, and whoever makes the value owes it.
+`with` says what may be done with it, and whoever uses it owes that. Under `type
+Password = String with !Console`, the program tells `Console` the same whatever
+text the password is, so each place that would tell it more is refused, with the
+path that leads there. A password is still a `String`, and is compared, measured
+and stored as one. `reveal(v)` lets an answer out: it is `v`, freed of the
+promise, and it performs `Reveal`, which stands in the row of every function on
+the way up to `main`. Until then a secret is a label, as above, and each output
+is marked by hand.
+
+**A handler can keep a value, and the program asks about it.** `login` in
+tests/micros/mn-secret-stays-in-its-handler.mn never holds the password. It asks
+a question, and is told yes or no, three times at most:
+
+```
+effect Vault {
+  ask(question: (String) -> Bool with Pure) -> Bool
+}
+
+handler vault(password) with left = 3 {
+  ask(question) => resume(left > 0 && question(password)) with left = left - 1,
+}
+
+fn login(guess) = ask({ p => p == guess })
+```
+
+The program makes four guesses, of which the third and the fourth are right, and
+exits 1, since one gets in. A question performs nothing, so one that prints what
+it is shown is refused where it is handed over:
+tests/micros/secret-in-its-handler.transcript holds what `mentl check` says of
+tests/micros/mn-secret-question-prints-refuses.mn.
 
 The predicate is a compile-time obligation. At gradient-top it is erased entirely and there is no runtime check; the only check a program runs is a partial primitive's, where its instruction would trap anyway (§«Partiality»). `Verify`'s default ledger collects what it cannot discharge statically (`V_Pending`). Verify's own solver discharges more of it as the fragment of logic it decides grows (`PLAN.md §11`, Verify's own solver: overflow-aware intervals, linear arithmetic, case splits by fork), so the same source gets deeper proofs without being changed. An external solver can plug in only as a proposer whose certificate the kernel checks.
 

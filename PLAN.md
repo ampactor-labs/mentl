@@ -63,7 +63,7 @@ Every landing's commit keeps this screen current.
     check in eleven ways. The label check also refuses right programs, such as one that
     logs the names from a list of users who each hold a password (§7). Nothing is added
     to it for them: the evaluator reads what a value depends on, and the check leaves
-    (§11.2).
+    (§11.2). A secret is then a promise on its own type, `String with !Console` (§4㊸).
   - Second, enforce Morgan's rule of 2026-12-26 that what a program does not
     use cannot change it (§4㊷), built on one reach column and handle-keyed
     lowering rather than filters or string mangling. Every name a declaration
@@ -110,19 +110,6 @@ Every landing's commit keeps this screen current.
 - Sessions run in the build container and on Morgan's own machine, where
   the Daisy Seed and its probe are on the desk (§11.B, N0 to N4).
 - Open decisions of Morgan's:
-  - how a program says where a value may never go. Today its author makes up a label,
-    writes it where the value enters, and writes its absence on each output by hand. An
-    output that nobody marked is not checked, so a password that states its label can
-    be printed with nothing said (§7). The builder proposes the clause that a function
-    already takes, written on a value (2026-12-31): `type Password = String with
-    !Console`, a text that never reaches `Console`. It needs no made-up label and no
-    marked output. The other forms are the label as it stands, and a rule that names
-    the effect, `where !Console(self)`. Three things are open with the proposal. A
-    `with` after a function's answer is the function's own clause, so a value's would
-    stand in a named type. `print` performs `Console` and `print_string` performs
-    `WASI`, so one output has two names. And an author must be able to let an answer
-    out, as a login page does, which would be an effect of its own, so that the row
-    shows it;
   - the one-line license statement;
   - whether an alias that names itself, `type Tree = [Tree]`, means a
     recursive type. It is refused as an infinite type until he says
@@ -507,10 +494,10 @@ function's reading is a summary over its own parameters, read once per
 settle. A `Flow(Src, Sink)` row element beside it would store the same fact
 in a second place. The proof says where output may go, never what a model
 does inside its context window. Two limits of this form were measured on
-2026-12-31. It checks only the outputs that their author marked, so how a
-program says where a value may go is an open question of Morgan's (the
-opening screen). And it is a walk over the syntax with a rule for each form
-of expression, where the evaluator needs none (㉞, §11.2).
+2026-12-31. It checks only the outputs that their author marked, so where a
+value may go is to be said on the value (㊸). And it is a walk over the
+syntax with a rule for each form of expression, where the evaluator needs
+none (㉞, §11.2).
 
 **⑦ The felt experience has equal standing, and reactivity is the cursor's
 `<~`.** When the graph changes, the cursor projects again at the boundary
@@ -1325,6 +1312,64 @@ what a change touches. It keeps a program in a database of code and not in text 
 and those pages show no way to state what a program never does. Flix puts a default
 handler for the host around `main` without a word, where Mentl writes it on the page.
 
+**㊸ What may be done with a value is said on the value, and letting an answer out is
+an effect** (Morgan, 2026-12-31, of a secret written as a promise on its value: "Hmm..
+sounds cool.. what's the most Mentl-way to do it?" The form is the builder's answer, and
+he reverses any part by saying so; not built). A login page:
+
+```
+type Password = String with !Console
+
+handler vault(password: Password) with left = 3 {
+  ask(question) => resume(left > 0 && reveal(question(password))) with left = left - 1,
+}
+
+fn login(guess) = if ask({ p => p == guess }) {
+  print("welcome\n")
+} else {
+  print("wrong password\n")
+}
+```
+
+- The promise. `String with !Console` says that the program tells `Console` the same,
+  whatever text stands there. A rule behind `where` says what a value is, and whoever
+  makes the value owes it. A clause behind `with` says what may be done with it, and
+  whoever uses it owes that. It is the clause a function takes, since to use a function
+  is to call it, and `ref` is one already: `!Mutate` on one parameter (⑤). It stands in a
+  `type` declaration alone, as a rule does, because a `with` behind a function's answer is
+  the function's own. No label is made up and no output is marked. `Password` and `String`
+  stay interchangeable, so a password is compared, measured and stored as the text it is.
+- The proof. The evaluator reads what depends on the value, what a condition chose as well
+  (§11.2). It is asked at every operation of `Console` that `main` reaches, so no output
+  can be forgotten, and a program that promises nothing pays nothing. `with !WASI` is the
+  widest promise: nothing that depends on the value leaves the program by any door,
+  whichever handlers are installed.
+- Letting an answer out. `reveal(v)` is `v`, freed of what it promised, and it performs
+  `Reveal`. The promise then holds as long as each `reveal` answers the same. The effect
+  reaches `main` as `Alloc` does, so `with !Reveal` proves that a library lets nothing
+  out, and `refs of reveal` lists each place where a person's word stands in for the
+  proof. A handler on the way can count such answers or write them down. It cannot hide
+  one: an arm that says `reveal(v) => resume(v)` hands back a value that still keeps its
+  promise.
+- The handler keeps the secret. The rest of the program asks about the password and never
+  holds it, so the program has one `reveal`, beside the count that limits it. Without the
+  promise and without `reveal` this program runs today, where each question is declared to
+  perform nothing (tests/micros/mn-secret-stays-in-its-handler.mn).
+- Before anything is promised. The caret says of a value where it goes ("goes to Console,
+  through `print` at 12:3"), and `mentl teach` offers a promise that already holds. So
+  Mentl never guesses which text is a password.
+- What it leaves out. How long a run takes is not covered. A run that stops or never ends
+  because of the value says something by that, which `!Trap` and `!Diverge` rule out. And
+  what a value was made from is a fact about the value, as with a command that must not
+  come from what a stranger typed. So that stays a rule behind `where`, as today's labels
+  are (⑥), and no better form of it is chosen yet.
+- What others do (read 2026-12-31). Jif writes in a method's head whose authority a
+  release uses, and Almeida Matos and Cederquist compute a program's "declassification
+  effect" (arXiv 1901.01111), so a release that shows is not new. Rust's `secrecy` and the
+  `Classified` type of a Scala 3 library (arXiv 2603.00991) put the text in a box. The
+  first opens by a call that no signature shows. The second is worked on by pure functions
+  alone, and opens by a `reveal` that needs a permission.
+
 Decisions about method are written in CLAUDE.md and not here: the work runs
 as boxes, a change that measures wrong is fixed forward, a cost ceiling
 bends only by a dated allowance, work kept only on a session's machine is
@@ -1923,8 +1968,7 @@ the landing that closes it.
   only where a parameter states its absence, as `log_line(line: Public)` does below, so
   each output that its author did not mark is open. No program in `examples/` states a
   label, and neither does the compiler (asked of 24 programs and of src/main.mn with a
-  reporting build). How a program should say it is Morgan's to decide (the opening
-  screen).
+  reporting build). A promise on the value needs no marked output (§4㊸; §11.B, R13).
 - A declared type that calls its own field public hides what chose the value. The
   whole program, on pin 715 (2026-12-30):
 
@@ -3110,6 +3154,36 @@ the landing that closes it.
   compiler's own `~> flow_summaries(flow_stores())` in src/verify.mn
   failed the same way in a probe compiler of 2026-12-18 that graded the
   Intern ops `->*` (§11.2, a continuation captured at any position).
+- Nor does a handler whose state starts at such a call. The whole program, on pin
+  715 (2026-12-31):
+
+  ```
+  effect Ask {
+    ask() -> Int
+  }
+
+  effect Give {
+    give() -> Int
+  }
+
+  handler gives(n) {
+    give() => if n > 0 { resume(n) } else { 7 },
+  }
+
+  handler keeps with kept = give() {
+    ask() => resume(kept),
+  }
+
+  fn main() = (ask() ~> keeps ~> gives(5)) - 5
+  ```
+
+  `mentl check` prints nothing, and `mentl run` stops with "no global named
+  `$_idx`", where 0 is right. A handler that reads the environment as it starts
+  meets this, since `env_from_host` ends one path of its arm with a call and
+  resumes on the other (`mentl where FILE env` answers `->*`). So `handler keeps
+  with kept = env("WORD")` and `~> keeps(env("WORD"))` both check clean and do not
+  build, and `let word = env("WORD")` in front of the install does (§11.2, a
+  continuation captured at any position).
 - A share that a stage takes apart does not build under `~>
   persist_to_disk` where some handler of the program resumes more than once.
   Measured on 2026-12-23 on pin 701, the whole program:
@@ -3615,6 +3689,37 @@ the landing that closes it.
   its configuration written (§11.5). `mentl check` warns of redundant braces
   that the formatter is to lift in silence (§11.5). The language server
   answers no formatting request.
+- A variable that a handler's arm reads is never asked of the host, and the program
+  then says that it is not set. The whole program, on pin 715 (2026-12-31):
+
+  ```
+  import environ
+
+  import io
+
+  effect Ask {
+    ask() -> String
+  }
+
+  handler keeps {
+    ask() => {
+      let word = env("WORD")
+      resume(word)
+    },
+  }
+
+  fn main() = {
+    print("{ask()}\n")
+    0
+  } ~> keeps ~> env_from_host ~> stdout_console
+  ```
+
+  With `WORD=five` in the shell, `mentl run` prints "WORD is read and is not set" and
+  exits 1, where `five` is right. With `env_or("WORD", "nothing")` in the arm it prints
+  `nothing`, and nothing says why. `mentl query FILE env` lists neither read, so the
+  host is not asked for the variable: the list climbs from a read to the install that
+  answers it, and ends at a handler's declaration (`serving_up`, src/query.mn; §11.1(a),
+  the install that answers each operation).
 - The verbs' own defects, found by running each one, are listed in §11.5.
 - A tuple pattern written as a parameter of a module-level function builds
   and runs, and its head does not print back as one declaration. `mentl
@@ -5581,6 +5686,22 @@ These share no reads with the chain, so each lands when its box is exact.
   instead costs a minute and a half a pass (measured 2026-11-10).
   Its reading of what a value depends on takes the place of the label check,
   and the functions of src/verify.mn that make that check leave with it.
+- R13. A value's own type says where it may never go, and `reveal` lets an answer
+  out (§4㊸). A person writes `type Password = String with !Console` once, and
+  each place where the program would tell `Console` something that depends on a
+  password is refused, with the path from the one to the other. Today pin 715
+  stops at the `with`, and §7's program that states a secret prints it. It asks
+  the evaluator what depends on a value, and it reads the install that answers
+  each operation (K4), since `reveal` at a truth value and at a text are two
+  instances of one operation. A way out has one name then: `print_string`
+  performs `WASI` today where `print` performs `Console`, so a promise about
+  `Console` would miss it. Its tests: the login page of §4㊸, which passes; the
+  same page without `reveal`; a library that reveals under `with !Reveal`; an arm
+  that says `reveal(v) => resume(v)`; a password that is joined into a longer
+  text, stored in a list, kept in a handler's state and handed to another
+  handler's operation; and a branch, a match and a length that it decides. The
+  labels of a secret leave with it, and the label for what came from outside
+  stays until its form is chosen.
 - The DSP arc (§11.7), before the fork's last pins.
 - M5. Two memories. The pinned engine, Chromium 158 and node 22 run a
   module with two, and Safari has not shipped them. A value lives in the
@@ -5894,9 +6015,9 @@ Inference for ML", 5.1).
 A leak can also be shown and not only named. With `fn password() -> Secret = ??` in §7's
 program that logs `choose(…).line`, and two passwords in scope, `mentl run FILE:L:C`
 prints `yes` under one and `no` under the other. So a battery runs each accepted program
-that holds a labelled source once for each of two answers there and compares what goes
-out, and a difference fails it. That finds a leak that nobody thought to write. What the
-reading costs is not measured.
+that promises something of a value (§4㊸) once for each of two answers there and compares
+what goes out, and a difference fails it. That finds a leak that nobody thought to write.
+What the reading costs is not measured.
 **Every value crosses at its own width, and every record lives where its
 extent does** (`Hβ.lower.install-record-in-the-frame`,
 `Hβ.lower.captureless-nested-fn-is-static`,
@@ -6234,7 +6355,11 @@ unwritten where each branch of an alternation gives the value one name, `x @ 1.0
 same, and then counts the second `x` as a name it lost
 (tests/micros/mn-alternation-binds-a-float.mn). A third was found on 2026-12-26:
 over `let p = (1, 2)`, `p[5]` is told "`tuple index` takes 2 argument(s), not 5",
-where it should say that `p` has two parts and no part 5.
+where it should say that `p` has two parts and no part 5. A fourth was found on
+2026-12-31: `mentl why tests/micros/mn-secret-stays-in-its-handler.mn main Vault`
+answers "main never uses Vault: nothing in main, and nothing it calls, performs an
+operation of Vault". `main` calls what performs it four times, and installs the handler
+that answers, so the sentence should name that install.
 A dropped value
 is reported (`Hβ.infer.statement-value-is-dropped-silently`). A block's
 non-final statement whose value is a function is refused
@@ -6482,10 +6607,10 @@ on the evening of 2026-10-20; per-sample path: `!Network + !Filesystem +
 !Alloc + !Sample(44100)`). What remains is the keyed sources (UTA's
 real-time TRAX first, then the gauges and the observation the snapshot was
 read from), reached through a key that the host applies and the guest
-never holds. A secret is a label on an opaque host handle: the flow walk
-proves it never reaches output, and an import's negation proves that a
-dependency never touches it. The score then plays in the page as the
-readings change. The judgment reads any one-parameter function value on
+never holds. The key is a host handle whose type promises where it never goes
+(§4㊸), and an import's negation proves that a dependency never touches it. The
+score then plays in the page as the readings change. The judgment reads any
+one-parameter function value on
 the left of `<~` as the recurrence, typing the site as its result, while
 the lowering applies only a function literal there, so `acc(x = x) <~
 delay(1)` is typed Int and compiled as a closure (measured 2026-11-06);
