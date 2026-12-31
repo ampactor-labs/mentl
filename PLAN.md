@@ -54,7 +54,8 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now:
-  - First, what the compiler claims of a function. A function handed over is asked about
+  - First, what the compiler claims of a function. What a call answers is read in the
+    function it calls (T5i). A function handed over is asked about
     each value it will be handed (T5g), and each function a call can reach is asked (T5h).
     §7 opens with ten ways in which a division by zero gets past the check today, through
     a function that was handed over, stored or chosen. What a password chose gets past it
@@ -4031,7 +4032,7 @@ measured, and what must be measured before their box is exact.
 On 2026-12-24 Morgan asked that a project be thought of as one graph (§4㊵),
 and on 2026-12-26 he accepted the rule that what a program does not use cannot
 change it (§4㊷), projected with equal elegance in the page and at a terminal.
-T5g and T5h stand first, since they close the false proofs that open §7 and a leak.
+T5i, T5g and T5h stand first, since they close the false proofs that open §7 and a leak.
 Every name a declaration writes stands below it in the graph since pin 712. F5k builds the single reach column on the graph that gates
 diagnostics, module initializers and lowering alike; F5l and F5m read that column for call
 preconditions and missing cases; F5i has Mentl write explicit import lists; and K3a keys
@@ -4047,6 +4048,53 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
+- T5i. What a call answers is read in the function it calls, and a list is asked of the code
+  that can have written it.
+  - What a person sees. `den_inv(mk())` and `let (a, b) = two()` are proven. Today their
+    claims are left open, and `!Trap` refuses them. A number that a function computes is no
+    longer taken for one that it was handed. A list that another function writes is told, and
+    so is one that the code below a nested function writes.
+  - Fails today (pin 717). `mentl check` says nothing about this program, which reads place 8
+    of a list of five. Its run exits 0, where 7 is what every place of the list holds.
+
+    ```
+    type Slot = Int where 0 <= self && self < 5
+
+    fn pick(i: Slot) with !Trap = [7, 7, 7, 7, 7][i]
+
+    fn doubled(notes, x) = {
+      let _ = list_set(notes, 0, 1)
+      x + x
+    }
+
+    fn main() = pick(doubled([0], 4))
+    ```
+
+    The first two of §7's programs whose list another function stores into are silent as
+    well, and §7's right `den_inv(mk())` is refused.
+  - The cause. A callee that writes a list in place is read by its signature alone: an answer
+    typed by a variable is taken for one of the values handed in at that variable
+    (`answer_by_signature`, src/verify.mn). `doubled` makes its answer itself. And a list is
+    asked about in the function that reads it (`frame_of`), so a store that stands anywhere
+    else goes unseen.
+  - The form. Two laws, and each takes a guess out.
+    - A call is the called function's body at the call's arguments, at the part that is asked
+      for. The reading by signature leaves, with the eleven functions it is made of.
+    - A list is asked of the function that made it or was handed it. The code of a function
+      runs in the order of its text. The exceptions are a handler's arms, a nested function
+      and a function value, which can run after code that stands below them. A read in one of
+      those waits until the function that made the list is judged whole. A function literal
+      that an operator applies where it stands runs there: a pipe's stage, a share's branch
+      and the body of a feedback line.
+  - What it reads: whether a node is judged, the parent edge, the store claim on a callee's
+    face, and the claims that the settle asks again. The pin carries each.
+  - What it costs a person until K7c. A list at the top of a file can be written by any
+    function, so what is proven of its elements is told as open, and `!Trap` is refused over
+    it. So is a list that a nested function reads, or a function handed to a stage. Taking the
+    element out first is accepted: `let low = table[0]`.
+  - Left to others: a list of functions that is written over, a function value that outlives
+    the function that made it and a record written through its address (K7c), and a perform
+    that is resumed twice, whose resumptions share one list (§11.16).
 - T5g. A function handed to another one is asked about each value it will be handed there.
   - What a person sees. `[{den: 0}] |> map(den_inv)` is refused at the `0`, as
     `den_inv({den: 0})` is. `xs |> map(inv)` over `xs: [Positive]` is proven. A password
