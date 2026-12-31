@@ -1,0 +1,35 @@
+$ mentl check tests/crown/leak-label-answer-names-type.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-answer-names-type:24:19 through what `password` is declared to answer at tests/crown/leak-label-answer-names-type:24:3-24:58
+[exit 1]
+$ mentl check tests/crown/sound-label-answer-names-type.mn
+$ mentl check tests/crown/leak-label-answer-holds-type.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-answer-holds-type:25:17 through what `password` is declared to answer at tests/crown/leak-label-answer-holds-type:28:3-28:23
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-answer-holds-type:25:17 through what `password` is declared to answer at tests/crown/leak-label-answer-holds-type:28:26-28:47
+! verify: pending shape in_list(...) matches [first] at tests/crown/leak-label-answer-holds-type:26:7-26:14
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/crown/leak-label-answer-holds-type:26:7-26:14
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/crown/leak-label-answer-holds-type traps` lists each with its claim
+[exit 1]
+$ mentl check tests/crown/leak-label-entry-handed-whole.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-entry-handed-whole:34:17 through what `password` is declared to answer at tests/crown/leak-label-entry-handed-whole:35:3-35:38
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-entry-handed-whole:34:17 through what `password` is declared to answer at tests/crown/leak-label-entry-handed-whole:35:41-35:72
+[exit 1]
+$ mentl check tests/crown/leak-label-payload-chosen.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-payload-chosen:32:17 through what `password` is declared to answer at tests/crown/leak-label-payload-chosen:23:3-23:17
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-payload-chosen:32:17 through what `password` is declared to answer at tests/crown/leak-label-payload-chosen:27:17-27:31
+[exit 1]
+$ mentl check tests/crown/leak-label-entry-in-handler.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-entry-in-handler:41:17 through what `password` is declared to answer at tests/crown/leak-label-entry-in-handler:30:23-30:39
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-entry-in-handler:41:17 through what `password` is declared to answer at tests/crown/leak-label-entry-in-handler:42:28-42:61
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-entry-in-handler:41:17 through what `password` is declared to answer at tests/crown/leak-label-entry-in-handler:44:5-44:34
+[exit 1]
+$ mentl check tests/crown/leak-label-entry-kept.mn
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-entry-kept:25:17 through what `password` is declared to answer at tests/crown/leak-label-entry-kept:26:13-26:18
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-entry-kept:25:17 through what `password` is declared to answer at tests/crown/leak-label-entry-kept:28:3-28:22
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-entry-kept:25:17 through what `password` is declared to answer at tests/crown/leak-label-entry-kept:28:25-28:46
+! verify: E_RefinementRejected error: refinement predicate proven false at compile time: !secret(...) — secret enters at tests/crown/leak-label-entry-kept:25:17 through what `password` is declared to answer at tests/crown/leak-label-entry-kept:28:49-28:84
+[exit 1]
+$ mentl check tests/crown/sound-label-answer-says-it.mn
+$ mentl check tests/crown/sound-label-found-by-name.mn
+! verify: pending shape lookup(...) matches Some(found) at tests/crown/sound-label-found-by-name:26:7-26:18
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/crown/sound-label-found-by-name:26:7-26:18
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/crown/sound-label-found-by-name traps` lists each with its claim

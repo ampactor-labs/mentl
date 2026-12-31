@@ -1,0 +1,29 @@
+// check: refuse E_RefinementRejected
+// The password chooses an entry, and a function answers it inside a list or a pair.
+// The declared answer names the type of the entry, and says nothing of what chose it.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {line: Public, n: Int}
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+fn in_list(ok, a: Entry, b: Entry) -> [Entry] = if ok { [a] } else { [b] }
+
+fn in_pair(ok, a: Entry, b: Entry) -> (Entry, Int) = (if ok { a } else { b }, 1)
+
+fn main() = {
+  let yes = Entry{line: "yes", n: 1}
+  let no = Entry{line: "no", n: 2}
+  let guessed = password() == "hunter2"
+  let [first] = in_list(guessed, yes, no)
+  let (second, _) = in_pair(guessed, yes, no)
+  log_line(first.line) + log_line(second.line)
+}

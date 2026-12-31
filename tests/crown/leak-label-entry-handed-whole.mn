@@ -1,0 +1,36 @@
+// check: refuse E_RefinementRejected
+// The entry that the password chose is handed on whole: to a function that reads its
+// line, and to an operation whose handler logs it. Each says that it takes an `Entry`,
+// so each may count on the line, and what it is handed owes that.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {line: Public, n: Int}
+
+effect Log {
+  write(e: Entry) -> Int
+}
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+fn choose(ok, a: Entry, b: Entry) -> Entry = if ok { a } else { b }
+
+fn log_entry(e: Entry) = len(e.line)
+
+handler to_log {
+  write(e) => resume(log_line(e.line)),
+}
+
+fn main() = {
+  let yes = Entry{line: "yes", n: 1}
+  let no = Entry{line: "no", n: 2}
+  let guessed = password() == "hunter2"
+  log_entry(choose(guessed, yes, no)) + write(choose(guessed, yes, no))
+} ~> to_log

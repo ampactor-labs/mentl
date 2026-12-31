@@ -1,0 +1,48 @@
+// check: refuse E_RefinementRejected
+// The entry that the password chose reaches the log through a handler: as what the
+// handler is installed with, and as what an operation puts into its state.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {line: Public, n: Int}
+
+effect Show {
+  show_it() -> Int
+}
+
+effect Keep {
+  put(e: Entry)
+  got() -> Entry
+}
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+fn choose(ok, a: Entry, b: Entry) -> Entry = if ok { a } else { b }
+
+handler showing(e: Entry) {
+  show_it() => resume(log_line(e.line)),
+}
+
+handler keeping(first: Entry) with kept = first {
+  put(e) => resume() with kept = e,
+  got() => resume(kept),
+}
+
+fn main() = {
+  let yes = Entry{line: "yes", n: 1}
+  let no = Entry{line: "no", n: 2}
+  let guessed = password() == "hunter2"
+  let shown = show_it() ~> showing(choose(guessed, yes, no))
+  let logged = {
+    put(choose(guessed, yes, no))
+    log_line(got().line)
+  } ~> keeping(Entry{line: "first", n: 0})
+  shown + logged
+}

@@ -1983,8 +1983,12 @@ install that runs it, so a stage passed to `each` over an untrusted list
 reaches the sink with an untrusted element. A parameter is what every call
 passes it. Endorsement is a declared return that states the absence
 (`fn quote(s) -> Trusted`); callers read it, and it is never claimed of the
-body. A secret follows the same rule over another op (`type Secret =
-String where secret(self)`, `log_line(msg: Public)`). Each declared
+body. It covers the absences that the return writes itself, as in
+`-> Option(Trusted)`. A return that only names a declared type says nothing of
+what chose the value: under `type Job = {cmd: Trusted, n: Int}`, `-> Job` leaves
+the caller to read the body for what decided between two jobs. A secret follows
+the same rule over another op (`type Secret = String where secret(self)`,
+`log_line(msg: Public)`; tests/crown/label-declared.transcript). Each declared
 function's reading is a summary over its own parameters, read once per
 settle and repeated until it reaches its least fixed point, so recursion
 terminates. `mentl query

@@ -4651,7 +4651,7 @@ fn named_field_flow(ctx, head, field) = match field {
 fn declared_field_state(ctx, head, name, rest) = match graph_ref_decl(head) {
   Some(v) => match graph_published(v) {
     Some((_, _, RecordSchemeKind(fields))) => match find({ (n, _) => n == name }, fields) {
-      Some((_, t)) => contract_at(t, rest) |> and_then(ty_label_state(??, ctx.label)),
+      Some((_, t)) => label_at(t, rest, ctx.label),
       None => None,
     },
     None | Some(_) => None,
@@ -4725,7 +4725,7 @@ fn ref_flow(ctx, r, path) = if is_self_node(r) {
 // declared return or every value an arm resumes it with. A handler, a type or
 // a constructor named as a value answers no value of its own.
 fn fn_value_flow(ctx, r, d, path) = match graph_published(d) {
-  Some((_, _, EffectOpScheme(_, _, _))) => match ret_states(d, path, ctx.label) {
+  Some((_, _, EffectOpScheme(_, _, _))) => match op_ret_states(d, path, ctx.label) {
     Some(true) => [flow_source(ctx, r, "what the op is declared to answer")],
     Some(false) => [],
     None => flat_map(arm_resume_flow(ctx, path, ??), serving_arms(d)),
@@ -4774,13 +4774,13 @@ fn binder_fact_flow(ctx, b, fact, path) = match fact {
   },
 }
 
-// A contract a part was declared with states the label, or its absence, of
-// whatever the part holds at `path`; otherwise the part is what was placed
-// there.
-fn declared_flow(ctx, declared, at, path, beneath) = match declared |> and_then(contract_at(??, path)) |> and_then(ty_label_state(??, ctx.label)) {
+// A part whose declared type states the label holds it. A part whose type
+// states the label's absence is read where it came from, like any other: that
+// rule was owed of what was put there, and it says nothing of what chose the
+// value that holds the part.
+fn declared_flow(ctx, declared, at, path, beneath) = match declared |> and_then(label_at(??, path, ctx.label)) {
   Some(true) => [flow_source(ctx, at, "the field's declared contract")],
-  Some(false) => [],
-  None => beneath,
+  Some(false) | None => beneath,
 }
 
 // A let is its value at `path`, under every contract the let claimed of it: a
@@ -4793,7 +4793,7 @@ fn let_flow(ctx, b, path) = match claims_state_at(ctx, b, path) {
 }
 
 fn claims_state_at(ctx, b, path) =
-  graph_claims_of(b) |> map({ c => contract_at(c, path) |> and_then(ty_label_state(??, ctx.label)) }) |> fold(None, combine_claim_states)
+  graph_claims_of(b) |> map(label_at(??, path, ctx.label)) |> fold(None, combine_claim_states)
 
 // Combine multiple independent claims standing on one node: any claim stating
 // the label wins (soundness), else any claim stating its absence holds, else
@@ -4831,9 +4831,7 @@ fn param_flow(ctx, b, pre, path) = if value_met(b, path) {
 // function itself stores into the memory it is handed. A part whose type
 // states nothing of the label asks what each call hands at `path`.
 fn fn_param_flow(ctx, d, b, pre, path) = {
-  let stated =
-    pre_contract(pre) |> and_then(contract_at(??, path)) |> and_then(ty_label_state(??, ctx.label))
-  let handed = match stated {
+  let handed = match pre_contract(pre) |> and_then(label_at(??, path, ctx.label)) {
     Some(true) => [flow_source(ctx, b, "the parameter's annotation")],
     Some(false) => [],
     None => if ctx.self == d { [FaArg(b, path)] } else { [FaParam(b, path)] },
@@ -5069,30 +5067,47 @@ fn decl_name(d) = match graph_node_body(d) {
   | NRow(_) | NParam(_) => "the declaration",
 }
 
-// What a declaration's WRITTEN return annotation states of the label at
-// `path`. An unannotated function's inferred return states no label, so
-// callers read its body (including any condition that chose between answers).
+// What a function's written return states of the label at `path`. The body owes
+// no label, so an absence is the author's word. It covers the labels written in
+// the return itself, as in `-> Public` and `-> Option(Public)`. A declared type
+// that the return only names has rules of its own for its fields. They were
+// owed where the value was built and say nothing of what chose it, so a caller
+// reads the body there, as it does where no return is written.
 fn ret_states(d, path, label) = if has_written_return(d) {
-  match published_fn_ty(d) {
-    Some(TFun(_, ret, _, _)) => contract_at(bound_ty(ret), path) |> and_then(ty_label_state(??, label)),
-    None | Some(_) => None,
-  }
+  answer_ty(d) |> and_then(written_label_at(??, path, label))
 } else {
   None
 }
 
-fn has_written_return(d) = match graph_published(d) {
-  Some((_, _, EffectOpScheme(_, _, _))) => true,
-  None | Some(_) => match stmt_at(d) {
-    Some(FnStmt(_, _, ret_ann, _, _)) => is_written_type(ret_ann),
-    Some(_) | None => false,
-  },
+// An absence that a type states with every label in it taken out is a declared
+// type's own rule for its field, and no label written here.
+fn written_label_at(c, path, label) = match label_at(ty_without_labels(c), path, label) {
+  Some(false) => None,
+  Some(true) | None => label_at(c, path, label),
 }
+
+fn has_written_return(d) = match stmt_at(d) {
+  Some(FnStmt(_, _, ret_ann, _, _)) => is_written_type(ret_ann),
+  Some(_) | None => false,
+}
+
+// What an op is declared to answer states of the label at `path`. Every resume
+// owes all of it, so a reader may stand on each part.
+fn op_ret_states(op, path, label) = answer_ty(op) |> and_then(label_at(??, path, label))
+
+fn answer_ty(d) = match published_fn_ty(d) {
+  Some(TFun(_, ret, _, _)) => Some(bound_ty(ret)),
+  None | Some(_) => None,
+}
+
+// What a type states of the label at `path`: that the part there carries it,
+// that it does not, or nothing.
+fn label_at(c, path, label) = contract_at(c, path) |> and_then(ty_label_state(??, label))
 
 // What an op's declaration states of the label at one of its parameters,
 // projected to `path`.
 fn op_param_states(op, i, path, label) = match published_fn_ty(op) {
-  Some(TFun(params, _, _, _)) => list_nth(params, i) |> and_then(some_param_ty) |> and_then(contract_at(??, path)) |> and_then(ty_label_state(??, label)),
+  Some(TFun(params, _, _, _)) => list_nth(params, i) |> and_then(some_param_ty) |> and_then(label_at(??, path, label)),
   None | Some(_) => None,
 }
 
@@ -5116,7 +5131,7 @@ fn bound_ty(t) = match ty_var_handle(t) {
 // label holds, nothing where it is absent, since every arm owes that at each
 // resume — else every value an arm serving the op resumes it with at `path`,
 // and what it was handed.
-fn perform_flow(ctx, h, op, args, path) = match ret_states(op, path, ctx.label) {
+fn perform_flow(ctx, h, op, args, path) = match op_ret_states(op, path, ctx.label) {
   Some(true) => [flow_source(ctx, h, "what the op is declared to answer")],
   Some(false) => [],
   None => flat_map(value_flow(ctx, ??, []), args) ++ flat_map(arm_resume_flow(ctx, path, ??), serving_arms(op)),

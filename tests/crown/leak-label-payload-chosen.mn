@@ -1,0 +1,34 @@
+// check: refuse E_RefinementRejected
+// The password chooses between two finished messages, and a pattern takes the text out
+// of the one it chose. The constructor says that its text holds no secret, and nothing
+// of what chose the message.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Msg = Say(Public, Int)
+
+type Note = Quiet | Loud(Public)
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+fn by_let(guessed, one: Msg, two: Msg) = {
+  let Say(line, _) = if guessed { one } else { two }
+  log_line(line)
+}
+
+fn by_match(guessed, one: Note, two: Note) = match if guessed { one } else { two } {
+  Loud(line) => log_line(line),
+  Quiet => 0,
+}
+
+fn main() = {
+  let guessed = password() == "hunter2"
+  by_let(guessed, Say("yes", 1), Say("no", 2)) + by_match(guessed, Loud("yes"), Loud("no"))
+}

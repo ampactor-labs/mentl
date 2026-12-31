@@ -1,0 +1,29 @@
+// check: refuse E_RefinementRejected
+// The entry that the password chose is held under a let that names its type, copied by
+// an update that keeps its line, and taken apart by a parameter's pattern.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {line: Public, n: Int}
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+fn choose(ok, a: Entry, b: Entry) -> Entry = if ok { a } else { b }
+
+fn log_parts({line, n}: Entry) = log_line(line) + n
+
+fn main() = {
+  let yes = Entry{line: "yes", n: 1}
+  let no = Entry{line: "no", n: 2}
+  let guessed = password() == "hunter2"
+  let held: Entry = choose(guessed, yes, no)
+  let copied = {...choose(guessed, yes, no), n: 3}
+  log_line(held.line) + log_line(copied.line) + log_parts(choose(guessed, yes, no))
+}

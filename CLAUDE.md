@@ -853,10 +853,15 @@ Each rule here was paid for by a stop or a wrong answer.
 - Before a rule is added to a check, write the simplest program a person would
   write, and try taking a rule out. On 2026-12-30 seven leaks got past the check
   of secrets, and their box gave it one more rule. Morgan asked whether that was
-  a bolt-on. The next day one promise taken out of the check closed all seven
-  and refused no right program. And a password printed straight to the terminal,
-  which none of the 55 programs written against the check had tried, was found
-  to pass.
+  a bolt-on. The next day one promise taken out of the check closed all seven.
+  And a password printed straight to the terminal, which none of the 55 programs
+  written against the check had tried, was found to pass.
+- "It refuses no right program" speaks of programs that nobody has written yet.
+  On 2026-12-31 Morgan was told so of that change, after 66 programs. Then five
+  right programs were written that take a user out of a list or out of a function
+  handed in, and all five were refused. A smaller form of the change accepted two
+  of them, and it was silent on one of the seven leaks. Two forms are compared
+  program by program, each named, and never by how many each gets right.
 
 ## Conventions
 

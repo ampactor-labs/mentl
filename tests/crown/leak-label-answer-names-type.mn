@@ -1,0 +1,25 @@
+// check: refuse E_RefinementRejected
+// `choose` says that it answers an `Entry`. That says nothing of what chose between
+// the two entries, which is the password, so the line tells whoever reads the log
+// whether the guess was right.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {line: Public, n: Int}
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+fn choose(ok, a: Entry, b: Entry) -> Entry = if ok { a } else { b }
+
+fn main() = {
+  let yes = Entry{line: "yes", n: 1}
+  let no = Entry{line: "no", n: 2}
+  log_line(choose(password() == "hunter2", yes, no).line)
+}

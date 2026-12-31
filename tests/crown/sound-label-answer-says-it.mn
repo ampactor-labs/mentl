@@ -1,0 +1,32 @@
+// check: accepted
+// The password chooses each line, and each function writes in its answer that the line
+// is `Public`: in an option, in a box and in a pair that has a name. That is its
+// author's word that the line may be told.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Box = {at: Int, value: a}
+
+type Verdict = (Public, Int)
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+fn in_option(ok) -> Option(Public) = if ok { Some("welcome") } else { Some("wrong") }
+
+fn in_box(ok) -> Box(Public) = Box{at: 1, value: if ok { "welcome" } else { "wrong" }}
+
+fn in_pair(ok) -> Verdict = if ok { ("welcome", 1) } else { ("wrong", 2) }
+
+fn main() = {
+  let guessed = password() == "hunter2"
+  let Some(first) = in_option(guessed)
+  let (third, _) = in_pair(guessed)
+  log_line(first) + log_line(in_box(guessed).value) + log_line(third)
+}

@@ -1,0 +1,29 @@
+// check: accepted
+// A user is found by name among users who each hold a password. `name_of` says that
+// the name may be told, and `is_admin` says nothing of what it is handed, so neither
+// asks what chose the user.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type User = {name: Public, password: Secret}
+
+fn log_line(line: Public) = len(line)
+
+fn lookup(users: [User], name) -> Option(User) = users |> find({ u => u.name == name })
+
+fn name_of(u) -> Public = u.name
+
+fn is_admin(u) = u.name == "root"
+
+fn main() = {
+  let ann = User{name: "ann", password: "hunter2"}
+  let bob = User{name: "bob", password: "swordfish"}
+  let Some(found) = lookup([ann, bob], "bob")
+  let admins = if is_admin(found) { 1 } else { 0 }
+  log_line(name_of(found)) + admins
+}

@@ -1,0 +1,23 @@
+// check: accepted
+// The same two entries, chosen by a number that is no secret.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {line: Public, n: Int}
+
+fn attempts() = 3
+
+fn log_line(line: Public) = len(line)
+
+fn choose(ok, a: Entry, b: Entry) -> Entry = if ok { a } else { b }
+
+fn main() = {
+  let yes = Entry{line: "yes", n: 1}
+  let no = Entry{line: "no", n: 2}
+  log_line(choose(attempts() > 2, yes, no).line)
+}

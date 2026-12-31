@@ -30,9 +30,9 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `c213d8cd265f` (pin 715: a claim can address a part of a value, and
-  the label check reads the exact part path), on wasmtime 36.0.17.
-  `mentl land --quick` says where the tree stands against it.
+- The pin is `d011c2d2459b` (pin 716: a field's rule is no promise about what chose
+  the value that holds the field), on wasmtime 36.0.17. `mentl land --quick` says
+  where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
   and it checks what an author states: a negation (`with !Network`), a range
@@ -54,16 +54,13 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now:
-  - First, what the compiler claims of a value and of its parts. Since pin 715 the
-    label check asks about the exact part of a value, so a secret no longer leaks
-    through a branch or a pair inside a pair. It still leaks through a function that
-    says it answers a declared type, since the check takes a field's rule for a promise
-    about what chose the value that holds the field. T5f takes that promise out. Then a
-    value owes everything its type states (T5c), since a division by zero gets past the
-    check in eleven ways. The label check also refuses right programs, such as one that
-    logs the names from a list of users who each hold a password (§7). Nothing is added
-    to it for them: the evaluator reads what a value depends on, and the check leaves
-    (§11.2). A secret is then a promise on its own type, `String with !Console` (§4㊸).
+  - First, what the compiler claims of a value and of its parts. A value owes everything
+    its type states (T5c), since a division by zero gets past the check in eleven ways,
+    and what a password chose gets past it where one function is handed to another. The
+    label check also refuses right programs, such as one that logs the names from a list
+    of users who each hold a password (§7). Nothing is added to it for them: the evaluator
+    reads what a value depends on, and the check leaves (§11.2). A secret is then a
+    promise on its own type, `String with !Console` (§4㊸).
   - Second, enforce Morgan's rule of 2026-12-26 that what a program does not
     use cannot change it (§4㊷), built on one reach column and handle-keyed
     lowering rather than filters or string mangling. Every name a declaration
@@ -1969,8 +1966,8 @@ the landing that closes it.
   each output that its author did not mark is open. No program in `examples/` states a
   label, and neither does the compiler (asked of 24 programs and of src/main.mn with a
   reporting build). A promise on the value needs no marked output (§4㊸; §11.B, R13).
-- A declared type that calls its own field public hides what chose the value. The
-  whole program, on pin 715 (2026-12-30):
+- A function that is handed to another function is not asked what the type of its
+  parameter states of a field. The whole program, on pin 716 (2026-12-31):
 
   ```
   import io
@@ -1989,35 +1986,25 @@ the landing that closes it.
 
   fn log_line(line: Public) = print_string("{line}\n")
 
-  fn choose(c, a: Entry, b: Entry) -> Entry = if c { a } else { b }
+  fn show(e: Entry) = log_line(e.line)
+
+  fn apply_to(f, x) = f(x)
 
   fn main() = {
     let yes = Entry{line: "yes", n: 1}
     let no = Entry{line: "no", n: 2}
-    log_line(choose(password() == "hunter2", yes, no).line)
+    apply_to(show, if password() == "hunter2" { yes } else { no })
     0
   }
   ```
 
   `mentl check` says nothing, and the run prints `yes`, so the log says what the
-  password is. Pin 714 refused it, and pin 715 refuses it where `choose` is written
-  without `-> Entry`. The entry leaks as well where a `let` annotated with `Entry` holds
-  it, where a stage takes it, and where an update that keeps its line hands it on. Six
-  more programs do the same. Each stands over the same declarations and its run prints
-  `yes`:
-  - `choose` with `-> [Entry]`, handed two lists and read as `choose(…)[0].line`, and
-    `choose` with `-> (Entry, Int)`, taken apart by `let (picked, _) = choose(…)` and
-    logged as `picked.line`. Pin 714 refused both.
-  - `log_entry(choose(…))` over `fn log_entry(e: Entry) = print_string("{e.line}\n")`,
-    and the same entry handed to an operation declared `write(e: Entry)`. Pin 714 let
-    both through.
-  - `type Msg = Say(Public, Int)`, with `one` and `two` built above, `let Say(line, _) =
-    if password() == "hunter2" { one } else { two }` and `log_line(line)`; and the same
-    taken apart by a `match` over `type Note = Quiet | Loud(Public)`. Pin 714 let both
-    through.
-  The field's own claim was asked when each entry was built. It says nothing of what
-  chose between two finished entries, and the check stops there as though it did
-  (`ret_states` and `declared_flow`, src/verify.mn; §11.B, T5f).
+  password is. Called as `show(…)`, it is refused. A pair does the same in place of the
+  entry: `fn show((line, _): (Public, Int)) = log_line(line)`, handed `(if password() ==
+  "hunter2" { "yes" } else { "no" }, 1)`. `show` counts on the line of what it is handed,
+  so whoever hands it something owes that line. Where `show` itself is handed over, the
+  check asks for the outermost rule of its parameter alone, and an `Entry` has none there
+  (`provision_verdict`, src/infer/claims.mn; §11.B, T5c).
 - A function stored in a field by a function polymorphic in its row is
   lost to the field's readers (2026-12-07, pin 681). With `type Holds =
   Holds(() -> Int)` and `fn wrap(g) = Holds(() => g())`, `fn use_it(h)
@@ -2435,7 +2422,7 @@ the landing that closes it.
     also in a program that stores nothing into a list (§11.B, K7c).
 - A right program is refused where a value holds a secret beside a public part, and a
   match, a length or a stage stands between the value and the public part. The whole
-  program, on pins 714 and 715 (2026-12-30):
+  program, on pins 714 to 716 (2026-12-31):
 
   ```
   import io
@@ -2473,18 +2460,33 @@ the landing that closes it.
   - `log_line(name)` after `let (name, size) = ann() <| ({ u => u.name }, { u =>
     len(u.password) })`;
   - `log_line("fine")` in the first arm of a match over `("ok", password())` whose
-    patterns are `("ok", _)` and `(_, _)`.
+    patterns are `("ok", _)` and `(_, _)`;
+  - `log_line("{total} years")`, where `total` is `members |> fold(0, (acc, m) => acc +
+    m.age)` over members who each hold a password as well;
+  - `log_line(found.name)` after `let Some(found) = lookup(load(), "bob")`, where `fn
+    lookup(users: [User], name) -> Option(User) = users |> find({ u => u.name == name
+    })`; with `fn is_admin(u: User) = u.name == "root"`, `is_admin(found)`, which logs
+    nothing; and `log_line(make(one_of_two, 1).name)`, where `fn make(f, n) -> User =
+    f(n)` is handed a function that answers a user, since what such a function answers is
+    read whole. Pin 715 accepted all three, since it took a written `-> User` for a
+    promise about what chose the user. The leaks that pin 716 closed stood on the same
+    promise (tests/crown/label-declared.transcript).
   A match learns which constructor stands there, and a length how many elements there
   are. The check counts each as learning everything the value holds (`dispatch_flow`,
-  src/verify.mn), and it reads what a stage hands its function whole. A ninth is refused
-  because a path that grows with each round is read as the whole value: over `type Users
-  = Nobody | And(User, Users)`, a function that calls itself down the chain and answers
-  the last user's name. A tenth logs nothing that the password decided: with `fn yes() =
-  Entry{line: "yes", n: 1}` and `fn no() = Entry{line: "no", n: 2}` over the `Entry`
-  above, `let picked = if password() == "hunter2" { yes() } else { no() }` and then
-  `log_line("done")` is refused at both literals, since a field is asked what decided
-  that the code building it runs (pin 715, 2026-12-31). The ten are tests of the
-  evaluator's reading of what a value depends on (§11.2).
+  src/verify.mn), and it reads what a stage hands its function whole. Another program is
+  refused because a path that grows with each round is read as the whole value: over
+  `type Users = Nobody | And(User, Users)`, a function that calls itself down the chain
+  and answers the last user's name. And one more logs nothing that the password decided:
+  with `fn yes() = Entry{line: "yes", n: 1}` and `fn no() = Entry{line: "no", n: 2}` over
+  the `Entry` above, `let picked = if password() == "hunter2" { yes() } else { no() }` and
+  then `log_line("done")` is refused at both literals, since a field is asked what decided
+  that the code building it runs. All of them are tests of the evaluator's reading of what
+  a value depends on (§11.2). Until then a person can say what may be told in a function
+  of its own, `fn name_of(u) -> Public = u.name`, and leave the type off a parameter that
+  only looks at what it is handed, `fn is_admin(u)`. That is enough for the user whom
+  `lookup` finds (tests/crown/sound-label-found-by-name.mn). It is not enough inside a
+  stage such as `each`, where the check asks what decided that the stage runs its
+  function, and reads the whole list for that.
 - A rule about one field of a record is told as open, whatever stands in the field. Over
   the labels above, `type Row = {line: String, n: Int}`, `type Clean = Row where
   !secret(self.line)` and `fn log_row(r: Clean) = print_string("{r.line}\n")`, the call
@@ -4023,16 +4025,15 @@ measured, and what must be measured before their box is exact.
 On 2026-12-24 Morgan asked that a project be thought of as one graph (§4㊵),
 and on 2026-12-26 he accepted the rule that what a program does not use cannot
 change it (§4㊷), projected with equal elegance in the page and at a terminal.
-The label check follows a path to the exact part of a value since pin 715. T5f
-stands next, since it closes three leaks that pin 714 refused and four older ones, and
-T5c after it, since it closes the other false proofs and gives a claim about a part one
-form. Every name a declaration writes stands below it in the graph since pin 712. F5k
-builds the single reach column on the graph that gates diagnostics, module initializers
-and lowering alike; F5l and F5m read that column for call preconditions and missing
-cases; F5i has Mentl write explicit import lists; and K3a keys lowering and emission by
-`Node` handle before F5c and F5g let two files declare the same name or rename an
-import, so no string-mangling patch is ever built. F5d, F5e and L2 then complete
-whole-project graph commands and edge-hole execution in both the page and the terminal.
+T5c stands next, since it closes eleven false proofs and a leak (§7) and gives a claim
+about a part one form. Every name a declaration writes stands below it in the graph
+since pin 712. F5k builds the single reach column on the graph that gates diagnostics,
+module initializers and lowering alike; F5l and F5m read that column for call
+preconditions and missing cases; F5i has Mentl write explicit import lists; and K3a keys
+lowering and emission by `Node` handle before F5c and F5g let two files declare the same
+name or rename an import, so no string-mangling patch is ever built. F5d, F5e and L2
+then complete whole-project graph commands and edge-hole execution in both the page and
+the terminal.
 
 A module is a scope (§4㊵, §11.4). Since pin 710 a file sees its own
 declarations, those of the files its own import lines name, and the prelude's,
@@ -4041,38 +4042,14 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- T5f. A field's rule is no promise about what chose the value that holds the field.
-  - What a person sees. Where a secret chose between two finished entries, the program is
-    refused where the entry's line is logged, whatever type the function that chose says
-    it answers.
-  - Fails today on pin 715: the programs of §7 whose runs print `yes`.
-  - The cause. `type Entry = {line: Public, n: Int}` says what may be put into `line`, and
-    each construction owes it. The check also reads it the other way round: a value
-    declared to be an `Entry` has a `line` that no secret reached. The type does not say
-    that, and what chose the value is forgotten there.
-  - The form takes that promise out and adds no rule to the check. A declared return is
-    believed at each part that its author wrote, as in `-> Public` and `-> (Public, Int)`,
-    and no longer at a field of a type that it only names (`ret_states`, src/verify.mn). A
-    field that a pattern takes out is read where the value came from (`declared_flow`). The
-    construction still owes the field's rule.
-  - Measured on 2026-12-31 with both changes built in a scratch checkout. Every leak of
-    this kind in §7 is refused. The review of pin 715 ran 55 programs: its seven leaks are
-    refused, the other 48 keep their verdicts, and no right program is newly refused. The
-    17 test directories pass. One count of the board rises: two more rosters, in the
-    function that tells a part an author wrote from a type's own field.
-  - Not yet exact: a form of that function that holds no roster. And an operation declared
-    to answer an `Entry` could keep the promise, since every `resume` owes the type. One
-    program is then told once, where the scratch build tells it twice.
-  - Left to the evaluator (§11.2): §7's ten right programs that the check refuses. A rule
-    for them here would be one more form of expression that this walk takes apart by hand
-    (§4㉞).
 - T5c. A value owes everything its type states.
   - What a person sees. `share(0)` is refused at the `0`, and the refusal says which
     type's rule the 0 breaks. A function chosen between two is asked what each of the two
     demands. A chain or a tree with a rule on its elements is checked, where `mentl check`
     runs out of stack today.
-  - Fails today on pin 712, each in §7: the eleven programs at its head, the chain, and
-    the three right programs that name this box.
+  - Fails today, each in §7: the eleven programs at its head, the chain and the three
+    right programs that name this box (pin 712), and `show`, which another function
+    applies to an entry that the password chose (pin 716).
   - The cause. No place in the compiler says what a type states of a value and of its
     parts, nor how two such statements compare. About ten functions in
     src/infer/claims.mn, guards.mn and channel.mn read a piece each: the outermost rule
@@ -4091,7 +4068,8 @@ then means.
       built out of sight is asked through its type's arguments, so a type that holds
       itself comes to an end.
     - A function is asked position by position. What it will be handed owes what its
-      parameters state, and what it answers owes what is wanted of it.
+      parameters state, the rules of a declared type's fields among them, and what it
+      answers owes what is wanted of it.
     - What a callee hands the function it was given is read at the call: where that is
       another parameter of the callee, it is that call's argument.
   - Two functions are never joined into one contract. A call asks each function that its
@@ -6000,23 +5978,24 @@ from today, and each takes the program apart in its own way. The label check and
 value walk read the syntax, with a rule for each form of expression, and the derivative
 reading reads the lowered program. What the lowered program loads needs no rule for a
 form: a match loads the word that says which constructor stands there, `len` loads a
-length, and `u.name` loads that field and not the password beside it. So §7's ten right
-programs that the check refuses are its first tests. It reads each value's place (K7) and
-the install that answers an operation (K4). One thing is counted here that a slope does
-not count: what a condition chose. The slope of `if w > 1.0 { 3.0 } else { 4.0 }` by `w`
-is 0 (pin 715, 2026-12-31), and what a secret chose is not free of the secret. Atkey and
-Perera show that the two readings are one: over the two truth values, "the Jacobian of a
-program records which input positions each output position may depend on" ("Data
-Provenance as Automatic Differentiation", arXiv 2511.09203), and their paper does not
-treat what a condition chose. Flow Caml and Pottier and Simonet decide what a match and a
-length learn as the lowered program does: a list has one label for its elements and one
-for its structure, and a pair has none of its own ("Flow Caml", 2.1.3; "Information Flow
-Inference for ML", 5.1).
+length, and `u.name` loads that field and not the password beside it. So the right
+programs of §7 that the check refuses are its first tests. It reads each value's place
+(K7) and the install that answers an operation (K4). One thing is counted here that a
+slope does not count: what a condition chose. The slope of `if w > 1.0 { 3.0 } else {
+4.0 }` by `w` is 0 (pin 715, 2026-12-31), and what a secret chose is not free of the
+secret. Atkey and Perera show that the two readings are one: over the two truth values,
+"the Jacobian of a program records which input positions each output position may depend
+on" ("Data Provenance as Automatic Differentiation", arXiv 2511.09203), and their paper
+does not treat what a condition chose. Flow Caml and Pottier and Simonet decide what a
+match and a length learn as the lowered program does: a list has one label for its
+elements and one for its structure, and a pair has none of its own ("Flow Caml", 2.1.3;
+"Information Flow Inference for ML", 5.1).
 A leak can also be shown and not only named. With `fn password() -> Secret = ??` in §7's
-program that logs `choose(…).line`, and two passwords in scope, `mentl run FILE:L:C`
-prints `yes` under one and `no` under the other. So a battery runs each accepted program
-that promises something of a value (§4㊸) once for each of two answers there and compares
-what goes out, and a difference fails it. That finds a leak that nobody thought to write.
+program that hands `show` to `apply_to`, and two passwords in scope, `mentl run
+FILE:L:C` prints `yes` under one and `no` under the other. So a battery runs each
+accepted program that promises something of a value (§4㊸) once for each of two answers
+there and compares what goes out, and a difference fails it. That finds a leak that
+nobody thought to write.
 What the reading costs is not measured.
 **Every value crosses at its own width, and every record lives where its
 extent does** (`Hβ.lower.install-record-in-the-frame`,
