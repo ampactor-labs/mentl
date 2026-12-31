@@ -56,13 +56,14 @@ Every landing's commit keeps this screen current.
 - What is being built now:
   - First, what the compiler claims of a value and of its parts. Since pin 715 the
     label check asks about the exact part of a value, so a secret no longer leaks
-    through a branch or a pair inside a pair. Next, what chose a value is told apart
-    from what the value holds (T5f). Until then a secret still leaks through a
-    function that says it answers a declared type, three ways of which pin 714
-    refused, and a program that logs the names from a list of users is refused
-    because each user also holds a password (§7). Then a value owes everything its
-    type states (T5c), since a division by zero gets past the check in eleven ways
-    (§7).
+    through a branch or a pair inside a pair. It still leaks through a function that
+    says it answers a declared type, since the check takes a field's rule for a promise
+    about what chose the value that holds the field. T5f takes that promise out. Then a
+    value owes everything its type states (T5c), since a division by zero gets past the
+    check in eleven ways. The label check also refuses right programs, such as one that
+    logs the names from a list of users who each hold a password (§7). Nothing is added
+    to it for them: the evaluator reads what a value depends on, and the check leaves
+    (§11.2).
   - Second, enforce Morgan's rule of 2026-12-26 that what a program does not
     use cannot change it (§4㊷), built on one reach column and handle-keyed
     lowering rather than filters or string mangling. Every name a declaration
@@ -109,6 +110,19 @@ Every landing's commit keeps this screen current.
 - Sessions run in the build container and on Morgan's own machine, where
   the Daisy Seed and its probe are on the desk (§11.B, N0 to N4).
 - Open decisions of Morgan's:
+  - how a program says where a value may never go. Today its author makes up a label,
+    writes it where the value enters, and writes its absence on each output by hand. An
+    output that nobody marked is not checked, so a password that states its label can
+    be printed with nothing said (§7). The builder proposes the clause that a function
+    already takes, written on a value (2026-12-31): `type Password = String with
+    !Console`, a text that never reaches `Console`. It needs no made-up label and no
+    marked output. The other forms are the label as it stands, and a rule that names
+    the effect, `where !Console(self)`. Three things are open with the proposal. A
+    `with` after a function's answer is the function's own clause, so a value's would
+    stand in a named type. `print` performs `Console` and `print_string` performs
+    `WASI`, so one output has two names. And an author must be able to let an answer
+    out, as a login page does, which would be an effect of its own, so that the row
+    shows it;
   - the one-line license statement;
   - whether an alias that names itself, `type Tree = [Tree]`, means a
     recursive type. It is refused as an infinite type until he says
@@ -492,7 +506,11 @@ runs: a branch, a call made under a condition, or an abandon. Each declared
 function's reading is a summary over its own parameters, read once per
 settle. A `Flow(Src, Sink)` row element beside it would store the same fact
 in a second place. The proof says where output may go, never what a model
-does inside its context window.
+does inside its context window. Two limits of this form were measured on
+2026-12-31. It checks only the outputs that their author marked, so how a
+program says where a value may go is an open question of Morgan's (the
+opening screen). And it is a walk over the syntax with a rule for each form
+of expression, where the evaluator needs none (㉞, §11.2).
 
 **⑦ The felt experience has equal standing, and reactivity is the cursor's
 `<~`.** When the graph changes, the cursor projects again at the boundary
@@ -1040,14 +1058,13 @@ went into the judgment's own types and unification, and held. So:
   replaces, and each walk that leaves is written again as stages over
   facts the judgment wrote.
 The label check loses its value at the same carriers, which marks it as
-the same defect. ⑥ decided the label's form, so whether a label rides
-the type or its walk reads the classes unification made is measured when
-K1b is cut, before either is built. The value walk leaves the same way,
-as the evaluator's abstract instance (⑧, §11.2): one evaluation of the
-lowered program in the domain of ranges, where today a walk reads the
-syntax, and in the domain of bytes it runs each claim at the edge values
-of its types, so a false proof is found by the medium and not by a
-program someone thought to write.
+the same defect. It leaves as the value walk does, as an instance of the
+evaluator (⑧, §11.2; the builder, 2026-12-31): one evaluation of the lowered
+program in the domain of ranges and one in the domain of what a value depends
+on, where today a walk for each reads the syntax. In the domain of bytes the
+evaluator runs each claim at the edge values of its types, so a false proof
+is found by the medium and not by a program someone thought to write. What
+the second one costs is measured before it is built.
 
 **㉟ A sequence is built by one literal with parts, and `++` leaves the
 language** (the builder, 2026-12-17, at Morgan's word that the most
@@ -1882,6 +1899,32 @@ the landing that closes it.
   naming where the label entered. On pin 679 a refusal in a file with
   several functions named another function's call of the source as where
   the label entered (not run again on pin 681).
+- A text that states it is a secret can be printed, and nothing says so. The whole
+  program, on pin 715 (2026-12-31):
+
+  ```
+  import io
+
+  effect Secrecy {
+    secret(v: String) -> Bool
+  }
+
+  type Secret = String where secret(self)
+
+  fn password() -> Secret = "hunter2"
+
+  fn main() = {
+    print("{password()}\n")
+    0
+  } ~> stdout_console
+  ```
+
+  `mentl check` says nothing, and the run prints `hunter2`. The label is asked about
+  only where a parameter states its absence, as `log_line(line: Public)` does below, so
+  each output that its author did not mark is open. No program in `examples/` states a
+  label, and neither does the compiler (asked of 24 programs and of src/main.mn with a
+  reporting build). How a program should say it is Morgan's to decide (the opening
+  screen).
 - A declared type that calls its own field public hides what chose the value. The
   whole program, on pin 715 (2026-12-30):
 
@@ -1914,8 +1957,10 @@ the landing that closes it.
 
   `mentl check` says nothing, and the run prints `yes`, so the log says what the
   password is. Pin 714 refused it, and pin 715 refuses it where `choose` is written
-  without `-> Entry`. Six more programs do the same. Each stands over the same
-  declarations and its run prints `yes`:
+  without `-> Entry`. The entry leaks as well where a `let` annotated with `Entry` holds
+  it, where a stage takes it, and where an update that keeps its line hands it on. Six
+  more programs do the same. Each stands over the same declarations and its run prints
+  `yes`:
   - `choose` with `-> [Entry]`, handed two lists and read as `choose(…)[0].line`, and
     `choose` with `-> (Entry, Int)`, taken apart by `let (picked, _) = choose(…)` and
     logged as `picked.line`. Pin 714 refused both.
@@ -1928,7 +1973,7 @@ the landing that closes it.
     through.
   The field's own claim was asked when each entry was built. It says nothing of what
   chose between two finished entries, and the check stops there as though it did
-  (`declared_call_flow` and `declared_flow`, src/verify.mn; §11.B, T5f).
+  (`ret_states` and `declared_flow`, src/verify.mn; §11.B, T5f).
 - A function stored in a field by a function polymorphic in its row is
   lost to the field's readers (2026-12-07, pin 681). With `type Holds =
   Holds(() -> Int)` and `fn wrap(g) = Holds(() => g())`, `fn use_it(h)
@@ -2387,16 +2432,22 @@ the landing that closes it.
     patterns are `("ok", _)` and `(_, _)`.
   A match learns which constructor stands there, and a length how many elements there
   are. The check counts each as learning everything the value holds (`dispatch_flow`,
-  src/verify.mn), and it reads what a stage hands its function whole (§11.B, T5f). A
-  ninth is refused because a path that grows with each round is read as the whole value:
-  over `type Users = Nobody | And(User, Users)`, a function that calls itself down the
-  chain and answers the last user's name (§11.B, T5g).
+  src/verify.mn), and it reads what a stage hands its function whole. A ninth is refused
+  because a path that grows with each round is read as the whole value: over `type Users
+  = Nobody | And(User, Users)`, a function that calls itself down the chain and answers
+  the last user's name. A tenth logs nothing that the password decided: with `fn yes() =
+  Entry{line: "yes", n: 1}` and `fn no() = Entry{line: "no", n: 2}` over the `Entry`
+  above, `let picked = if password() == "hunter2" { yes() } else { no() }` and then
+  `log_line("done")` is refused at both literals, since a field is asked what decided
+  that the code building it runs (pin 715, 2026-12-31). The ten are tests of the
+  evaluator's reading of what a value depends on (§11.2).
 - A rule about one field of a record is told as open, whatever stands in the field. Over
   the labels above, `type Row = {line: String, n: Int}`, `type Clean = Row where
   !secret(self.line)` and `fn log_row(r: Clean) = print_string("{r.line}\n")`, the call
   `log_row(Row{line: password(), n: 1})` leaves its claim open, builds and prints the
-  password (pin 715, 2026-12-30). And a handler whose state starts at `User{name: "",
-  password: ""}` leaves the claim of the first `""` open (§11.B, T5f).
+  password (pin 715, 2026-12-30; §11.B, T5c, which gives a claim about a part one form).
+  And a handler whose state starts at `User{name: "", password: ""}` leaves the claim of
+  the first `""` open, whose cause has not been traced.
 - The verifier reads no range through a division, and no `if` around a
   product. Measured on 2026-12-21 on pin 696 with `type Part = Int where
   0 <= self && self <= 1000`. `fn half(t: Part) -> Part = t / 2` and `fn
@@ -3868,17 +3919,15 @@ On 2026-12-24 Morgan asked that a project be thought of as one graph (§4㊵),
 and on 2026-12-26 he accepted the rule that what a program does not use cannot
 change it (§4㊷), projected with equal elegance in the page and at a terminal.
 The label check follows a path to the exact part of a value since pin 715. T5f
-stands next, since it closes a leak that pin 714 refused, and T5c after it, since
-it closes the other false proofs and reads the form of a claim about a part. Every
-name a declaration writes stands below
-it in the graph since pin 712. F5k builds the single reach column on the graph
-that gates diagnostics, module initializers and lowering alike; F5l and F5m
-read that column for call preconditions and missing cases; F5i has Mentl write
-explicit import lists; and K3a keys lowering and emission by `Node` handle
-before F5c and F5g let two files declare the same name or rename an import, so
-no string-mangling patch is ever built. F5d, F5e and L2 then complete
-whole-project graph commands and edge-hole execution in both the page and the
-terminal.
+stands next, since it closes three leaks that pin 714 refused and four older ones, and
+T5c after it, since it closes the other false proofs and gives a claim about a part one
+form. Every name a declaration writes stands below it in the graph since pin 712. F5k
+builds the single reach column on the graph that gates diagnostics, module initializers
+and lowering alike; F5l and F5m read that column for call preconditions and missing
+cases; F5i has Mentl write explicit import lists; and K3a keys lowering and emission by
+`Node` handle before F5c and F5g let two files declare the same name or rename an
+import, so no string-mangling patch is ever built. F5d, F5e and L2 then complete
+whole-project graph commands and edge-hole execution in both the page and the terminal.
 
 A module is a scope (§4㊵, §11.4). Since pin 710 a file sees its own
 declarations, those of the files its own import lines name, and the prelude's,
@@ -3887,56 +3936,31 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- T5f. The label check tells which value stands at a place from what that value holds.
-  - What a person sees. A program that logs each user's name from a list of users
-    checks clean, though each user also holds a password. A secret that chooses between
-    two finished entries is refused where the entry's line is logged, whatever type the
-    function that chose says it answers.
-  - Fails today on pin 715, each in §7: the seven programs whose runs print `yes`, of
-    which pin 714 refused three, and the eight right programs that are refused.
-  - The cause is one. The check has no name for which value stands at a place, apart
-    from what the value holds. So a match over a list of users counts as reading every
-    password in it. And where a declared type calls its own field public the check stops,
-    though that says what may be put into the field, and nothing of what chose the value
-    later.
-  - The form. A value has a case: which constructor a sum holds, how many elements a list
-    has. A number is its own case. A pair or a record has none, so what chose between two
-    pairs belongs to each of their parts. A path to a part may end in the case.
-    - A match learns the case at each place that its patterns test. A literal in a
-      pattern reads the number or the text it is compared with. `len` reads the case of
-      its list. `==`, an order, a hash and a printing read everything, as today.
-    - Nothing decided the case of a value that is built in sight. A branch adds what
-      chose it, at every path. A store into a list leaves the case alone, and a list made
-      from others takes the cases of those.
-    - A label on a whole value covers its case, so the length of a password is a secret.
-    - Where a declared type calls its own field public, one thing is left to ask: what
-      chose the value that holds the field, which is that value's case. What an author
-      writes in the annotation itself vouches as before. `-> Public` and `-> (Public,
-      Int)` do, and `-> Entry` does not.
-    - What a function hands to the function it was given, and what a perform hands to an
-      arm, is read at the part that is asked about, as an answer is (`FfHand` and
-      `FfPerform`, src/verify.mn, have no path today).
-    - A rule that names a field, `!secret(self.line)`, is a claim about that part.
-  - Why, by others' documents (read 2026-12-30). Flow Caml infers such labels for ML. Its
-    lists have two of them, one for the elements and one for the structure, which is "the
-    information leaked by testing whether the list is empty", and `length` answers at the
-    second (its manual, 2.1.3). A sum's label is "how much information is obtained by
-    determining whether the value was built using a left or right injection", and a pair
-    has none, since "all of the information carried by a tuple is in fact carried by its
-    components" (Pottier and Simonet, "Information Flow Inference for ML", 5.1).
-  - It leaves alone what decides whether a store or a resume runs (K1f), a list handed to
-    an operation (K1b), and the stores that the reading function does not make (K7c).
-  - Not yet exact: what `++`, `push`, `slice` and the rest state of a case, which their
-    own bodies say through raw reads of memory today; and the cost. `names |> join(", ")`
-    in a six-line program takes 1.5 seconds to check on pin 715 and 0.4 on pin 714, and no
-    longer where five more stages stand in the pipeline.
-  - Programs to break it with: each right one beside its twin that logs the password;
-    `len(password())`; a list whose length a secret decided, and an `Option` that a secret
-    made; a `filter` by a secret and then a length; an index computed from a secret; a
-    choice inside a choice; `-> Box(Public)` over `type Box = {value: a}`.
-- T5g. A chain that holds a secret beside a public part is read part by part, however long
-  it is. A path that passes one step twice stands for that step any number of times. Pin
-  715 reads such a path as the whole value, which is safe and refuses §7's last program.
+- T5f. A field's rule is no promise about what chose the value that holds the field.
+  - What a person sees. Where a secret chose between two finished entries, the program is
+    refused where the entry's line is logged, whatever type the function that chose says
+    it answers.
+  - Fails today on pin 715: the programs of §7 whose runs print `yes`.
+  - The cause. `type Entry = {line: Public, n: Int}` says what may be put into `line`, and
+    each construction owes it. The check also reads it the other way round: a value
+    declared to be an `Entry` has a `line` that no secret reached. The type does not say
+    that, and what chose the value is forgotten there.
+  - The form takes that promise out and adds no rule to the check. A declared return is
+    believed at each part that its author wrote, as in `-> Public` and `-> (Public, Int)`,
+    and no longer at a field of a type that it only names (`ret_states`, src/verify.mn). A
+    field that a pattern takes out is read where the value came from (`declared_flow`). The
+    construction still owes the field's rule.
+  - Measured on 2026-12-31 with both changes built in a scratch checkout. Every leak of
+    this kind in §7 is refused. The review of pin 715 ran 55 programs: its seven leaks are
+    refused, the other 48 keep their verdicts, and no right program is newly refused. The
+    17 test directories pass. One count of the board rises: two more rosters, in the
+    function that tells a part an author wrote from a type's own field.
+  - Not yet exact: a form of that function that holds no roster. And an operation declared
+    to answer an `Entry` could keep the promise, since every `resume` owes the type. One
+    program is then told once, where the scratch build tells it twice.
+  - Left to the evaluator (§11.2): §7's ten right programs that the check refuses. A rule
+    for them here would be one more form of expression that this walk takes apart by hand
+    (§4㉞).
 - T5c. A value owes everything its type states.
   - What a person sees. `share(0)` is refused at the `0`, and the refusal says which
     type's rule the 0 breaks. A function chosen between two is asked what each of the two
@@ -5164,12 +5188,11 @@ F17. A source file holds one subject (§4⑲). The pin serves what makes the cut
     `with State(Int)`, which means what the medium means when it prints it. A type in
     an effect's argument is read as a type is anywhere else (`frag_arg_same`,
     src/effects.mn, compares such arguments by where they stand).
-- K1f, a test of the label check's form (§4⑥): what decides whether a store, a
-  state's write or a resume runs (§7's implicit flows). §4㉞ leaves to be measured
-  whether a label rides a value's type or is asked along the edges. Pottier and Simonet
-  write that a directed view of the flow is essential, since it is more precise than one
-  that unification builds ("Information Flow Inference for ML", 5.2), which speaks for
-  the edges.
+- K1f, a test of the evaluator's reading of what a value depends on (§11.2): what decides
+  whether a store, a state's write or a resume runs (§7's implicit flows). Nothing is
+  added to today's label check for it. A label does not ride a value's type: Pottier and
+  Simonet write that a directed view of the flow is essential, since it is more precise
+  than one that unification builds ("Information Flow Inference for ML", 5.2).
 - K2. The face's contract part: each declaration publishes the claim nodes its
   body raised, beside its parameters' stated and learned preconditions (`F5l`)
   and guard rows. The read of the whole verdict column, its two filters
@@ -5556,6 +5579,8 @@ These share no reads with the chain, so each lands when its box is exact.
   proofs and once keeping their checks, and both runs answer its contract,
   so a wrong proof on any fixture turns a landing red. Compiling twice
   instead costs a minute and a half a pass (measured 2026-11-10).
+  Its reading of what a value depends on takes the place of the label check,
+  and the functions of src/verify.mn that make that check leave with it.
 - The DSP arc (§11.7), before the fork's last pins.
 - M5. Two memories. The pinned engine, Chromium 158 and node 22 run a
   module with two, and Safari has not shipped them. A value lives in the
@@ -5848,6 +5873,30 @@ that someone thought to write. The page runs straight from the session's
 graph. The value walk and the derivative reading become the evaluator's
 abstract and tangent instances, and arithmetic on a user type comes from a
 numeric projection's rules (`Hβ.lower.ad-is-a-demanded-projection`).
+**The label check becomes the evaluator's reading of what a value depends on** (the
+builder, 2026-12-31; not built). Three readings follow a value back to what it was made
+from today, and each takes the program apart in its own way. The label check and the
+value walk read the syntax, with a rule for each form of expression, and the derivative
+reading reads the lowered program. What the lowered program loads needs no rule for a
+form: a match loads the word that says which constructor stands there, `len` loads a
+length, and `u.name` loads that field and not the password beside it. So §7's ten right
+programs that the check refuses are its first tests. It reads each value's place (K7) and
+the install that answers an operation (K4). One thing is counted here that a slope does
+not count: what a condition chose. The slope of `if w > 1.0 { 3.0 } else { 4.0 }` by `w`
+is 0 (pin 715, 2026-12-31), and what a secret chose is not free of the secret. Atkey and
+Perera show that the two readings are one: over the two truth values, "the Jacobian of a
+program records which input positions each output position may depend on" ("Data
+Provenance as Automatic Differentiation", arXiv 2511.09203), and their paper does not
+treat what a condition chose. Flow Caml and Pottier and Simonet decide what a match and a
+length learn as the lowered program does: a list has one label for its elements and one
+for its structure, and a pair has none of its own ("Flow Caml", 2.1.3; "Information Flow
+Inference for ML", 5.1).
+A leak can also be shown and not only named. With `fn password() -> Secret = ??` in §7's
+program that logs `choose(…).line`, and two passwords in scope, `mentl run FILE:L:C`
+prints `yes` under one and `no` under the other. So a battery runs each accepted program
+that holds a labelled source once for each of two answers there and compares what goes
+out, and a difference fails it. That finds a leak that nobody thought to write. What the
+reading costs is not measured.
 **Every value crosses at its own width, and every record lives where its
 extent does** (`Hβ.lower.install-record-in-the-frame`,
 `Hβ.lower.captureless-nested-fn-is-static`,

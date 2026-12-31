@@ -850,6 +850,13 @@ Each rule here was paid for by a stop or a wrong answer.
   missing. T5d's box read a path of more than eight steps as the whole value.
   The rule it lacked was that a value met again at a deeper part is unknown
   there, which ends every such walk and needs no number (2026-12-26).
+- Before a rule is added to a check, write the simplest program a person would
+  write, and try taking a rule out. On 2026-12-30 seven leaks got past the check
+  of secrets, and their box gave it one more rule. Morgan asked whether that was
+  a bolt-on. The next day one promise taken out of the check closed all seven
+  and refused no right program. And a password printed straight to the terminal,
+  which none of the 55 programs written against the check had tried, was found
+  to pass.
 
 ## Conventions
 
