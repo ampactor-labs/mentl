@@ -1772,17 +1772,6 @@ are read by their structure, never by guessing which arm runs, so a dead arm
 that returns an out-of-bound constant is rejected too: the claim covers
 every tail.
 
-**A refinement that crosses a function-typed argument is judged.** Where the
-callee passes the argument's result to a refined position, the result is
-judged on the lambda's own body. With `fn run(f) = alpha(f())` and
-`alpha(c: Hz)`, `run(()
-=> 30000.0)` refuses and `run(() => 440.0)` discharges. Where the argument
-requires a refinement of its own parameters, the requirement is discharged
-when the callee's own type states that it passes a refined value
-(`fn drive(f, c: Hz) = f(c)`), and is left open as `V_Pending` otherwise. The
-values a callee passes are made inside the callee, and judging them there is
-the work of refinement variables (`Hβ.verify.higher-order-refinement`).
-
 **A refinement is a fact that a value carries, read along the edges the value
 flowed through. It is never a property of the value's type.** A value is what
 its sources are. A constant is a single point. A reference reads its binder: a
@@ -1835,11 +1824,12 @@ own claim is open: `inv(5)` leaves nothing to prove, `inv(m + 1)` charges
 `Trap` to its caller, and a caller that passes its own `p: Positive` passes
 the guard on to its own callers. A parameter with no annotation that is
 passed straight into a refined position takes on that precondition
-(`fn wrap(x) = inv(x)` requires `Positive` of its callers), unless the
-function's own guard already proves the claim there: `fn f(k) = if 0 <= k
-&& k <= 31 { want5(k) } else { 0 }` asks nothing of its callers, and
-`f(40)` answers 0 (tests/micros/mn-refine-own-guard-owes-callers-nothing.mn;
-a guard that admits more than the claim still teaches it,
+(`fn wrap(x) = inv(x)` requires `Positive` of its callers), and one passed
+into two such positions takes on both. What the function's own guard already
+proves there is not taken on: `fn f(k) = if 0 <= k && k <= 31 { want5(k) }
+else { 0 }` asks nothing of its callers, and `f(40)` answers 0
+(tests/micros/mn-refine-own-guard-owes-callers-nothing.mn; a guard that
+admits more than the claim still teaches it,
 mn-refine-guard-too-wide-learns.mn). A function with
 no written return type publishes the contract that every return tail
 carries, and a call to itself is read as returning what the other tails
@@ -1894,18 +1884,29 @@ and never with the arguments of the one call being judged
 `list_set(cells, 0, cells[0] + 1)` stores one, holds a value nothing bounds
 (mn-list-slot-from-itself.mn).
 
+A list is read as it stands when the reading code runs: with everything that was
+written by the code that ran before, and nothing that is written later. So an
+element that was taken out stays what it was, and a function that reads a list and
+then writes a 0 into it is told where it runs a second time
+(tests/micros/mn-list-read-in-its-time.mn, mn-list-read-in-its-time-holds.mn). A
+program works its parts out in the order of its text, but for these
+(mn-order-of-work.mn). A call works out its arguments in the order of its
+parameters, however they are written, and a pipe's value in the turn of the slot it
+fills, so `x |> plus(y)` works out `y` first. An install works out its handler's
+configuration before the body it stands over, and the outer one of two installs
+comes first. A fanout over a list works out its stage before the list. A record
+works out its fields in the order of their names, in which `mentl fmt` writes them.
+
 The writers are looked for in the function or the handler that made the memory
 or was handed it, in every function nested there, and in each callee the memory
-is passed to, by what the callee's own code stores into the parameter. A
-function's code runs in the order of its text, so a store that stands below a
-read comes after it. A handler's arm, a nested function and a function value
-can run after code that stands below them. So a claim in one of those waits
-until the function around it is judged whole, and is asked again then
-(tests/micros/mn-list-written-elsewhere.transcript). A function literal that an
-operator applies where it stands runs there: a pipe's stage, a share's branch
-and the body of a feedback line read the list as the code above them left it
-(mn-list-read-where-it-stands.mn). Any function can write a list that stands at
-the top of a file, so a claim about its elements is told as open
+is passed to, by what the callee's own code stores into the parameter. A handler's
+arm, a nested function and a function value can run after code that stands below
+them. So a claim in one of those waits until the function around it is judged
+whole, and is asked again then (tests/micros/mn-list-written-elsewhere.transcript).
+A function literal that an operator applies where it stands runs there: a pipe's
+stage, a share's branch and the body of a feedback line read the list as the code
+above them left it (mn-list-read-where-it-stands.mn). Any function can write a list
+that stands at the top of a file, so a claim about its elements is told as open
 (`PLAN.md` §7; K7c).
 
 Some memory is not visible to the analysis: memory that the function passes to a
@@ -1917,66 +1918,44 @@ parameter's precondition and a state's writes hold where they are made, but a
 store the function makes after them may replace the values they guaranteed
 (tests/micros/mn-memory-written-*.mn).
 
-**A function's contract travels with the function.** The compiler infers a
-precondition for a lambda's parameter as it does for a declared function's
-parameter: `(c) => alpha(c)` requires `Hz` of every value it is called with.
-Every application must satisfy that precondition: a call through the value,
-a function crossing, and a pipe stage. A pipe stage applies its function, so
-it claims of the piped value what a call's argument would have to satisfy
-(`30000.0 |> alpha` is rejected as `alpha(30000.0)` is). For a function-typed
-parameter, the compiler infers the contract from how the body applies it. It
-records the values that every application passes at each position
-(`fn drive(f, c: Hz) = f(c)` passes its function `c`'s values, which are
-`Hz`, and `fn feed(f) = f(440.0)` passes it `440.0`), and what a refined
-position requires of the result (`fn run(f) = alpha(f())` publishes
-`f: () -> Hz`). So where a caller passes a function in, the crossing judges
-that function: a lambda's body against the required result, and the
-lambda's own requirements against the values the callee passes it. A stage
-completed in place (`x |> rig.f(5)`, a `<|` branch) is one application with
-the whole product. So for a record of filters passed to a frame, the
-compiler infers each cutoff that the frame passes to the filter it pipes
-through, and a parameter that a recursive call passes back to itself adds
-nothing to what is inferred (tests/micros/mn-refine-stage-through-field.mn).
-A `<~` cycle binds its lambda's parameter with no application that could
-raise a claim, so nothing is inferred for that parameter, and a requirement
-inside the body remains an open claim of the body.
+**A function that is handed over is asked at the call that hands it over.** Over
+`fn inv(n: Positive) = 100 / n` and `fn apply_to(f, x) = f(x)`, the call
+`apply_to(inv, 0)` is refused at the 0, as `inv(0)` is. Only that call knows both
+the function and the value. So the code of the function that it calls is read
+there, with each parameter standing for what this call hands it, and what is known
+where the call stands counts: `if 0 < n { apply_to(inv, n) } else { 0 }` cannot
+trap. A function is followed in this way wherever it goes: handed on to another
+function, standing in a record or a list, kept by a handler, or made by a function
+that was handed over. What it must answer is asked in the same way, and so is a
+label. A list stage calls its function once for each element, or never, so `[4, 5]
+|> map(inv)` is proven and `[0] |> map(inv)` is told as open
+(tests/micros/mn-handed-function-is-asked.mn, mn-handed-function-holds.mn,
+tests/crown/leak-label-handed-function.mn).
 
-**A function value is judged as every function it can be.** This covers a
-join of two functions, a list or a record of them, a function that a pattern
-took apart, and a function that a generic call returns. Applying the value
-must satisfy the precondition of every function it can be, conjoined per
-position, and is charged the row each one guards: `pick(false)(0)` over
-`fn pick(c) = if c { inv2 } else { inv }` must satisfy `inv`'s `Positive`
-whichever branch comes first. The values a body passes to a function never
-become that function's own requirements. A function passed to
-`fn outer(g) = drive(g,
-440.0) + g(30000.0)` is judged against both values it will be passed, not
-against `drive`'s `Hz` as a requirement of its own. A function that moves
-through a generic callee is judged by the callee's signature alone, by
-parametricity, and the callee's body is never read:
-`fold(0, (acc, f) => acc + f(0), [inv])` passes the list's `inv` to the
-callback, which applies it at 0, so the call is rejected. A nominal type's
-arguments carry their values the same way, so `opt_apply({ g => g(0)
-}, Some(inv))` refuses through `Option(a)`. Nothing is assumed about values
-that the analysis cannot trace from the body. A function parameter that the
-body returns, passes to another function its caller chose, or places where
-the contract is a type variable is judged as being passed values that
-nothing there can name.
+**Each function that a call can reach is asked for itself.** What is called can be
+one of two functions, one that another function answers, or one taken out of a
+record or a list. Over `fn pick(c) = if c { succ } else { inv }`, `pick(false)(0)`
+is refused at the 0, and `pick(false)(5)` cannot trap. No two functions are joined
+into one, so nothing that one of them asks is lost
+(tests/micros/mn-answered-function-is-asked.mn, mn-answered-function-holds.mn).
 
-**A function's contract is never lost at a position.** A declaration or a
-lambda that returns functions publishes, at every position of its return
-that holds a function, the meet of every function the position can hold:
-`fn pick(c) =
-if c { {f: succ} } else { {f: inv} }` makes `pick(c).f` demand `Positive`
-whichever branch runs. This holds through a tuple, an `Option`, a list, a
-relay, a module value and a parameter alike. Every function placed at a
-position whose type is stated crosses that position, and is charged there
-with the guard of each requirement the position does not provide. Such
-positions are an authored return (`fn mk() -> (Int)
--> Int = inv`), a nominal record's declared field (`Ops{f: inv}` under `{f:
-(Int) -> Int}`), an op's declared return at `resume` (`resume(inv)` into
-`get_fn() -> (Int) -> Int`), and the functions inside a function's result
-where it crosses into a parameter that applies them.
+**A value whose type is a variable of a function's signature came from an
+argument**, since the function's code cannot make one. That says where a value came
+from where the code shows nothing. Where functions go round, as in a fold that
+keeps a function, the first round is read exactly, and what a later round can hold
+is told as open.
+
+**A function that goes where only a type is known owes what the type says.** Such a
+place is a written return (`fn mk() -> (Int) -> Int = inv`), a field of a declared
+record (`Ops{f: inv}` under `{f: (Int) -> Int}`) and what an operation is declared
+to answer (`resume(inv)` into `give() -> (Int) -> Int`). Each type lets its function
+be called with any number, so `inv`'s rule is left open where `inv` is put there.
+
+**A function literal's parameter states a rule as a declared function's does.**
+`(c) => alpha(c)` requires `Hz` of every value that it is called with. A pipe's
+stage is a call, so `30000.0 |> alpha` is refused as `alpha(30000.0)` is. In front
+of a `<~` a literal runs once for each step and is handed what it answered before,
+so what it requires of that value is told as open.
 
 **The value of a tee (a handler install) is every value its install can
 answer with.** The value walk reads a `~>` node as the tails of the body plus

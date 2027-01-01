@@ -546,6 +546,7 @@ fn claim_shape(pat, scrut, witness: String) = {
     pred: PPatternMatch(pat, scrut),
     said_at: pat,
     why: Some(Inferred("the pattern leaves out `{witness}`")),
+    within: moment_at(scrut),
   }) |> trap_where_stood(pat) ~> noting_stood
   ()
 }

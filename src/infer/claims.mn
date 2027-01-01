@@ -3,8 +3,11 @@
 // A value owes every rule that the type of its place states: at an argument, at a
 // let's annotation, in a field, or as a return. The claims are raised here, of the
 // value and of each of its parts, and each part in sight is asked where it stands.
-// A function that is handed over is judged against what its place hands it and
-// against what is done with its answer.
+//
+// A function that is handed over is asked about each value it will be handed. A call
+// enters the function it calls, and what that function's code does with a function it was
+// handed is asked there, of the values this call gives it. Where a function hands on what
+// it was handed itself, the question waits at its body for the next call.
 import graph
 
 import infer/channel
@@ -17,68 +20,783 @@ import infer/guards
 
 import infer/rows
 
+import infer/store_targets
+
 import types
 
 import verify
 
-// What an application owes the functions its callee can be: each learning
-// parameter among them learns what the application hands it
-// (`learn_provision`), the rest owe the meet of their contracts
-// (`fn_contract`), and a generic callee carries the functions its arguments
-// hand in to the callbacks it hands them to (`channel_crossing`). The meet
-// of one contract is that contract, read off its node — the common
-// application, which allocates nothing to learn that it owes nothing. A
-// callee out of sight — a function a call returned, a part of a value this
-// body cannot see into — states no use of what it is handed, so each
-// argument goes where nothing here can see (`handed_unknowingly`). Each
-// top-level declaration the callee can be is noted as applied here, so a
-// reader asking where it is applied follows the edge (`note_application`).
-fn call_owes(callees, args, call_h, span: ValidSpan) = {
-  callees |> each(note_application(call_h, ??))
-  match callees {
-    [one] => {
-      match learning_path(one) {
-        Some(at) => applied_by_choice(at, args),
-        None => {
-          match graph_chase(one) {
-            GNode(NBound(t), _) => contract_owes(t, args, call_h, span),
-            GNode(_, _) => (),
-          }
-          if callee_in_sight(one) { () } else { args |> each(handed_unknowingly(call_h, span, ??)) }
-        },
-      }
-      channel_leaf(args, call_h, span, one)
+// How something is asked: the node whose code asks it and pays for it, the application that
+// hands the value over, which calls it stands for, how a function is asked where a type
+// wants one, whether the application is certain, the node where an answer is told, and the
+// moment at which the value is read: control stands at the application, or at a value that it
+// takes before it runs.
+type Asking = {at: Int, by: Int, calls: Calls, fns: FnAsk, runs: Runs, said: Int, within: Moment}
+
+// One call, with the values it gives; every round of the calls among the functions of a
+// group; or none, where a function leaves sight before anything applies it.
+type Calls = OneCall | EveryCall([Int]) | NoCall
+
+// A function that code in sight applies runs where that code does. One that is handed to
+// something known by its type alone may never run.
+type Runs = RunsHere | MayRun
+
+// A function handed to code in sight is asked for what that code does with it, and where
+// its author wrote a type with a rule at the parameter, for that rule. A function that goes
+// where only a type is known is asked for all that the type says. What stands in the field
+// of a construction is still in sight there.
+type FnAsk = AskedByUse | AskedByRule | AskedByField | AskedByType
+
+fn asking_at(h) =
+  Asking{at: h, by: h, calls: OneCall, fns: AskedByType, runs: RunsHere, said: h, within: moment_taken(h)}
+
+// The same asked of one value, which is read where it is handed over.
+fn asking_of(h, asking: Asking) = {...asking, within: {...asking.within, at: moment_handed(h).at}}
+
+// The same asked of a value that an application takes. One that an earlier call put in the
+// slot is read then as well.
+fn asking_taken(h, asking: Asking) = if takes_values(asking.by) {
+  {...asking, within: {...asking.within, at: TakenBy(asking.by)}}
+} else {
+  asking_of(h, asking)
+}
+
+// The moment while the application runs.
+fn moment_applied(asking: Asking) = {...asking.within, at: RanTo(asking.by)}
+
+// What an application owes each function that its callee can be.
+fn call_owes(callee, args, call_h) = {
+  let places = followed_to(callee, [], moment_taken(call_h))
+  places |> each(note_application(call_h, ??))
+  all_used(places, FnUse{args: args |> map(ArgNode), wants: None}, asking_at(call_h))
+  ()
+}
+
+fn all_used(places, use: FnUse, asking: Asking) =
+  places |> map(function_used(use, asking, ??)) |> all_held
+
+// One argument that a call writes in front of a slot it leaves open. A function there is
+// asked for what the callee's code does with it once that runs. Where the callee is known by
+// its type alone, nothing asks it then, so it is asked for all that the type says.
+fn filled_slot_owes(p, ah, call_h) = {
+  let asking = asking_of(ah, asking_at(call_h))
+  discharge_arg(p, ah, if callee_has_code(call_h) { {...asking, fns: AskedByRule} } else { asking })
+  ()
+}
+
+fn callee_has_code(call_h) = match expr_at(call_h) {
+  Some(CallExpr(callee, _)) => followed_to(callee, [], no_moment) |> all({ place => is_some(place_code(place)) }),
+  Some(_) | None => false,
+}
+
+// A function used where it is found. One that a parameter holds is known where a call
+// hands it in, one that code in sight makes is entered, and any other is known by its type.
+// The answer is whether what it returns is what the place wants, since what it asks of its
+// own parameters is paid here.
+fn function_used(use: FnUse, asking: Asking, place) = match place_code(place) {
+  Some((code, kept)) => code_used(place, code, kept, use, asking),
+  None => match place {
+    PlacedAt(n, [PartVar(q), ...rest], made_in) => variable_used(n, q, rest, made_in, place, use, asking),
+    PlacedAt(n, at, made_in) => match handed_path(n) {
+      Some((b, steps)) => param_used(b, steps ++ at, made_in, use, asking),
+      None => if waits_for_calls(place, asking) {
+        use_waits(place, use, asking)
+      } else {
+        out_of_sight_used(n, at, made_in, use, asking)
+      },
     },
-    _ => {
-      callees |> each(learn_provision(??, args))
-      match fn_contract(callees) {
-        Some(c) => contract_owes(c, args, call_h, span),
-        None => (),
-      }
-      if all(callee_seen, callees) { () } else { args |> each(handed_unknowingly(call_h, span, ??)) }
-      channel_crossing(callees, args, call_h, span)
-    },
+    PlacedTyped(ty) => typed_used(Some(ty), use, asking),
+    PlacedUnseen => unseen_used(use, asking),
+  },
+}
+
+// A function that runs, asked only for what its code asks each time.
+fn function_runs(use: FnUse, asking: Asking, place) = match place_code(place) {
+  Some((code, kept)) => code_entered(code, code_taken(code, kept, use.args), [], use, asking),
+  None => if waits_for_calls(place, asking) {
+    use_waits(place, use, asking)
+  } else {
+    unseen_used(use, asking)
+  },
+}
+
+// A function that a call will hand in. Where the parameter's type states a rule, the type
+// answers for every function that can come. Otherwise the use waits at the body of the
+// function around it, and each call that reaches it there asks it.
+fn param_used(b, at, made_in, use: FnUse, asking: Asking) = {
+  let stated = stated_at(b, at)
+  if any(ty_carries_contract, option_list(stated)) {
+    answer_waits(use, b)
+    stated_param_used(stated, use, asking)
+  } else if waits_for_calls(PlacedAt(b, at, made_in), asking) {
+    use_waits(PlacedAt(b, at, no_moment), use, asking)
+  } else {
+    unseen_used(use, asking)
   }
 }
 
-// A contract is owed where the application fills its parameters: each argument
-// owes what its parameter states (`discharge_arg`).
-fn contract_owes(t, args, call_h, span: ValidSpan) = match t {
-  TFun(dps, _, _, _) => if len(dps) == len(args) { zip(dps, args) |> each(slot_owed(call_h, span, ??)) } else { () },
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
-  | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-  | TAlias(_, _) | TValue(_) => (),
+// Whoever relies on what a parameter's function answers stands on the parameter.
+fn answer_waits(use: FnUse, b) =
+  if any(states_something, option_list(use.wants)) { waits_on_param(b) } else { () }
+
+// A parameter whose type states a rule was asked by that rule at each call that applies it.
+// So where it only leaves sight, nothing is left to ask.
+fn stated_param_used(stated, use: FnUse, asking: Asking) = match asking.calls {
+  NoCall => Some(true),
+  OneCall | EveryCall(_) => typed_used(stated, use, asking),
+}
+
+// Whether calls of the function around the asking code will show which function this is.
+fn waits_for_calls(place, asking: Asking) = {
+  let params = place_awaits(place)
+  len(params) > 0 && all(taken_around(asking.at, ??), params)
+}
+
+fn taken_around(h, b) = graph_parent_of(b) |> option_list |> any(stands_in(h, ??))
+
+fn use_waits(fun, use: FnUse, asking: Asking) = {
+  let params = place_awaits(fun)
+  let w = FnWait{by: asking.by, fun, use, within: asking.within}
+  params |> each(answer_waits(use, ??))
+  match asking.calls {
+    OneCall | NoCall => option_list(code_around(asking.at)) |> each(wait_noted(??, UseWaits(w))),
+    EveryCall(members) => use_waits_each_round(members, params, w),
+  }
+  Some(true)
+}
+
+// A question waits at the body whose calls will answer it, in the words of that body. What
+// a function entered on the way was handed is followed to what this code wrote or was
+// handed itself. A value that a function further in works out is read as that one works it
+// out for every call, so of what it was handed only what can hold a function is kept. A
+// body then holds one question for each place that uses what it was handed, however many
+// calls lead there.
+fn wait_noted(body, waiting) = {
+  let kept = match waiting {
+    UseWaits(w) => UseWaits({
+      ...w,
+      fun: place_kept(body, w.fun),
+      use: {...w.use, args: w.use.args |> map(fill_kept(body, ??))},
+      within: moment_kept(body, w.within),
+    }),
+    ClaimWaits(claim) => ClaimWaits({...claim, said_at: claim.node, within: moment_kept(body, claim.within)}),
+  }
+  graph_wait_note(body, kept)
+}
+
+fn moment_kept(body, m: Moment) = {...m, inside: entries_kept(body, m.inside)}
+
+fn entries_kept(body, within: [Entered]) = within |> map(entered_kept(body, within, ??))
+
+// A function that runs whenever the body does stands as entered by the body itself, and any
+// other as one that may never run.
+fn entered_kept(body, within, e: Entered) = {
+  let runs =
+    e.by != e.into && reached_from(None, e.by, e.from.inside) && any(runs_always(??, body), option_list(first_call(e)))
+  {
+    ...e,
+    binds: e.binds |> map(bind_kept(body, within, ??)),
+    by: if runs { body } else { e.into },
+    from: no_moment,
+  }
+}
+
+fn bind_kept(body, within, bind) = {
+  let (p, taken) = bind
+  let kept = match taken {
+    ArgNode(_) | ArgAnyOf(_) => ArgAnyOf((places_of(p, []) ~> walking_in({...no_moment, inside: within})) |> map(place_kept(body, ??))),
+    ArgPoint(_) | ArgTyped(_) | ArgOpaque => taken,
+  }
+  (p, kept)
+}
+
+fn fill_kept(body, taken) = places_changed(taken, map(place_kept(body, ??), ??))
+
+// What fills a parameter, with its places put another way. A node of the code stays itself.
+fn places_changed(taken, change) = match taken {
+  ArgAnyOf(places) => ArgAnyOf(change(places)),
+  ArgNode(_) | ArgPoint(_) | ArgTyped(_) | ArgOpaque => taken,
+}
+
+// A value that the body itself works out is read where the body hands it over. One that a
+// function further in works out is read as that function leaves it, for every call.
+fn place_kept(body, place) = match place {
+  PlacedAt(n, at, within) => match within.inside {
+    [] => place,
+    entered @ [_, ..._] => PlacedAt(
+      n,
+      at,
+      {
+        ...no_moment,
+        inside: entries_kept(body, if ty_has_fn(TVar(n)) { entered } else { entered |> map(functions_only) }),
+      }
+    ),
+  },
+  PlacedTyped(_) | PlacedUnseen => place,
+}
+
+fn functions_only(e: Entered) =
+  {...e, binds: e.binds |> filter({ (p, _) => may_hold_fn(TVar(p), []) })}
+
+// What the type of a parameter states at a path into it.
+fn stated_at(b, at) = match graph_binder_of(b) {
+  Some(ParamFact(f)) => pre_contract(f.pre) |> and_then(contract_at(??, at)),
+  Some(PartFact(_)) | Some(StateFact(_)) | None => None,
+}
+
+fn stands_in(h, p) = h == p || match graph_parent_of(h) {
+  Some(q) => stands_in(q, p),
+  None => false,
+}
+
+// The body of the innermost function that holds a node: a function's, a function
+// literal's or an arm's. What a handler reads as it starts belongs to its declaration.
+fn code_around(h) = match graph_parent_of(h) {
+  Some(p) => match graph_node_body(p) {
+    NStmt(FnStmt(_, _, _, _, body)) => Some(body),
+    NExpr(LambdaExpr(_, body)) => Some(body),
+    NStmt(HandlerDeclStmt(_, _, _, _, arms, _)) => if any({ a => a.body == h }, arms) { Some(h) } else { Some(p) },
+    NModule(_) => None,
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => code_around(p),
+  },
+  None => None,
+}
+
+// The node that holds what a function's code asks each time it runs.
+fn code_of(p) = match graph_node_body(p) {
+  NStmt(FnStmt(_, _, _, _, body)) => Some(body),
+  NExpr(LambdaExpr(_, body)) => Some(body),
+  NStmt(HandlerDeclStmt(_, _, _, _, _, _)) => Some(p),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => None,
+}
+
+fn out_of_sight_used(n, at, made_in, use: FnUse, asking: Asking) = {
+  asked_later(n, at, made_in, use, asking)
+  match at {
+    [] => {
+      if comes_round(n, made_in.inside) {
+        later_answers_used(n, {...asking, within: made_in})
+      } else {
+        ()
+      }
+      typed_used(fn_type_at(n), use, {...asking, fns: fns_stated(n)})
+    },
+    [_, ..._] => typed_used(contract_at(chase_deep(TVar(n)), at), use, asking),
+  }
+}
+
+// A function that another one answers is known by its type alone until that one is judged.
+// So the question stands at each function still to be judged that the call can reach, and
+// is asked again when it is.
+fn asked_later(n, at, made_in, use, asking: Asking) = match asking.calls {
+  OneCall | EveryCall(_) => {
+    let question =
+      UseWaits(FnWait{by: asking.at, fun: PlacedAt(n, at, made_in), use, within: asking.within})
+    unjudged_reached(n, made_in) |> each(graph_wait_note(??, question))
+  },
+  NoCall => (),
+}
+
+fn unjudged_reached(call, made_in) =
+  option_list(applied_by(call)) |> flat_map({ (callee, _) => codes_reached(callee, made_in) }) |> filter(is_unjudged) |> map({ (code, _) => code.into })
+
+fn is_unjudged(found: (FnCode, [Option(WalkedArg)])) = {
+  let (code, _) = found
+  !node_judged(code.body)
+}
+
+// The code of each function that a callee can be, where it is in sight.
+fn codes_reached(callee, within) =
+  followed_to(callee, [], within) |> map(place_code) |> flat_map(option_list)
+
+// What an install writes for a handler's configuration is asked for the rules it states.
+// What the handler's code does with it is asked where it is installed (`install_owes`).
+fn fns_stated(leaf) = if ref_is_constructor(leaf) {
+  AskedByField
+} else {
+  match graph_ref_decl(leaf) |> map_option(graph_node_body) {
+    Some(NStmt(HandlerDeclStmt(_, _, _, _, _, _))) => AskedByRule,
+    Some(_) | None => AskedByType,
+  }
+}
+
+// A recursion came round to this call, and each later round can answer a function that it
+// made around others. Those that the call hands over are asked with values that nobody can
+// see, but for one that is handed back to where it was.
+fn later_answers_used(call_h, asking: Asking) =
+  option_list(applied_by(call_h)) |> flat_map(slots_applied(asking, ??)) |> filter({ (p, a) => handed_path(a) != Some((p, [])) }) |> each({ (_, a) => given_away(asking, ArgNode(a)) })
+
+fn slots_applied(asking: Asking, applied) = {
+  let (callee, args) = applied
+  codes_reached(callee, asking.within) |> flat_map({ (code, _) => zip(code.params, args) })
+}
+
+// The slots that are asked when a function runs. What an earlier call put in one was asked
+// there and is as it was, but for what a list holds, which can be written in between.
+fn slots_asked(kept, slots) = match kept {
+  [] => slots,
+  [Some(_), ...more] => (take(1, slots) |> filter(slot_rewritten)) ++ slots_asked(more, drop(1, slots)),
+  [None, ...more] => take(1, slots) ++ slots_asked(more, drop(1, slots)),
+}
+
+fn slot_rewritten(slot) = {
+  let (_, rest) = slot
+  let (p, _) = rest
+  rule_on_elements(param_ty(p))
+}
+
+// Whether a type states a rule of what a list in its values holds.
+fn rule_on_elements(ty) =
+  value_parts(ty) |> any({ (step, part) => step_into_list(step) && ty_carries_refinement(part) || rule_on_elements(part) })
+
+// A function in sight, used: each parameter's rules are asked of what fills it, and its
+// code is entered with that. An application that hands a function to itself comes round
+// with other values each time, so from then on it stands for every later round.
+fn code_used(place, code: FnCode, kept, use: FnUse, asking: Asking) = if entered_before(asking.within.inside, applies_by(code, asking), code.into) {
+  rounds_used([place], use, asking)
+} else {
+  let taken = code_taken(code, kept, use.args)
+  code_entered(code, taken, code_slots(code, kept, taken), use, asking)
+}
+
+fn code_slots(code: FnCode, kept, taken) =
+  slots_asked(kept, zip(code.params, zip(code.states, taken)))
+
+// What stands at a type variable of a call's callee is a function that some round of it
+// holds there. A use outside of those rounds applies each one, and a use inside them each
+// one of any other round.
+fn variable_used(call, q, rest, within, place, use: FnUse, asking: Asking) = match round_enter(place, use, asking.within) {
+  None => variable_followed(call, q, rest, within) |> map(function_used(use, {...asking, runs: MayRun}, ??)) |> all_held ~> rounds_entered,
+  Some(true) => asked_already(use),
+  Some(false) => rounds_used(variable_followed(call, q, rest, within), use, asking),
+}
+
+// Functions used in a later round. Those that they are handed are asked beside them, since
+// what stands in a parameter there is seen by nobody.
+fn rounds_used(places, use: FnUse, asking: Asking) = {
+  use.args |> each(given_away(asking, ??))
+  places |> map(later_used(use, {...asking, runs: MayRun}, ??)) |> all_held
+}
+
+// One function used in a later round. Its parameters' rules are asked of what this use hands
+// it. Its code is entered once, with values that nobody can see: they stand for those of
+// every round, and so does what a use in that code hands on.
+fn later_used(use: FnUse, asking: Asking, place) = match place_code(place) {
+  Some((code, kept)) => match round_enter(place, {...use, args: []}, no_moment) {
+    None => later_used(use, asking, place) ~> rounds_entered,
+    Some(entered) => {
+      let taken = code_taken(code, kept, use.args)
+      let inside = entered_with(code, taken, asking)
+      let held = code_slots(code, kept, taken) |> map(slot_asked(inside, asking, ??)) |> all_held
+      and_decide(
+        held,
+        if entered {
+          asked_already(use)
+        } else {
+          code_entered(code, code_taken(code, kept, use.args |> map(unseen_value)), [], use, asking)
+        }
+      )
+    },
+  },
+  None => function_used(use, asking, place),
+}
+
+// What a function answers in a later round is seen by nobody.
+fn asked_already(use: FnUse) = if is_some(use.wants) { None } else { Some(true) }
+
+handler rounds_entered with entered = [] {
+  round_enter(fun, asked, within) => {
+    let question = (fun, asked, within)
+    if any({ q => q == question }, entered) {
+      resume(Some(true))
+    } else {
+      resume(Some(false)) with entered = [question] ++ entered
+    }
+  },
+}
+
+// The application that a function is entered by. One that may never run stands for its own,
+// so nothing in it is certain (`always_reached`).
+fn applies_by(code: FnCode, asking: Asking) = match asking.runs {
+  RunsHere => asking.by,
+  MayRun => code.into,
+}
+
+// The functions entered once this one is.
+fn entered_with(code: FnCode, taken, asking: Asking) =
+  walk_into(code.into, zip(code.params, taken), applies_by(code, asking), code.made_in.inside) ~> walking_in(moment_applied(asking))
+
+// A function's code, run with what fills its parameters. What it answers is asked wherever
+// the function is wanted, whether or not it ever runs.
+fn code_entered(code: FnCode, taken, slots, use: FnUse, asking: Asking) = {
+  let inside = entered_with(code, taken, asking)
+  slots |> filter(slot_plain) |> map(slot_asked(inside, asking, ??)) |> all_held
+  functions_asked(code, taken, slots |> filter(slot_holds_fn), inside, asking) ~> noting_stood
+  option_list(use.wants) |> map(answer_wanted(code, taken, asking, ??)) |> all_held
+}
+
+fn answer_wanted(code: FnCode, taken, asking: Asking, ret) =
+  answer_owed(ret, code.body, entered_with(code, taken, {...asking, runs: RunsHere}), asking)
+
+fn slot_plain(slot) = !slot_holds_fn(slot)
+
+fn slot_holds_fn(slot) = {
+  let (_, rest) = slot
+  let (p, _) = rest
+  ty_has_fn(param_ty(p))
+}
+
+// The functions that a function is handed: each is asked for the rule its parameter
+// states, and for what the code does with it each time that runs. A proof in the code that
+// stood on such a function handed the row it guards to the parameter, which is paid here
+// where one of those is open. A function that is still being judged has not said all that it
+// asks. So its calls are asked once its group is judged (`waiting_calls_owe`), and pay now
+// what they may owe then.
+fn functions_asked(code: FnCode, taken, slots, inside, asking: Asking) = {
+  let stated = slots |> map(slot_asked(inside, asking, ??)) |> all_held
+  let used = if ages_in_open_group(code.into) {
+    taken |> each(guards_given(asking, ??))
+    taken |> each(outside_given(code.into, {...asking, calls: NoCall, runs: MayRun}, ??))
+    None
+  } else {
+    graph_waits_of(code.body) |> map(code_wait_asked(code, taken, inside, asking, ??)) |> all_held
+  }
+  match asking.calls {
+    OneCall | EveryCall(_) => code.states |> each(fn_guard_paid(asking, and_decide(stated, used), ??)),
+    NoCall => (),
+  }
+}
+
+fn fn_guard_paid(asking: Asking, held, p) = if ty_has_fn(param_ty(p)) && !guard_owes_nothing(param_row(p)) {
+  pay_guard(param_row(p), true, asking.at, held)
+} else {
+  ()
+}
+
+// What the functions in an argument guard of their own parameters, paid where nothing says
+// yet what they will be handed.
+fn guards_given(asking: Asking, taken) =
+  functions_taken(taken) |> flat_map({ (_, _, ps) => ps }) |> each(guard_given(asking, ??))
+
+// The functions in what a call wrote for a parameter: the node there, the path to each
+// function, and what its parameters take.
+fn functions_taken(taken) = match taken {
+  ArgNode(n) => value_fn_positions(n) |> map({ (_, path, ps) => (n, path, ps) }),
+  ArgAnyOf(_) | ArgPoint(_) | ArgTyped(_) | ArgOpaque => [],
+}
+
+fn guard_given(asking: Asking, p) =
+  if guard_owes_nothing(param_row(p)) { () } else { pay_row(param_row(p), asking.at) }
+
+// A function literal, or a function declared inside one of the group, is applied before the
+// group is judged. So what it hands to a function of the group is asked at once, with values
+// that nobody can see.
+fn outside_given(member, asking: Asking, taken) =
+  functions_taken(taken) |> each(outside_position(member, asking, ??))
+
+fn outside_position(member, asking: Asking, position) = {
+  let (n, path, ps) = position
+  followed_to(n, path, moment_applied(asking)) |> each(outside_used(member, ps, asking, ??))
+}
+
+fn outside_used(member, ps, asking: Asking, place) = match place_awaits(place) {
+  [] => function_out(ps, asking, place),
+  params => if all(beside(member, ??), params) {
+    ()
+  } else {
+    function_used(unseen_use(ps), asking, place)
+    ()
+  },
+}
+
+// Whether the function that takes a parameter is declared beside another, as two of one
+// group are.
+fn beside(member, b) = (graph_parent_of(b) |> and_then(graph_parent_of)) == graph_parent_of(member)
+
+// What the type of the place wants of a function's answer, asked of its body: told there
+// where the call holds the function, and at the call otherwise.
+fn answer_owed(wanted, body, inside, asking: Asking) = {
+  let said = if written_inside(body, asking.at) { body } else { asking.said }
+  and_decide(
+    type_owed(
+      labels_aside(wanted),
+      body,
+      [],
+      {
+        ...asking,
+        by: body,
+        fns: AskedByType,
+        runs: RunsHere,
+        said,
+        within: Moment{at: RanTo(body), inside},
+      }
+    ),
+    claim_label_parts(wanted, body, said)
+  )
+}
+
+// Something a function's code asks each time it runs, asked where a call enters it. What
+// the function's signature says of a value that an arm or a literal in it takes is known
+// there as well.
+fn code_wait_asked(code: FnCode, taken, inside, asking: Asking, waiting) = match waiting {
+  UseWaits(w) => {
+    let around = rebased(w.within, inside)
+    use_asked(
+      w,
+      inside,
+      signed_within(around, signature_binds(code, taken, asking, w, around.inside)),
+      asking
+    )
+  },
+  ClaimWaits(_) => wait_asked(inside, asking, waiting),
+}
+
+fn wait_asked(inside, asking: Asking, waiting) = match waiting {
+  UseWaits(w) => use_asked(w, inside, rebased(w.within, inside), asking),
+  ClaimWaits(claim) => answer_asked({...claim, said_at: asking.said, within: rebased(claim.within, inside)}, asking),
+}
+
+// What a function answers, asked once a call shows which function it is. Each value that it
+// can answer is asked where it stands in the function, since the way there can rule a value
+// out, and one that breaks the rule is told where it was made. Where that settles nothing,
+// the answer is asked as a whole.
+fn answer_asked(claim: ClaimAt, asking: Asking) = {
+  let ends =
+    answer_places(claim.node, unwrap_or(claim.about, []), claim.within) |> flat_map(place_ends)
+  let asked = match ends |> map(end_decided(claim, ??)) |> all_held {
+    Some(true) => ends |> flat_map(claim_moved(claim, ??)),
+    Some(false) => ends |> filter({ end => end_decided(claim, end) == Some(false) }) |> flat_map(place_followed(??, [])) |> flat_map(claim_moved(claim, ??)) |> filter(is_broken),
+    None => [],
+  }
+  match asked {
+    [] => rule_decided(claim, asking),
+    [_, ..._] => asked |> map(rule_decided(??, asking)) |> all_held,
+  }
+}
+
+fn place_ends(place) = match place {
+  PlacedAt(n, at, within) => tail_ends(n) |> map(PlacedAt(??, at, within)),
+  PlacedTyped(_) | PlacedUnseen => [place],
+}
+
+fn end_decided(claim, place) = claim_moved(claim, place) |> find_map(claim_decided)
+
+fn claim_moved(claim: ClaimAt, place) = match place {
+  PlacedAt(n, at, within) => [
+    {
+      ...claim,
+      about: Some(at),
+      node: n,
+      said_at: if written_inside(n, claim.said_at) { n } else { claim.said_at },
+      within,
+    }
+  ],
+  PlacedTyped(_) | PlacedUnseen => [],
+}
+
+fn is_broken(claim) = claim_decided(claim) == Some(false)
+
+fn use_asked(w: FnWait, inside, around, asking: Asking) = all_used(
+  functions_from(place_rebased(w.fun, inside)),
+  FnUse{args: w.use.args |> map(fill_rebased(??, inside)), wants: w.use.wants},
+  {...asking, by: w.by, fns: AskedByType, runs: RunsHere, within: around}
+)
+
+fn signed_within(around: Moment, binds) = match around.inside {
+  [inner, ...outer] => if len(binds) == 0 {
+    around
+  } else {
+    {...around, inside: [{...inner, binds: inner.binds ++ binds}] ++ outer}
+  },
+  [] => around,
+}
+
+// What a function's signature says of a value that its code hands on. Where a function it
+// was handed takes a value whose type is a variable of the signature, the code can only
+// have that value from an argument that holds one at that variable. So where the value is
+// a parameter that nothing in sight fills, it is one of those.
+fn signature_binds(code: FnCode, taken, asking: Asking, w: FnWait, around) = match (declared_scheme(code.leaf), w.fun) {
+  (Some((qs, dps, _, drow)), PlacedAt(b, at, made_in)) => if len(made_in.inside) == 0 {
+    let sig = signed(asking.by, qs, dps, drow, taken, moment_applied(asking))
+    let bind = signature_bind(sig, around, ??)
+    zip(code.params, dps) |> filter({ (p, _) => p == b }) |> flat_map(signature_slots(at, w.use.args, ??)) |> flat_map(bind)
+  } else {
+    []
+  },
+  (_, _) => [],
+}
+
+// The parameters of the function that a use applies, as the signature states them, each
+// with what the use hands it.
+fn signature_slots(at, args, param) = {
+  let (_, dp) = param
+  option_list(contract_at(param_ty(dp), at) |> and_then(fn_usage)) |> flat_map({ (ps, _) => zip(ps, args) })
+}
+
+fn signature_bind(sig: Signature, around, slot) = {
+  let (p, arg) = slot
+  match arg {
+    ArgNode(n) => match (bare_var(sig.vars, param_ty(p)), handed_path(n)) {
+      (Some(q), Some((e, []))) => if is_some(bound_in(around, e)) {
+        []
+      } else {
+        match variable_places(sig, [], q) {
+          [] => [],
+          places => [(e, ArgAnyOf(places |> map(place_answered)))],
+        }
+      },
+      (_, _) => [],
+    },
+    ArgAnyOf(_) | ArgPoint(_) | ArgTyped(_) | ArgOpaque => [],
+  }
+}
+
+// An install runs its handler's code: what the arms ask of the configuration, and what the
+// handler asks as it starts, is asked with what the install writes for it. A handler that is
+// still being judged has not said what it asks, so nobody can see what it does with them.
+fn install_owes(hd, right, site) = match stmt_at(hd) {
+  Some(HandlerDeclStmt(_, _, config, _, arms, _)) => {
+    let asking = asking_at(site)
+    let written = match graph_product_at(right) {
+      ProductOf(nodes, _, _) => nodes |> map(ArgNode),
+      NoProduct => [],
+    }
+    if ages_in_open_group(hd) {
+      written |> each(given_away(asking, ??))
+    } else {
+      let inside = walk_into(hd, zip(config, written), site, []) ~> walking_in(moment_at(site))
+      waits_asked(hd, inside, asking)
+      arms |> each(arm_owes(site, inside, asking, ??))
+    }
+  },
+  Some(_) | None => (),
+}
+
+fn arm_owes(site, inside, asking: Asking, arm) = {
+  let body = arm.body
+  waits_asked(
+    body,
+    [Entered{binds: [], by: site, from: moment_at(site), into: body}] ++ inside,
+    asking
+  )
+}
+
+fn waits_asked(body, inside, asking: Asking) = {
+  graph_waits_of(body) |> map(wait_asked(inside, asking, ??)) |> all_held
+  ()
+}
+
+// The literal in front of a `<~` runs once for each step, with what it answered before.
+fn cycle_owes(literal, params, site) = {
+  function_runs(
+    FnUse{args: params |> map(unseen_value), wants: None},
+    asking_at(site),
+    PlacedAt(literal, [], moment_taken(site))
+  )
+  ()
+}
+
+// One parameter of a function in sight with what fills it. A value that a node gives is
+// asked where that node stands, and anything else at the parameter it fills. The row that
+// a function guards at a parameter is paid with what the code does with it.
+fn slot_asked(inside, asking: Asking, slot) = {
+  let (b, rest) = slot
+  let (stated, taken) = rest
+  let p = if ty_has_fn(param_ty(stated)) { param_with_row(stated, guards_nothing()) } else { stated }
+  let asked = {...asking, fns: fns_asked(b)}
+  let there = {...asked, by: b, within: Moment{at: RanTo(b), inside}}
+  match taken {
+    ArgNode(n) => node_fills(p, n, asked),
+    ArgAnyOf(places) => fill_owed(p, b, places, asked, there),
+    ArgTyped(ty) => fill_owed(p, b, [PlacedTyped(ty)], asked, there),
+    ArgPoint(_) | ArgOpaque => Some(true),
+  }
+}
+
+fn node_fills(p, n, asking: Asking) = {
+  let taken = asking_taken(n, asking)
+  match asking.within.inside {
+    [] => slot_owed(p, n, taken),
+    [_, ..._] => fill_owed(p, n, places_of(n, []) ~> walking_in(taken.within), taken, taken),
+  }
+}
+
+// A function at a parameter whose author wrote its type is asked for the rule the type
+// states. Where none was written, what stands in the type came from the uses, which are
+// asked themselves.
+fn fns_asked(b) = match graph_binder_of(b) {
+  Some(ParamFact(f)) => match f.pre {
+    Unstated | Learned(_) => AskedByUse,
+    Stated(_) | Unrefined => AskedByRule,
+  },
+  Some(PartFact(_)) | Some(StateFact(_)) | None => AskedByRule,
+}
+
+// A function that is known by its type alone: each value is asked for what the type
+// states of the parameter, and the answer it states is all that can be relied on.
+fn typed_used(ty, use: FnUse, asking: Asking) = match ty |> and_then(fn_usage) {
+  Some((dps, dret)) => {
+    if len(dps) == len(use.args) {
+      zip(dps, use.args) |> map(typed_slot(asking, ??)) |> all_held
+    } else {
+      Some(true)
+    }
+    option_list(use.wants) |> map(unseen_owed(??, Some(dret), asking)) |> all_held
+  },
+  None => unseen_used(use, asking),
+}
+
+fn typed_slot(asking: Asking, slot) = {
+  let (p, taken) = slot
+  match taken {
+    ArgNode(n) => node_fills(p, n, asking),
+    ArgAnyOf(places) => slot_paid(p, asking, places_owed(param_ty(p), places, asking)) ~> noting_stood,
+    ArgTyped(ty) => slot_paid(p, asking, unseen_owed(param_ty(p), Some(ty), asking)) ~> noting_stood,
+    ArgPoint(_) | ArgOpaque => Some(true),
+  }
+}
+
+// A function that nothing in sight tells of: the functions it is handed are asked with
+// values that nobody can see, and nothing is known of its answer.
+fn unseen_used(use: FnUse, asking: Asking) = {
+  use.args |> each(given_away(asking, ??))
+  option_list(use.wants) |> map(unseen_owed(??, None, asking)) |> all_held
+}
+
+fn unseen_use(ps) = FnUse{args: ps |> map(unseen_value), wants: None}
+
+fn given_away(asking: Asking, taken) =
+  functions_taken(taken) |> each(position_away({...asking, calls: telling(asking.calls), runs: MayRun}, ??))
+
+fn position_away(asking: Asking, position) = {
+  let (n, path, ps) = position
+  followed_to(n, path, asking.within) |> map(later_used(unseen_use(ps), asking, ??)) |> all_held
+  ()
+}
+
+fn telling(calls) = match calls {
+  NoCall => OneCall,
+  OneCall | EveryCall(_) => calls,
+}
+
+// The row that a parameter's rule guards, paid by whether the value holds it.
+fn slot_paid(p, asking: Asking, verdict) = {
+  pay_guard(param_row(p), ty_carries_refinement(param_ty(p)), asking.at, verdict)
+  verdict
 }
 
 // One parameter with the argument that fills it. A hole its author wrote holds
 // no value yet, so what the parameter states is noted on it, for what will be
 // proposed there. A parameter handed back to its own position owes nothing.
-fn slot_owed(call_h, span: ValidSpan, slot) = {
-  let (p, ah) = slot
-  match graph_node_body(ah) {
-    NHole(id) => if id == 0 { discharge_arg(p, ah, span, call_h) } else { note_contract(param_ty(p), ah) },
-    NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => if handed_to_itself(p, ah) { () } else { discharge_arg(p, ah, span, call_h) },
-  }
+fn slot_owed(p, ah, asking: Asking) = match graph_node_body(ah) {
+  NHole(id) => if id == 0 {
+    discharge_arg(p, ah, asking)
+  } else {
+    note_contract(param_ty(p), ah)
+    Some(true)
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => if handed_to_itself(p, ah) { Some(true) } else { discharge_arg(p, ah, asking) },
 }
 
 // A call from inside a binding group into one of its members that is judged
@@ -90,29 +808,25 @@ fn slot_owed(call_h, span: ValidSpan, slot) = {
 // its own position claims nothing, as at any call (`handed_to_itself`). The
 // row the precondition guards was already paid at the call, through the
 // guard cell the member had not yet written (`pay_guard`).
-fn learned_calls_owe(hs, h) = match graph_node_body(h) {
-  NStmt(FnStmt(_, params, _, _, _)) => {
+fn learned_calls_owe(hs, h) = match stmt_at(h) {
+  Some(FnStmt(_, params, _, _, _)) => {
     let learned = params |> enumerate |> flat_map(learned_at)
-    if len(learned) == 0 {
-      ()
-    } else {
+    if len(learned) > 0 {
       graph_refs_of(h) |> filter(inside_members(hs, ??)) |> each(learned_call_owes(learned, ??))
+    } else {
+      ()
     }
   },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => (),
+  Some(_) | None => (),
 }
 
 fn learned_call_owes(learned, r) = match applied_in_sight(r) {
-  Some(args) => {
-    let said_at = match graph_parent_of(r) {
-      Some(call) => call,
-      None => r,
-    }
-    learned |> each(learned_arg_owes(args, said_at, ??))
-  },
+  Some(args) => learned |> each(learned_arg_owes(args, applied_from(r), ??)),
   None => (),
 }
+
+// The call that a reference to its callee stands in.
+fn applied_from(r) = unwrap_or(graph_parent_of(r), r)
 
 fn learned_arg_owes(args, said_at, l) = match l {
   (i, b, c) => if i < len(args) {
@@ -135,21 +849,376 @@ fn learned_claim(c, ah, said_at) = if any({ t => t == c }, graph_claims_of(ah)) 
   ()
 }
 
-// A guarded precondition's claim at a call: inferred onto a parameter
-// handed straight through, raised and decided, and the row it guards paid
-// at the call unless the claim held, where the row goes where the claim's
-// proof stood (`guard_stood`). A structured contract's parts are claimed
-// under the same install, so the row follows what every part's proof stood
-// on. A guard that owes nothing asks nothing of the proof, so the claim is
-// raised with no install around it.
-fn discharge_arg(p, ah, span: ValidSpan, call_h) = {
+// A call from inside a group into one of its members, or into a function that a member made
+// and answered there: the function with its body and its parameters, what the call hands
+// each, and the functions entered around the place where it was made.
+type InnerCall = {
+  around: [Entered],
+  body: Int,
+  call: Int,
+  into: Int,
+  params: [Int],
+  taken: [WalkedArg],
+}
+
+// Whether something was asked of what a member answers before it was judged, or its code
+// asks something each time it runs.
+fn member_asks(h) = len([h] ++ option_list(code_of(h)) |> flat_map(graph_waits_of)) > 0
+
+// Once a group is judged, what was asked of a member's answer before that is asked again.
+// Then each call from inside the group is asked for what the code it enters asks each time
+// it runs: a member's, or that of a function which a member answers there. A member that
+// hands on what it was handed gains a question by that, so its own calls are asked again
+// as long as one of them gains any.
+fn waiting_calls_owe(hs) = {
+  let before = hs |> flat_map(graph_waits_of)
+  before |> each(asked_again)
+  calls_asked(
+    hs,
+    (hs |> flat_map(inner_calls(hs, ??))) ++ (before |> flat_map(answered_calls(hs, ??))),
+    []
+  )
+}
+
+fn answered_calls(hs, waiting) = match waiting {
+  UseWaits(w) => functions_from(w.fun) |> flat_map(answered_call(hs, w, ??)),
+  ClaimWaits(_) => [],
+}
+
+fn answered_call(hs, w: FnWait, place) = match place_code(place) {
+  Some((code, kept)) => if code.made_in.inside |> any({ e => handles_contain(hs, e.into) }) {
+    [
+      InnerCall{
+        around: code.made_in.inside,
+        body: code.body,
+        call: w.by,
+        into: code.into,
+        params: code.params,
+        taken: code_taken(code, kept, w.use.args),
+      }
+    ]
+  } else {
+    []
+  },
+  None => [],
+}
+
+fn asked_again(waiting) = match waiting {
+  UseWaits(w) => {
+    all_used(functions_from(w.fun), w.use, {...asking_at(w.by), within: w.within})
+    ()
+  },
+  ClaimWaits(_) => (),
+}
+
+fn inner_calls(hs, h) = match stmt_at(h) {
+  Some(FnStmt(_, params, _, _, body)) => graph_refs_of(h) |> filter(inside_members(hs, ??)) |> flat_map(inner_call(h, params, body, ??)),
+  Some(_) | None => [],
+}
+
+fn inner_call(into, params, body, r) = {
+  let call = applied_from(r)
+  option_list(inner_taken(r)) |> filter({ taken => len(taken) == len(params) }) |> map({ taken => InnerCall{around: [], body, call, into, params, taken} })
+}
+
+// What a reference's call hands over. Nobody can see what fills a slot that it leaves open.
+fn inner_taken(r) = match applied_in_sight(r) {
+  Some(args) => Some(args |> map(ArgNode)),
+  None => suspended_around(r) |> map_option({ (nodes, open) => nodes |> map(slot_given(open, ??)) }),
+}
+
+// The slots of a call that leaves some open, where `r` is what it calls.
+fn suspended_around(r) = match graph_parent_of(r) {
+  Some(p) => match (graph_node_body(p), graph_product_at(p)) {
+    (NExpr(CallExpr(callee, _)), ProductOf(nodes, open, CallSuspended)) => if callee == r { Some((nodes, open)) } else { None },
+    (_, _) => None,
+  },
+  None => None,
+}
+
+fn slot_given(open, n) = if handles_contain(open, n) { unseen_value(n) } else { ArgNode(n) }
+
+fn call_waits(c: InnerCall) = graph_waits_of(c.body) |> map({ w => (c, w) })
+
+fn calls_asked(hs, calls, asked) = {
+  let fresh = calls |> flat_map(call_waits) |> filter({ q => !any({ a => a == q }, asked) })
+  if len(fresh) == 0 {
+    ()
+  } else {
+    fresh |> each(inner_call_asked(hs, ??))
+    calls_asked(hs, calls, asked ++ fresh)
+  }
+}
+
+fn inner_call_asked(hs, question: (InnerCall, Waiting)) = {
+  let (c, w) = question
+  let inside =
+    walk_into(c.into, zip(c.params, c.taken), c.call, c.around) ~> walking_in(moment_at(c.call))
+  wait_asked(inside, {...asking_at(c.call), calls: EveryCall(hs)}, w)
+  ()
+}
+
+// What a function gains to ask where a call in its own group hands on what it was handed.
+// Another round can hand over other values, so the question keeps which functions are used
+// and where, and none of the values.
+fn use_waits_each_round(members, params, w: FnWait) = {
+  let use = {...w.use, args: w.use.args |> map(in_every_round)}
+  let within = moment_in_round(members, w.within)
+  let asked = fun_each_round(members, w.fun) |> map({ fun => UseWaits({...w, fun, use, within}) })
+  params |> flat_map(member_code(members, ??)) |> each(waits_noted(asked, ??))
+}
+
+fn waits_noted(asked, body) = asked |> each(wait_noted(body, ??))
+
+// The body of the function that takes a parameter, where it is one of the group.
+fn member_code(members, b) =
+  option_list(graph_parent_of(b)) |> filter(handles_contain(members, ??)) |> flat_map({ p => option_list(code_of(p)) })
+
+fn fun_each_round(members, fun) = match fun {
+  PlacedAt(n, at, made_in) => positions_over(n, at) |> map({ path => PlacedAt(n, path, moment_in_round(members, made_in)) }),
+  PlacedTyped(_) | PlacedUnseen => [fun],
+}
+
+// The positions of a value's type at which a function stands that is found at a path
+// into it. A walk down a value that holds more of its own kind goes one part deeper each
+// round, where the type has one position for all of them.
+fn positions_over(n, at) = {
+  let paths = value_fn_positions(n) |> map({ (_, path, _) => path })
+  if len(at) == 0 || any({ path => path == at }, paths) {
+    [at]
+  } else if len(paths) == 0 {
+    [[]]
+  } else {
+    paths
+  }
+}
+
+fn in_every_round(taken) = places_changed(taken, flat_map(place_each_round, ??))
+
+// A function is kept as the node that its caller wrote, and any other value is forgotten.
+fn place_each_round(place) = match place {
+  PlacedAt(n, at, _) => if ty_has_fn(TVar(n)) {
+    positions_over(n, at) |> map({ path => PlacedAt(n, path, no_moment) })
+  } else {
+    [PlacedUnseen]
+  },
+  PlacedTyped(_) | PlacedUnseen => [place],
+}
+
+// The functions entered, as they stand in every round. Where one was entered that stands in
+// the group, it keeps the functions that it was handed, and nothing else: neither its other
+// values nor which call made the round, so that all later rounds ask one question.
+fn each_round(members, within: [Entered]) = within |> map(entered_each_round(members, within, ??))
+
+fn moment_in_round(members, m: Moment) = {...m, inside: each_round(members, m.inside)}
+
+fn entered_each_round(members, within, e: Entered) = if any(stands_in(e.into, ??), members) {
+  {
+    ...e,
+    binds: e.binds |> filter(bind_holds_fn) |> map(bind_each_round(within, ??)),
+    by: e.into,
+    from: no_moment,
+  }
+} else {
+  {
+    ...e,
+    binds: e.binds |> map({ (p, taken) => (p, fill_each_round(members, taken)) }),
+    from: moment_in_round(members, e.from),
+  }
+}
+
+fn fill_each_round(members, taken) = places_changed(taken, map(place_in_round(members, ??), ??))
+
+fn place_in_round(members, place) = match place {
+  PlacedAt(n, at, made_in) => PlacedAt(n, at, moment_in_round(members, made_in)),
+  PlacedTyped(_) | PlacedUnseen => place,
+}
+
+fn bind_holds_fn(bind) = {
+  let (p, _) = bind
+  ty_has_fn(TVar(p))
+}
+
+fn bind_each_round(within, bind) = {
+  let (p, _) = bind
+  (
+    p,
+    ArgAnyOf((places_of(p, []) ~> walking_in({...no_moment, inside: within})) |> flat_map(place_each_round))
+  )
+}
+
+// A parameter handed straight to one that states a rule takes that rule on, beside those it
+// took on before. Its own callers owe it from then on, and the claim here rests on it. Only
+// the parameter itself does, or a let of it, since a choice or a computation is another
+// value. A label is what can influence a value, which a computation carries and a rule taken
+// on would not, so it is owed where the label check finds its demands (`flow_settle`). What
+// the function's own guard proves asks nothing of its callers: over `fn f(k) = if 0 <= k &&
+// k <= 31 { want5(k) } else { 0 }`, `f(40)` answers 0.
+fn learn_precondition(ah, contract) = if ty_carries_refinement(contract) && !ty_names_a_label(contract) && !holds_where_it_stands(contract, ah) {
+  option_list(flow_param(ah)) |> each(rules_taken_on(contract, ??))
+} else {
+  ()
+}
+
+fn rules_taken_on(contract, b) = match open_param(b) {
+  Some(f) => match f.pre {
+    Unstated => graph_binder_note(b, ParamFact({...f, pre: Learned(contract)})),
+    Learned(first) => option_list(contract_grown(first, contract)) |> each({ both => graph_binder_note(b, ParamFact({...f, pre: Learned(both)})) }),
+    Stated(_) | Unrefined => (),
+  },
+  None => (),
+}
+
+// A precondition's claim at a call: taken on by a parameter handed straight
+// through, raised and decided, and the row it guards paid at the call unless
+// the claim held, where the row goes where the claim's proof stood
+// (`pay_guard`).
+fn discharge_arg(p, ah, asking: Asking) = {
   let contract = param_ty(p)
   learn_precondition(ah, contract)
   if guard_owes_nothing(param_row(p)) {
-    claim_refinement(contract, ah, call_h)
+    placed_as(contract, ah, asking)
+  } else {
+    slot_paid(p, asking, placed_as(contract, ah, asking)) ~> noting_stood
+  }
+}
+
+// What fills a parameter inside the functions entered, with the row it guards.
+fn fill_owed(p, n, places, asking: Asking, there: Asking) = if guard_owes_nothing(param_row(p)) {
+  value_owed(param_ty(p), n, places, asking, there)
+} else {
+  slot_paid(p, asking, value_owed(param_ty(p), n, places, asking, there)) ~> noting_stood
+}
+
+// A value that code inside the functions entered hands over. The code around it can say
+// that a rule holds, as a condition does. Where it does not, each place the value comes from
+// is asked for itself, as a call written there would ask it, if that code always runs or
+// every place holds. Otherwise the claim stands where the value is handed over.
+fn value_owed(ty, n, places, asking: Asking, there: Asking) = {
+  let rules = labels_aside(ty)
+  labels_followed(labels_stated(ty), n, [], there.within.inside, asking.said)
+  if holds_at(rules, n, [], there.within) || !places_answer(rules, places, asking) || one_may_break(rules, n, places, there.within) {
+    type_owed(rules, n, [], there)
+  } else {
+    places |> map(place_asked(rules, asking, ??)) |> all_held
+  }
+}
+
+// Whether one of the places breaks a rule that the value itself may keep, as an element
+// that is taken out of a list may be another one.
+fn one_may_break(ty, n, places, within) =
+  any(place_breaks(ty, ??), places) && !breaks_at(ty, n, [], within)
+
+// The same where no node of the program stands for the value.
+fn places_owed(ty, places, asking: Asking) = {
+  let rules = labels_aside(ty)
+  places |> each(label_place_owed(labels_stated(ty), [], asking.said, ??))
+  if places_answer(rules, places, asking) {
+    places |> map(place_asked(rules, asking, ??)) |> all_held
+  } else {
+    unseen_owed(rules, None, asking)
+  }
+}
+
+fn places_answer(ty, places, asking: Asking) =
+  always_reached(asking.by, asking.within.inside) || all(place_holds(ty, ??), places)
+
+fn holds_at(ty, n, at, within) =
+  rules_stated(ty, []) |> all(rule_is(Some(true), n, at, within, ??)) ~> noting_stood
+
+fn breaks_at(ty, n, at, within) =
+  rules_stated(ty, []) |> any(rule_is(Some(false), n, at, within, ??)) ~> noting_stood
+
+fn rule_is(verdict, n, at, within, part) = {
+  let (steps, rule) = part
+  claim_decided(ClaimAt{about: Some(at ++ steps), node: n, pred: rule, said_at: n, why: None, within}) == verdict
+}
+
+fn place_holds(ty, place) = match place {
+  PlacedAt(n, at, within) => holds_at(ty, n, at, within),
+  PlacedTyped(stated) => rules_stated(ty, []) |> all(stated_part(stated, ??)),
+  PlacedUnseen => len(rules_stated(ty, [])) == 0,
+}
+
+fn place_breaks(ty, place) = match place {
+  PlacedAt(n, at, within) => breaks_at(ty, n, at, within),
+  PlacedTyped(_) | PlacedUnseen => false,
+}
+
+fn stated_part(stated, part) = {
+  let (at, rule) = part
+  states_at(stated, at, rule)
+}
+
+fn place_asked(ty, asking: Asking, place) = match place {
+  PlacedAt(n, at, within) => {
+    let there = {...asking, by: unwrap_or(control_node(within.at), n), within}
+    match within.inside {
+      [] => owed_at(ty, n, at, there),
+      [_, ..._] => type_owed(ty, n, at, there),
+    }
+  },
+  PlacedTyped(stated) => unseen_owed(ty, Some(stated), asking),
+  PlacedUnseen => unseen_owed(ty, None, asking),
+}
+
+// What a type states of a value that nothing in sight made. A rule that the value's own
+// type states was owed where the value was made, and any other is open.
+fn unseen_owed(ty, stated, asking: Asking) =
+  rules_stated(ty, []) |> map(unseen_rule_owed(stated, asking, ??)) |> all_held
+
+fn unseen_rule_owed(stated, asking: Asking, part) = {
+  let (at, rule) = part
+  if any(states_at(??, at, rule), option_list(stated)) {
+    Some(true)
+  } else {
+    verify_claim(ClaimAt{about: None, node: asking.at, pred: rule, said_at: asking.said, why: None, within: no_moment})
+  }
+}
+
+// Every label that a type states of a value and of its parts, each with the path to the
+// part. A declared record states what its fields state.
+fn labels_stated(ty) = if program_has_label_decls() { ty_label_parts(ty) } else { [] }
+
+// The labels a parameter's type states, claimed of the value at the node that hands it
+// over. What chose a value is read where the choice was made, so a claim follows the
+// parameters it came through and goes no further.
+fn labels_followed(labels, n, at, within, said_at) = if len(labels) == 0 {
+  ()
+} else {
+  match handed_path(n) |> and_then({ (b, steps) => bound_in(within, b) |> map_option({ taken => (taken, steps) }) }) {
+    Some(((taken, from), steps)) => match taken {
+      ArgNode(m) => labels_followed(labels, m, steps ++ at, from.inside, said_at),
+      ArgAnyOf(places) => places |> each(label_place_owed(labels, steps ++ at, said_at, ??)),
+      ArgTyped(stated) => labels_unseen(labels, contract_at(stated, steps ++ at), said_at),
+      ArgPoint(_) | ArgOpaque => labels_unseen(labels, None, said_at),
+    },
+    None => labels |> each(label_owed(n, at, said_at, ??)),
+  }
+}
+
+fn label_place_owed(labels, at, said_at, place) = match place {
+  PlacedAt(m, steps, within) => labels_followed(labels, m, steps ++ at, within.inside, said_at),
+  PlacedTyped(stated) => labels_unseen(labels, contract_at(stated, at), said_at),
+  PlacedUnseen => labels_unseen(labels, None, said_at),
+}
+
+fn label_owed(n, at, said_at, part) = {
+  let (path, pred) = part
+  verify_claim(ClaimAt{about: Some(at ++ path), node: n, pred, said_at, why: None, within: no_moment})
+  ()
+}
+
+// The labels asked of a value that nobody can see: open, unless its own type states them.
+fn labels_unseen(labels, stated, said_at) = labels |> each(label_unseen(stated, said_at, ??))
+
+fn label_unseen(stated, said_at, part) = {
+  let (path, pred) = part
+  if any(states_at(??, path, pred), option_list(stated)) {
     ()
   } else {
-    claim_refinement(contract, ah, call_h) |> pay_guard(param_row(p), contract, call_h) ~> noting_stood
+    verify_claim(ClaimAt{about: None, node: said_at, pred, said_at, why: None, within: no_moment})
+    ()
   }
 }
 
@@ -163,21 +1232,23 @@ fn discharge_arg(p, ah, span: ValidSpan, call_h) = {
 // The answer is `Some(true)` where all of it holds, `Some(false)` where one rule
 // is broken, and None where one is open. A call reads it to know who pays the
 // row that a precondition guards.
-fn claim_refinement(ty, h, said_at) = {
-  let verdict = all_owed(ty, h, said_at)
+fn claim_refinement(ty, h, said_at) = placed_as(ty, h, asking_of(h, asking_at(said_at)))
+
+fn placed_as(ty, h, asking: Asking) = {
+  let verdict =
+    and_decide(type_owed(labels_aside(ty), h, [], asking), claim_label_parts(ty, h, asking.said))
   note_contract(ty, h)
   verdict
 }
 
-fn all_owed(ty, h, said_at) =
-  and_decide(type_owed(labels_aside(ty), h, [], said_at), claim_label_parts(ty, h, said_at))
-
-// The same without the labels, where none is owed. A label in a function's
+// The rules of a type without the labels it states: a label that a function writes on its
 // return is its author's word and no claim about the body, and a part of a value
 // has its labels claimed of the whole.
-fn claim_rules(ty, h, said_at) = {
+fn claim_rules(ty, h, said_at) = rules_placed(ty, h, asking_of(h, asking_at(said_at)))
+
+fn rules_placed(ty, h, asking: Asking) = {
   let rules = labels_aside(ty)
-  let verdict = type_owed(rules, h, [], said_at)
+  let verdict = type_owed(rules, h, [], asking)
   note_contract(rules, h)
   verdict
 }
@@ -196,11 +1267,8 @@ fn learn_and_claim(stated, h, said_at) = {
 // per position at the value's own node with the path to that part. The claim
 // never moves to a branch or a part's own node, since what chose the branch
 // is known only above the value handed over.
-fn claim_label_parts(ty, value_handle, said_at) = if program_has_label_decls() {
-  ty_label_parts(ty) |> fold(Some(true), claim_one_label_part(value_handle, said_at, ??, ??))
-} else {
-  Some(true)
-}
+fn claim_label_parts(ty, value_handle, said_at) =
+  labels_stated(ty) |> fold(Some(true), claim_one_label_part(value_handle, said_at, ??, ??))
 
 fn program_has_label_decls() = match inf_has_labels() {
   LabelsPresent => true,
@@ -215,7 +1283,7 @@ fn program_has_label_decls() = match inf_has_labels() {
 fn claim_one_label_part(value_handle, said_at, acc, entry) = match entry {
   (path, pred) => and_decide(
     acc,
-    verify_claim(ClaimAt{about: Some(path), node: value_handle, pred, said_at, why: None})
+    verify_claim(ClaimAt{about: Some(path), node: value_handle, pred, said_at, why: None, within: no_moment})
   ),
 }
 
@@ -223,455 +1291,146 @@ fn claim_one_label_part(value_handle, said_at, acc, entry) = match entry {
 // rule stands on the type that it refines. So the innermost is asked first, and
 // none is asked over one that is broken: a mistake is told once, by the rule it
 // breaks.
-fn type_owed(ty, h, path, said_at) = match ty {
-  TAlias(_, inner) | TReprPin(_, inner) => type_owed(inner, h, path, said_at),
-  // What a position is handed is no rule of it.
-  TRefined(_, PProvides(_)) => Some(true),
-  TRefined(base, rule) => match type_owed(base, h, path, said_at) {
+fn type_owed(ty, h, path, asking: Asking) = match ty {
+  TAlias(_, inner) | TReprPin(_, inner) => type_owed(inner, h, path, asking),
+  TRefined(base, rule) => match type_owed(base, h, path, asking) {
     Some(false) => Some(false),
-    beneath @ (Some(true) | None) => and_decide(beneath, rule_owed(rule, h, path, said_at)),
+    beneath @ (Some(true) | None) => and_decide(beneath, rule_owed(rule, h, path, asking)),
   },
-  TFun(eps, eret, _, _) => {
-    function_owed(eps, eret, h, path, said_at)
+  TFun(eps, eret, _, _) => if asked_by_type(ty, asking.fns) {
+    let applied = moment_applied(asking)
+    all_used(
+      followed_to(h, path, applied),
+      FnUse{args: eps |> map({ p => ArgTyped(param_ty(p)) }), wants: Some(eret)},
+      {...asking, runs: MayRun, within: applied}
+    )
+  } else {
     Some(true)
   },
-  TList(_, _) | TTuple(_, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TName(_, _, _) => parts_owed(ty, h, path, said_at),
-  // A position whose type is a variable states no use of what stands there. A
-  // function in sight carries its own contract to wherever it is applied. A
-  // parameter that still learns has only what its uses taught it, so it learns
-  // here that it is used out of sight.
+  TList(_, _) | TTuple(_, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TName(_, _, _) => parts_owed(ty, h, path, asking),
   TVar(_) => {
-    if len(path) == 0 { hand_on_value(h) }
+    if len(path) == 0 && leaves_sight(asking.fns) { given_out(h, asking) } else { () }
     Some(true)
   },
   TInt | TFloat | TUnit | TByte | TAddr(_) | TCont(_, _, _, _, _) | TValue(_) => Some(true),
 }
 
+fn asked_by_type(ty, fns) = match fns {
+  AskedByUse => false,
+  AskedByRule => ty_carries_contract(ty),
+  AskedByField | AskedByType => true,
+}
+
+// A value whose type is a variable goes where nothing here follows it, unless the code
+// that takes it is in sight.
+fn leaves_sight(fns) = match fns {
+  AskedByType => true,
+  AskedByUse | AskedByRule | AskedByField => false,
+}
+
 // One rule. Where every value that can stand there states the rule already, it
 // was owed where each was made, and this use owes nothing more.
-fn rule_owed(rule, h, path, said_at) = if sources_state(rule, path_leaves(h, path)) {
+fn rule_owed(rule, h, path, asking: Asking) = if sources_state(rule, path_leaves(h, path) ~> walking_in(asking.within)) {
   Some(true)
 } else {
-  verify_claim(ClaimAt{about: Some(path), node: h, pred: rule, said_at, why: None})
+  rule_decided(
+    ClaimAt{about: Some(path), node: h, pred: rule, said_at: asking.said, why: None, within: asking.within},
+    asking
+  )
+}
+
+// A rule's claim read. Where it is open because it asks what a function answers that a
+// call will hand in, it waits for that call, as the function's own code does. A function
+// that no call applies yet is told nothing of what its own parameters leave open.
+fn rule_decided(claim: ClaimAt, asking: Asking) = match owed_of(claim.pred) {
+  None => Some(true),
+  Some(owed) => {
+    let standing = {...claim, pred: owed}
+    let (verdict, met) = decide_meeting(standing)
+    let later = met |> filter(filled_later(asking.at, ??))
+    if is_none(verdict) && len(later) > 0 && all(waits_in(asking.calls, ??), later) {
+      graph_verdict_note((standing, ClaimHanded))
+      claim_waits(standing, later, asking)
+      later |> each(waits_on_param)
+      Some(true)
+    } else {
+      match asking.calls {
+        OneCall | EveryCall(_) => verdict_told(standing, (verdict, met |> filter({ m => !is_a_param(m) }))),
+        NoCall => verdict,
+      }
+    }
+  },
+}
+
+fn filled_later(h, m) = is_a_param(m) && calls_fill(m) && taken_around(h, m)
+
+// A question that a round hands up waits at a function of the group, since one that a
+// literal takes was applied before the group was judged.
+fn waits_in(calls, b) = match calls {
+  OneCall | NoCall => true,
+  EveryCall(members) => len(member_code(members, b)) > 0,
+}
+
+fn claim_waits(claim: ClaimAt, later, asking: Asking) = match asking.calls {
+  OneCall | NoCall => option_list(code_around(asking.at)) |> each(wait_noted(??, ClaimWaits(claim))),
+  EveryCall(members) => later |> flat_map(member_code(members, ??)) |> each(waits_noted([ClaimWaits({...claim, within: moment_in_round(members, claim.within)})], ??)),
+}
+
+// A claim that stood on a parameter's function holds as far as each call shows. The row it
+// guards goes to the parameter, and is paid here where the parameter can hold none.
+fn waits_on_param(b) = match graph_binder_of(b) {
+  Some(ParamFact(_)) => stands_on(b),
+  Some(PartFact(_)) | Some(StateFact(_)) | None => stands_owed(),
 }
 
 // Each part that the type states something of. A part whose type is a variable
-// is one that the receiver never used itself, and it is judged where the receiver
-// hands it on (`channel_crossing`).
-fn parts_owed(ty, h, path, said_at) = if states_something(ty) {
-  value_parts(ty) |> filter({ (_, part) => states_something(part) }) |> map(part_owed(h, path, said_at, ??)) |> all_held
+// is one that the receiver never used itself.
+fn parts_owed(ty, h, path, asking: Asking) = if states_something(ty) {
+  value_parts(ty) |> filter({ (_, part) => states_something(part) }) |> map({ (step, part) => owed_at(part, h, path ++ [step], asking) }) |> all_held
 } else {
   Some(true)
 }
 
 fn states_something(ty) = ty_carries_refinement(ty) || contract_holds_fn(ty)
 
-fn part_owed(h, path, said_at, part) = {
-  let (step, ty) = part
-  owed_at(ty, h, path ++ [step], said_at)
-}
-
 fn all_held(verdicts) = verdicts |> fold(Some(true), and_decide)
 
 // What is asked of the part of `h` at `path`. A part in sight is asked where it
 // stands, each branch and each child for itself. A part out of sight is asked of
-// the whole by its path, which reads where the whole came from (`path_leaves`).
-fn owed_at(ty, h, path, said_at) = match path {
-  [] => placed_owed(ty, h, said_at),
-  [_, ..._] => match pieces_at(h, path) {
-    Some(pieces) => pieces |> map({ (n, left) => owed_at(ty, n, left, said_at) }) |> all_held,
-    None => type_owed(ty, h, path, said_at),
+// the whole by its path, which reads where the whole came from (`path_leaves`), and so is
+// every part inside the functions entered.
+fn owed_at(ty, h, path, asking: Asking) = match path {
+  [] => placed_owed(ty, h, asking),
+  [_, ..._] => match asking.within.inside {
+    [] => match pieces_at(h, path) ~> walking_in(asking.within) {
+      Some(pieces) => pieces |> map({ (n, left) => owed_at(ty, n, left, asking) }) |> all_held,
+      None => type_owed(ty, h, path, asking),
+    },
+    [_, ..._] => type_owed(ty, h, path, asking),
   },
 }
 
 // A parameter without a type of its own that stands where a part does learns what
 // the part owes, as one that is handed over by itself does.
-fn placed_owed(ty, h, said_at) = {
+fn placed_owed(ty, h, asking: Asking) = {
   learn_precondition(h, ty)
-  claim_rules(ty, h, said_at)
+  rules_placed(ty, h, asking)
 }
 
-// A function placed where a function type is wanted crosses into it.
-fn function_owed(eps, eret, h, path, said_at) = match path {
-  [] => fun_refinement_crossing(eps, eret, h, said_at),
-  [_, ..._] => unseen_crossing(eps, eret, h, path, said_at),
+// A value that goes where nothing here follows it, such as a slot of a list: what the
+// functions made here ask of the parameters around them is asked with values that nobody can
+// see. What such a function states of its own parameters travels in its type.
+fn given_out(h, asking: Asking) =
+  value_fn_positions(h) |> each(position_out(h, {...asking, calls: NoCall, runs: MayRun}, ??))
+
+fn position_out(h, asking: Asking, position) = {
+  let (_, path, ps) = position
+  followed_to(h, path, moment_applied(asking)) |> each(function_out(ps, asking, ??))
 }
 
-// The function at a part out of sight. A parameter that still learns learns the
-// use that the position makes of it. Any other function crosses as the contract
-// that the value's own type states there.
-fn unseen_crossing(eps, eret, h, path, said_at) = match learning_path(h) {
-  Some((b, at)) => transport_at(b, at ++ path, eps, eret),
-  None => match contract_at(chase_deep(TVar(h)), path) {
-    Some(stated) => stated_crossing(stated, eps, eret, h, said_at),
-    None => (),
-  },
-}
-
-fn stated_crossing(stated, eps, eret, h, said_at) = match fn_usage(stated) {
-  Some((sps, sret)) => cross_contract_at(sps, sret, eps, eret, None, h, said_at),
-  None => (),
-}
-
-// A FUNCTION crossing a construction site carries its refinements across in
-// both directions. Unification meets a refined position with a concrete base
-// by checking the base alone — it holds no value to judge — so until
-// 2026-09-28 both directions were dropped: `run(() => 30000.0)` into `fn
-// run(f) = alpha(f())` checked clean over an Hz-refined parameter, and so did a
-// filter demanding Hz handed a 70,900 Hz sweep through an inferred
-// parameter (Pulse, measured). Each position is judged where its value is:
-// - the RESULT is the function's own value leaving it (covariant): a
-//   lambda's body is judged against the demanded refinement as a return is,
-//   join-aware, at the body's own span; any other function's result is
-//   covered only by a declaration naming the same refinement;
-// - a PARAMETER is the callee's values arriving (contravariant): nothing at
-//   this edge holds them, so a refinement the argument demands and the
-//   parameter does not carry is honest debt here. The values live in the
-//   callee's body, where `Hβ.verify.higher-order-refinement`'s refinement
-//   variables would reach them.
-// The crossing value is every function it can be (`fn_leaves`, H4): each is
-// judged on its own, and a learning parameter handed on learns the
-// position's contract instead (`transport_at`) — the function its own
-// caller hands in meets that contract at that caller's crossing.
-fn fun_refinement_crossing(eps, eret, value_handle, said_at) =
-  fn_leaves(value_handle) |> each(cross_leaf(eps, eret, value_handle, said_at, ??))
-
-// One function crossing into a contract: its own type, read off its node —
-// never chased through its positions' cells, which hold what unification
-// met, not what this function demands.
-fn cross_leaf(eps, eret, value_handle, said_at, leaf) = match learning_path(leaf) {
-  Some(at) => match at {
-    (b, path) => transport_at(b, path, eps, eret),
-  },
-  None => match graph_chase(leaf) {
-    GNode(NBound(TFun(aps, aret, _, _)), _) => cross_contract_at(aps, aret, eps, eret, lambda_body(leaf), value_handle, said_at),
-    GNode(_, _) => (),
-  },
-}
-
-// A function stated by its positions `aps` and result `aret` against what
-// a receiver hands each position (`eps`) and demands of the result (`eret`).
-// The positions are judged where the values arrive — contravariant — and
-// the result where it leaves, covariant: a lambda's body is judged as a
-// return is.
-fn cross_contract_at(aps, aret, eps, eret, body, value_handle, said_at) = {
-  if len(aps) == len(eps) {
-    zip(aps, eps) |> each(cross_position(value_handle, said_at, ??))
-  } else {
-    ()
-  }
-  cross_result(aret, eret, body, value_handle, said_at)
-}
-
-// One position: a value position decides the function's demand against
-// what the receiver hands it, and the row the demand guards is paid where
-// the function crosses unless the values handed prove it outright; a
-// FUNCTION position hands the function a function, whose own demands the
-// first function's usage of it must meet.
-fn cross_position(value_handle, said_at, pair) = match pair {
-  (ap, ep) => if fn_position(param_ty(ap)) || fn_position(param_ty(ep)) {
-    cross_fn_position(param_ty(ap), param_ty(ep), value_handle, said_at)
-  } else {
-    match provision_verdict(param_ty(ep), param_ty(ap), value_handle, said_at) {
-      PvStrict => (),
-      PvHeld => pay_crossing(param_row(ap), value_handle),
-      PvOpen => pay_crossing(param_row(ap), value_handle),
-    }
-  },
-}
-
-fn provision_verdict(provided, demand, at, said_at) = match demand_refinement(demand) {
-  None => PvHeld,
-  Some(found) => match found {
-    (aname, pred) => match provided_of(provided) {
-      Some(p) => match p {
-        ProvidedAt(ns) => provided_claims(demand, said_at, ns),
-        ProvidedBeyond(ns) => provided_meet(provided_claims(demand, said_at, ns), open_demand(pred, at, said_at)),
-        ProvidedNone => open_demand(pred, at, said_at),
-      },
-      None => if refined_as(provided, aname) { PvHeld } else { open_demand(pred, at, said_at) },
-    },
-  },
-}
-
-fn provided_claims(demand, said_at, ns) =
-  ns |> map(provided_claim(demand, said_at, ??)) |> fold(PvStrict, provided_meet)
-
-// A demand decided against one value handed, at that value's node: the
-// claim's own verdict, then what it stood on.
-fn provided_claim(demand, said_at, n) =
-  all_owed(demand, n, said_at) |> provided_verdict ~> noting_stood
-
-// A claim that held on constants and lengths alone is strict. One whose
-// proof stood on a precondition or on a claim still owed is held, and its
-// guard is paid where the function crosses.
-fn provided_verdict(verdict) = match verdict {
-  Some(true) => if stood_owed() || len(stood_params()) > 0 { PvHeld } else { PvStrict },
-  Some(false) | None => PvOpen,
-}
-
-fn provided_meet(a, b) = match a {
-  PvOpen => PvOpen,
-  PvHeld => match b {
-    PvOpen => PvOpen,
-    PvStrict | PvHeld => PvHeld,
-  },
-  PvStrict => b,
-}
-
-// A function position: the functions the receiver hands there meet the
-// usage the crossing function states of what it is handed — the receiver's
-// provision names them by their nodes (each read along its edges), or by a
-// contract it states.
-fn cross_fn_position(a_t, e_t, value_handle, said_at) = match provided_of(e_t) {
-  Some(p) => match p {
-    ProvidedAt(ns) => ns |> flat_map(fn_leaves) |> each(cross_provided(fn_usage(a_t), value_handle, said_at, ??)),
-    ProvidedBeyond(ns) => {
-      ns |> flat_map(fn_leaves) |> each(cross_provided(fn_usage(a_t), value_handle, said_at, ??))
-      usage_of_unknown(fn_usage(a_t), value_handle, said_at)
-    },
-    ProvidedNone => usage_of_unknown(fn_usage(a_t), value_handle, said_at),
-  },
-  None => match fn_usage(e_t) {
-    Some(stated) => match stated {
-      (sps, sret) => match fn_usage(a_t) {
-        Some(usage) => match usage {
-          (kps, kret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, said_at),
-        },
-        None => applied_unknowingly(sps, value_handle, said_at),
-      },
-    },
-    None => usage_of_unknown(fn_usage(a_t), value_handle, said_at),
-  },
-}
-
-// A function the receiver handed, crossing into the usage. A learning
-// parameter of the RECEIVER's body is a value its own callers chose: the
-// crossing that would judge it is theirs
-// (Hβ.verify.relational-provision).
-fn cross_provided(usage, value_handle, said_at, leaf) = if learning_param(leaf) {
+fn function_out(ps, asking: Asking, place) = {
+  option_list(place_code(place)) |> map({
+    (code, kept) => code_entered(code, code_taken(code, kept, ps |> map(unseen_value)), [], unseen_use([]), asking),
+  }) |> all_held
   ()
-} else {
-  match provided_contract(leaf) {
-    Some(found) => match found {
-      (aps, aret, body) => match usage {
-        Some(u) => match u {
-          (kps, kret) => cross_contract_at(aps, aret, kps, kret, body, value_handle, said_at),
-        },
-        None => applied_unknowingly(aps, value_handle, said_at),
-      },
-    },
-    None => (),
-  }
-}
-
-// What a provided function states of itself: its own type, read off its
-// node. A value this crossing cannot see as a function states nothing
-// here: a function inside a structure is reached where the structure was
-// built, through its part (`PartTypeArg` for a nominal type's), never off
-// the class a unification merged it into.
-fn provided_contract(leaf) = match graph_chase(leaf) {
-  GNode(NBound(TFun(aps, aret, _, _)), _) => Some((aps, aret, lambda_body(leaf))),
-  GNode(_, _) => None,
-}
-
-// The result leaving the crossing function, against the receiver's demand:
-// a value demand is claimed of a lambda's body as a return is, and any
-// other function's result is covered only by a return naming the same
-// refinement; a FUNCTION demand — the receiver applies the result — judges
-// the functions the result can be against that usage.
-fn cross_result(aret, eret, body, value_handle, said_at) = match fn_usage(eret) {
-  Some(usage) => match usage {
-    (kps, kret) => match body {
-      Some(b) => fun_refinement_crossing(kps, kret, b, said_at),
-      None => match fn_usage(aret) {
-        Some(stated) => match stated {
-          (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, said_at),
-        },
-        None => (),
-      },
-    },
-  },
-  None => {
-    match demand_refinement(eret) {
-      Some(found) => match found {
-        (ename, pred) => if refined_as(aret, ename) {
-          ()
-        } else {
-          match body {
-            Some(b) => {
-              claim_refinement(eret, b, b)
-              ()
-            },
-            None => {
-              verify_claim(ClaimAt{about: None, node: value_handle, pred, said_at, why: None})
-              ()
-            },
-          }
-        },
-      },
-      None => (),
-    }
-    if ty_has_fn(eret) {
-      cross_result_fns(aret, chase_deep(eret), body, value_handle, said_at)
-    } else {
-      ()
-    }
-  },
-}
-
-// The functions inside a structured result go wherever the receiver takes
-// them: each function the receiver's usage holds at a path meets what the
-// crossing function returns there — a lambda's body read at the path, any
-// other function's stated result at the path. A result's function parts
-// crossed nothing until S6: `run(pick)` over `fn run(g) = g(false).f(0)`
-// divided by zero under `!Trap` while the declaration handed in published,
-// at its result's `.f`, a function demanding a Positive refinement (pin
-// 852184886f52a848).
-fn cross_result_fns(aret, eret, body, value_handle, said_at) =
-  fn_positions(0, eret, []) |> each(cross_result_fn(aret, eret, body, value_handle, said_at, ??))
-
-fn cross_result_fn(aret, eret, body, value_handle, said_at, pos) = match pos {
-  (_, path, _) => match contract_at(eret, path) {
-    Some(ept) => match fn_usage(ept) {
-      Some(usage) => match usage {
-        (kps, kret) => match body {
-          Some(b) => sources_at(b, path) |> each(cross_result_source(kps, kret, value_handle, said_at, ??)),
-          None => match contract_at(chase_deep(aret), path) {
-            Some(apt) => match fn_usage(apt) {
-              Some(stated) => match stated {
-                (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, said_at),
-              },
-              None => (),
-            },
-            None => (),
-          },
-        },
-      },
-      None => (),
-    },
-    None => (),
-  },
-}
-
-// One function a lambda's body returns at the path: a function in sight
-// crosses as an argument does, a learning parameter's part learns the usage,
-// and a part out of sight crosses as the contract its class states.
-fn cross_result_source(kps, kret, value_handle, said_at, src) = match src {
-  SrcLeaf(leaf) => cross_leaf(kps, kret, value_handle, said_at, leaf),
-  SrcPart(_, _) | SrcContract(_, _) | SrcUnknown => match source_learning(src) {
-    Some(at) => match at {
-      (b, path) => transport_at(b, path, kps, kret),
-    },
-    None => match source_fn_type(src) {
-      Some(t) => match fn_usage(t) {
-        Some(stated) => match stated {
-          (sps, sret) => cross_contract_at(sps, sret, kps, kret, None, value_handle, said_at),
-        },
-        None => (),
-      },
-      None => (),
-    },
-  },
-}
-
-// Does `ty` carry the named refinement? An unnamed one is never provably the
-// same claim, so it answers false — debt, never a silent pass.
-fn refined_as(ty, name) = match surface_refinement(ty) {
-  Some((n, _)) => name != "" && n == name,
-  None => false,
-}
-
-// A generic callee moves values of a quantified variable without looking
-// at them — parametricity — so a value an argument hands in at a variable
-// is a value the callee may hand a function argument at the same variable.
-// Each such SOURCE crosses into each such SINK: `fold(0, (acc, f) => acc +
-// f(0), [inv])` hands the list's function to the callback's second
-// parameter, which applies it at 0. The callee's body is never read — `fold` hands its callback to a
-// handler — only its declared signature. A callback that is a learning
-// parameter of the caller learns the application instead: what each of its
-// positions is handed. On boot 13e8484a and pin e23392f6 that program
-// checked clean under `!Trap` and divided by zero.
-fn channel_crossing(callees, applied, call_h, span: ValidSpan) =
-  callees |> each(channel_leaf(applied, call_h, span, ??))
-
-// A reference is applied to the arguments as they stand; a partial is
-// completed by them first (`partial_completed`).
-fn channel_leaf(applied, call_h, span: ValidSpan, leaf) = match graph_node_body(leaf) {
-  NExpr(VarRef(_)) => channel_application(leaf, applied, call_h, span),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => match partial_completed(leaf, applied) {
-    Some(app) => match app {
-      (callee_h, args) => channel_application(callee_h, args, call_h, span),
-    },
-    None => (),
-  },
-}
-
-fn channel_application(callee_h, args, call_h, span: ValidSpan) = if channel_candidate(args) {
-  match declared_scheme(callee_h) {
-    Some(sch) => match sch {
-      (qs, dps, _, _) => channel_at(qs, dps, args, call_h, span),
-    },
-    None => (),
-  }
-} else {
-  ()
-}
-
-fn channel_at(qs, dps, args, call_h, span: ValidSpan) = {
-  let occs = scheme_occurrences(qs, dps)
-  let sources =
-    qs |> map({ q => (q, occs |> filter(occ_source_of(q, ??)) |> flat_map(occurrence_sources(args, ??))) })
-  callback_positions(dps) |> each(channel_callback(qs, sources, args, call_h, span, ??))
-}
-
-fn channel_callback(qs, sources, args, call_h, span: ValidSpan, cb) = match cb {
-  (i, path, cps) => if i < len(args) && any(position_holds_var(qs, ??), cps) {
-    sources_at(args[i], path) |> each(callback_crossing(qs, sources, cps, call_h, span, ??))
-  } else {
-    ()
-  },
-}
-
-// One function the callee is handed at a callback position. A learning
-// parameter of the caller learns the application — what each position is
-// handed, and values nothing here can name at a position no variable
-// carries; a function in sight is judged at each position the variables'
-// sources reach, against the usage its own type states there.
-fn callback_crossing(qs, sources, cps, call_h, span: ValidSpan, cb) = match source_learning(cb) {
-  Some(at) => {
-    match at {
-      (b, lp) => learn_application(b, lp, cps |> map(channel_provision(qs, sources, ??)), None),
-    }
-    cps |> each(hand_on_position(qs, sources, ??))
-  },
-  None => cps |> enumerate |> each(position_crossing(qs, sources, source_positions(cb), call_h, span, ??)),
-}
-
-// One callback position: each variable standing there, at its path in the
-// position, carries its sources into the usage the callback states there.
-fn position_crossing(qs, sources, aps, call_h, span: ValidSpan, slot) = match slot {
-  (j, cp) => end_occurrences(qs, 0, [], AtValue, param_ty(cp), []) |> each(occurrence_crossing(sources, aps, j, call_h, span, ??)),
-}
-
-fn occurrence_crossing(sources, aps, j, call_h, span: ValidSpan, occ) = match occ {
-  Occ(q, _, _, _, sub) => var_sources(sources, q) |> each(source_into(usage_at(aps, j, sub), call_h, span, ??)),
-}
-
-// A source crossing into a usage: a function in sight is judged against it
-// (a learning parameter learns it), a part out of sight of a learning
-// parameter learns it there, and a contract read off a class or a
-// declaration crosses as the contract it states. Under a usage nothing is
-// known of, every demand is debt.
-fn source_into(usage, call_h, span: ValidSpan, src) = match usage {
-  Some(found) => match found {
-    (kps, kret) => match src {
-      SrcLeaf(leaf) => cross_leaf(kps, kret, leaf, call_h, leaf),
-      SrcPart(h, path) => unseen_crossing(kps, kret, h, path, call_h),
-      SrcContract(c, at) => stated_crossing(c, kps, kret, at, call_h),
-      SrcUnknown => usage_of_unknown(usage, call_h, call_h),
-    },
-  },
-  None => source_unknowingly(call_h, span, src),
 }

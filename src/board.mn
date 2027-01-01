@@ -156,7 +156,7 @@ fn board_bounds() = [
   // The claims the verifier could neither prove nor refute (`mentl query
   // src/main.mn verification`). One is settled by a proof or by a fact stated at a
   // binder, or leaves with the code that raised it.
-  Bound({ceiling: 62, question: QVerifyDebt}),
+  Bound({ceiling: 61, question: QVerifyDebt}),
   // The bounds left open where a read or a cut is called by name, as in
   // `list_index(xs, i)` or `slice(xs, a, b)` (`mentl query src/main.mn "census
   // call-claims"`).
@@ -165,7 +165,7 @@ fn board_bounds() = [
   // (`mentl query src/main.mn "census silent-trap"`). Most call a library function
   // that stops on something no claim states. Places in a handler's arms are not
   // counted (PLAN §7).
-  Bound({ceiling: 586, question: QCensus(CsSilentTrap)}),
+  Bound({ceiling: 584, question: QCensus(CsSilentTrap)}),
   // The arenas whose exit keeps what it cannot read, since the body applies a
   // function nothing names, writes memory nothing names, or calls a member of its
   // own group before what that member stores is known (`ArenaRoots`).
@@ -202,7 +202,7 @@ fn board_bounds() = [
   // arguments (`mentl query src/main.mn "census wildcard-roster"`). A constructor
   // added to a sum must be added to each of them. A default that answers the empty
   // value (PLAN §4⑪), a record or an edge takes their place.
-  Bound({ceiling: 1250, question: QCensus(CsWildcardRoster)}),
+  Bound({ceiling: 1248, question: QCensus(CsWildcardRoster)}),
   // The files longer than a reader takes in one go (`file_lines_most`). `mentl
   // query src/main.mn groups` says how each comes apart, and `mentl move` parts
   // it. A new subject is a new file.
@@ -227,7 +227,7 @@ fn board_bounds() = [
   // A path that names no file.
   Bound({ceiling: 0, question: QCensus(CsProseClass(PcPathNoFile))}),
   // A commit's hash. History is git's.
-  Bound({ceiling: 25, question: QCensus(CsProseClass(PcCommit))}),
+  Bound({ceiling: 20, question: QCensus(CsProseClass(PcCommit))}),
   // A numbered citation of the archived specifications.
   Bound({ceiling: 15, question: QCensus(CsProseClass(PcSpecCitation))}),
   // How something was, where a comment says how it is.

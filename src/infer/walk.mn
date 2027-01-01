@@ -165,6 +165,7 @@ fn trial_judge_group(stmts, members) = {
   group_judge_members(stmts, members, 0)
   settle_unit_writes()
   hs |> each(learned_calls_owe(hs, ??))
+  if any(member_asks, hs) { hs |> take(1) |> each(group_calls_owe(hs, ??)) } else { () }
   // What a later member decided can change what an earlier one published, so a
   // group of several closes its rows and publishes every member again here.
   if len(members) > 1 {
@@ -174,6 +175,17 @@ fn trial_judge_group(stmts, members) = {
   } else {
     ()
   }
+  graph_late_settle()
+}
+
+// Each call from inside a judged group, asked for what its callee's code asks each time it
+// runs. What such a call may owe was paid while it was judged, so what asking it now would
+// charge goes nowhere.
+fn group_calls_owe(hs, first) = {
+  inf_enter_fn(graph_fresh_row(Inferred("the calls inside a group")), graph_span_of(first), [])
+  waiting_calls_owe(hs)
+  exit_frame()
+  ()
 }
 
 fn group_judge_members(stmts, members, j) = if j >= len(members) {
@@ -615,15 +627,6 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
   // the type states for its field, before the parameter's guard settles.
   unify(body_node, ret_handle, span, FnReturn(name, Inferred("body")))
   settle_own_guards(params, row_handle)
-  // A return no annotation states is handed to a caller this body cannot see
-  // (`hand_on_value`), which its parameters learn while they still can. An
-  // authored one was crossed by its claim above.
-  match pinned_ret {
-    TVar(_) => hand_on_value(body_node),
-    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _)
-    | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _)
-    | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (),
-  }
   report_unconsumed(consume_exit_fn())
   let declared_effs = exit_frame_of(Some(handle))
   // H4: every fn return is an escape boundary — and a TRANSFER. The body
@@ -1136,7 +1139,10 @@ fn infer_expr(ref handle) = {
         // A recurrence lambda is inlined into the cycle, so it is judged as a
         // lambda and charged no mint; any other left side is an ordinary value.
         match inlinable_lambda(left) {
-          Some((params, body)) => infer_lambda(params, body, left, graph_span_of(left), BoundByTheCycle, AppliedInPlace),
+          Some((params, body)) => {
+            infer_lambda(params, body, left, graph_span_of(left), BoundByTheCycle, AppliedInPlace)
+            cycle_owes(left, params, handle)
+          },
           None => infer_expr(left),
         }
         // The spec stays a VALUE — `infer_pipe` checks it as a FeedbackSpec —
@@ -1345,11 +1351,6 @@ fn infer_call_node(func, args, handle, span: ValidSpan, site) = {
     judge_slot_args(params, slots)
   }
   let form = infer_call(func, slots, handle, handle, span, site)
-  // The product is a fact of the call node: written once, here, and read
-  // by the lowering (the call-product column) — a node per slot in
-  // declaration order, the open slots among them, and the shape decided
-  // here, applied or suspended.
-  graph_product_note(handle, form_slots(form, slots), form_open(form), form_shape(form))
   // H4: constructor calls allocate a heap record. Tag the
   // resulting handle so check_escape at fn return can verify
   // the value doesn't outlive its region. H4.1: constructor
@@ -1405,7 +1406,6 @@ fn infer_lambda(params, body_node, handle, span: ValidSpan, binder, site) = {
       infer_expr(body_node)
     },
   }
-  hand_on_value(body_node)
   exit_frame()
   let published = match binder {
     BoundByCallers => published_params(declared, params, "lambda", span),
@@ -1413,12 +1413,7 @@ fn infer_lambda(params, body_node, handle, span: ValidSpan, binder, site) = {
   }
   graph_bind(
     handle,
-    TFun(
-      published,
-      published_fn_ret(TVar(body_node), body_node),
-      mk_ef_open([], row_handle),
-      place_none
-    ),
+    TFun(published, TVar(body_node), mk_ef_open([], row_handle), place_none),
     Located(span, Inferred("lambda"))
   )
   // H4: every lambda allocates a closure record on the heap.
@@ -1661,6 +1656,7 @@ fn infer_pipe_tee_one(left, right, hd, handle, span: ValidSpan, born) = {
   match handler_e_r(hd, right) {
     Some(er) => {
       note_bare_handler_product(right)
+      option_list(hd) |> each(install_owes(??, right, handle))
       // THE INSTALL CONNECTION: flow the op payload performer→handler.
       // The body performs E(a); the handler is Handler(E(P)); unify a = P,
       // so the handler's arm param (elem : P) becomes the performed value

@@ -1,0 +1,6 @@
+$ mentl check tests/crown/leak-label-handed-function.mn
+! verify: E_RefinementRejected error: secret enters at tests/crown/leak-label-handed-function:29:21 through what `password` is declared to answer, so `!secret(...)`, the rule of `Public`, does not hold of a part of the value at tests/crown/leak-label-handed-function:29:18-29:64
+! verify: E_RefinementRejected error: secret enters at tests/crown/leak-label-handed-function:33:40 through what `password` is declared to answer, so `!secret(...)`, the rule of `Public`, does not hold of a part of the value at tests/crown/leak-label-handed-function:33:36-33:91
+! verify: E_RefinementRejected error: secret enters at tests/crown/leak-label-handed-function:36:40 through what `password` is declared to answer, so `!secret(...)`, the rule of `Public`, does not hold of the value at tests/crown/leak-label-handed-function:36:40-36:50
+[exit 1]
+$ mentl check tests/crown/sound-label-handed-function.mn

@@ -562,7 +562,6 @@ fn module_owed(noted) = match noted {
 
 fn claim_is_marked(pred) = match pred {
   PTrue => false,
-  PProvides(_) => false,
   PCompare(_, _, _) => true,
   PAnd(_, _) => true,
   POr(_, _) => true,

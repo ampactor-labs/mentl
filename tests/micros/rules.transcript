@@ -42,15 +42,11 @@ $ mentl check tests/micros/mn-record-update-writes-a-part-refuses.mn
 ! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-writes-a-part-refuses:30:13-30:14
 [exit 1]
 $ mentl check tests/micros/mn-fn-two-levels-deep-refuses.mn
-! effects: E_EffectMismatch error: main is declared `with !Trap`, which does not allow Trap, and main uses Trap: at tests/micros/mn-fn-two-levels-deep-refuses:15:31, a value handed to `made` at tests/micros/mn-fn-two-levels-deep-refuses:15:1-15:38
-! verify: pending comparison 0 < self at tests/micros/mn-fn-two-levels-deep-refuses:15:24-15:38
-! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-fn-two-levels-deep-refuses:15:24-15:38
-! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-fn-two-levels-deep-refuses traps` lists each with its claim
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-fn-two-levels-deep-refuses:12:69 and used at tests/micros/mn-fn-two-levels-deep-refuses:14:24-14:38
 [exit 1]
-$ mentl check tests/micros/mn-fn-in-one-branch-open.mn
-! verify: pending comparison 0 < self at tests/micros/mn-fn-in-one-branch-open:16:16-16:58
-! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-fn-in-one-branch-open:16:16-16:58
-! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-fn-in-one-branch-open traps` lists each with its claim
+$ mentl check tests/micros/mn-fn-in-one-branch-refuses.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-fn-in-one-branch-refuses:14:40 and used at tests/micros/mn-fn-in-one-branch-refuses:16:16-16:58
+[exit 1]
 $ mentl check tests/micros/mn-one-mistake-one-message.mn
 ! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-one-mistake-one-message:10:31-10:32
 ! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-one-mistake-one-message:12:27-12:28

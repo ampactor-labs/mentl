@@ -1,0 +1,7 @@
+$ mentl check tests/micros/mn-handler-keeps-what-it-is-handed.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-handler-keeps-what-it-is-handed:20:29-20:30
+! effects: E_EffectMismatch error: after_a_put is declared `with !Trap`, which does not allow Trap, and after_a_put uses Trap: after_a_put installs `keeping` at tests/micros/mn-handler-keeps-what-it-is-handed:44:31 → at tests/micros/mn-handler-keeps-what-it-is-handed:39:21, the operator / at tests/micros/mn-handler-keeps-what-it-is-handed:44:1-47:13
+! verify: pending comparison 0 < self at tests/micros/mn-handler-keeps-what-it-is-handed:45:3-45:15
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-handler-keeps-what-it-is-handed:45:3-45:15
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-handler-keeps-what-it-is-handed traps` lists each with its claim
+[exit 1]

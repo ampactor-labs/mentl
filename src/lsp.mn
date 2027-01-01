@@ -246,7 +246,7 @@ fn handle_diagnostic(params) = match document_module(params) {
 fn module_reports(mh) = program_reports() |> filter({ (_, about) => about == mh })
 
 fn module_owes(mh) =
-  module_handles(mh) |> flat_map(graph_verdicts_of) |> flat_map(claim_kept(is_owed, ??)) |> in_text_order(claim_place)
+  module_handles(mh) |> flat_map(graph_verdicts_of) |> flat_map(claim_kept(is_told, ??)) |> in_text_order(claim_place)
 
 fn report_diagnostic(report) = match report {
   (diag, _) => diagnostic_at(

@@ -166,6 +166,20 @@ fn sp_col_all(h, col, seed, pick) = {
 
 fn sp_col_push(h, col, seed, pick, v) = sp_set(col, h, push(sp_col_all(h, col, seed, pick), v))
 
+// The payers noted under the guards that no judgment has written yet.
+fn late_open(late, nodes, seed, next) =
+  sp_keys_below(late, next) |> filter({ g => !guard_written(nodes, seed, g) }) |> fold(sp_empty(), late_kept(late, ??, ??))
+
+fn late_kept(late, open, g) = sp_set(open, g, sp_get(late, g))
+
+fn guard_written(nodes, seed, g) = {
+  let cell = col_get(g, nodes, seed, version_nodes)
+  slot_present(cell) && match cell {
+    GNode(NRowBound(_), _) => true,
+    GNode(_, _) => false,
+  }
+}
+
 // A claim's verdict, at the node it was said at, in place of the one written
 // before for the same claim (of the same node, claiming the same), so a reader
 // meets one verdict for each claim.
@@ -182,7 +196,7 @@ fn col_put_verdict(col, seed, decided: (ClaimAt, ClaimVerdict)) = match decided 
 
 // Whether a verdict at the same node is another claim's.
 fn other_claim(claim: ClaimAt, noted: (ClaimAt, ClaimVerdict)) = match noted {
-  (was, _) => was.node != claim.node || was.about != claim.about || was.pred != claim.pred,
+  (was, _) => was.node != claim.node || was.about != claim.about || was.pred != claim.pred || was.within != claim.within,
 }
 
 // The nodes that hold a verdict, this instance's own or those of the versions
@@ -484,6 +498,12 @@ fn naming_edge(body, h) = match body {
 fn edge_from(e) = match e {
   UseBy(h) | ListedBy(h) | MentionBy(h) | AppliedAt(h) => h,
   AwaitedBy(claim) => claim.said_at,
+  WaitedBy(waiting) => wait_from(waiting),
+}
+
+fn wait_from(waiting) = match waiting {
+  UseWaits(w) => w.by,
+  ClaimWaits(claim) => claim.said_at,
 }
 
 // The nodes that in-edges of one kind arrive at `d` from, each once. The column
@@ -496,33 +516,49 @@ fn arrivals(in_edges, links, module, parent, seed, superseded, d, wanted) =
 // such cell.
 fn still_leads(links, seed, d, e) = match e {
   UseBy(h) | ListedBy(h) => col_get(h, links, seed, version_links) == d + 1,
-  MentionBy(_) | AppliedAt(_) | AwaitedBy(_) => true,
+  MentionBy(_) | AppliedAt(_) | AwaitedBy(_) | WaitedBy(_) => true,
 }
 
 fn is_use(e) = match e {
   UseBy(_) => true,
-  ListedBy(_) | MentionBy(_) | AppliedAt(_) | AwaitedBy(_) => false,
+  ListedBy(_) | MentionBy(_) | AppliedAt(_) | AwaitedBy(_) | WaitedBy(_) => false,
 }
 
 fn is_listing(e) = match e {
   ListedBy(_) => true,
-  UseBy(_) | MentionBy(_) | AppliedAt(_) | AwaitedBy(_) => false,
+  UseBy(_) | MentionBy(_) | AppliedAt(_) | AwaitedBy(_) | WaitedBy(_) => false,
 }
 
 fn is_mention(e) = match e {
   MentionBy(_) => true,
-  UseBy(_) | ListedBy(_) | AppliedAt(_) | AwaitedBy(_) => false,
+  UseBy(_) | ListedBy(_) | AppliedAt(_) | AwaitedBy(_) | WaitedBy(_) => false,
 }
 
 fn is_application(e) = match e {
   AppliedAt(_) => true,
-  UseBy(_) | ListedBy(_) | MentionBy(_) | AwaitedBy(_) => false,
+  UseBy(_) | ListedBy(_) | MentionBy(_) | AwaitedBy(_) | WaitedBy(_) => false,
 }
 
 // The claim an in-edge holds, or none.
 fn claim_waiting(e) = match e {
   AwaitedBy(claim) => [claim],
-  UseBy(_) | ListedBy(_) | MentionBy(_) | AppliedAt(_) => [],
+  UseBy(_) | ListedBy(_) | MentionBy(_) | AppliedAt(_) | WaitedBy(_) => [],
+}
+
+// What an in-edge holds that waits for a function to run, or none.
+fn waiting_of(e) = match e {
+  WaitedBy(waiting) => [waiting],
+  UseBy(_) | ListedBy(_) | MentionBy(_) | AppliedAt(_) | AwaitedBy(_) => [],
+}
+
+// What waits at a function's body or at a hole, each from a node of the program.
+fn waits_at(in_edges, module, parent, seed, superseded, h) =
+  col_all(h, in_edges, seed, version_in_edges) |> flat_map(waiting_of) |> filter({ w => current_at(module, parent, seed, superseded, wait_from(w)) })
+
+fn wait_entered(waiting, seed, in_edges, h) = if col_all(h, in_edges, seed, version_in_edges) |> flat_map(waiting_of) |> any({ w => w == waiting }) {
+  in_edges
+} else {
+  col_push(h, in_edges, seed, version_in_edges, WaitedBy(waiting))
 }
 
 // Whether the node a claim was said at is in the program.
@@ -531,7 +567,7 @@ fn claim_stands(module, parent, seed, superseded, claim: ClaimAt) =
 
 // Whether two claims say one thing of one node at one place, whatever raised each.
 fn claims_alike(a: ClaimAt, b: ClaimAt) =
-  a.node == b.node && a.about == b.about && a.said_at == b.said_at && a.pred == b.pred
+  a.node == b.node && a.about == b.about && a.said_at == b.said_at && a.pred == b.pred && a.within == b.within
 
 // A claim's edge entered at one more place it waits on. A claim asked again through the
 // same place is noted there once.
@@ -684,9 +720,11 @@ fn arm_tails(h) = ends_within([], h)
 handler no_state_walked {
   walking_state(_) => resume(false),
   walking_place(_) => resume(false),
-  walked_arg(_, _) => resume(None),
+  walked_in() => resume(no_moment),
+  following(_, _) => resume(false),
   walked_self() => resume(NoSelf),
   walk_enter(_) => resume(None),
+  round_enter(_, _, _) => resume(None),
   walk_awaits(_) => resume(),
   walk_linked() => resume(false),
   stands_on(_) => resume(),
@@ -704,6 +742,13 @@ handler walking_state_of(b) {
 // what its calls hand it.
 handler references_linked {
   walk_linked() => resume(true),
+}
+
+// Installed over the reading of what one frame's code writes. A parameter is there the
+// memory that the frame is handed, whatever its calls hand it: the code writes it by that
+// name.
+handler frame_alone {
+  walk_linked() => resume(false),
 }
 
 // Memory's one question, one step: the nearest stops of the value at `h`
@@ -915,39 +960,6 @@ fn word_as_address(h, stop) = match stop {
 
 fn field_value(field) = match field {
   (_, v) => v,
-}
-
-// A partial application held as a value, completed by the values a call
-// hands it: its callee, and its product with the values in its open slots
-// (`product_filled`). Anything that is not a partial completes nothing.
-fn partial_completed(sh, applied) = match graph_node_body(sh) {
-  NExpr(CallExpr(callee, _)) => match graph_product_at(sh) {
-    ProductOf(nodes, open, CallSuspended) => Some((callee, product_filled(nodes, open, applied))),
-    ProductOf(_, _, CallApplied) | ProductOf(_, _, CallAppliedFresh) => None,
-    NoProduct => None,
-  },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => None,
-}
-
-// A product's slots with its open ones filled: each open slot takes the next
-// value, in slot order, and the values no open slot took follow the slots,
-// which is the Stage Law's slot for a callee whose parameters were not known
-// when its arguments were written. This is how a pipe completes its stage
-// and how a partial is applied, so a slot keeps its parameter whichever
-// argument was written first.
-fn product_filled(nodes, open, values) = product_fill(nodes, open, values, [])
-
-fn product_fill(nodes, open, left, filled) = match nodes {
-  [] => filled ++ left,
-  [n, ...more] => if handles_contain(open, n) {
-    match left {
-      [v, ...rest] => product_fill(more, open, rest, push(filled, v)),
-      [] => product_fill(more, open, [], push(filled, n)),
-    }
-  } else {
-    product_fill(more, open, left, push(filled, n))
-  },
 }
 
 fn is_authored_hole(n) = match graph_node_body(n) {
@@ -1689,11 +1701,13 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   graph_let_born(h) => resume(sp_col_get(h, births, seed, version_births) != 0),
   graph_store_claim_of(h) => resume(claim_at(store_claims, seed, h)),
   graph_alloc_contents_of(h) => resume(alloc_contents_at(alloc_contents, seed, h)),
-  graph_owe_late(g, payer) => // THE LATE PAYERS' write (P0): a frame called through a guard cell its
-  // declaration has not written yet. Entered under the cell, a column of the
-  // version, so a restored judgment's payments go with it.
+  graph_owe_late(g, payer) => // A call reached a guard that its declaration has not written yet, so the
+  // frame is noted under the guard, to be charged once it is written.
   resume() with epoch = epoch + 1, late = sp_col_push(g, late, seed, version_late, payer),
   graph_late_payers(g) => resume(sp_col_all(g, late, seed, version_late)),
+  graph_late_settle() => // The payers of a guard are charged when it is written, and nobody reads
+  // them again, so their notes leave.
+  resume() with late = late_open(late, nodes, seed, next),
   graph_claim_note(h, contract) => // THE CLAIMS' write (P0): a contract claimed of the value at a node,
   // entered under its handle, a column of the version so a restored
   // judgment's claims go with it.
@@ -1706,6 +1720,8 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   graph_await_note(places, claim) => // The claim has one edge, which every place it waits on holds.
   resume() with in_edges = places |> fold(in_edges, claim_waits_at(claim, AwaitedBy(claim), seed, ??, ??)),
   graph_awaits_of(place) => resume(col_all(place, in_edges, seed, version_in_edges) |> flat_map(claim_waiting) |> filter(claim_stands(module, parent, seed, superseded, ??))),
+  graph_wait_note(h, waiting) => resume() with in_edges = wait_entered(waiting, seed, in_edges, h),
+  graph_waits_of(h) => resume(waits_at(in_edges, module, parent, seed, superseded, h)),
   graph_verdicts_held() => // Every claim of the program the link holds now, with its verdict, in the
   // order of the nodes: written by this instance or by a version below it.
   resume(verdict_nodes(verdicts, seed, next) |> filter(in_link_now(module, parent, seed, superseded, link_held(program, seed, link_now), ??)) |> flat_map(sp_col_all(??, verdicts, seed, version_verdicts))),

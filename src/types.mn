@@ -241,14 +241,11 @@ fn ground_variant_spec(params, args, spec) = match spec {
   (t, cn, tys) => (t, cn, map(ground_ty(params, args), tys)),
 }
 
-// Replace each parameter var with the argument standing in its position.
-// H6-exhaustive over Ty: a constructor added here without an arm is a compile
-// error rather than a silently un-grounded payload.
-//
-// A `TFun`'s effect row and a `TCont`'s world pass through: a nominal type's
-// arguments are TYPES, so a row parameter is not constructible at this
-// boundary today. When it is, the row grounds through the same positions
-// (`Hβ.types.nominal-row-parameter`).
+// A declared type read at the arguments that it is applied to: each argument takes the
+// place of its parameter. What an argument states inside a function's type is left out.
+// Nothing asks a function in a field for it, so a function that a pattern takes out of a
+// `Maker(Positive)` is asked for what each use of it needs. The effects of a function
+// pass through, since an argument is a type (`Hβ.types.nominal-row-parameter`).
 fn ground_ty(params, args, ty) = match ty {
   TVar(h) => ground_var(params, args, h, ty),
   TList(elem, pl) => TList(ground_ty(params, args, elem), pl),
@@ -256,7 +253,10 @@ fn ground_ty(params, args, ty) = match ty {
   TName(n, as_applied, pl) => TName(n, map(ground_ty(params, args), as_applied), pl),
   TRecord(fields, pl) => TRecord(map(ground_field(params, args), fields), pl),
   TRecordOpen(fields, v, pl) => TRecordOpen(map(ground_field(params, args), fields), v, pl),
-  TFun(ps, ret, eff, pl) => TFun(map(ground_param(params, args), ps), ground_ty(params, args, ret), eff, pl),
+  TFun(ps, ret, eff, pl) => {
+    let shapes = args |> map(shape_of)
+    TFun(map(ground_param(params, shapes), ps), ground_ty(params, shapes, ret), eff, pl)
+  },
   TRefined(base, pred) => TRefined(ground_ty(params, args, base), pred),
   TReprPin(r, base) => TReprPin(r, ground_ty(params, args, base)),
   TAlias(n, inner) => TAlias(n, ground_ty(params, args, inner)),
@@ -2124,10 +2124,64 @@ type UnplacedWrite = WritesUnnamed(Int) | AppliesParameter(Int, Int) | CallsMemb
 // judgment linked to a declaration, a name in an import's list that brings one,
 // a node whose comment names one in backticks, or a call the judgment proved
 // applies one, through a local that holds it, a branch's tail or a pipe's stage
-// as much as directly. The last kind is a claim whose verdict was read through
-// the node, and changes with it: a hole the claim waits on, a declaration whose
-// calls it was read through, or an operation whose handlers it was.
-type InEdge = UseBy(Int) | ListedBy(Int) | MentionBy(Int) | AppliedAt(Int) | AwaitedBy(ClaimAt)
+// as much as directly. A claim is held where its verdict was read, and changes with
+// it: at a hole that the claim waits on, at a declaration whose calls it was read
+// through, or at an operation whose handlers it was. The last kind is what a function
+// asks each time it runs, held at the function's body.
+type InEdge
+  = UseBy(Int)
+  | ListedBy(Int)
+  | MentionBy(Int)
+  | AppliedAt(Int)
+  | AwaitedBy(ClaimAt)
+  | WaitedBy(Waiting)
+
+// One function that a reading has entered: what each parameter takes there, the
+// application that entered it, the function, and the moment around that application, where
+// the values it hands over are read.
+type Entered = {binds: [(Int, WalkedArg)], by: Int, from: Moment, into: Int}
+
+// How far control has come where a value is read: to a node that has run, or that is a call
+// under way; to an application that has taken its values and not begun, since one of them
+// can write into what another holds; or no one knows how far.
+type Control = RanTo(Int) | TakenBy(Int) | NoPlace
+
+// The moment at which a value is read: the functions that were entered, and how far control
+// has come in the innermost one. A list holds then what was written into it before. A
+// reading inside a function lists it first, and behind it the functions entered around the
+// place where it was made, since a function literal reads the names around it there. What
+// may have been put where it is read at any time names no place.
+type Moment = {at: Control, inside: [Entered]}
+
+let no_moment = Moment{at: NoPlace, inside: []}
+
+fn moment_at(h) = Moment{at: RanTo(h), inside: []}
+
+fn moment_taken(by) = Moment{at: TakenBy(by), inside: []}
+
+// The node that control has come to.
+fn control_node(at) = match at {
+  RanTo(h) | TakenBy(h) => Some(h),
+  NoPlace => None,
+}
+
+// Where a value was made: the part at a path of a node, and the moment at which it is read
+// there. Where a parameter takes something that no node in sight made, the type it has, or
+// nothing but what the parameter itself states.
+type Placed = PlacedAt(Int, [PartStep], Moment) | PlacedTyped(Ty) | PlacedUnseen
+
+// What a function is used for: what its parameters take, and the type its answer is to
+// have where the use says one. A call hands it values. A place that states a function's
+// type hands it a value of each parameter's type, and wants the answer that it states.
+type FnUse = {args: [WalkedArg], wants: Option(Ty)}
+
+// What a function asks each time it runs, because it depends on a function that a call
+// hands in: a use of that function, or a claim about what it answers. A use names the
+// node that uses the function, where the function is read, and the moment of that use, with
+// the functions entered between the one that holds it and that node.
+type Waiting = UseWaits(FnWait) | ClaimWaits(ClaimAt)
+
+type FnWait = {by: Int, fun: Placed, use: FnUse, within: Moment}
 
 // The memory a value may be, as the verifier reads it: the binders, calls and
 // literals it was built as, or any memory at all, beyond the node the walk
@@ -2204,7 +2258,9 @@ type BinderFact
 // constructor's field by the constructor's name, a record's field, one of
 // a list's elements, a list's or a record's rest, or — a nominal type read
 // as a container — the values of one of its type arguments, wherever its
-// constructors hold them.
+// constructors hold them. The last two lead through a function: from it to what it answers
+// when it is handed these values, and from a call to what stands at a type variable of the
+// function that it calls.
 type PartStep
   = PartIndex(Int)
   | PartCtor(String, Int)
@@ -2212,6 +2268,13 @@ type PartStep
   | PartElem
   | PartRest
   | PartTypeArg(Int)
+  | PartAnswer([WalkedArg])
+  | PartVar(Int)
+
+fn is_answer(step) = match step {
+  PartAnswer(_) => true,
+  PartIndex(_) | PartCtor(_, _) | PartField(_) | PartElem | PartRest | PartTypeArg(_) | PartVar(_) => false,
+}
 
 // The parts that a value has by its type alone, each with the step that reaches
 // it: a list's elements, a product's fields, and what stands for each parameter
@@ -2304,10 +2367,11 @@ type Leaf
   | LUnknown
 
 // What a parameter takes at the call or the perform the walk entered: the
-// argument's node; the value the perform's instance holds, for a handler's
-// config that pins one of its effect's dimensions; or, for any other config,
-// only the precondition its install owes.
-type WalkedArg = ArgNode(Int) | ArgPoint(LitValue) | ArgOpaque
+// argument's node; one of the parts that stand at these places; the value the
+// perform's instance holds, for a handler's config that pins one of its effect's
+// dimensions; any value of a type; or a value of which only the parameter's own
+// precondition is known, since whoever hands it in owes that.
+type WalkedArg = ArgNode(Int) | ArgAnyOf([Placed]) | ArgPoint(LitValue) | ArgTyped(Ty) | ArgOpaque
 
 // What a reading of values is inside of is asked of the handlers installed
 // around it. Each question is an effect of its own, so a handler answers the
@@ -2328,10 +2392,17 @@ effect PlaceWalk {
   walking_place(k: Int) -> Bool
 }
 
-// What a parameter takes at a path into it, where the reading has entered a call
-// or a perform that hands it something.
+// The moment of a reading. A parameter is read as what the call or the perform that entered
+// its function hands it, and a list as it stands then.
 effect ArgWalk {
-  walked_arg(b: Int, path: [PartStep]) -> Option([Leaf])
+  walked_in() -> Moment
+}
+
+// The calls whose answers a reading is following to the functions they are, each with
+// the functions entered around it. One that is met again is known by its type alone, so
+// the reading comes to an end.
+effect CallWalk {
+  following(call: Int, within: [Entered]) -> Bool
 }
 
 // What `self` is while a predicate is decided. A call the predicate makes hands it
@@ -2345,6 +2416,14 @@ effect SelfWalk {
 // time, which is now marked.
 effect EntryWalk {
   walk_enter(d: Int) -> Option(Bool)
+}
+
+// Whether the function at a place was asked this already for a later round, at this moment:
+// None where no later round is being asked, Some(true) where it was, and Some(false) where
+// this is the first time, which is now marked. A function made twice is two, each at its own
+// moment.
+effect RoundWalk {
+  round_enter(fun: Placed, asked: FnUse, within: Moment) -> Option(Bool)
 }
 
 // The reading met a place whose value is not known yet: a hole, or a declaration
@@ -2611,7 +2690,11 @@ type NumericGate = {op: BinOp, span: Span}
 // nothing, a float in a word slot moves its box, anything else moves by its
 // shape), and only in a program that opens an arena, since nowhere else is
 // there a barrier to read it.
-type ShapeRead = WholeShape | OuterShape | MovedShape
+//
+// A BLANK reads no structure. A list that is made by its count holds slots which nobody
+// has written, so a function that makes one can hold a value that no argument handed it.
+// The mark travels as a move does, and what a function was handed is asked by it.
+type ShapeRead = WholeShape | OuterShape | MovedShape | BlankShape
 
 // A row LACKS a name when a field of that name is in front of it: a record
 // holds one field of each name, so a row variable behind `a` never holds an
@@ -4073,16 +4156,6 @@ type Predicate
   // the row — partiality as a row fact, so `!Trap` proves its absence
   // and the e-graph never drops an operand that could trap.
   | PTotalDiv(BinOp, Int, Int)
-  // A PROVISION (H4·D, 2026-10-01): what the body that holds a function
-  // hands it at one position. A function-typed parameter that learns its
-  // contract learns, at each position, an EDGE to every node its
-  // applications hand that position — read live wherever a function
-  // crosses into the contract, so a demand is decided against the value
-  // handed (`5` proves a Positive refinement, `0` refutes it) rather than against a
-  // contract copied off the value's leaves, which a constant never had. A
-  // provision states what ARRIVES, never what is demanded: read as a claim
-  // it holds. Inference mints it; it has no surface spelling.
-  | PProvides(Provided)
   // A SEQUENCE READ's precondition (TRAP, 2026-10-06): the receiver node
   // and the index node of `xs[i]` — a String's byte read is the same read,
   // since a String IS `[Byte]`. The read traps where `0 <= i < len(xs)`
@@ -4103,13 +4176,6 @@ type Predicate
   // open, the primitive's own row carries the `Trap`, since that row already
   // says the program can stop there, and the claim stays open at the call.
   | PSliceBounds(Int, Int, Int)
-
-// What one position of a function is handed: nothing yet — no application
-// has reached it, the identity of the join — the values at these nodes, or
-// the values at these nodes and others nothing here can name. The nodes are
-// kept beside the unnamed ones: a function handed there is still judged,
-// and a value handed there still refutes a demand it breaks.
-type Provided = ProvidedNone | ProvidedAt([Int]) | ProvidedBeyond([Int])
 
 // Option lives in lib/prelude.mn — the vocabulary type at the vocabulary
 // home, ONE declaration serving the wheel's self-build (src+lib) and every
@@ -4388,8 +4454,8 @@ effect GraphRead {
   graph_store_claim_of(Int) -> Option(StoreClaim)
   // what stores have placed into an allocation, keyed by its allocation node
   graph_alloc_contents_of(Int) -> Option(AllocContents)
-  // THE LATE PAYERS' read (P0): every frame row cell that called through an
-  // open guard cell — its declaration not yet exited — newest first.
+  // The row of each frame that called through a guard before its declaration had
+  // written it.
   graph_late_payers(Int) -> [Int]
   // THE CLAIMS' read (P0): every contract claimed of the value at this
   // node, newest first. At a hole it is what the fill must satisfy; at a
@@ -4403,6 +4469,9 @@ effect GraphRead {
   // declaration from a new place asks those noted at it again, and an edit of
   // a handler judges again the code of those noted at an operation it answers.
   graph_awaits_of(place: Int) -> [ClaimAt]
+  // What waits for the function whose body this is to run (`WaitedBy`). A hole that
+  // stands for a function holds its uses in the same way, for the answer.
+  graph_waits_of(body: Int) -> [Waiting]
   // Every claim of the program as it stands, with its verdict, in the order of
   // the nodes. A fork holds the program below it with what it wrote over it.
   graph_verdicts_held() -> [(ClaimAt, ClaimVerdict)]
@@ -4612,11 +4681,13 @@ effect GraphWrite {
   // what stores have placed into an allocation, a sparse column of the
   // version keyed by the allocation node
   graph_alloc_contents_note(Int, AllocContents)
-  // THE LATE PAYERS' write (P0): a call reached a guard cell its
-  // declaration has not written yet, so the frame owes whatever the exit
-  // writes there. Keyed by the open cell, the payer's row cell the value; a
-  // column of the version, so a restored judgment's payments go with it.
+  // A call reached a guard that its declaration has not written yet: the guard's
+  // cell, and the row of the frame that owes what is written there. A column of
+  // the version, so a fork's notes go with it.
   graph_owe_late(Int, Int)
+  // The notes under each guard that has been written since leave: its payers were
+  // charged then, and nobody reads them again.
+  graph_late_settle()
   // THE CLAIMS' write (P0): a refinement claimed of the value at a node,
   // noted by the judgment's claim_refinement where the claim is raised. A column
   // of the version, so a restored judgment's claims go with it.
@@ -4631,6 +4702,9 @@ effect GraphWrite {
   // A claim entered once among the in-edges of each place its verdict was read
   // through. A column of the version, so a fork's edges go with it.
   graph_await_note(places: [Int], claim: ClaimAt)
+  // What waits for a function to run, entered once at its body, or a use of the
+  // function that a hole stands for.
+  graph_wait_note(body: Int, waiting: Waiting)
   // The arena-roots column's write: the judgment notes, at the install node
   // of each `~>` that opens an arena, what may root its extent, a column of
   // the version so a restored judgment's answer goes with it.
@@ -5769,14 +5843,18 @@ effect LowerScope {
 // about is a path from its node: the steps down to the part, no step for the whole
 // value, or None where the claim names its own operands or no node holds the value. A
 // claim stands where it was said, whose module and span are read where it is
-// printed. What it claims says why it was raised, so the last field holds only what
-// was found out beside that: where a label enters, or what a pattern leaves out.
+// printed. What it claims says why it was raised, so the reason holds only what was
+// found out beside that: where a label enters, or what a pattern leaves out. A claim
+// of a value inside a function that a call entered is read within that call and the
+// calls before it, where each parameter is what they hand it, at the moment the value is
+// handed over.
 type ClaimAt = {
   about: Option([PartStep]),
   node: Int,
   pred: Predicate,
   said_at: Int,
   why: Option(Reason),
+  within: Moment,
 }
 
 // What the judgment or the settle decided of a claim (`graph_verdict_note`), the
@@ -6235,7 +6313,6 @@ fn show_predicate(ref pred) = match pred {
     BMod => "{show_pred_operand(b)} != 0 (the divisor of {show_pred_atom(a)} % {show_pred_atom(b)})",
     BAdd | BSub | BMul | BDiv | BEq | BNe | BLt | BGt | BLe | BGe | BAnd | BOr | BConcat => "{show_pred_operand(b)} != 0 && {show_pred_atom(a)} / {show_pred_atom(b)} fits (never INT_MIN / -1)",
   },
-  PProvides(provided) => show_provided(provided),
   PInBounds(recv, idx) => "0 <= {show_pred_operand(idx)} && {show_pred_operand(idx)} < len({show_pred_operand(recv)})",
   PSliceBounds(recv, start, end) => "0 <= {show_pred_operand(start)} && {show_pred_operand(start)} <= {show_pred_operand(end)} && {show_pred_operand(end)} <= len({show_pred_operand(recv)})",
 }
@@ -6243,7 +6320,6 @@ fn show_predicate(ref pred) = match pred {
 // The nodes that a predicate reads, in the order they are written.
 fn pred_operands(pred) = match pred {
   PTrue => [],
-  PProvides(_) => [],
   PCompare(_, l, r) => [l, r],
   PAnd(a, b) => pred_operands(a) ++ pred_operands(b),
   POr(a, b) => pred_operands(a) ++ pred_operands(b),
@@ -6265,16 +6341,6 @@ fn rule_named(d) = match graph_node_body(d) {
   NStmt(RefineStmt(name, _, _)) => Some(name),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => None,
-}
-
-fn show_provided(provided) = match provided {
-  ProvidedNone => "self is never handed a value",
-  ProvidedAt(nodes) => "self is one of {join(", ", nodes |> map(show_pred_operand))}",
-  ProvidedBeyond(nodes) => if len(nodes) == 0 {
-    "self is any value"
-  } else {
-    "self is one of {join(", ", nodes |> map(show_pred_operand))}, or any value"
-  },
 }
 
 fn show_cmp_op(ref op) with Pure = match op {

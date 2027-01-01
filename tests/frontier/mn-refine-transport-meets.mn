@@ -1,12 +1,8 @@
-// expect: 40
-// What a parameter provides is the MEET over everywhere it is handed: `drive`
-// provides `Hz`, `drive2` provides whatever its own caller passes, so `outer`
-// promises nothing at that position and the lambda's demand for `Hz` is debt
-// where it crosses into `outer` — `drive2` calls it with 30000.0. On boot
-// 13e8484a the class kept `drive`'s provision and the demand discharged
-// silently; on pin e23392f6 the debt sat inside `outer`, the class reading
-// `drive`'s provision as g's own demand. Expect exactly one pending
-// obligation.
+// expect: refuse E_RefinementRejected
+// `outer` uses the function it is handed twice. `drive` calls it with a `Hz`, and `drive2`
+// calls it with whatever it was handed, here 30000.0. The function takes a `Hz`, which
+// ends below 22050.0. Each use is asked for itself: the first is proven, and the second is
+// refused, naming the 30000.0.
 type Hz = Float where 0.0 < self && self < 22050.0
 
 fn alpha(c: Hz) -> Float = c * 2.0

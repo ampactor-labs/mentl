@@ -1,0 +1,40 @@
+// expect: 0
+// The right programs beside tests/micros/mn-answered-function-is-asked.mn. Each function
+// that a call can reach takes what it is handed there, so nothing is told.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) = 100 / n
+
+fn succ(n) = n + 1
+
+fn one_of_two(c) = if c { succ } else { inv }
+
+fn either_way() with !Trap = one_of_two(false)(5) + one_of_two(true)(4)
+
+// The function that is given back is the one that was handed in, not the one beside it.
+fn second_of(f, g, k) = if k == 0 { g } else { second_of(f, g, k - 1) }
+
+fn the_other_one() = second_of(inv, succ, 3)(0)
+
+// The functions are handed round, and each of them takes a 5.
+fn turned(f, g, h, k) = if k == 0 { f } else { turned(g, h, f, k - 1) }
+
+fn handed_round() = turned(succ, succ, inv, 2)(5)
+
+// A fold keeps the function it started with.
+fn keep(f, _) = f
+
+fn kept() = fold(inv, keep, [1, 2])(5)
+
+// Each round builds a function that calls the one before it with 5.
+fn built_in_a_fold() = fold(inv, (acc, _) => { n => acc(5) + n }, [1, 2])(2)
+
+// What a stage made from a function that takes any number.
+fn made_by_a_stage(mk) = last(map(mk, [1]))(0)
+
+fn a_list_of_made() = made_by_a_stage({ _ => succ })
+
+fn main() = {
+  let first = either_way() + the_other_one() + handed_round() + kept()
+  first + built_in_a_fold() + a_list_of_made() - 94
+}

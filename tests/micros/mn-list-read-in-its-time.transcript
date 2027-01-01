@@ -1,0 +1,16 @@
+$ mentl check tests/micros/mn-list-read-in-its-time.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-list-read-in-its-time:130:9-130:10
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:20:3-20:13
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:26:3-26:13
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:35:13-35:23
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:50:20-50:34
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:56:11-56:21
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:67:15-67:25
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:80:30-80:40
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:94:3-94:13
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:103:11-103:21
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:107:23-107:33
+! verify: pending comparison 0 < self at tests/micros/mn-list-read-in-its-time:121:21-121:32
+! verify: V_Pending VerificationPending: 11 verification obligations pending at tests/micros/mn-list-read-in-its-time:20:3-20:13
+! verify: 13 place(s) can stop this program with a trap, 3 of them inside the library through the program's calls; `mentl query tests/micros/mn-list-read-in-its-time traps` lists each with its claim
+[exit 1]

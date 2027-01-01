@@ -1,10 +1,8 @@
-// expect: refuse E_EffectMismatch
-// The same written-out fold, called by a function whose callback and whose
-// handed function are both its own parameters. The body also applies the
-// handed function at a value its precondition allows, so what the body sees
-// of it is harmless, and the use that breaks the precondition is the
-// caller's callback, reached through the list. Pin 40d32798f19e built it
-// with no message, and the run divided by zero.
+// expect: refuse E_RefinementRejected
+// The fold of tests/micros/mn-handon-callback-param-own-fold.mn, in a function that is
+// handed both functions. It calls the second one with 5, which that one takes, and puts it
+// into the list. The first one then takes it out and calls it with 0, which it does not
+// take. Each use is asked for itself.
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

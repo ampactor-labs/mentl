@@ -1,0 +1,24 @@
+$ mentl check tests/micros/mn-handed-function-is-asked.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-handed-function-is-asked:19:31-19:32
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-handed-function-is-asked:26:41-26:42
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-handed-function-is-asked:29:24 and used at tests/micros/mn-handed-function-is-asked:31:19-31:36
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-handed-function-is-asked:34:42-34:43
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-handed-function-is-asked:38:23 and used at tests/micros/mn-handed-function-is-asked:40:20-40:45
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-handed-function-is-asked:44:5-44:6
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-handed-function-is-asked:50:16 and used at tests/micros/mn-handed-function-is-asked:53:18-53:37
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-handed-function-is-asked:58:37-58:38
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of a part of the value at tests/micros/mn-handed-function-is-asked:62:51-62:59
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-handed-function-is-asked:69:32-69:33
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-handed-function-is-asked:77:59-77:60
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-handed-function-is-asked:80:25 and used at tests/micros/mn-handed-function-is-asked:82:24-82:44
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-handed-function-is-asked:102:53-102:54
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-handed-function-is-asked:105:19 and used at tests/micros/mn-handed-function-is-asked:105:25-105:28
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-is-asked:53:27-53:36
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-is-asked:93:21-93:40
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-is-asked:96:19-96:34
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-is-asked:98:29-98:55
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-is-asked:100:29-100:57
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-is-asked:107:21-107:53
+! verify: V_Pending VerificationPending: 6 verification obligations pending at tests/micros/mn-handed-function-is-asked:53:27-53:36
+! verify: 5 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-handed-function-is-asked traps` lists each with its claim
+[exit 1]

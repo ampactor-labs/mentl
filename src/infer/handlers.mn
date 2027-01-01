@@ -56,12 +56,12 @@ fn grade_resumes(grade) = match grade {
 // An op's declared parameter is a precondition: every performer owes it at
 // its argument (`discharge_arg`), so the arm's argument assumes it, as a
 // function's parameter assumes its own — the dual of an op's declared return,
-// which every resume owes. A parameter that states no refinement has nothing
+// which every resume owes. A parameter whose type states nothing has nothing
 // to assume and nothing to guard, so its argument holds no fact.
 fn bind_arm_arg(op_name, pair) = match pair {
   (a, param) => {
     graph_bind(a, param_ty(param), Located(graph_span_of(a), Declared(op_name)))
-    if ty_states_refinement(param_ty(param)) {
+    if states_contract(param_ty(param)) {
       graph_binder_note(
         a,
         ParamFact({

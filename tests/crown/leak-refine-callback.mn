@@ -1,9 +1,8 @@
-// check: refuse E_EffectMismatch
-// CROWN refinement (P0, 2026-10-01): a function with a guarded precondition
-// handed to a caller that will call it with values nothing proves — `apply`
-// names no refinement on its callback's parameter, so the crossing carries
-// the demand as debt, and the trap that demand guards is the crossing's to
-// charge. Expect E_EffectMismatch at main.
+// check: refuse E_RefinementRejected
+// `apply` says nothing of what its function takes, and calls it with the value it was
+// handed beside it. So a call of `apply` owes what the function handed in asks of that
+// value. `inv` takes only a number more than 0, and the call hands it 0: the refusal
+// stands at the 0.
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

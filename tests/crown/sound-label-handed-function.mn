@@ -1,0 +1,38 @@
+// check: accepted
+// The right programs beside tests/crown/leak-label-handed-function.mn. Nothing that is
+// logged depends on the password, though a function that logs is handed over and the
+// password stands beside what it is handed.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {line: Public, n: Int}
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+fn show(e: Entry) = log_line(e.line)
+
+fn say((line, _): (Public, Int)) = log_line(line)
+
+fn apply_to(f, x) = f(x)
+
+// How many guesses there were chose the record.
+fn a_chosen_record(guesses) = {
+  let yes = Entry{line: "yes", n: 1}
+  let no = Entry{line: "no", n: 2}
+  apply_to(show, if guesses < 3 { yes } else { no })
+}
+
+// The password chose the other half of the pair, which is not logged.
+fn a_chosen_half() = apply_to(say, ("done", if password() == "hunter2" { 1 } else { 2 }))
+
+// The function that is handed the password logs nothing.
+fn the_password() = apply_to({ p => len(p) }, password())
+
+fn main() = a_chosen_record(1) + a_chosen_half() + the_password()

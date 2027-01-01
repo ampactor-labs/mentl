@@ -1,0 +1,18 @@
+$ mentl check tests/micros/mn-answered-function-is-asked.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-answered-function-is-asked:22:37-22:38
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-answered-function-is-asked:26:49-26:50
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-answered-function-is-asked:30:19 and used at tests/micros/mn-answered-function-is-asked:34:19-34:44
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-answered-function-is-asked:43:40-43:41
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-answered-function-is-asked:47:60-47:61
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-answered-function-is-asked:51:52-51:53
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-answered-function-is-asked:54:45 and used at tests/micros/mn-answered-function-is-asked:56:23-56:52
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-answered-function-is-asked:58:50 and used at tests/micros/mn-answered-function-is-asked:60:27-60:47
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-answered-function-is-asked:67:27 and used at tests/micros/mn-answered-function-is-asked:69:21-69:47
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-answered-function-is-asked:85:48-85:49
+! verify: pending comparison 0 < self at tests/micros/mn-answered-function-is-asked:64:22-64:33
+! verify: pending comparison 0 < self at tests/micros/mn-answered-function-is-asked:71:24-71:77
+! verify: pending comparison 0 < self at tests/micros/mn-answered-function-is-asked:80:27-80:41
+! verify: pending comparison 0 < self at tests/micros/mn-answered-function-is-asked:89:26-89:70
+! verify: V_Pending VerificationPending: 4 verification obligations pending at tests/micros/mn-answered-function-is-asked:64:22-64:33
+! verify: 5 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/micros/mn-answered-function-is-asked traps` lists each with its claim
+[exit 1]

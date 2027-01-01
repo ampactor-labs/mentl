@@ -433,9 +433,8 @@ fn stop_part_targets_in(step, scope, view, stop) = match stop {
   StopProduct(n, _) => if builds_list(n) {
     match step {
       PartElem => alloc_holds(n, scope, view),
-      PartField(_) | PartIndex(_) => part_fallback_of_stop_in(scope, view, stop),
-      PartCtor(_, _) | PartRest => part_fallback_of_stop_in(scope, view, stop),
-      PartTypeArg(_) => part_fallback_of_stop_in(scope, view, stop),
+      PartField(_) | PartIndex(_) | PartCtor(_, _) | PartRest | PartTypeArg(_) | PartAnswer(_)
+      | PartVar(_) => part_fallback_of_stop_in(scope, view, stop),
     }
   } else {
     match construction_part_of_part(n, step) {
@@ -456,9 +455,7 @@ fn stop_part_targets_in(step, scope, view, stop) = match stop {
     } else {
       call_holds_in(call, callee, args, scope, view)
     },
-    PartField(_) | PartIndex(_) => call_holds_in(call, callee, args, scope, view),
-    PartElem | PartRest => call_holds_in(call, callee, args, scope, view),
-    PartTypeArg(_) => call_holds_in(call, callee, args, scope, view),
+    PartField(_) | PartIndex(_) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => call_holds_in(call, callee, args, scope, view),
   },
   StopLet(b) => let_part_targets_in(b, step, scope, view),
   StopWord(_) => [],
@@ -498,7 +495,7 @@ fn construction_part_of_part(n, step) = match graph_node_body(n) {
   },
   NExpr(MakeTupleExpr(parts)) => match step {
     PartIndex(i) => if 0 <= i && i < len(parts) { Some(list_index(parts, i)) } else { None },
-    PartField(_) | PartCtor(_, _) | PartElem | PartRest | PartTypeArg(_) => None,
+    PartField(_) | PartCtor(_, _) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => None,
   },
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => None,

@@ -1,0 +1,52 @@
+// expect: 0
+// The right programs beside tests/micros/mn-handed-function-is-asked.mn. A function that
+// is handed over is paid for only where a value it is handed may break its rule, so each of
+// these proves that nothing in it can fail.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) = 100 / n
+
+fn inv_den(r: {den: Positive}) = 100 / r.den
+
+fn apply_to(f, x) = f(x)
+
+fn hand_on(f, x) = apply_to(f, x)
+
+fn straight() with !Trap = apply_to(inv, 5)
+
+fn along_a_chain() with !Trap = hand_on(inv, 5)
+
+fn on_a_part() with !Trap = apply_to(inv_den, {den: 5})
+
+// What the caller knows of the value counts, though the call stands elsewhere.
+fn under_a_guard(n) with !Trap = if 0 < n { hand_on(inv, n) } else { 0 }
+
+fn a_stated_value(n: Positive) with !Trap = hand_on(inv, n)
+
+// The callee's own guard counts as well.
+fn only_above(f, x) = if 0 < x { f(x) } else { 0 }
+
+fn guarded_inside() with !Trap = only_above(inv, 0) + only_above(inv, 5)
+
+// What the function answers meets the rule.
+fn inv_of(f) = inv(f())
+
+fn what_it_answers() with !Trap = inv_of(() => 5)
+
+fn what_it_states(f: () -> Positive) with !Trap = 100 / f()
+
+fn wrapped(f) = { x => f(x) }
+
+fn through_a_literal() with !Trap = wrapped(inv)(5)
+
+// Each element of the list meets the rule.
+fn all_of(xs: [Positive]) = xs |> map(inv) |> sum
+
+fn in_a_stage() = [4, 5] |> map(inv) |> sum
+
+fn main() = {
+  let first =
+    straight() + along_a_chain() + on_a_part() + under_a_guard(5) + under_a_guard(0) + a_stated_value(5)
+  let second = guarded_inside() + what_it_answers() + what_it_states(() => 5) + through_a_literal()
+  first + second + all_of([4, 5]) + in_a_stage() - 270
+}

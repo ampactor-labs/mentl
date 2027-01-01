@@ -1,8 +1,8 @@
-// expect: refuse E_EffectMismatch
-// A lambda's body is read at each function part of its result where it
-// crosses: `run` applies the result's `f`, and the arm-list literal can
-// return `inv` there, whose guard is paid at the crossing. On pin 85218488
-// this divided by zero (exit 134).
+// expect: refuse E_RefinementRejected
+// `run` calls the function it is handed and then calls, with 0, the function that stands
+// in the record it got back. The literal answers one of two records. One of them holds
+// `inv`, which takes only a number more than 0, so the 0 is refused. The literal's body is
+// read as the body of a declared function is (tests/micros/mn-fn-part-through-param.mn).
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

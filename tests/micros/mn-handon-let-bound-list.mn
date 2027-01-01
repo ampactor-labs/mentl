@@ -1,9 +1,7 @@
-// expect: refuse E_EffectMismatch
-// The same written-out fold, handed a list that a let bound first. The list
-// holds a function with a precondition, the fold's callback is the calling
-// function's own parameter, and the caller's callback applies the function
-// at 0. Pin 40d32798f19e built it with no message, and the run divided by
-// zero.
+// expect: refuse E_RefinementRejected
+// The fold of tests/micros/mn-handon-callback-param-own-fold.mn, over a list that was given
+// a name first. The list holds `inv`, which takes only a number more than 0, and what
+// `main` hands in calls it with 0.
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

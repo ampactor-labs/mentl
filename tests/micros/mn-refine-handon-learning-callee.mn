@@ -1,10 +1,7 @@
-// expect: refuse E_EffectMismatch
-// A caller's function handed to another of the caller's choices: `run`
-// applies `h` at 5 and hands it to `g`, whose use only `run`'s caller
-// knows. What `g` is handed goes where `run` cannot see, so `h` learns that
-// its position is also handed values nothing here can name. Before that
-// rule the H4 tree read the provision 5 alone and this divided by zero
-// (exit 134); boot e23392f6 refused it because a constant provided nothing.
+// expect: refuse E_RefinementRejected
+// `run` is handed two functions. It calls the second with 5, and hands it to the first,
+// which calls it with 0. Only the call of `run` knows both, so that is where the 0 is
+// asked for: `inv` takes only a number more than 0.
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

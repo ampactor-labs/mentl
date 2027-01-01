@@ -1,0 +1,79 @@
+// expect: 0
+// The order in which a program works things out. It shows where one part writes into a list
+// that another part reads. Each part below notes its number as it runs, and `ran` answers 1
+// where the parts ran in another order than the number says that is handed to it first.
+effect Ask {
+  ask() -> Int
+}
+
+handler gives(n) {
+  ask() => resume(n),
+}
+
+type Pair = {a: Int, b: Int}
+
+type Two = Two(Int, Int)
+
+fn note(xs, n) = {
+  let _ = list_set(xs, 0, xs[0] * 10 + n)
+  n
+}
+
+fn plus(a, b) = a + b
+
+fn three(a, b, c) = a + b * c
+
+fn adder(n) = { x => x + n }
+
+fn ran(order, run) = {
+  let xs = [0]
+  let _ = run(xs)
+  if xs[0] == order { 0 } else { 1 }
+}
+
+// A call works out its arguments in the order of its parameters, however it is written.
+fn calls() =
+  ran(123, { xs => three(note(xs, 1), note(xs, 2), note(xs, 3)) }) + ran(21, { xs => plus(b = note(xs, 1), a = note(xs, 2)) })
+
+// A pipe's value fills a slot of the stage's call, and is worked out in that slot's turn. A
+// stage that is a complete call is worked out first, since it makes the function.
+fn pipes() =
+  ran(21, { xs => note(xs, 1) |> plus(note(xs, 2)) }) + ran(12, { xs => note(xs, 1) |> plus(??, note(xs, 2)) }) + ran(21, { xs => note(xs, 1) |> adder(note(xs, 2)) })
+
+// An install works out its handler's configuration before the body it stands over, and the
+// outer one of two installs comes first.
+fn installs() =
+  ran(21, { xs => ask() + note(xs, 1) ~> gives(note(xs, 2)) }) + ran(21, { xs => ask() ~> gives(note(xs, 1)) ~> gives(note(xs, 2)) })
+
+// A share works out its input and then each branch, a split each branch, and a merge the
+// branches before the stage they fill. A fanout over a list works out its stage first.
+fn fanouts() = {
+  let share = ran(123, { xs => note(xs, 1) <| (plus(note(xs, 2)), plus(note(xs, 3))) })
+  let split = ran(12, { xs => (note(xs, 1)) >< (note(xs, 2)) })
+  let merge = ran(123, { xs => ((note(xs, 1)) >< (note(xs, 2))) |> three(note(xs, 3)) })
+  share + split + merge + ran(21, { xs => [note(xs, 1)] >< plus(note(xs, 2)) })
+}
+
+// A record works out its fields in the order of their names, and an update the record that
+// it copies before them.
+fn records() = {
+  let plain = ran(21, { xs => {a: note(xs, 2), b: note(xs, 1)} })
+  let named = ran(21, { xs => Pair{a: note(xs, 2), b: note(xs, 1)} })
+  plain + named + ran(132, { xs => {...{a: note(xs, 1), b: 1}, a: note(xs, 3), b: note(xs, 2)} })
+}
+
+// Everything else is worked out as it is read.
+fn others() = {
+  let list =
+    ran(12, { xs => [note(xs, 1), note(xs, 2)] }) + ran(12, { xs => [note(xs, 1), 5][note(xs, 2) - 2] })
+  let pair =
+    ran(12, { xs => (note(xs, 1), note(xs, 2)) }) + ran(12, { xs => Two(note(xs, 1), note(xs, 2)) })
+  let text =
+    ran(12, { xs => "{note(xs, 1)} {note(xs, 2)}" }) + ran(12, { xs => [note(xs, 1)] ++ [note(xs, 2)] })
+  let sums =
+    ran(12, { xs => note(xs, 1) + note(xs, 2) }) + ran(12, { xs => note(xs, 1) == 1 && note(xs, 2) == 2 })
+  let made = ran(12, { xs => adder(note(xs, 1))(note(xs, 2)) })
+  list + pair + text + sums + made
+}
+
+fn main() = calls() + pipes() + installs() + fanouts() + records() + others()

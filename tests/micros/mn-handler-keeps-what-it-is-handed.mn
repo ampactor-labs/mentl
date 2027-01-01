@@ -1,0 +1,49 @@
+// transcript
+// What a handler keeps is asked wherever its arms use it. `inv` takes only a number more
+// than 0. Each of the two functions below says that nothing can stop it, and each can stop.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) = 100 / n
+
+fn inc(n) = n + 1
+
+// The arm of `turn` writes `inv` into the second half and moves the second half to the
+// first. So after two turns the first half holds `inv`, and the arm of `first` calls it
+// with a 0.
+effect Turn {
+  turn()
+  first() -> Int
+}
+
+handler turning with pair = (inc, inc) {
+  turn() => resume() with pair = (pair[1], inv),
+  first() => resume(pair[0](0)),
+}
+
+fn after_two_turns() with !Trap = {
+  turn()
+  turn()
+  first()
+} ~> turning
+
+// The division relies on what `put` is owed, and here nothing says that the number which is
+// put is more than 0. So the install pays for it, though the arm that divides stands below
+// the arm that keeps the number.
+effect Keep {
+  put(n: Positive)
+  share() -> Int
+}
+
+handler keeping with kept = 1 {
+  put(n) => resume() with kept = n,
+  share() => resume(100 / kept),
+}
+
+fn less(m) = m - 1
+
+fn after_a_put() with !Trap = {
+  put(less(1))
+  share()
+} ~> keeping
+
+fn main() = after_two_turns() + after_a_put()

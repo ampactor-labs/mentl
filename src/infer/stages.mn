@@ -11,8 +11,6 @@ import infer/calls
 
 import infer/chains
 
-import infer/channel
-
 import infer/claims
 
 import infer/demands
@@ -198,21 +196,19 @@ fn callee_row(func) = match graph_chase(func) {
   GNode(_, _) => mk_ef_open([], graph_fresh_row(Inferred("the row of a stage whose callee is not a function"))),
 }
 
-// The completed call, judged by the one call judgment at its site, its
-// product written there for every reader and the lowering. It is applied
-// where it stands: the values handed to it have filled its open slots, so a
-// `??` among them is a value hole (`CallSite`).
+// The completed call, judged by the one call judgment at its site, where it
+// writes its product. It is applied where it stands: the values handed to it
+// have filled its open slots, so a `??` among them is a value hole (`CallSite`).
 fn stage_call_judged(func, slots, site, answer, span: ValidSpan) = {
-  let form = infer_call(func, slots, site, answer, span, AtApplied)
-  graph_product_note(site, form_slots(form, slots), form_open(form), form_shape(form))
+  infer_call(func, slots, site, answer, span, AtApplied)
   if call_is_alloc_returning(func) { tag_alloc_join(answer, slot_fillers(slots)) }
 }
 
 // A stage that is a value — a field, a call answering a function, any
 // expression — applied to the values as a call through a value is.
 fn value_stage_applied(values, stage, site, answer, span: ValidSpan) = {
-  infer_call_saturated(values, stage, site, answer, span, callee_name(stage))
-  graph_product_note(site, values, [], CallApplied)
+  applied_whole(values, stage, site, answer, span, callee_name(stage))
+  ()
 }
 
 // What the place asks of the type of what stands in it, held in a cell of its
@@ -267,12 +263,12 @@ fn literal_stage_applied(values, stage, site, answer, span: ValidSpan) = {
   )
   unify(stage, expected_h, span, InferredPipeResult("|>", Inferred("target")))
   graph_bind(answer, TVar(ret_h), Located(span, InferredPipeResult("|>", Inferred("result"))))
-  call_owes(fn_leaves(stage), values, site, span)
+  graph_product_note(site, values, [], CallApplied)
+  call_owes(stage, values, site)
   match graph_chase(stage) {
     GNode(NBound(TFun(_, _, crow, _)), _) => inf_add_row_unified_at(site, crow),
     GNode(_, _) => (),
   }
-  graph_product_note(site, values, [], CallApplied)
 }
 
 // What depth does this `<~` RHS DECLARE? One read, and every judgment

@@ -1,0 +1,138 @@
+// transcript
+// A list is asked as it stands at the moment it is read: with everything that was written
+// by the code that ran before, and nothing that is written later. Each function below
+// reads a 0 that some code has put there by then, and `inv` takes only a number more than
+// 0. What counts is the order in which the code runs, which is not always the order in
+// which it is written.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) = 100 / n
+
+fn zero(xs) = {
+  let _ = list_set(xs, 0, 0)
+  0
+}
+
+// The write stands in a function that is called, or that is handed in.
+fn in_a_callee() = {
+  let xs = [4, 5]
+  let _ = zero(xs)
+  inv(xs[0])
+}
+
+fn run_on_a_list(f) = {
+  let xs = [4, 5]
+  let _ = f(xs)
+  inv(xs[0])
+}
+
+fn in_a_handed_function() = run_on_a_list(zero)
+
+// The code reads and then writes, and it runs a second time.
+fn called_twice() = {
+  let xs = [4, 5]
+  let share = () => {
+    let r = inv(xs[0])
+    let _ = zero(xs)
+    r
+  }
+  share() + share()
+}
+
+fn share_once(xs: [Positive]) = {
+  let r = if 0 < len(xs) { inv(xs[0]) } else { 0 }
+  let _ = zero(xs)
+  r
+}
+
+fn handed_twice() = {
+  let xs = [4, 5]
+  share_once(xs) + share_once(xs)
+}
+
+fn walk(xs, n) = if n == 0 {
+  0
+} else {
+  let r = inv(xs[0])
+  let _ = zero(xs)
+  r + walk(xs, n - 1)
+}
+
+fn the_next_round() = walk([4, 5], 2)
+
+fn for_each_element() = {
+  let xs = [4, 5]
+  [1, 2] |> map({
+    _ => {
+      let r = inv(xs[0])
+      let _ = zero(xs)
+      r
+    },
+  }) |> sum
+}
+
+effect Ask {
+  ask() -> Int
+}
+
+handler shares(xs) {
+  ask() => {
+    let r = if 0 < len(xs) { inv(xs[0]) } else { 0 }
+    let _ = zero(xs)
+    resume(r)
+  },
+}
+
+fn for_each_perform() = ask() + ask() ~> shares([4, 5])
+
+// A stage's written argument is worked out before the value that is piped into it, and a
+// handler's configuration before the body it is installed over.
+fn plus(a, b) = a + b
+
+fn the_argument_first() = {
+  let xs = [4, 5]
+  inv(xs[0]) |> plus(zero(xs))
+}
+
+handler gives(n) {
+  ask() => resume(n),
+}
+
+fn the_configuration_first() = {
+  let xs = [4, 5]
+  ask() + inv(xs[0]) ~> gives(zero(xs))
+}
+
+// The function is made before the write, and reads when it is called.
+fn reader(xs) = () => inv(xs[0])
+
+fn made_before() = {
+  let xs = [4, 5]
+  let share = reader(xs)
+  let _ = zero(xs)
+  share()
+}
+
+// The list is taken out of another one, and written under its other name.
+fn under_another_name() = {
+  let rows = [[4, 5], [6, 7]]
+  let row = rows[0]
+  let _ = zero(rows[0])
+  if 0 < len(row) { inv(row[0]) } else { 0 }
+}
+
+// The list holds functions, and another function takes a place.
+fn succ(n) = n + 1
+
+fn another_function() = {
+  let fs = [succ]
+  let _ = list_set(fs, 0, inv)
+  fs[0](0)
+}
+
+fn main() = {
+  let handed = in_a_callee() + in_a_handed_function() + made_before() + under_another_name()
+  let again =
+    called_twice() + handed_twice() + the_next_round() + for_each_element() + for_each_perform()
+  handed + again + the_argument_first() + the_configuration_first() + another_function()
+}

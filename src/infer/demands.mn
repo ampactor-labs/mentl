@@ -327,35 +327,24 @@ fn shape_reach(cell, read) = match graph_instances_of(cell) {
 // A whole read covers an outer one and a move, since it keys every type it
 // meets by its structure and reaches every variable in it. A move reaches as
 // far but keys coarser, and an outer read keys as fine but reaches less, so
-// neither covers the other. The dedup is also what ends the walk on a cycle.
+// neither covers the other. A blank is covered by a blank alone. The dedup is
+// also what ends the walk on a cycle.
 fn shape_covers(read, d) = match d {
   DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => false,
-  DemandShape(have) => match have {
-    WholeShape => true,
-    OuterShape => match read {
-      OuterShape => true,
-      WholeShape => false,
-      MovedShape => false,
-    },
-    MovedShape => match read {
-      MovedShape => true,
-      WholeShape => false,
-      OuterShape => false,
-    },
-  },
+  DemandShape(have) => have == read || have == WholeShape && read != BlankShape,
 }
 
-fn shape_push(read, ty) = match read {
-  WholeShape => each(shape_install(??, WholeShape), shape_whole_roots(ty)),
-  OuterShape => each(shape_install(??, OuterShape), shape_outer_roots(ty)),
-  MovedShape => each(shape_install(??, MovedShape), shape_whole_roots(ty)),
+fn shape_push(read, ty) = shape_roots(read, ty) |> each(shape_install(??, read))
+
+fn shape_roots(read, ty) = match read {
+  WholeShape | MovedShape | BlankShape => shape_whole_roots(ty),
+  OuterShape => shape_outer_roots(ty),
 }
 
 // A record row variable bound to more fields and what follows them.
 fn shape_push_row(read, fields, tail) = {
   match read {
-    WholeShape => each(shape_install(??, WholeShape), flat_map(field_whole_roots, fields)),
-    MovedShape => each(shape_install(??, MovedShape), flat_map(field_whole_roots, fields)),
+    WholeShape | MovedShape | BlankShape => fields |> flat_map(field_whole_roots) |> each(shape_install(??, read)),
     OuterShape => (),
   }
   match tail {

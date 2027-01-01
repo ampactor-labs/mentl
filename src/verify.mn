@@ -29,9 +29,22 @@ import render
 // which an answer fills; a declaration whose calls it read; and an operation
 // whose handlers it read.
 fn decide_noting(claim) = {
+  let (verdict, met) = decide_meeting(claim)
+  (verdict, met |> filter({ m => !is_a_param(m) }))
+}
+
+// The same with each parameter that holds a function whose answer was read, since what
+// it answers is known where a call hands the function in. Who raised the claim decides
+// whether it waits for that call.
+fn decide_meeting(claim) = {
   let verdict = claim_decided(claim)
   (verdict, places_met())
 } ~> noting_places
+
+fn is_a_param(h) = match graph_node_body(h) {
+  NParam(_) => true,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => false,
+}
 
 // A claim the verifier could not decide, written open. Where its reading met
 // a declaration the judgment had not finished with, it is written unsettled,
@@ -73,11 +86,23 @@ fn verdict_is(wanted, noted: (ClaimAt, ClaimVerdict)) = match noted {
   (_, verdict) => verdict == wanted,
 }
 
-// Whether a claim is still owed, as `mentl check` prints it and the board
-// counts it: open, or open until the settle asks it again.
+// Whether a claim is still owed: open, or open until the settle asks it again.
 fn is_owed(noted: (ClaimAt, ClaimVerdict)) = match noted {
   (_, verdict) => verdict == ClaimOpen || verdict == ClaimUnsettled,
 }
+
+// Whether an owed claim is told to a person, as `mentl check` prints it and the board
+// counts it. What is told is the rule and the place, so a rule that several values owe at
+// one place is told once: the values of each round of one call, say.
+fn is_told(noted: (ClaimAt, ClaimVerdict)) = match noted {
+  (claim, _) => is_owed(noted) && told_first(claim),
+}
+
+fn told_first(claim: ClaimAt) =
+  graph_verdicts_of(claim.said_at) |> flat_map(claim_kept(is_owed, ??)) |> find({ c => c.pred == claim.pred }) |> option_list |> all(claims_alike(claim, ??))
+
+// Whether two claims read as one: a rule asked of one value in two rounds.
+fn told_alike(a: ClaimAt, b: ClaimAt) = claims_alike({...a, within: b.within}, b)
 
 // Whether a declaration's face still owes a claim: owed, or proven only
 // through what this program's calls hand a parameter, which another caller
@@ -99,18 +124,15 @@ fn claim_kept(keep, noted: (ClaimAt, ClaimVerdict)) = match noted {
   (claim, _) => if keep(noted) { [claim] } else { [] },
 }
 
-// The claims of the whole program that `keep` holds of, in the order of
-// their nodes. The column's read builds a list of every verdict of the
-// program, so each reader runs it in an extent whose exit reclaims that list
-// and keeps only the answer: the judgment's two settles in theirs, and
-// the readers below in an arena each. With the self-compile's reads of the
-// column run in the open, its peak stood 1,224 KB above a probe that read
-// the column not at all (2026-11-13).
+// The claims of the whole program that `keep` holds of, in the order of their nodes. The
+// read builds a list of every verdict of the program, so each reader runs it in an extent
+// whose exit reclaims that list and keeps only the answer: the judgment's two settles in
+// theirs, and the readers below in an arena each.
 fn claims_where(keep) = graph_verdicts_held() |> flat_map(claim_kept(keep, ??))
 
 // The claims the program still owes, and those its declarations' faces still
 // owe, each list in the order of the text.
-fn owed_claims() = claims_where(is_owed) |> in_text_order(claim_place) ~> arena
+fn owed_claims() = claims_where(is_told) |> in_text_order(claim_place) ~> arena
 
 fn face_debt() = claims_where(face_owes) |> in_text_order(claim_place) ~> arena
 
@@ -124,7 +146,7 @@ fn claim_text(claim) = match claim_place(claim) {
 }
 
 // The claims still owed at a node and below it.
-fn owed_below(h) = verdicts_below(h) |> flat_map(claim_kept(is_owed, ??))
+fn owed_below(h) = verdicts_below(h) |> flat_map(claim_kept(is_told, ??))
 
 // Each claim is asked again in an extent of its own, so the walk one claim
 // makes dies at that extent's exit and the settle holds one walk's memory at
@@ -186,10 +208,15 @@ fn conjunct_asked(claim: ClaimAt, c) = {
 
 // The values a value can be, each once: a join's branch ends, read through
 // the lets a reference reaches.
-fn values_under(h) = values_reached([], h) |> filter({ v => len(value_is(v)) == 0 })
+fn values_under(h) = ends_under(value_is, h)
 
-fn values_reached(seen, h) =
-  if handle_in(seen, h) { seen } else { value_is(h) |> fold(seen ++ [h], values_reached) }
+// The branch ends of a join alone, each where it stands.
+fn tail_ends(h) = ends_under({ v => option_list(value_tails(v)) |> flat_map(id) }, h)
+
+fn ends_under(next, h) = ends_reached(next, [], h) |> filter({ v => len(next(v)) == 0 })
+
+fn ends_reached(next, seen, h) =
+  if handle_in(seen, h) { seen } else { next(h) |> fold(seen ++ [h], ends_reached(next, ??, ??)) }
 
 // What a value is, one step on: a join's branch ends, or the let a reference
 // reads; nothing for any other value.
@@ -247,10 +274,67 @@ fn predicate_decide(ref pred) = predicate_decide_at(pred, NoSelf) ~> no_claim_wa
 
 // A claim decided: of the part of a value that it is about, or of the operands it
 // names itself.
-fn claim_decided(claim: ClaimAt) = match claim.about {
+//
+// A claim inside functions that a call entered is read within them. A value that
+// breaks it there breaks the program only where the code that holds it always runs,
+// so one that stands on a branch leaves the claim open.
+fn claim_decided(claim: ClaimAt) = match claim_here(claim) ~> walking_in(claim.within) ~> no_claim_walked {
+  Some(false) => if always_reached(claim.node, claim.within.inside) { Some(false) } else { None },
+  verdict @ (Some(true) | None) => verdict,
+}
+
+fn claim_here(claim: ClaimAt) = match claim.about {
   Some(path) => decide_about(claim.node, path, claim.pred),
   None => predicate_decide_at(claim.pred, NoSelf),
-} ~> no_claim_walked
+}
+
+// Whether code runs each time the functions around it are entered: no branch, no arm
+// of several, no right side of `&&` or `||` and no function that only waits to be
+// called stands between it and the function that holds it, and the same holds of each
+// application on the way. A handler's arm runs only where its operation is performed,
+// which no install says. A function that nothing in sight applies stands as its own
+// application, and may never run.
+//
+// A function literal written in the call that is asked about is code of that call alone. A
+// mistake in it is told as one beside it is, whether or not the call comes to run it.
+fn always_reached(node, within: [Entered]) =
+  reached_from(within |> take(1) |> find_map(first_call), node, within)
+
+fn reached_from(call, node, within: [Entered]) = match within {
+  [] => true,
+  [e, ..._] => e.by != e.into && !is_an_arms_body(e.into) && runs_always(node, e.into) && (any(written_inside(e.into, ??), option_list(call)) || reached_from(call, e.by, e.from.inside)),
+}
+
+// The call that a reading set out from. None where that was a function which nothing in
+// sight applies.
+fn first_call(e: Entered) = match e.from.inside {
+  [outer, ..._] => first_call(outer),
+  [] => if e.by == e.into { None } else { Some(e.by) },
+}
+
+fn is_an_arms_body(h) = match graph_parent_of(h) {
+  Some(p) => match graph_node_body(p) {
+    NStmt(HandlerDeclStmt(_, _, _, _, arms, _)) => arms |> any({ arm => arm.body == h }),
+    NStmt(_) | NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => false,
+  },
+  None => false,
+}
+
+fn runs_always(h, top) = h == top || match graph_parent_of(h) {
+  Some(p) => (p == top || child_always_runs(h, p)) && runs_always(p, top),
+  None => false,
+}
+
+fn child_always_runs(h, p) = match graph_node_body(p) {
+  NExpr(IfExpr(c, _, _)) => h == c,
+  NExpr(MatchExpr(s, arms)) => h == s || len(arms) == 1,
+  NExpr(BinOpExpr(BAnd | BOr, l, _)) => h == l,
+  NExpr(LambdaExpr(_, _)) => runs_in_place(p),
+  NStmt(FnStmt(_, _, _, _, _)) => false,
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => true,
+}
 
 // Whether a predicate holds of the part at a path of a value. Where the value
 // leaves it open, it is asked once more through the calls of the declaration whose
@@ -281,8 +365,6 @@ fn predicate_decide_at(ref pred, bind) = match pred {
   // hand-offs
   PInBounds(recv, idx) => in_bounds_decide(recv, idx, bind),
   PSliceBounds(recv, start, end) => slice_bounds_decide(recv, start, end, bind),
-  // a provision states what arrives at a position, never a demand on it
-  PProvides(_) => Some(true),
 }
 
 // A verdict the operands decided stands. An open one is asked again through
@@ -498,7 +580,6 @@ fn with_operands(pred, swaps) = match pred {
   PBoolNode(n) => PBoolNode(operand_swapped(swaps, n)),
   PPatternMatch(pat, n) => PPatternMatch(pat, operand_swapped(swaps, n)),
   PTotalDiv(op, a, b) => PTotalDiv(op, operand_swapped(swaps, a), operand_swapped(swaps, b)),
-  PProvides(p) => PProvides(p),
   PInBounds(recv, idx) => PInBounds(operand_swapped(swaps, recv), operand_swapped(swaps, idx)),
   PSliceBounds(recv, start, end) => PSliceBounds(
     operand_swapped(swaps, recv),
@@ -601,6 +682,7 @@ handler deciding_at_call(call) {
   claim_walked(x) => resume(claim_walked(x)),
   claim_entered(x) => resume(claim_entered(x)),
   claim_site() => resume(Some(call)),
+  walked_in() => resume(moment_taken(call)),
 }
 
 // Integer `/` and `%` trap on a zero divisor, and `/` on INT_MIN / -1 (the
@@ -1274,10 +1356,14 @@ fn binder_gaps(b, m, admit_owed) = match graph_binder_of(b) {
 }
 
 // What one binder's bound stands on: a parameter's precondition stands on
-// that parameter; a let or destructured part's recorded bound stands on the
+// that parameter, or on what was handed to it where the reading entered its
+// function; a let or destructured part's recorded bound stands on the
 // parameters and owed claims its leaves stood on when it was judged.
 fn binder_stands(b) = match graph_binder_of(b) {
-  Some(ParamFact(_)) => stands_on(b),
+  Some(ParamFact(_)) => match walked_arg(b, []) {
+    Some(leaves) => leaves |> each(leaf_stands),
+    None => stands_on(b),
+  },
   Some(StateFact(_)) => (),
   Some(PartFact(_)) | None => match graph_binder_bounds_of(b) {
     Some(BinderBounds(_, _, params, owed)) => {
@@ -1779,7 +1865,7 @@ fn leaf_states(pred, leaf) = match leaf {
 fn pred_covers(stated, asked) = stated == asked || match stated {
   PAnd(a, b) => pred_covers(a, asked) || pred_covers(b, asked),
   PTrue | PCompare(_, _, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-  | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => false,
+  | PTotalDiv(_, _, _) | PInBounds(_, _) | PSliceBounds(_, _, _) => false,
 }
 
 // Whether every leaf meets the predicate, saying what the leaves stand on where all
@@ -1960,14 +2046,14 @@ fn value_leaves(h, bind) = match node_const_at(h, bind) {
         BConcat => leaves_unknown,
       },
       NExpr(UnaryOpExpr(UNot, x)) => operand_leaves(x, bind) |> map(not_leaf),
-      NExpr(CallExpr(callee, _)) => call_leaves(h, [], callee),
-      NExpr(PipeExpr(PForward, _, stage)) => call_leaves(h, [], stage_applied(stage)),
+      NExpr(CallExpr(callee, _)) => called_leaves(h, [], callee),
+      NExpr(PipeExpr(PForward, _, stage)) => called_leaves(h, [], stage_applied(stage)),
       NExpr(PipeExpr(PTee, _, _)) => match install_ends(h) {
-        Some(i) => value_leaves(i.body, bind) ++ ends_leaves(i, []),
+        Some(i) => value_leaves(i.body, bind) ++ ends_leaves(i, []) ~> walking_in(moment_read(h, [], walked_in())),
         None => leaves_unknown,
       },
-      NExpr(FieldExpr(recv, fname)) => path_leaves(recv, [PartField(fname)]),
-      NExpr(IndexExpr(recv, idx)) => path_leaves(recv, [index_step(recv, idx)]),
+      NExpr(FieldExpr(recv, fname)) => path_leaves(recv, [PartField(fname)]) ~> walking_in(moment_read(h, [], walked_in())),
+      NExpr(IndexExpr(recv, idx)) => path_leaves(recv, [index_step(recv, idx)]) ~> walking_in(moment_read(h, [], walked_in())),
       NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
       | NRow(_) | NParam(_) => leaves_unknown,
     },
@@ -2283,7 +2369,7 @@ fn leaves_at_binder(b) = match graph_binder_of(b) {
       None => leaves_unknown,
     }
   ),
-  Some(PartFact(f)) => option_list(f.declared) |> fold(path_leaves(f.whole, [f.step]), claimed_under),
+  Some(PartFact(f)) => option_list(f.declared) |> fold(path_leaves(f.whole, [f.step]) ~> walking_in(moment_read(b, [], walked_in())), claimed_under),
   Some(StateFact(_)) => state_leaves(b, []),
   None => match graph_node_body(b) {
     NExpr(_) | NHole(_) => graph_claims_of(b) |> fold(in_module_let(b, value_leaves(??, NoSelf), leaves_unknown), claimed_under),
@@ -2315,29 +2401,113 @@ handler walk_entries with seen = [] {
   },
 }
 
-// Inside a call or a perform the walk entered: each parameter it binds takes
-// what the call hands it, and any other is asked of the walk around this
-// one. The argument is read in the arm, so its own reads resolve around
-// this install, where the call stands — a recursive call hands a parameter
-// back to itself, and the argument names the caller's binder, never the
-// callee's.
-handler walking_args(binds) {
-  walked_arg(x, path) => resume(match find({ (p, _) => p == x }, binds) {
-    Some((_, w)) => Some(walked_leaves(x, w, path)),
-    None => walked_arg(x, path),
-  }),
+// A reading at one moment.
+handler walking_in(within) {
+  walked_in() => resume(within),
 }
+
+// When a part is read out of a value. An expression reads it when it runs, a pattern when
+// it matches, and a call takes its arguments then. So a name stands for what was worked out
+// where it was bound, whatever was written since. What lies behind an element of a list is
+// read by whoever asks for it, at the moment under way.
+fn moment_read(h, path, now: Moment) = if any(step_into_list, path) {
+  now
+} else {
+  Moment{at: RanTo(h), inside: entries_around(h, now.inside)}
+}
+
+// What a reading is inside once it enters a function that stands inside `made_in`: the
+// function, with what each of its parameters takes, and behind it the functions entered
+// around the place where it was made.
+fn walk_into(into, binds, by, made_in) =
+  [Entered{binds, by, from: walked_in(), into}] ++ entries_around(into, made_in)
+
+// The functions entered around a place, out of those a reading is inside: the one whose
+// code holds the place, and what stands behind it.
+fn entries_around(h, within: [Entered]) = match within {
+  [] => [],
+  [_, ..._] => match graph_parent_of(h) {
+    Some(p) => match entered_at(p, within) {
+      [] => entries_around(p, within),
+      found @ [_, ..._] => found,
+    },
+    None => [],
+  },
+}
+
+fn entered_at(h, within: [Entered]) = match within {
+  [] => [],
+  [e, ...outer] => if e.into == h { within } else { entered_at(h, outer) },
+}
+
+// The moment of a reading when a function's code was judged, read again where a call enters
+// that function: whatever stood in the function itself stands in what the call entered, and
+// control stands at the same node.
+fn rebased(within: Moment, base: [Entered]) =
+  {...within, inside: entered_rebased(within.inside, base)}
+
+fn entered_rebased(within: [Entered], base: [Entered]) = match within {
+  [] => base,
+  [e, ...around] => {
+    let made_in = match around {
+      [] => entries_around(e.into, base),
+      [_, ..._] => entered_rebased(around, base),
+    }
+    [
+      {
+        ...e,
+        binds: e.binds |> map({ (b, taken) => (b, fill_rebased(taken, base)) }),
+        from: rebased(e.from, base),
+      }
+    ] ++ made_in
+  },
+}
+
+fn fill_rebased(taken, base) = match taken {
+  ArgAnyOf(places) => ArgAnyOf(places |> map(place_rebased(??, base))),
+  ArgNode(_) | ArgPoint(_) | ArgTyped(_) | ArgOpaque => taken,
+}
+
+fn place_rebased(place, base) = match place {
+  PlacedAt(n, at, within) => PlacedAt(n, path_rebased(at, base), rebased(within, base)),
+  PlacedTyped(_) | PlacedUnseen => place,
+}
+
+fn path_rebased(path, base) =
+  if any(is_answer, path) { path |> map(step_rebased(??, base)) } else { path }
+
+fn step_rebased(step, base) = match step {
+  PartAnswer(taken) => PartAnswer(taken |> map(fill_rebased(??, base))),
+  PartIndex(_) | PartCtor(_, _) | PartField(_) | PartElem | PartRest | PartTypeArg(_) | PartVar(_) => step,
+}
+
+// What a parameter takes where a function was entered that binds it, and the moment around
+// the call that hands it over, where it is read.
+fn bound_in(within: [Entered], b) =
+  within |> find_map({ e => bound_to(b, e.binds) |> map_option({ w => (w, e.from) }) })
+
+fn bound_to(b, binds: [(Int, WalkedArg)]) =
+  binds |> find_map({ (p, w) => if p == b { Some(w) } else { None } })
+
+fn walked_arg(b, path) =
+  bound_in(walked_in().inside, b) |> map_option({ (w, from) => walked_leaves(b, w, path) ~> walking_in(from) })
 
 // What a parameter takes, at a path into it, as leaves: the argument's part
 // read where the call stands, the value the instance holds, or — for a
 // config its install owes the precondition of — the contract a claim may
-// stand on, beneath which a row fact finds nothing in sight.
+// stand on, beneath which a row fact finds nothing in sight. Where it is one of
+// several parts, each is a value it may be. A type says what it states and no more.
 fn walked_leaves(b, w, path) = match w {
   ArgNode(n) => path_leaves(n, path),
+  ArgAnyOf(places) => match places |> flat_map(placed_leaves(??, path)) {
+    [one] => [one],
+    several => several |> map(may_refute),
+  },
   ArgPoint(v) => match path {
     [] => [LPoint(v)],
     [_, ..._] => leaves_unknown,
   },
+  ArgTyped(ty) => path |> fold([LPost(ty)], project_leaves),
   ArgOpaque => match graph_binder_of(b) {
     Some(ParamFact(f)) => match pre_contract(f.pre) {
       Some(c) => path |> fold([LClaimed(c, LUnknown)], project_leaves),
@@ -2345,6 +2515,12 @@ fn walked_leaves(b, w, path) = match w {
     },
     Some(PartFact(_)) | Some(StateFact(_)) | None => leaves_unknown,
   },
+}
+
+fn placed_leaves(place, path) = match place {
+  PlacedAt(n, at, within) => path_leaves(n, at ++ path) ~> walking_in(within),
+  PlacedTyped(ty) => path |> fold([LPost(ty)], project_leaves),
+  PlacedUnseen => leaves_unknown,
 }
 
 fn claimed_under(leaves, contract) = leaves |> map(LClaimed(contract, ??))
@@ -2446,14 +2622,14 @@ fn parts_placed(whole, step) = match expr_at(whole) {
   Some(RecordUpdateExpr(base, fields)) => updated_parts(whole, base, fields, step),
   Some(_) | None => match step {
     PartTypeArg(k) => type_arg_part_steps(whole, k),
-    PartIndex(_) | PartCtor(_, _) | PartField(_) | PartElem | PartRest => built_part(whole, step) |> map_option({ nodes => nodes |> map({ n => (n, []) }) }),
+    PartIndex(_) | PartCtor(_, _) | PartField(_) | PartElem | PartRest | PartAnswer(_) | PartVar(_) => built_part(whole, step) |> map_option({ nodes => nodes |> map({ n => (n, []) }) }),
   },
 }
 
 fn updated_parts(whole, base, fields, step) = match step {
   PartTypeArg(k) => updated_record_arg_fields(whole, k) |> map_option({ places => places |> map({ (name, sub) => updated_field(base, fields, name, sub) }) }),
   PartField(name) => Some([updated_field(base, fields, name, [])]),
-  PartIndex(_) | PartCtor(_, _) | PartElem | PartRest => Some([(base, [step])]),
+  PartIndex(_) | PartCtor(_, _) | PartElem | PartRest | PartAnswer(_) | PartVar(_) => Some([(base, [step])]),
 }
 
 fn updated_field(base, fields, name, left) = match find({ (field, _) => field == name }, fields) {
@@ -2475,6 +2651,39 @@ fn pieces_at(h, path) = match value_tails(h) {
       None => path_read(h, path, { n => Some([(n, [])]) }, written_hides),
     },
   },
+}
+
+// Where the value at a path of a node was made: the branches that can give it, the lets
+// that hold it and the values built with it are opened, and a parameter is followed to
+// what it takes where the reading entered its function. A parameter of any other function
+// is itself the place, at the node that reads it.
+fn places_of(node, at) = match pieces_at(node, at) {
+  Some(pieces) => pieces |> flat_map({ (n, left) => if n == node && left == at { place_handed(n, left) } else { places_of(n, left) } }),
+  None => place_handed(node, at),
+}
+
+fn place_handed(node, at) = match handed_path(node) {
+  Some((b, steps)) => match bound_in(walked_in().inside, b) {
+    Some((ArgNode(n), from)) => places_of(n, steps ++ at) ~> walking_in(from),
+    Some((ArgAnyOf(places), _)) => places |> flat_map(place_followed(??, steps ++ at)),
+    Some((ArgTyped(ty), _)) => place_followed(PlacedTyped(ty), steps ++ at),
+    Some((ArgPoint(_), _)) | Some((ArgOpaque, _)) => [PlacedUnseen],
+    None => [PlacedAt(node, at, walked_in())],
+  },
+  None => [PlacedAt(node, at, walked_in())],
+}
+
+// The parameter that a node's value comes from, with the path into it: the node itself,
+// where it is one.
+fn handed_path(node) = if is_a_param(node) { Some((node, [])) } else { flow_param_path(node) }
+
+fn place_followed(place, left) = match place {
+  PlacedAt(n, at, within) => places_of(n, at ++ left) ~> walking_in(within),
+  PlacedTyped(ty) => match contract_at(ty, left) {
+    Some(part) => [PlacedTyped(part)],
+    None => [PlacedUnseen],
+  },
+  PlacedUnseen => [PlacedUnseen],
 }
 
 fn pieces_placed(whole, path) = match path {
@@ -2538,7 +2747,7 @@ fn read_join(a, b) = match (a, b) {
 fn built_part(whole, step) = match expr_at(whole) {
   Some(MakeTupleExpr(elems)) => match step {
     PartIndex(i) => nth_handle(elems, i),
-    PartCtor(_, _) | PartField(_) | PartElem | PartRest | PartTypeArg(_) => None,
+    PartCtor(_, _) | PartField(_) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => None,
   },
   Some(CallExpr(callee, args)) => constructed_part(callee, args, step),
   Some(PipeExpr(PForward, _, _)) => pipe_application(whole) |> and_then({ (callee, slots) => constructed_part(callee, slots, step) }),
@@ -2546,7 +2755,8 @@ fn built_part(whole, step) = match expr_at(whole) {
   Some(NamedRecordExpr(_, fields)) => field_part(fields, step),
   Some(MakeListExpr(elems)) => match step {
     PartElem => Some(elems),
-    PartIndex(_) | PartCtor(_, _) | PartField(_) | PartRest | PartTypeArg(_) => None,
+    PartIndex(_) | PartCtor(_, _) | PartField(_) | PartRest | PartTypeArg(_) | PartAnswer(_)
+    | PartVar(_) => None,
   },
   Some(VarRef(_)) => if ref_is_constructor(whole) { bare_construction_part(step) } else { None },
   Some(_) | None => None,
@@ -2562,7 +2772,7 @@ fn constructed_part(callee, args, step) = match expr_at(callee) {
 // match this value, so it holds no such part, never one read off the whole.
 fn construction_part(made, args, step) = match step {
   PartCtor(cname, i) => if made == cname { nth_handle(args, i) } else { Some([]) },
-  PartIndex(_) | PartField(_) | PartElem | PartRest | PartTypeArg(_) => None,
+  PartIndex(_) | PartField(_) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => None,
 }
 
 // The nodes placed at a type-argument step (`PartTypeArg(k)`) inside a
@@ -2668,9 +2878,8 @@ fn type_param_paths(ty, root) = match ty {
 
 // A constructor named bare is a construction with no fields.
 fn bare_construction_part(step) = match step {
-  PartCtor(_, _) => Some([]),
-  PartTypeArg(_) => Some([]),
-  PartIndex(_) | PartField(_) | PartElem | PartRest => None,
+  PartCtor(_, _) | PartTypeArg(_) => Some([]),
+  PartIndex(_) | PartField(_) | PartElem | PartRest | PartAnswer(_) | PartVar(_) => None,
 }
 
 fn list_nth(xs, k) = if k >= 0 && k < len(xs) { Some(xs[k]) } else { None }
@@ -2685,7 +2894,7 @@ fn field_part(fields, step) = match step {
     Some((_, v)) => Some([v]),
     None => None,
   },
-  PartIndex(_) | PartCtor(_, _) | PartElem | PartRest | PartTypeArg(_) => None,
+  PartIndex(_) | PartCtor(_, _) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => None,
 }
 
 // A whole's leaf read at a position: a contract projects to the position's
@@ -2727,13 +2936,14 @@ fn contract_part(c, step) = match c {
   TReprPin(_, base) => contract_part(base, step),
   TTuple(es, _) => match step {
     PartIndex(i) => if i < len(es) { Some(list_index(es, i)) } else { None },
-    PartCtor(_, _) | PartField(_) | PartElem | PartRest | PartTypeArg(_) => None,
+    PartCtor(_, _) | PartField(_) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => None,
   },
   TRecord(fs, _) => field_contract(fs, step),
   TRecordOpen(fs, _, _) => field_contract(fs, step),
   TList(e, _) => match step {
     PartElem => Some(e),
-    PartIndex(_) | PartCtor(_, _) | PartField(_) | PartRest | PartTypeArg(_) => None,
+    PartIndex(_) | PartCtor(_, _) | PartField(_) | PartRest | PartTypeArg(_) | PartAnswer(_)
+    | PartVar(_) => None,
   },
   TName(tname, args, _) => match step {
     PartTypeArg(k) => if k < len(args) { Some(list_index(args, k)) } else { None },
@@ -2742,11 +2952,11 @@ fn contract_part(c, step) = match c {
       Some(fields) => field_contract(fields, step),
       None => None,
     },
-    PartIndex(_) | PartElem | PartRest => None,
+    PartIndex(_) | PartElem | PartRest | PartAnswer(_) | PartVar(_) => None,
   },
+  TFun(_, ret, _, _) => if is_answer(step) { Some(ret) } else { None },
   TRefined(base, _) => contract_part(base, step),
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TVar(_) | TCont(_, _, _, _, _)
-  | TValue(_) => None,
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TVar(_) | TCont(_, _, _, _, _) | TValue(_) => None,
 }
 
 // What a declared type states of a constructor's field, its parameters read at
@@ -2766,46 +2976,88 @@ fn field_contract(fs, step) = match step {
     Some((_, t)) => Some(t),
     None => None,
   },
-  PartIndex(_) | PartCtor(_, _) | PartElem | PartRest | PartTypeArg(_) => None,
+  PartIndex(_) | PartCtor(_, _) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => None,
+}
+
+// What a call answers, as it stood when the call ran.
+fn called_leaves(h, path, callee) = {
+  let ran = moment_read(h, path, walked_in())
+  call_leaves(h, path, callee, ran) ~> walking_in(ran)
 }
 
 // What a call answers at a path into its answer. It is a length when the callee is
 // len / byte_len, and a construction when the callee is a constructor (a pipe into one
 // is the same application); a call of a declaration in sight is what that declaration
 // computes (`declared_call_leaves`); a callee chosen by a branch is each function the
-// branch can choose; any other call is its callee's return, declared or proven at the
-// callee's exit, when that return states a refinement. A hole called is the function an
-// answer will be.
-fn call_leaves(h, path, ref callee) = match graph_node_body(callee) {
+// branch can choose; a parameter is each function that was handed to it, where the
+// reading entered the function it belongs to; any other call is its callee's return,
+// declared or proven at the callee's exit, when that return states a refinement. A hole
+// called is the function an answer will be. The callee is read inside the functions of
+// `made_in`, which are the call's own unless the function was handed over.
+fn call_leaves(h, path, callee, made_in) = match graph_node_body(callee) {
   NExpr(VarRef(cname)) => if is_length_callee(callee) {
     path |> fold([LLength], project_leaves)
   } else if ref_is_constructor(callee) {
     path |> fold([LBuilt(cname)], project_leaves)
   } else {
     match graph_ref_decl(callee) {
-      Some(d) => declared_call_leaves(h, path, callee, d),
+      Some(d) => declared_call_leaves(h, path, callee, d, made_in),
       None => applied_leaves(path, callee),
     }
   },
-  NExpr(LambdaExpr(params, body)) => entered_leaves(h, path, callee, callee, params, body),
+  NExpr(LambdaExpr(params, body)) => entered_leaves(h, path, callee, callee, params, body, made_in),
   NHole(_) => {
     walk_awaits(callee)
     applied_leaves(path, callee)
   },
   NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => match join_tails(callee) {
-    Some(tails) => tails |> flat_map(call_leaves(h, path, ??)),
-    None => applied_leaves(path, callee),
+    Some(tails) => tails |> flat_map(call_leaves(h, path, ??, made_in)),
+    None => param_call_leaves(h, path, callee, made_in),
   },
+}
+
+// A call of what a parameter holds. Where the reading entered the parameter's function,
+// it holds what was handed in there. Anywhere else each call of that function decides,
+// so the reading waits for them unless the parameter states what the function answers.
+fn param_call_leaves(h, path, callee, made_in) = match flow_param_path(callee) {
+  Some(_) => (places_of(callee, []) ~> walking_in(made_in)) |> flat_map(placed_call_leaves(h, path, callee, ??)),
+  None => applied_leaves(path, callee),
+}
+
+fn placed_call_leaves(h, path, callee, place) = match place {
+  PlacedAt(n, at, within) => match handed_path(n) {
+    Some((b, steps)) => handed_answer_leaves(path, callee, b, steps ++ at, within),
+    None => match at {
+      [] => call_leaves(h, path, n, within),
+      [_, ..._] => applied_leaves(path, callee),
+    },
+  },
+  PlacedUnseen => applied_leaves(path, callee),
+  PlacedTyped(ty) => path |> fold(fn_type_leaves(ty), project_leaves),
+}
+
+// What a function answers that a call will hand to a parameter: what the parameter's
+// type states, and otherwise what each of those calls says.
+fn handed_answer_leaves(path, callee, b, at, within) = match param_answers(b, at) {
+  Some(leaf) => path |> fold([leaf], project_leaves),
+  None => {
+    if len(entries_around(b, within.inside)) == 0 { walk_awaits(b) } else { () }
+    applied_leaves(path, callee)
+  },
+}
+
+// What a function known by its type alone answers.
+fn fn_type_leaves(ty) = match rule_of_answer(ty) {
+  Some(ret) => [LPost(ret)],
+  None => leaves_unknown,
 }
 
 // A value flows from a parameter when it is the parameter, a part of it — an
 // element of a list parameter, a field of a record one, a position of a
 // tuple one, read by an index, a field access or a pattern that
-// destructured it — or a let of one of those. The path names the part, so a
-// parameter can learn what its body does with the function at `fs[0]` as
-// it learns what it does with the parameter itself. A join or a computation is not
-// the parameter's value, and a variant's field or a list's rest carries no
-// position a contract states.
+// destructured it — or a let of one of those. The path names the part, so what is
+// asked of the function at `fs[0]` is kept apart from what is asked of the
+// parameter itself. A join or a computation is not the parameter's value.
 fn flow_param_path(h) = match graph_node_body(h) {
   NExpr(VarRef(name)) => if name == "self" {
     None
@@ -2841,7 +3093,8 @@ fn binder_path(b) = match graph_binder_of(b) {
   },
   None => match graph_node_body(b) {
     NExpr(_) => flow_param_path(b),
-    NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
+    NParam(_) => Some((b, [])),
+    NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => None,
   },
 }
 
@@ -2852,19 +3105,7 @@ fn whole_path(w) = match graph_binder_of(w) {
   None => flow_param_path(w),
 }
 
-fn path_step(at, step) = match at {
-  Some(found) => match found {
-    (b, path) => match step {
-      PartIndex(_) => Some((b, path ++ [step])),
-      PartField(_) => Some((b, path ++ [step])),
-      PartElem => Some((b, path ++ [step])),
-      PartTypeArg(_) => Some((b, path ++ [step])),
-      PartCtor(_, _) => None,
-      PartRest => None,
-    },
-  },
-  None => None,
-}
+fn path_step(at, step) = at |> map_option({ (b, path) => (b, path ++ [step]) })
 
 // The contract a structure states at a path.
 fn contract_at(c, path) = match path {
@@ -2889,29 +3130,20 @@ fn applied_leaves(path, ch) = {
   path |> fold(whole, project_leaves)
 }
 
-fn param_result(ch) = match flow_param_path(ch) {
-  Some(at) => match at {
-    (b, path) => match graph_binder_of(b) {
-      Some(fact) => match fact {
-        ParamFact(f) => match pre_contract(f.pre) {
-          Some(c) => match contract_at(c, path) {
-            Some(t) => match t {
-              TFun(_, ret, _, _) => if ty_carries_refinement(ret) { Some(LParam(b, ret)) } else { None },
-              TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
-              | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-              | TAlias(_, _) | TValue(_) => None,
-            },
-            None => None,
-          },
-          None => None,
-        },
-        PartFact(_) => None,
-        StateFact(_) => None,
-      },
-      None => None,
-    },
-  },
-  None => None,
+fn param_result(ch) = flow_param_path(ch) |> and_then({ (b, path) => param_answers(b, path) })
+
+// What the type of a parameter states of the answer of the function at a path into it.
+fn param_answers(b, path) = match graph_binder_of(b) {
+  Some(ParamFact(f)) => pre_contract(f.pre) |> and_then(contract_at(??, path)) |> and_then(rule_of_answer) |> map_option(LParam(b, ??)),
+  Some(PartFact(_)) | Some(StateFact(_)) | None => None,
+}
+
+// The type a function states for its answer, where that states a rule.
+fn rule_of_answer(t) = match t {
+  TFun(_, ret, _, _) => if ty_carries_refinement(ret) { Some(ret) } else { None },
+  TAlias(_, inner) | TReprPin(_, inner) | TRefined(inner, _) => rule_of_answer(inner),
+  TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+  | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => None,
 }
 
 fn post_leaves(ch) = match graph_chase(ch) {
@@ -2934,7 +3166,7 @@ fn post_leaves(ch) = match graph_chase(ch) {
 // callee states rides over what it computes, so a claim may stand on the promise
 // and a row fact on the computation beneath it. A declaration the walk is already
 // inside answers what it publishes.
-fn declared_call_leaves(h, path, callee, d) = if walking_state(d) {
+fn declared_call_leaves(h, path, callee, d, made_in) = if walking_state(d) {
   applied_leaves(path, callee)
 } else {
   match graph_published(d) {
@@ -2944,11 +3176,11 @@ fn declared_call_leaves(h, path, callee, d) = if walking_state(d) {
       _ => leaves_unknown,
     },
     Some((_, _, FnScheme)) => match graph_node_body(d) {
-      NStmt(FnStmt(_, params, _, _, body)) => entered_leaves(h, path, callee, d, params, body),
+      NStmt(FnStmt(_, params, _, _, body)) => entered_leaves(h, path, callee, d, params, body, made_in),
       NStmt(_) | NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
       | NRow(_) | NParam(_) => applied_leaves(path, callee),
     },
-    Some((_, _, ValueScheme)) => held_call_leaves(h, path, callee, d),
+    Some((_, _, ValueScheme | ParamScheme(_))) => held_call_leaves(h, path, callee, d, made_in),
     Some(_) => applied_leaves(path, callee),
     None => {
       walk_awaits(d)
@@ -2957,12 +3189,12 @@ fn declared_call_leaves(h, path, callee, d) = if walking_state(d) {
   }
 }
 
-// A call through a let is a call of the function the let holds: the let's
-// value, read as the callee where the call stands. A name bound to anything
-// else, a handler's state or a part of a value, answers its type's return.
-fn held_call_leaves(h, path, callee, d) = match let_read_by(callee) {
-  Some(b) => call_leaves(h, path, b) ~> walking_state_of(d),
-  None => applied_leaves(path, callee),
+// A call of what a name holds. A let holds its value, which is read as the callee where
+// the call stands, and a parameter holds what a call hands in. A handler's state answers
+// what its type says.
+fn held_call_leaves(h, path, callee, d, made_in) = match let_read_by(callee) {
+  Some(b) => call_leaves(h, path, b, made_in) ~> walking_state_of(d),
+  None => param_call_leaves(h, path, callee, made_in),
 }
 
 // The callee's body at the call: each parameter takes the argument in its
@@ -2972,12 +3204,13 @@ fn held_call_leaves(h, path, callee, d) = match let_read_by(callee) {
 // each is a value the call MAY take: together they prove, and one of them
 // failing refutes nothing. A body the reading entered already answers what
 // the declaration publishes (`walk_entries`).
-fn entered_leaves(h, path, callee, d, params, body) = match graph_product_at(h) {
+fn entered_leaves(h, path, callee, d, params, body, made_in) = match graph_product_at(h) {
   ProductOf(slots, _, CallApplied) | ProductOf(slots, _, CallAppliedFresh) => if len(slots) == len(params) {
+    let inside = walk_into(d, zip_with(arg_of_param, params, slots), h, made_in.inside)
     match walk_enter(d) {
       Some(true) => applied_leaves(path, callee),
-      Some(false) => body_at_call(path, callee, d, params, slots, body),
-      None => body_at_call(path, callee, d, params, slots, body) ~> walk_entries,
+      Some(false) => body_at_call(path, callee, d, body, inside),
+      None => body_at_call(path, callee, d, body, inside) ~> walk_entries,
     }
   } else {
     applied_leaves(path, callee)
@@ -2985,8 +3218,8 @@ fn entered_leaves(h, path, callee, d, params, body) = match graph_product_at(h) 
   ProductOf(_, _, CallSuspended) | NoProduct => applied_leaves(path, callee),
 }
 
-fn body_at_call(path, callee, d, params, slots, body) =
-  (path_leaves(body, path) ~> walking_args(zip_with(arg_of_param, params, slots)) ~> walking_state_of(d)) |> map(may_refute) |> under_post(callee, path, ??)
+fn body_at_call(path, callee, d, body, inside) =
+  (path_leaves(body, path) ~> walking_in(Moment{at: RanTo(body), inside}) ~> walking_state_of(d)) |> map(may_refute) |> under_post(callee, path, ??)
 
 // A tail of a body read at a call is one the call MAY take. Only a point or a
 // construction can refute a claim, so only those need saying so, and a tail that
@@ -3060,7 +3293,15 @@ fn arm_for_op(op, arm) = graph_ref_decl(arm.op) == Some(op)
 // at the instance the install serves.
 fn arm_resumed(path, config, args, pinned, arm) = {
   let arg_binds = if len(arm.args) == len(args) { zip_with(arg_of_param, arm.args, args) } else { [] }
-  resumed_values(arm.body) |> nodes_leaves(??, path) ~> walking_args(arg_binds ++ map(config_bind(pinned, ??), config))
+  let inside = [
+    Entered{
+      binds: arg_binds ++ map(config_bind(pinned, ??), config),
+      by: arm.body,
+      from: walked_in(),
+      into: arm.body,
+    }
+  ]
+  resumed_values(arm.body) |> nodes_leaves(??, path) ~> walking_in(Moment{at: RanTo(arm.body), inside})
 }
 
 // A config that is a pinned dimension takes the value the instance holds
@@ -3173,13 +3414,14 @@ fn leaf_contract(leaf) = match leaf {
   LPoint(_) | LSpan(_, _) | LLength | LRet(_) | LBuilt(_) | LAgain(_, _) | LUnknown => None,
 }
 
-// The alias a contract is named by, through refinements and width pins.
+// The alias that names a contract whole. A rule on top of one, as a parameter takes on a
+// second, has no name.
 fn contract_alias(c) = match c {
   TAlias(n, _) => Some(n),
-  TRefined(base, _) => contract_alias(base),
   TReprPin(_, base) => contract_alias(base),
   TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
-  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TCont(_, _, _, _, _) | TValue(_) => None,
+  | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TCont(_, _, _, _, _)
+  | TValue(_) => None,
 }
 
 // A ROW fact, three-valued over the leaves (`and_decide`): proven when every
@@ -3316,7 +3558,10 @@ fn project_leaves(leaves, step) = leaves |> map(project_leaf(??, step))
 fn carried_leaves(h, path) = match graph_binder_of(h) {
   Some(StateFact(_)) => Some(state_leaves(h, path)),
   Some(ParamFact(_)) => walked_arg(h, path),
-  Some(PartFact(f)) => Some(option_list(f.declared) |> fold(path_leaves(f.whole, [f.step] ++ path), claimed_along(path, ??, ??))),
+  Some(PartFact(f)) => Some(option_list(f.declared) |> fold(
+    path_leaves(f.whole, [f.step] ++ path) ~> walking_in(moment_read(h, path, walked_in())),
+    claimed_along(path, ??, ??)
+  )),
   None => match join_tails(h) {
     Some(tails) => Some(nodes_leaves(tails, path)),
     None => match graph_node_body(h) {
@@ -3332,13 +3577,13 @@ fn carried_leaves(h, path) = match graph_binder_of(h) {
       },
       NExpr(CallExpr(callee, _)) => answered_part(h, path, callee),
       NExpr(PipeExpr(PForward, _, stage)) => answered_part(h, path, stage_applied(stage)),
-      NExpr(PipeExpr(PTee, _, _)) => install_ends(h) |> map_option(install_leaves(??, path)),
-      NExpr(FieldExpr(recv, fname)) => Some(path_leaves(recv, [PartField(fname)] ++ path)),
-      NExpr(IndexExpr(recv, idx)) => Some(path_leaves(recv, [index_step(recv, idx)] ++ path)),
+      NExpr(PipeExpr(PTee, _, _)) => install_ends(h) |> map_option(install_leaves(??, path)) ~> walking_in(moment_read(h, path, walked_in())),
+      NExpr(FieldExpr(recv, fname)) => Some(path_leaves(recv, [PartField(fname)] ++ path)) ~> walking_in(moment_read(h, path, walked_in())),
+      NExpr(IndexExpr(recv, idx)) => Some(path_leaves(recv, [index_step(recv, idx)] ++ path)) ~> walking_in(moment_read(h, path, walked_in())),
       NExpr(MakeTupleExpr(_)) | NExpr(MakeRecordExpr(_)) | NExpr(NamedRecordExpr(_, _))
       | NExpr(RecordUpdateExpr(_, _)) | NExpr(MakeListExpr(_)) => built_leaves(h, path),
-      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-      | NRow(_) | NParam(_) => None,
+      NParam(_) => walked_arg(h, path),
+      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => None,
     },
   },
 }
@@ -3351,7 +3596,7 @@ fn answered_part(h, path, callee) = if ref_is_constructor(callee) {
 } else if any(step_into_list, path) {
   None
 } else {
-  Some(call_leaves(h, path, callee))
+  Some(called_leaves(h, path, callee))
 }
 
 fn install_leaves(i, path) = path_leaves(i.body, path) ++ ends_leaves(i, path)
@@ -3387,14 +3632,14 @@ fn nodes_leaves(nodes, path) = nodes |> flat_map(path_leaves(??, path))
 // is a handler's state is read as the state. Where a write can stand out of sight,
 // nothing is known of the element.
 fn list_leaves(h, step, path) = {
-  let roots = memory_roots(h)
+  let roots = memory_roots(h) ~> frame_alone
   let key = memory_key(h, roots)
   if is_state(key) {
     state_leaves(key, path)
   } else if walking_place(key) {
     [LAgain(key, path)]
   } else {
-    match frame_writes(memory_frame(h, false, roots), roots, step) {
+    match written_at(h, roots, step) {
       WrittenUnseen => leaves_unknown,
       WrittenBy([]) => carried_or_projected(h, path),
       WrittenBy(stored) => place_leaves(key, path, list_put(h, stored, ??)),
@@ -3502,7 +3747,7 @@ fn again_at(place, may, leaf) = match leaf {
 // put there what it holds.
 handler reading_place(place) {
   walking_place(k) => resume(k == place || walking_place(k)),
-  walked_arg(_, _) => resume(None),
+  walked_in() => resume(no_moment),
 }
 
 // A let's value, read where the let stands. A let inside a function is never inside
@@ -3541,74 +3786,6 @@ fn owning_handler(h) = match graph_parent_of(h) {
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => owning_handler(p),
   },
   None => None,
-}
-
-// Where a quantified variable stands in a declared signature: in an
-// argument's value at a path, or at a function argument's position or
-// result — that function found at a path in the argument — at a path
-// inside that end.
-type FnEnd = AtValue | AtParam(Int) | AtResult
-
-type Occurrence = Occ(Int, Int, [PartStep], FnEnd, [PartStep])
-
-fn scheme_occurrences(qs, dps) =
-  dps |> enumerate |> flat_map({ (i, dp) => value_occurrences(qs, i, param_ty(dp), []) })
-
-fn value_occurrences(qs, i, t, path) = match t {
-  TVar(v) => if any({ q => q == v }, qs) { [Occ(v, i, path, AtValue, [])] } else { [] },
-  TList(e, _) => value_occurrences(qs, i, e, path ++ [PartElem]),
-  TTuple(es, _) => es |> enumerate |> flat_map({ (k, e) => value_occurrences(qs, i, e, path ++ [PartIndex(k)]) }),
-  TRecord(fs, _) => fs |> flat_map({ (n, ft) => value_occurrences(qs, i, ft, path ++ [PartField(n)]) }),
-  TRecordOpen(fs, _, _) => fs |> flat_map({ (n, ft) => value_occurrences(qs, i, ft, path ++ [PartField(n)]) }),
-  TFun(ps, r, _, _) => {
-    let at_params =
-      ps |> enumerate |> flat_map({ (j, p) => end_occurrences(qs, i, path, AtParam(j), param_ty(p), []) })
-    at_params ++ end_occurrences(qs, i, path, AtResult, r, [])
-  },
-  TName(_, args, _) => args |> enumerate |> flat_map(type_arg_values(qs, i, path, ??)),
-  TAlias(_, inner) => value_occurrences(qs, i, inner, path),
-  TRefined(base, _) => value_occurrences(qs, i, base, path),
-  TReprPin(_, base) => value_occurrences(qs, i, base, path),
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TCont(_, _, _, _, _) | TValue(_) => [],
-}
-
-// A nominal type is read as a container of its type arguments' values: the
-// variable standing at argument `k` is reached at `PartTypeArg(k)`, whose
-// parts are the fields of a construction in sight (`type_arg_part_steps`).
-// `Option(a)` went unread until H4, so the function `Some(inv)` carries
-// reached no callback, and `opt_apply({ g => g(0) }, Some(inv))` over a
-// generic `opt_apply(f, o)` checked clean under `!Trap` and trapped.
-fn type_arg_values(qs, i, path, slot) = match slot {
-  (k, a) => value_occurrences(qs, i, a, path ++ [PartTypeArg(k)]),
-}
-
-// One end of a function argument: a function nested inside it is not read
-// (Hβ.verify.channel-depth-one).
-fn end_occurrences(qs, i, path, end, t, sub) = match t {
-  TVar(v) => if any({ q => q == v }, qs) { [Occ(v, i, path, end, sub)] } else { [] },
-  TList(e, _) => end_occurrences(qs, i, path, end, e, sub ++ [PartElem]),
-  TTuple(es, _) => es |> enumerate |> flat_map({ (k, e) => end_occurrences(qs, i, path, end, e, sub ++ [PartIndex(k)]) }),
-  TRecord(fs, _) => fs |> flat_map({ (n, ft) => end_occurrences(qs, i, path, end, ft, sub ++ [PartField(n)]) }),
-  TRecordOpen(fs, _, _) => fs |> flat_map({ (n, ft) => end_occurrences(qs, i, path, end, ft, sub ++ [PartField(n)]) }),
-  TName(_, args, _) => args |> enumerate |> flat_map(type_arg_ends(qs, i, path, end, sub, ??)),
-  TAlias(_, inner) => end_occurrences(qs, i, path, end, inner, sub),
-  TRefined(base, _) => end_occurrences(qs, i, path, end, base, sub),
-  TReprPin(_, base) => end_occurrences(qs, i, path, end, base, sub),
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TFun(_, _, _, _) | TCont(_, _, _, _, _) | TValue(_) => [],
-}
-
-fn type_arg_ends(qs, i, path, end, sub, slot) = match slot {
-  (k, a) => end_occurrences(qs, i, path, end, a, sub ++ [PartTypeArg(k)]),
-}
-
-fn occ_source_of(q, occ) = match occ {
-  Occ(v, _, _, end, _) => if v == q { is_source_end(end) } else { false },
-}
-
-fn is_source_end(end) = match end {
-  AtValue => true,
-  AtResult => true,
-  AtParam(_) => false,
 }
 
 fn bare_var(qs, t) = match t {
@@ -3700,8 +3877,8 @@ fn pred_any_bool(check, pred) = match pred {
   PNot(inner) => pred_any_bool(check, inner),
   PAnd(a, b) => pred_any_bool(check, a) || pred_any_bool(check, b),
   POr(a, b) => pred_any_bool(check, a) || pred_any_bool(check, b),
-  PTrue | PCompare(_, _, _) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PProvides(_)
-  | PInBounds(_, _) | PSliceBounds(_, _, _) => false,
+  PTrue | PCompare(_, _, _) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PInBounds(_, _)
+  | PSliceBounds(_, _, _) => false,
 }
 
 fn is_label_node(h) = label_of(h) != None
@@ -3731,8 +3908,8 @@ fn pred_states(pred, label) = match pred {
     None => pred_states(b, label),
   },
   POr(a, b) => either_states(pred_states(a, label), pred_states(b, label)),
-  PTrue | PCompare(_, _, _) | PNot(_) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PProvides(_)
-  | PInBounds(_, _) | PSliceBounds(_, _, _) => None,
+  PTrue | PCompare(_, _, _) | PNot(_) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PInBounds(_, _)
+  | PSliceBounds(_, _, _) => None,
 }
 
 fn either_states(a, b) = match a {
@@ -3879,7 +4056,7 @@ fn pred_without_labels(pred) = if pred_names_label(pred) {
   match pred {
     PAnd(a, b) => pred_and_non_true(pred_without_labels(a), pred_without_labels(b)),
     PTrue | PCompare(_, _, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-    | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => PTrue,
+    | PTotalDiv(_, _, _) | PInBounds(_, _) | PSliceBounds(_, _, _) => PTrue,
   }
 } else {
   pred
@@ -3890,7 +4067,7 @@ fn pred_only_labels(pred) = if pred_names_label(pred) {
   match pred {
     PAnd(a, b) => pred_and_non_true(pred_only_labels(a), pred_only_labels(b)),
     PTrue | PCompare(_, _, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-    | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => pred,
+    | PTotalDiv(_, _, _) | PInBounds(_, _) | PSliceBounds(_, _, _) => pred,
   }
 } else {
   PTrue
@@ -5502,7 +5679,8 @@ fn part_roots(memo, b, whole) = match graph_binder_of(b) {
     } else {
       roots_join(RootsAt([b]), roots_read(memo, whole)) ~> walking_state_of(b)
     },
-    PartIndex(_) | PartField(_) | PartCtor(_, _) | PartElem | PartTypeArg(_) => if walking_state(b) {
+    PartIndex(_) | PartField(_) | PartCtor(_, _) | PartElem | PartTypeArg(_) | PartAnswer(_)
+    | PartVar(_) => if walking_state(b) {
       RootsBeyond(b)
     } else {
       part_roots_step(memo, b, whole, f.step) ~> walking_state_of(b)
@@ -5550,12 +5728,12 @@ fn part_of_stop(memo, b, step, stop) = match stop {
       RootsBeyond(b)
     },
     PartField(_) => field_roots(memo, b, n, step),
-    PartCtor(_, _) | PartRest | PartTypeArg(_) => RootsBeyond(b),
+    PartCtor(_, _) | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => RootsBeyond(b),
   },
   StopCall(call, callee, args) => if ref_is_constructor(callee) {
     match step {
       PartCtor(name, i) => if named_reference(callee, name) { roots_at_slot(memo, b, args, i) } else { RootsAt([]) },
-      PartIndex(_) | PartField(_) | PartElem | PartRest | PartTypeArg(_) => RootsBeyond(b),
+      PartIndex(_) | PartField(_) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => RootsBeyond(b),
     }
   } else if named_reference(callee, "alloc") {
     alloc_contents_roots(memo, b, call)
@@ -5625,15 +5803,12 @@ fn part_subnodes_stop(stop, step) = match stop {
       NTypeAnn(_) | NName(_) => None,
       NRow(_) | NParam(_) => None,
     },
-    PartElem | PartCtor(_, _) => None,
-    PartRest | PartTypeArg(_) => None,
+    PartElem | PartCtor(_, _) | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => None,
   },
   StopCall(_, callee, args) => if ref_is_constructor(callee) {
     match step {
       PartCtor(name, i) => if named_reference(callee, name) { nth_handle(args, i) } else { Some([]) },
-      PartIndex(_) | PartField(_) => None,
-      PartElem | PartRest => None,
-      PartTypeArg(_) => None,
+      PartIndex(_) | PartField(_) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => None,
     }
   } else {
     None
@@ -5987,11 +6162,13 @@ type Written = WrittenBy([Int]) | WrittenUnseen
 let written_none = WrittenBy([])
 
 fn memory_writes(n, step) = if step_into_list(step) && holds_memory(n) {
-  let roots = memory_roots(n)
-  frame_writes(memory_frame(n, false, roots), roots, step)
+  written_at(n, memory_roots(n) ~> frame_alone, step)
 } else {
   written_none
 }
+
+// What was written by the time the memory is read, where its roots are known.
+fn written_at(n, roots, step) = frame_writes(frame_read(n, roots), roots, step) ~> frame_alone
 
 // The memory a node names: a parameter's or a state's binder is that memory
 // itself, a part of another value is out of the roots' reach, and any other
@@ -6007,7 +6184,7 @@ fn memory_roots(n) = match graph_binder_of(n) {
 
 fn step_into_list(step) = match step {
   PartElem | PartRest => true,
-  PartIndex(_) | PartCtor(_, _) | PartField(_) | PartTypeArg(_) => false,
+  PartIndex(_) | PartCtor(_, _) | PartField(_) | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => false,
 }
 
 fn written_join(a, b) = match a {
@@ -6018,40 +6195,191 @@ fn written_join(a, b) = match a {
   },
 }
 
-// The code that can have written a memory before it is read: the declaration or the
-// handler that made the memory or was handed it, with every nested function and literal
-// inside it, since each runs while the frame does. A module value stands in the whole
-// program, which every declaration can write. An unjudged frame is one of which code
-// that the judgment has not reached can run before the read.
-type MemoryFrame = FrameOf(Int, Int) | FrameUnjudged(Int) | FrameProgram
+// The code that can have written a memory before it is read, as the nodes that hold it: of
+// what stands around the memory's making and the read, the code that has run by then, with
+// every nested function and literal inside it, since each runs while that does. A module
+// value stands in the whole program, which every declaration can write. An unjudged frame
+// is one where code that the judgment has not reached runs before the read.
+type MemoryFrame = FrameOf([Int]) | FrameUnjudged(Int) | FrameProgram
 
-// The frame of the memory that is read at `n`: the nearest one around `n` that holds
-// every root, since a nested function can read what the function around it made. A
-// frame's code runs in its order, so what the judgment has not reached is written after
-// the read. A handler's arms run in any order, and a nested function or a function
-// value can run `later` than code that stands below it, so a read in one of those
-// waits until the whole frame is judged.
-fn memory_frame(n, later, roots) = match graph_parent_of(n) {
+// When a read runs: once the code that the nodes hold has run, or at any time.
+type ReadTime = Ran([Int]) | AnyTime
+
+// The frame of a memory that a reading comes to at `n`. A reading at one moment asks where
+// control has come, whatever node it has come to since: a list that was made elsewhere
+// holds then what was written by then.
+fn frame_read(n, roots) = match walked_in().at {
+  RanTo(now) => memory_frame(now, Ran([now]), roots),
+  TakenBy(by) => memory_frame(by, Ran(taken_parts(by)), roots),
+  NoPlace => memory_frame(n, AnyTime, roots),
+}
+
+// The frame of a read that has come to `n`. Where the memory was made inside `n`, what ran
+// before `n` ran before there was anything to write.
+fn memory_frame(n, time, roots) = match time {
+  Ran(parts) => if made_within(n, roots) && !any(code_unjudged, parts) {
+    FrameOf(parts)
+  } else {
+    frame_around(n, time, roots)
+  },
+  AnyTime => frame_around(n, time, roots),
+}
+
+// The same of what stands around `n`, up to the nearest function or handler that holds
+// every root, since a nested function can read what the one around it made. The code of a
+// function runs in one order (`ran_before`). A handler's arms run in any, and a nested
+// function or a function value can run after code that stands below it, so a read in one of
+// those waits until the whole frame is judged.
+fn frame_around(n, time, roots) = match run_holder(n) {
   Some(p) => match graph_node_body(p) {
-    NStmt(FnStmt(_, _, _, _, body)) => frame_holding(p, body, later, roots),
-    NStmt(HandlerDeclStmt(_, _, _, _, _, _)) => frame_holding(p, p, true, roots),
-    NExpr(LambdaExpr(_, _)) => memory_frame(p, later || !runs_in_place(p), roots),
+    NStmt(FnStmt(_, _, _, _, body)) => frame_holding(p, body, time, roots),
+    NStmt(HandlerDeclStmt(_, _, _, _, _, _)) => frame_holding(p, p, AnyTime, roots),
+    NExpr(LambdaExpr(_, _)) => memory_frame(p, if runs_in_place(p) { time } else { AnyTime }, roots),
     NModule(_) => FrameProgram,
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => memory_frame(p, later, roots),
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => memory_frame(p, ran_with(p, n, time), roots),
   },
   None => FrameProgram,
 }
 
-fn frame_holding(owner, body, later, roots) = if !roots_inside(owner, roots) {
-  memory_frame(owner, true, roots)
-} else if later && expr_unjudged(body) {
-  FrameUnjudged(owner)
+fn frame_holding(owner, body, time, roots) = if !roots_inside(owner, roots) {
+  memory_frame(owner, AnyTime, roots)
 } else {
-  FrameOf(owner, body)
+  let ran = match time {
+    Ran(parts) => parts,
+    AnyTime => [body],
+  }
+  if any(code_unjudged, ran) { FrameUnjudged(owner) } else { FrameOf(ran) }
+}
+
+fn ran_with(p, n, time) = match time {
+  Ran(parts) => Ran(parts ++ ran_before(p, n)),
+  AnyTime => AnyTime,
+}
+
+// The node that takes `n` among its values when it runs: the one around it, and for an
+// argument of a call that a pipe completes, the pipe.
+fn run_holder(n) = match graph_parent_of(n) {
+  Some(p) => match graph_node_body(p) {
+    NExpr(LabeledArg(_, _)) => run_holder(p),
+    NExpr(CallExpr(_, _)) => if graph_product_at(p) == NoProduct && is_some(completed_by_pipe(p)) {
+      graph_parent_of(p)
+    } else {
+      Some(p)
+    },
+    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+    | NRow(_) | NParam(_) => Some(p),
+  },
+  None => None,
+}
+
+// What of a node has run when its part `c` begins. A call takes its values in the order of
+// its parameters, and so does one that a pipe completes, with the piped value in its own
+// place among them. A function that a stage has to make stands ready before the value that
+// is piped, as a handler with its configuration does before the body that it governs. A
+// branch runs after its test and beside no other branch. Until the judgment has said which
+// parameter a value fills, every other value may run first.
+fn ran_before(p, c) = match graph_node_body(p) {
+  NExpr(CallExpr(callee, args)) => match graph_product_at(p) {
+    ProductOf(slots, _, _) => [callee] ++ parts_below(p, slots) |> ran_until(c, ??),
+    NoProduct => if any(is_labeled, args) {
+      all_but(c, [callee] ++ args)
+    } else {
+      [callee] ++ args |> ran_until(c, ??)
+    },
+  },
+  NExpr(PipeExpr(kind, left, right)) => match kind {
+    PForward => stage_ran_before(p, left, right, c),
+    PTee => ran_until(c, [right, left]),
+    PFanout(_) => match graph_boundary_at(p) {
+      SequenceFanout(_) => ran_until(c, [right, left]),
+      NoBoundary => all_but(c, [left, right]),
+      FanoutBoundary(_) | InterpBoundary(_) => ran_until(c, [left, right]),
+    },
+    PFeedback => [],
+  },
+  NExpr(IfExpr(test, _, _)) => ran_until(c, [test]),
+  NExpr(MatchExpr(value, _)) => ran_until(c, [value]),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => graph_node_body(p) |> body_child_handles |> ran_until(c, ??),
+}
+
+// The same of a pipe. A literal that stands as its stage runs after the value, and the
+// parts of a fanout that fill the slots of one call are worked out before its own values.
+fn stage_ran_before(pipe, left, stage, c) = match graph_node_body(stage) {
+  NExpr(LambdaExpr(_, _)) => ran_until(c, [left, stage]),
+  NExpr(CallExpr(callee, _)) => match (graph_product_at(stage), pipe_slots(pipe)) {
+    (NoProduct, Some(slots)) => {
+      let written = parts_below(pipe, slots)
+      ran_until(c, [callee] ++ if handles_contain(written, left) { written } else { [left] ++ written })
+    },
+    (NoProduct, None) => all_but(c, [left, stage]),
+    (ProductOf(_, _, _), _) => ran_until(c, [stage, left]),
+  },
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => ran_until(c, [stage, left]),
+}
+
+// The values of a call that are written below a node, since a default is written at the
+// declaration and a slot that nothing fills is written nowhere.
+fn parts_below(h, slots) = slots |> filter(within(??, h))
+
+fn ran_until(c, parts) = match parts {
+  [] => [],
+  [part, ...rest] => if part_holds(c, part) { [] } else { [part] ++ ran_until(c, rest) },
+}
+
+fn all_but(c, parts) = parts |> filter({ part => !part_holds(c, part) })
+
+// Whether a part is the value itself, or the value with its label.
+fn part_holds(c, part) = part == c || is_labeled(part) && graph_parent_of(c) == Some(part)
+
+fn is_labeled(h) = match expr_at(h) {
+  Some(LabeledArg(_, _)) => true,
+  Some(_) | None => false,
+}
+
+// What an application has taken before it begins: every value below it. A literal that
+// stands as a pipe's stage is none, and neither is the body that a handler governs.
+fn taken_parts(by) = match expr_at(by) {
+  Some(PipeExpr(PForward, left, stage)) => [left] ++ match expr_at(stage) {
+    Some(LambdaExpr(_, _)) => [],
+    Some(CallExpr(callee, args)) => if graph_product_at(stage) == NoProduct { [callee] ++ args } else { [stage] },
+    Some(_) | None => [stage],
+  },
+  Some(PipeExpr(PTee, _, right)) => [right],
+  Some(_) | None => graph_node_body(by) |> body_child_handles,
+}
+
+// Whether an expression takes every value below it before it does anything: an application,
+// or a list, a tuple or a record that is built.
+fn takes_values(h) = match expr_at(h) {
+  Some(CallExpr(_, _) | PipeExpr(_, _, _) | FanoutExpr(_) | MakeListExpr(_) | MakeTupleExpr(_)
+  | MakeRecordExpr(_) | NamedRecordExpr(_, _) | RecordUpdateExpr(_, _)) => true,
+  Some(_) | None => is_branch(h),
+}
+
+// Whether a node is a function that a share applies.
+fn is_branch(h) = match applying(h) {
+  BranchOf(_) => true,
+  StageOf(_, _) | CalleeOf(_, _) | AppliedByNone => false,
+}
+
+// The moment at which a value is read where it is handed over: what it is written in has
+// taken every value, since one of them can write into what another holds.
+fn moment_handed(h) = match run_holder(h) {
+  Some(p) => if takes_values(p) { moment_taken(p) } else { moment_at(h) },
+  None => moment_at(h),
+}
+
+// Whether a memory was made, or handed in, inside a node. Of memory that is out of sight
+// no node says so, and it is read over the whole function.
+fn made_within(n, roots) = match roots {
+  RootsAt(rs) => all(within(??, n), rs),
+  RootsBeyond(_) => false,
 }
 
 fn roots_inside(owner, roots) = match roots {
-  RootsAt(rs) => all(within(??, owner), rs),
+  RootsAt(_) => made_within(owner, roots),
   RootsBeyond(_) => true,
 }
 
@@ -6068,9 +6396,9 @@ fn frame_writes(frame, roots, step) = match frame {
     walk_awaits(owner)
     WrittenUnseen
   },
-  FrameOf(_, body) => match roots {
-    RootsBeyond(_) => scan_verdict(true, frame_scan([], step, scan_start, body)),
-    RootsAt(rs) => scan_verdict(any(root_handed, rs), frame_scan(rs, step, scan_start, body)),
+  FrameOf(ran) => match roots {
+    RootsBeyond(_) => ran |> fold(scan_start, frame_scan([], step, ??, ??)) |> scan_verdict(true, ??),
+    RootsAt(rs) => ran |> fold(scan_start, frame_scan(rs, step, ??, ??)) |> scan_verdict(any(root_handed, rs), ??),
   },
 }
 
@@ -6085,7 +6413,7 @@ let scan_start = Scanned(false, false, [])
 fn frame_scan(rs, step, acc, h) = match acc {
   ScanUnplaced => ScanUnplaced,
   Scanned(_, _, _) => {
-    let here = if node_judged(h) { scan_node(rs, step, acc, h) } else { acc }
+    let here = if node_reached(h) { scan_node(rs, step, acc, h) } else { acc }
     graph_node_body(h) |> body_child_handles |> fold(here, frame_scan(rs, step, ??, ??))
   },
 }
@@ -6121,15 +6449,27 @@ fn scan_verdict(shared, scan) = match scan {
   },
 }
 
-fn node_judged(n) = match graph_chase(n) {
+// Whether the judgment has reached a node. It binds each one it judges, to a type or to
+// another cell, which a general function can leave free.
+fn node_judged(n) = graph_chase_handle(n) != n || match graph_chase(n) {
   GNode(NBound(_), _) => true,
   GNode(_, _) => false,
 }
 
-fn expr_unjudged(h) = match graph_node_body(h) {
-  NExpr(_) => !node_judged(h),
-  NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => false,
-} || (graph_node_body(h) |> body_child_handles |> any(expr_unjudged))
+// The same of the code that a reading asks about, where the call under way counts as
+// judged, since its own judgment is what asks. A call that a pipe completes runs as the
+// pipe does.
+fn node_reached(h) = node_judged(h) || match walked_in().at {
+  RanTo(now) => now == h || is_some(completed_by_pipe(h)) && graph_parent_of(h) == Some(now),
+  TakenBy(_) | NoPlace => false,
+}
+
+// Whether a node holds code that can write and that the judgment has not reached: a call,
+// a flow or a resume.
+fn code_unjudged(h) = match expr_at(h) {
+  Some(CallExpr(_, _) | PipeExpr(_, _, _) | FanoutExpr(_) | ResumeExpr(_, _)) => !node_reached(h),
+  Some(_) | None => false,
+} || (graph_node_body(h) |> body_child_handles |> any(code_unjudged))
 
 fn meets(rs, x) = match roots_of(x) {
   RootsAt(xs) => any({ x => any({ r => r == x }, rs) }, xs),
@@ -6206,8 +6546,8 @@ fn named_app_kind(c) = match graph_ref_decl(c) {
 
 // An application and what it is handed: a call; a pipe into a stage that is
 // not itself a call, whose piped value is the stage's argument; a fanout,
-// whose input its branches are handed; a feedback line, which keeps what it
-// is fed.
+// whose input its branches are handed, and each function that a share applies;
+// a feedback line, which keeps what it is fed.
 fn app_of(n) = match graph_node_body(n) {
   NExpr(CallExpr(callee, _)) => Some((app_kind(callee), applied_args(n))),
   NExpr(PipeExpr(kind, left, stage)) => match kind {
@@ -6219,8 +6559,11 @@ fn app_of(n) = match graph_node_body(n) {
     PFanout(_) | PFeedback => Some((AkValue, [left])),
     PTee => None,
   },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => None,
+  NExpr(_) => match applying(n) {
+    BranchOf(input) => Some((app_kind(n), [input])),
+    StageOf(_, _) | CalleeOf(_, _) | AppliedByNone => None,
+  },
+  NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
 }
 
 // A node that puts the memory where its later writes cannot be seen: into
@@ -6237,18 +6580,18 @@ fn hands_away(rs, n) = match graph_node_body(n) {
   NExpr(ResumeExpr(v, updates)) => meets(rs, v) || any({ u => meets(rs, u.init) }, updates),
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => match app_of(n) {
-    Some((kind, args)) => app_hands_away(rs, kind, args),
+    Some((kind, args)) => app_hands_away(rs, n, kind, args),
     None => false,
   },
 }
 
-fn app_hands_away(rs, kind, args) = match kind {
+fn app_hands_away(rs, n, kind, args) = match kind {
   AkBuild => any(meets(rs, ??), args),
   AkWord => false,
   AkRaw(target) => args |> enumerate |> any({ (i, a) => !raw_targets(target, i) && meets(rs, a) }),
   AkFace(d) => face_stored_slots(d) |> any({ i => slot_meets(rs, args, i) }),
   AkDecl(d) => match graph_store_claim_of(d) {
-    Some(StoreClaim(s)) => (writes_older_memory(s.beyond) || s.opaque) && any(meets(rs, ??), args) || applies_write_handed(rs, s, args),
+    Some(StoreClaim(s)) => claim_may_write(n, s) && any(meets(rs, ??), args) || applies_write_handed(rs, s, args),
     None => any(meets(rs, ??), args),
   },
   AkPerform(_) | AkInstall | AkValue => any(meets(rs, ??), args),
@@ -6282,11 +6625,11 @@ fn handed_meets(rs, args, handed) = match handed {
 
 // Whether the function at a slot writes memory — any it is handed, a
 // capture, its own record, or memory older than its frame: a literal or a
-// declaration read by its claim, anything else by nothing it can show.
+// declaration read by its claim, anything else by its row.
 fn applied_writes(args, k) = match nth_handle(args, k) {
   Some([f]) => match fn_claim(f) {
     Some(StoreClaim(s)) => len(s.mutated) > 0 || len(s.captures) > 0 || s.record || writes_older_memory(s.beyond) || s.opaque,
-    None => true,
+    None => value_may_write(f),
   },
   None | Some(_) => true,
 }
@@ -6349,23 +6692,39 @@ fn claim_mutated(d) = match graph_store_claim_of(d) {
 fn writes_older(n) = match app_of(n) {
   Some((kind, args)) => match kind {
     AkDecl(d) => match graph_store_claim_of(d) {
-      Some(StoreClaim(s)) => writes_older_memory(s.beyond) || s.opaque || (s.applies |> any({ (path, _) => applied_writes_at(args, path) })),
+      Some(StoreClaim(s)) => claim_may_write(n, s) || (s.applies |> any({ (path, _) => applied_writes_at(args, path) })),
       None => true,
     },
     AkPerform(providers) => any(arms_write, providers),
-    AkValue => value_call_writes(n),
+    AkValue => app_may_write(n),
     AkBuild | AkRaw(_) | AkFace(_) | AkInstall | AkWord => false,
   },
   None => false,
 }
 
-fn value_call_writes(n) = match graph_node_body(n) {
-  NExpr(CallExpr(callee, _)) => match graph_chase(callee) {
-    GNode(NBound(TFun(_, _, row, _)), _) => row_may_carry_mutate(row),
-    GNode(_, _) => true,
+// A function whose claim cannot name one that it applies writes what its row says, and
+// that is read at the application, where the function handed in stands in the row.
+fn claim_may_write(n, s) = writes_older_memory(s.beyond) || s.opaque && app_may_write(n)
+
+fn app_may_write(n) = match expr_at(n) {
+  Some(CallExpr(f, _)) | Some(PipeExpr(PForward, _, f)) => value_may_write(f),
+  Some(VarRef(_)) | Some(LambdaExpr(_, _)) => value_may_write(n),
+  Some(_) | None => true,
+}
+
+// A function says so in its row. The row of a parameter is open to every function that can
+// come, so it is asked of the one that was handed in where the reading entered.
+fn value_may_write(f) = fn_may_write(f) && match handed_path(f) {
+  Some((b, steps)) => match bound_in(walked_in().inside, b) {
+    Some((ArgNode(g), from)) => len(steps) > 0 || value_may_write(g) ~> walking_in(from),
+    Some((ArgAnyOf(_) | ArgTyped(_) | ArgPoint(_) | ArgOpaque, _)) | None => true,
   },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => true,
+  None => true,
+}
+
+fn fn_may_write(f) = match graph_chase(f) {
+  GNode(NBound(TFun(_, _, row, _)), _) => row_may_carry_mutate(row),
+  GNode(_, _) => true,
 }
 
 // Whether a callee's row can carry Mutate into this frame: it names it, or
@@ -6424,15 +6783,15 @@ fn node_writes(rs, step, n) = match app_of(n) {
   None => written_none,
 }
 
-// What a declared function stores into the memory its parameter is handed:
-// the same law read in its own frame. A function the walk is already inside
-// writes what the walk cannot yet say.
+// What a declared function stores into the memory its parameter is handed: the same law
+// read in its own frame, whoever calls it. A function the walk is already inside writes
+// what the walk cannot yet say.
 fn param_writes(d, k, step) = if walking_state(d) {
   WrittenUnseen
 } else {
   match graph_node_body(d) {
     NStmt(FnStmt(_, params, _, _, body)) => match nth_handle(params, k) {
-      Some([p]) => frame_writes(FrameOf(d, body), RootsAt([p]), step) ~> walking_state_of(d),
+      Some([p]) => frame_writes(FrameOf([body]), RootsAt([p]), step) ~> walking_in(no_moment) ~> walking_state_of(d),
       None | Some(_) => WrittenUnseen,
     },
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
@@ -6729,8 +7088,8 @@ fn pred_labels(pred) = match pred {
   PNot(inner) => pred_labels(inner),
   PAnd(a, b) => pred_labels(a) ++ pred_labels(b),
   POr(a, b) => pred_labels(a) ++ pred_labels(b),
-  PTrue | PCompare(_, _, _) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PProvides(_)
-  | PInBounds(_, _) | PSliceBounds(_, _, _) => [],
+  PTrue | PCompare(_, _, _) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PInBounds(_, _)
+  | PSliceBounds(_, _, _) => [],
 }
 
 fn label_facts(d, label) = match label {
@@ -6816,13 +7175,13 @@ fn label_literal(pred) = match pred {
     None => None,
   },
   PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PPatternMatch(_, _)
-  | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => None,
+  | PTotalDiv(_, _, _) | PInBounds(_, _) | PSliceBounds(_, _, _) => None,
 }
 
 fn conjuncts(pred) = match pred {
   PAnd(a, b) => conjuncts(a) ++ conjuncts(b),
   PTrue | PCompare(_, _, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
-  | PTotalDiv(_, _, _) | PProvides(_) | PInBounds(_, _) | PSliceBounds(_, _, _) => [pred],
+  | PTotalDiv(_, _, _) | PInBounds(_, _) | PSliceBounds(_, _, _) => [pred],
 }
 
 fn label_name(lit) = match graph_node_body(lit) {
@@ -7037,7 +7396,6 @@ fn pred_domain(pred) = match pred {
   // a precondition on two operands states nothing about `self`
   PTotalDiv(_, _, _) => dom_top(),
   PInBounds(_, _) | PSliceBounds(_, _, _) => dom_top(),
-  PProvides(_) => dom_top(),
 }
 
 fn dom_top() = DRange(None, None)
@@ -7425,23 +7783,31 @@ fn verify_claim(claim: ClaimAt) = match owed_of(claim.pred) {
   None => Some(true),
   Some(owed) => {
     let standing = {...claim, pred: owed}
-    match decide_noting(standing) {
-      (Some(held), met) => {
-        verdict_noted(standing, decided_by(held, ClaimProven), ops_met(met))
-        if !held { refusal_told(standing) }
-        Some(held)
-      },
-      (None, met) => {
-        left_open(standing, met)
-        None
-      },
-    }
+    verdict_told(standing, decide_noting(standing))
   },
 }
 
+// What a claim's reading said, written where the claim was said, and a broken one told.
+fn verdict_told(claim, decided) = match decided {
+  (Some(held), met) => {
+    if !held && !refused_before(claim) { refusal_told(claim) }
+    verdict_noted(claim, decided_by(held, ClaimProven), ops_met(met))
+    Some(held)
+  },
+  (None, met) => {
+    left_open(claim, met)
+    None
+  },
+}
+
+// Whether the same rule of the same value was refused here before, for another function that
+// this call can reach or in another round of it. One mistake is told once.
+fn refused_before(claim: ClaimAt) =
+  graph_verdicts_of(claim.said_at) |> flat_map(claim_kept(verdict_is(ClaimRefused, ??), ??)) |> any(told_alike(claim, ??))
+
 // A partial operation's precondition, claimed at the node that performs it.
 fn partial_owes(at, pred) =
-  verify_claim(ClaimAt{about: None, node: at, pred, said_at: at, why: None})
+  verify_claim(ClaimAt{about: None, node: at, pred, said_at: at, why: None, within: moment_taken(at)})
 
 fn owed_of(pred) = {
   let owed = if pred_names_label(pred) { without_presence(pred) } else { pred }
@@ -7456,8 +7822,8 @@ fn without_presence(pred) = match pred {
     let ob = without_presence(b)
     if oa == PTrue || ob == PTrue { PTrue } else { POr(oa, ob) }
   },
-  PTrue | PCompare(_, _, _) | PNot(_) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PProvides(_)
-  | PInBounds(_, _) | PSliceBounds(_, _, _) => pred,
+  PTrue | PCompare(_, _, _) | PNot(_) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PInBounds(_, _)
+  | PSliceBounds(_, _, _) => pred,
 }
 
 // A refused claim is told where the program has to change: at the value that breaks the
@@ -7549,7 +7915,6 @@ fn classify_predicate(pred) with Pure = match pred {
   PPatternMatch(_, _) => "shape",
   PTotalDiv(_, _, _) => "partiality",
   PInBounds(_, _) | PSliceBounds(_, _, _) => "partiality",
-  PProvides(_) => "provision",
 }
 
 // An open claim as an SMT-LIB query, asserting its NEGATION: an external
@@ -7572,7 +7937,6 @@ fn predicate_to_smt(ref pred) = match pred {
   },
   PInBounds(recv, idx) => "(and (<= 0 {handle_to_smt(idx)}) (< {handle_to_smt(idx)} (len {handle_to_smt(recv)})))",
   PSliceBounds(recv, start, end) => "(and (<= 0 {handle_to_smt(start)}) (<= {handle_to_smt(start)} {handle_to_smt(end)}) (<= {handle_to_smt(end)} (len {handle_to_smt(recv)})))",
-  PProvides(_) => "true",
 }
 
 fn smt_cmp_op(ref op) with Pure = match op {

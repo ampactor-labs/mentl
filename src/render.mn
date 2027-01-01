@@ -296,13 +296,7 @@ fn render_ty(ty) with !Mutate = match ty {
   TName(name, args, _) => if len(args) == 0 { name } else { "{name}({show_list(args, render_ty, ", ")})" },
   TRecord(fields, _) => "\{{show_list(fields_by_name(fields), render_field, ", ")}\}",
   TRecordOpen(fields, v, _) => render_open_record(fields, v),
-  TRefined(base, pred) => if pred_is_provision(pred) {
-    // What a body hands a function is the function's provision, never a
-    // contract on its type a developer would write: the type is its base.
-    render_ty(base)
-  } else {
-    "{render_ty(base)} where {ty_pred(pred)}"
-  },
+  TRefined(base, pred) => "{render_ty(base)} where {ty_pred(pred)}",
   TCont(input, answer, disc, world, _) => "Cont({render_ty(input)} {show_discipline(disc)} {render_ty(answer)}{render_row_suffix(world)})",
   // RN.1 — show the alias name (intent), not the resolved type
   TAlias(name, _) => name,
@@ -325,19 +319,6 @@ fn render_ty(ty) with !Mutate = match ty {
 // a developer reads is the order every parse of it gives back.
 fn fields_by_name(fields) =
   fields |> map({ (n, _) => n }) |> sort |> unique |> flat_map({ n => filter({ (m, _) => m == n }, fields) })
-
-fn pred_is_provision(pred) = match pred {
-  PProvides(_) => true,
-  PTrue => false,
-  PCompare(_, _, _) => false,
-  PAnd(_, _) => false,
-  POr(_, _) => false,
-  PNot(_) => false,
-  PBoolNode(_) => false,
-  PPatternMatch(_, _) => false,
-  PTotalDiv(_, _, _) => false,
-  PInBounds(_, _) | PSliceBounds(_, _, _) => false,
-}
 
 // A function type's parameter is its type alone, since a type position
 // carries no names (`f: (a) -> b`).

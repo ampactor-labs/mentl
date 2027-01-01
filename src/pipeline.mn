@@ -1529,6 +1529,8 @@ fn claim_part(step) = match step {
   PartCtor(c, k) => "field {int_to_str(k)} of constructor {c}",
   PartRest => "the rest",
   PartTypeArg(k) => "a value of type argument {int_to_str(k)}",
+  PartAnswer(_) => "what it answers",
+  PartVar(_) => "a value of its callee's type variable",
 }
 
 fn claim_handed(handed) =

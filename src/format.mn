@@ -1165,15 +1165,13 @@ fn render_predicate_tokens(pred) with !Mutate = match pred {
   POr(a, b) => "{render_pred_grouped(a, 4, false)} || {render_pred_grouped(b, 4, true)}",
   PNot(p) => "!{render_pred_grouped(p, 90, false)}",
   PBoolNode(n) => render_pred_node(n),
-  // The non-surface predicates (inference-minted narrowing, partiality,
-  // provisions) have no parseable spelling; the voice is their only
-  // projection, and the fmt verb's own reparse refuses loudly if one ever
-  // reaches a page.
+  // What a pattern matched, and what a division or an index needs of its operands, has
+  // no spelling of its own in the language. A message says it in words, and `mentl fmt`
+  // would refuse a page that held one.
   PPatternMatch(p, n) => show_predicate(PPatternMatch(p, n)),
   PTotalDiv(op, a, b) => show_predicate(PTotalDiv(op, a, b)),
   PInBounds(recv, idx) => show_predicate(PInBounds(recv, idx)),
   PSliceBounds(recv, start, end) => show_predicate(PSliceBounds(recv, start, end)),
-  PProvides(provided) => show_predicate(PProvides(provided)),
 }
 
 // Precedence-inverse at the predicate altitude — render_operand's rule
@@ -1192,8 +1190,8 @@ fn pred_prec(pred) with Pure = match pred {
   PCompare(op, _, _) => binop_prec(op),
   PAnd(_, _) => 5,
   POr(_, _) => 4,
-  PTrue | PNot(_) | PBoolNode(_) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PProvides(_)
-  | PInBounds(_, _) | PSliceBounds(_, _, _) => 90,
+  PTrue | PNot(_) | PBoolNode(_) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PInBounds(_, _)
+  | PSliceBounds(_, _, _) => 90,
 }
 
 fn render_pred_node(h) with !Mutate = render_body_tokens(h, graph_node_body(h))

@@ -1,0 +1,96 @@
+// transcript
+// A call asks each function that its callee can be, for itself. `inv` takes only a number
+// more than 0, and `succ` takes any. Below, the function that is called with too small a
+// number is one of two, one that another function answers, one that a list stage made, or
+// one built around another. No two are joined into one, so what `inv` asks is told wherever
+// it can stand. Where more than one function can stand there, a later one may have taken
+// its place, and the claim is told as open.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) = 100 / n
+
+fn succ(n) = n + 1
+
+fn inv_den(r: {den: Positive}) = 100 / r.den
+
+fn any_den(r: {den: Int}) = r.den
+
+// One of two, at a part of what each takes, and one of two that each call what they are
+// handed.
+fn one_of_two(c) = if c { succ } else { inv }
+
+fn the_second() = one_of_two(false)(0)
+
+fn two_over_a_record(c) = if c { any_den } else { inv_den }
+
+fn on_a_part() = two_over_a_record(false)({den: 0})
+
+fn at_five(f) = f(5)
+
+fn at_zero(f) = f(0)
+
+fn two_that_call(c) = if c { at_five } else { at_zero }
+
+fn each_calls() = two_that_call(false)(inv)
+
+// One that another function answers, and one taken out of a list that a function made.
+fn give_succ() = succ
+
+fn give_inv() = inv
+
+fn two_that_give(c) = if c { give_succ } else { give_inv }
+
+fn answered() = two_that_give(false)()(0)
+
+fn chosen(c, x, mk) = if c { x } else { mk()() }
+
+fn beside_another() = chosen(false, succ, () => () => inv)(0)
+
+fn both(g, h) = [g, h]
+
+fn from_a_list() = both(inv, succ) |> map({ f => f(0) }) |> sum
+
+// What a stage made from what it was handed.
+fn made_by_a_stage(mk) = last(map(mk, [1]))(0)
+
+fn a_list_of_made() = made_by_a_stage({ _ => inv })
+
+fn folded(mk) = fold(succ, (_, x) => mk(x), [1])(0)
+
+fn the_last_of_a_fold() = folded({ _ => inv })
+
+fn paired(mk) = [1, 2] |> zip_with((_, g) => g, ??, [succ, mk]) |> fold(0, (acc, f) => acc + f(0))
+
+fn one_of_a_pair() = paired(inv)
+
+// A function that is built around another one, once for each element.
+fn one_less(f) = { n => f(n - 1) }
+
+fn built_around() = one_less(one_less(inv))(2)
+
+fn built_in_a_fold() = fold(inv, (acc, _) => { n => acc(n - 1) }, [1, 2])(2)
+
+fn nested(f, k) = if k == 0 {
+  f
+} else {
+  let g = nested(f, k - 1)
+  { n => g(n - 1) }
+}
+
+fn built_by_recursion() = nested(inv, 3)(3)
+
+// A function that hands its functions round before it gives one back.
+fn turned(f, g, h, k) = if k == 0 { f } else { turned(g, h, f, k - 1) }
+
+fn handed_round() = turned(succ, succ, inv, 2)(0)
+
+fn times(f, x, k) = if k == 0 { x } else { times(f, f(x), k - 1) }
+
+fn applied_to_itself() = times({ g => { n => g(n - 1) } }, inv, 3)(3)
+
+fn main() = {
+  let chosen_from = the_second() + on_a_part() + each_calls() + answered() + beside_another()
+  let staged = from_a_list() + a_list_of_made() + the_last_of_a_fold() + one_of_a_pair()
+  let built = built_around() + built_in_a_fold() + built_by_recursion()
+  chosen_from + staged + built + handed_round() + applied_to_itself()
+}

@@ -1,9 +1,7 @@
-// expect: refuse E_EffectMismatch
-// The same hand-off through a generic callee's channel: `fold` hands the
-// list's function to its callback, and the callback is `run`'s caller's
-// choice. A learning callback learns what the channel hands it, and each
-// learning function among those sources is handed on. The H4 tree before
-// that rule ran this to a trap (exit 134).
+// expect: refuse E_RefinementRejected
+// `run` is handed two functions. It calls the second with 5, and then puts it into a list
+// that `fold` walks with the first. `fold` hands the first one each element, so the second
+// is called with 0, and `inv` takes only a number more than 0.
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

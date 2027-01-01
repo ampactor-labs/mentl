@@ -1,9 +1,8 @@
-// expect: refuse E_EffectMismatch
-// A function crossing into a parameter crosses its result's function parts
-// too: `run` applies `g`'s result's `f` where nothing states what it hands
-// it, so `pick`'s `f`, which demands `Positive`, pays its guard at
-// `run(pick)` and `Trap` reaches `!Trap`. A result's function parts crossed
-// nothing, so this divided by zero on pin 85218488 (exit 134).
+// expect: refuse E_RefinementRejected
+// `run` calls the function it is handed and then calls, with 0, the function that stands
+// in the record it got back. `pick` answers one of two records, and one of them holds
+// `inv`, which takes only a number more than 0. So the 0 is refused where `pick` is handed
+// over.
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

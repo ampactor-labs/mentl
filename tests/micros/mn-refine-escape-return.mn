@@ -1,11 +1,7 @@
-// expect: refuse E_EffectMismatch
-// A function a caller chose, applied here and handed back: what this body
-// hands it (5) is not what its caller will. The return crosses into the
-// caller's use, which nothing here can see, so the parameter learns that
-// each position is also handed values nothing here can name. Before that
-// rule the H4 tree read the provision 5 alone, the crossing at `wrap(inv)`
-// held, and `wrap(inv)(0)` divided by zero (exit 134); boot e23392f6
-// refused it only because a constant argument provided nothing there.
+// expect: refuse E_RefinementRejected
+// `wrap` calls the function it is handed with 5 and gives it back. `inv` takes the 5, and
+// what `wrap` gives back is `inv` itself, so a call of it owes what `inv` asks: the 0 is
+// refused.
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

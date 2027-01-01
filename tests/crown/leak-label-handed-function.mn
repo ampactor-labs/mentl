@@ -1,0 +1,38 @@
+// check: refuse E_RefinementRejected
+// A function that logs is handed to another function, and the password chose the line it
+// will log. So the log says what the password is. `show` and `say` count on a part of what
+// they are handed, and `apply_to` is the one that hands it to them.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {line: Public, n: Int}
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+fn show(e: Entry) = log_line(e.line)
+
+fn say((line, _): (Public, Int)) = log_line(line)
+
+fn apply_to(f, x) = f(x)
+
+// The record that is logged was chosen by the password.
+fn a_chosen_record() = {
+  let yes = Entry{line: "yes", n: 1}
+  let no = Entry{line: "no", n: 2}
+  apply_to(show, if password() == "hunter2" { yes } else { no })
+}
+
+// The line in the pair was.
+fn a_chosen_half() = apply_to(say, (if password() == "hunter2" { "yes" } else { "no" }, 1))
+
+// The password itself is handed on.
+fn the_password() = apply_to(log_line, password())
+
+fn main() = a_chosen_record() + a_chosen_half() + the_password()

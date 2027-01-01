@@ -1,9 +1,8 @@
-// expect: refuse E_RefinementRejected
-// A callback's results are sources of the channel too: `map` hands back what
-// the caller's `mk` returns, and `fold` hands each of those to a callback
-// that applies it at 0. `mk` is `run_map`'s caller's choice, and what it
-// returns is `inv`. Checked clean under `!Trap` and divided by zero on boot
-// 13e8484a and pin e23392f6 (exit 134).
+// expect: refuse E_EffectMismatch
+// `main` hands `run_map` a function that makes `inv`, which takes only a number more than
+// 0. `map` gives a list of what the function makes, and `fold` calls each of them with 0.
+// What a list stage answers can hold anything that its function answered, so the claim is
+// told as open, and `main`, which says that nothing in it can fail, is refused.
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

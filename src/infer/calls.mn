@@ -147,10 +147,18 @@ fn judge_reference(name, handle, span: ValidSpan, use, scheme, reason, kind) = {
   }
 }
 
+// The element that one use of a sequence primitive works on. A list made by its count
+// and an absent slot hold what no argument handed in.
+fn face_elem(cname) = {
+  let elem = mint(Inferred("sequence element"))
+  if cname == "make_list" || cname == "slot_absent" { shape_demand(elem, BlankShape) } else { () }
+  TVar(elem)
+}
+
 // A callee's fold is charged by its call (`infer_seq_op`), so only a face
 // held or staged carries the fold's cost in its row.
 fn seq_face_ty(name, scheme, use, at) = {
-  let elem = TVar(mint(Inferred("sequence element")))
+  let elem = face_elem(name)
   match seq_op_sig(name, elem) {
     Some(sig) => match sig {
       (ptys, ret) => match instantiate(scheme, at) {
@@ -287,7 +295,7 @@ fn seq_force_list(ah, ptys, i, span: ValidSpan) = if i >= len(ptys) {
 // says whether it is a list store into a list its own extent allocated
 // (`ages_list_store`), which the call's shape carries.
 fn infer_seq_op(cname, fh, args, handle, answer, span: ValidSpan) = {
-  let elem = TVar(mint(Inferred("sequence element")))
+  let elem = face_elem(cname)
   let fresh = match seq_op_sig(cname, elem) {
     Some(sig) => match sig {
       (ptys, ret) => {
@@ -422,10 +430,26 @@ fn form_shape(form) = match form {
   CallSubstrateHoled(_, _) => CallSuspended,
 }
 
-// A call judged at `handle`, the node where its row, claims and store ages are
-// written, and answering at `answer`, the node bound to its value: the same
-// node for a call as it is written, and the boundary's result cell for a
-// share's branch, whose value the share collects.
+// The product is a fact of the call node, and the lowering reads it there: a
+// node per slot in declaration order, the open slots among them, and the shape
+// that the judgment decided.
+fn product_noted(handle, slots, form) = {
+  graph_product_note(handle, form_slots(form, slots), form_open(form), form_shape(form))
+  form
+}
+
+// A call that fills every slot. Its product stands before the call is judged, since what
+// the call owes is asked of the values in it.
+fn applied_whole(args, func, handle, answer, span: ValidSpan, cname) = {
+  graph_product_note(handle, args, [], CallApplied)
+  infer_call_saturated(args, func, handle, answer, span, cname)
+  CallSaturated
+}
+
+// A call judged at `handle`, the node where its row, claims, store ages and
+// product are written, and answering at `answer`, the node bound to its value:
+// the same node for a call as it is written, and the boundary's result cell for
+// a share's branch, whose value the share collects.
 fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
   let cname = callee_name(func)
   // The arguments of a call that leaves no slot open, in slot order.
@@ -439,11 +463,15 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
   // pipe stage mismatched (14 census sites). An under-applied or holed
   // seq-op call is the product-with-holes like any other call.
   if reaches_substrate(func) && !slots_open(slots, site) && len(slots) == len(callee_params_at(func)) {
-    if infer_seq_op(cname, func, args, handle, answer, span) {
-      CallSaturatedFresh
-    } else {
-      CallSaturated
-    }
+    product_noted(
+      handle,
+      slots,
+      if infer_seq_op(cname, func, args, handle, answer, span) {
+        CallSaturatedFresh
+      } else {
+        CallSaturated
+      }
+    )
   }
   // A HOLED/under-applied substrate call is the product-with-holes built
   // from the FACE (seq_op_sig — the same one home the saturated path
@@ -455,7 +483,7 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
   // call charges it, so a stage or a value built from it pays what the
   // primitive costs where it is applied.
   else if reaches_substrate(func) {
-    let elem = TVar(mint(Inferred("sequence element")))
+    let elem = face_elem(cname)
     match seq_op_sig(cname, elem) {
       Some(sig) => match sig {
         (ptys, ret) => match infer_call_partial(
@@ -468,7 +496,7 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
           site,
           cname
         ) {
-          (nodes, open) => CallSubstrateHoled(nodes, open),
+          (nodes, open) => product_noted(handle, slots, CallSubstrateHoled(nodes, open)),
         },
       },
       // A table member with no face row is unreachable by construction
@@ -476,7 +504,7 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
       // productive-under-error alive if they ever diverge.
       None => {
         graph_bind(answer, TList(elem, place_none), Located(span, Inferred("sequence")))
-        CallSaturated
+        product_noted(handle, slots, CallSaturated)
       },
     }
   } else {
@@ -484,10 +512,7 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
     // published at the type it makes, which is no function, so the call is
     // judged at the function that name is here (`record_ctor_type`).
     match record_ctor_arrow_view(func, cname, span) {
-      Some(vh) => {
-        infer_call_saturated(args, vh, handle, answer, span, cname)
-        CallSaturated
-      },
+      Some(vh) => applied_whole(args, vh, handle, answer, span, cname),
       // HOLE-COMPLETION (SYNTAX §«Partial application — the product with a
       // hole»): a call that leaves a parameter's slot open — a slot no
       // argument, label or default fills, or an authored `??` — IS the
@@ -498,10 +523,13 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
       // is a value hole and the call applies (`CallSite`).
       None => match graph_chase(func) {
         GNode(NBound(TFun(ps, pret, prow, _)), _) => if len(slots) < len(ps) || slots_open(slots, site) {
-          partial_form(infer_call_partial(slots_for(ps, slots, cname), ps, pret, prow, handle, span, site, cname))
+          product_noted(
+            handle,
+            slots,
+            partial_form(infer_call_partial(slots_for(ps, slots, cname), ps, pret, prow, handle, span, site, cname))
+          )
         } else {
-          infer_call_saturated(args, func, handle, answer, span, cname)
-          CallSaturated
+          applied_whole(args, func, handle, answer, span, cname)
         },
         // A callee whose arrow is not yet known — a field of an unannotated
         // record, a parameter, a forward local — is called with the
@@ -511,10 +539,7 @@ fn infer_call(func, slots, handle, answer, span: ValidSpan, site) = {
         // `(Float, Float) -> Float`, never the curried reading SYNTAX says
         // the medium has no mechanism for (Pulse's filter field trapped at
         // the indirect call, 2026-10-06).
-        GNode(_, _) => {
-          infer_call_saturated(args, func, handle, answer, span, cname)
-          CallSaturated
-        },
+        GNode(_, _) => applied_whole(args, func, handle, answer, span, cname),
       },
     }
   }
@@ -644,7 +669,7 @@ fn judge_filled_slot(span: ValidSpan, call_h, ah, p) = {
   unify_slot(ah, p, span)
   match graph_node_body(ah) {
     NHole(_) => note_contract(param_ty(p), ah),
-    NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => discharge_arg(p, ah, span, call_h),
+    NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => filled_slot_owes(p, ah, call_h),
   }
 }
 
@@ -996,17 +1021,9 @@ fn infer_call_saturated(args, fh, handle, answer, span: ValidSpan, cname) = {
     },
     GNode(_, _) => (),
   }
-  // The call boundary is a refinement CONSTRUCTION site: each declared
-  // refined param discharges against ITS argument's live node (subst_self
-  // — value-proof R2's third site, beside the let annotation and the fn
-  // return). This is the one value-bearing home for the obligation;
-  // unify_types' wrapper arm has no value node in scope and accrues
-  // nothing (its old raw-pred verify pended one forever-undecidable entry
-  // per refined-param unification — noise the debt surfacing exposed).
-  // The partial path's supplied-arg discharge is the same law at
-  // unify_args_positionally. What the call owes is what every function the
-  // callee can be demands, read along its edges (`call_owes`).
-  call_owes(fn_leaves(fh), args, handle, span)
+  // What the call owes is what each function that it can reach asks of its arguments. The
+  // unification above met types alone, which hold no value that a rule could be asked of.
+  call_owes(fh, args, handle)
   ages_call(handle, fh, args)
 }
 

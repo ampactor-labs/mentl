@@ -1168,7 +1168,7 @@ fn verify_pending_at(handle) with !Mutate =
   owed_below(handle) ++ owed_above(handle, graph_parent_of(handle))
 
 fn owed_above(h, at) with !Mutate = match at {
-  Some(p) => ([p] ++ filter(is_written_type, node_children(p)) |> flat_map(graph_verdicts_of) |> flat_map(claim_kept(is_owed, ??)) |> filter(claims_about(h, ??))) ++ owed_above(h, graph_parent_of(p)),
+  Some(p) => ([p] ++ filter(is_written_type, node_children(p)) |> flat_map(graph_verdicts_of) |> flat_map(claim_kept(is_told, ??)) |> filter(claims_about(h, ??))) ++ owed_above(h, graph_parent_of(p)),
   None => [],
 }
 

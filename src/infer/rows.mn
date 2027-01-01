@@ -66,8 +66,15 @@ fn trap_where_stood(handle, verdict) = match verdict {
 // precondition it stood on, and that parameter's callers pay it where their
 // argument does not prove the precondition. A proof that stood on neither
 // owes nothing.
-fn guard_stood(row, at) =
-  if stood_owed() { pay_row(row, at) } else { stood_params() |> each(carry_guard(row, ??)) }
+fn guard_stood(row, at) = if stood_owed() || any(param_closed, stood_params()) {
+  pay_row(row, at)
+} else {
+  stood_params() |> each(carry_guard(row, ??))
+}
+
+// A function that is judged has said what its parameters guard. So what comes to stand on
+// one of them later is paid where it is asked.
+fn param_closed(b) = !inf_param_open(b)
 
 // The one-effect rows the judgment charges by name, each built once and
 // shared by every site that charges it (`vocab_handle`).
@@ -141,23 +148,14 @@ fn pay_row(row, at) = match resolve_row(row) {
   },
 }
 
-// A row charged to a parameter's precondition — `Trap` for a division it
-// proved total, a callee's guard for a claim it discharged — joins what the
-// parameter's fact owes; the exit writes the sum into the guard cell. A
-// parameter with no precondition is owed nothing by its callers, so a claim
-// that held without one stood on something else there, and nothing is
-// written. Nor is a row the parameter already owes written again: every
-// proven read in a function passes the same Trap to the same parameter.
+// A row that a parameter guards, such as the `Trap` of a division that its rule proved
+// total, joins what the parameter's fact owes. The function's exit writes the sum into the
+// guard cell, and each call pays it whose argument does not hold what the proof stood on.
+// A row that the parameter owes already is not written again, since every proven read in a
+// function passes the same `Trap` to the same parameter.
 fn carry_guard(row, param_h) = match graph_binder_of(param_h) {
-  Some(fact) => match fact {
-    ParamFact(f) => match f.pre {
-      Stated(_) | Learned(_) => f.owes |> row_join(row) |> owes_more(param_h, f),
-      Unstated | Unrefined => (),
-    },
-    PartFact(_) => (),
-    StateFact(_) => (),
-  },
-  None => (),
+  Some(ParamFact(f)) => f.owes |> row_join(row) |> owes_more(param_h, f),
+  Some(PartFact(_)) | Some(StateFact(_)) | None => (),
 }
 
 // A parameter's fact written with what it now owes, where that is more than

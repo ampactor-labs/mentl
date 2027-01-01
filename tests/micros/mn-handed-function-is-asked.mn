@@ -1,0 +1,117 @@
+// transcript
+// A function that is handed to another one is asked about each value it will be handed
+// there. `inv` takes only a number more than 0. Every function below has it called with a
+// 0, each by another way, and the 0 is told as it is in `inv(0)`: at the call that hands
+// the function over, since only that call knows both. A 0 that a list stage may hand on is
+// told as open, because a stage runs its function once for each element, or never.
+type Positive = Int where 0 < self
+
+type Low = Int where self < 5
+
+fn inv(n: Positive) = 100 / n
+
+fn low(n: Low) = n
+
+fn inv_den(r: {den: Positive}) = 100 / r.den
+
+fn apply_to(f, x) = f(x)
+
+fn straight() = apply_to(inv, 0)
+
+// The function is handed on twice before it is called.
+fn hand_on(f, x) = apply_to(f, x)
+
+fn hand_on_again(f, x) = hand_on(f, x)
+
+fn along_a_chain() = hand_on_again(inv, 0)
+
+// The value is worked out on the way.
+fn less_five(f, x) = f(x - 5)
+
+fn on_the_way() = less_five(inv, 5)
+
+// The rule stands on a part of what the function takes.
+fn on_a_part() = apply_to(inv_den, {den: 0})
+
+// The function stands in a record, in a pair, and in a field of a declared type. The field
+// says that its function takes any whole number, so `inv` is told there as well.
+fn use_field(r) = r.f(0)
+
+fn in_a_record() = use_field({f: inv, n: 1})
+
+fn in_a_pair() = {
+  let (f, n) = (inv, 0)
+  f(n)
+}
+
+type Tool = Tool((Int) -> Int)
+
+fn use_tool(t) = match t {
+  Tool(f) => f(0),
+}
+
+fn in_a_tool() = use_tool(Tool(inv))
+
+// What a handed function answers is handed on, whole or as a part.
+fn inv_of(f) = inv(f())
+
+fn what_it_answers() = inv_of(() => 0)
+
+fn inv_of_den(f: () -> {den: Positive}) = inv(f().den)
+
+fn a_part_of_what_it_answers() = inv_of_den(() => {den: 0})
+
+// Two functions each put a rule on the same answer.
+fn low_of(f) = low(f())
+
+fn both_of(f) = low_of(f) + inv_of(f)
+
+fn two_rules() = both_of(() => 0)
+
+// Both functions are handed in, and one is handed to the other.
+fn run_both(g, h) = {
+  let first = h()
+  first + g(h)
+}
+
+fn one_to_the_other() = run_both({ k => inv(k()) }, () => 0)
+
+// The function makes the one that is called.
+fn call_made(mk) = mk()(0)
+
+fn a_made_function() = call_made(() => inv)
+
+// A handler keeps the function and its arm calls it.
+effect Ask {
+  ask(n: Int) -> Int
+}
+
+handler asks(f) {
+  ask(n) => resume(f(n)),
+}
+
+fn in_a_handler() = ask(0) ~> asks(inv)
+
+// A stage calls it with each element, and with the function of each element.
+fn in_a_stage() = [0] |> map(inv) |> sum
+
+fn in_a_stage_on_a_part() = [{den: 0}] |> map(inv_den) |> sum
+
+fn a_stage_over_records() = [{f: inv}] |> map(use_field) |> sum
+
+fn a_stage_over_functions() = [inv] |> map({ f => f(0) }) |> sum
+
+// A branch and a sequence fanout call it as a stage does.
+fn in_a_share() = 0 <| (inv, { n => n })
+
+fn in_a_fanout() = ([0] >< { n => apply_to(inv, n) }) |> sum
+
+fn main() = {
+  let (shared, _) = in_a_share()
+  let handed = straight() + along_a_chain() + on_the_way() + on_a_part() + one_to_the_other()
+  let held = in_a_record() + in_a_pair() + in_a_tool() + a_made_function() + in_a_handler()
+  let answers = what_it_answers() + a_part_of_what_it_answers() + two_rules()
+  let stages =
+    in_a_stage() + in_a_stage_on_a_part() + a_stage_over_records() + a_stage_over_functions()
+  handed + held + answers + stages + shared + in_a_fanout()
+}
