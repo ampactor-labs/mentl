@@ -4364,6 +4364,21 @@ K7. A value's place is a part of its type, and the walks that guess it
      where the three arms owed it three times. It lands under §4㊹: the board's
      counts of places that can trap and of values not placed are set at what the
      candidate measures, with the sites that moved read.
+   - Where the build's parts stand on pin 721 (measured 2027-01-01). The build is
+     kept as a patch against K7a's tree, and is carried by hand, since the
+     judgment was one file then. Of the 98 functions of that file that it adds or
+     changes, 70 stand today in eleven files under `src/infer/` (demands 13, walk
+     12, schemes 11, calls 9, unify 8, patterns 8, chase 4, instances 2, and one
+     each in store_claims, register and fork), 23 are its own new ones, and six
+     are gone with the learned rule that T5g and F5l wrote again (`fn_at`,
+     `learn_application`, `learn_result_demand`, `argument_fields`, `hand_on`,
+     `row_carries_copy`). `TypeDemand` has gained `DemandHeld`, and `DemandCopy`
+     takes a `RowCopy`. The printers of a cell stand in `src/render.mn`. The walk
+     to delete stands in `src/verify.mn` from `roots_walk` to `named_reference`,
+     about 600 lines. Its readers have grown: `roots_of` and `roots_read` are
+     called at 14 places of `src/verify.mn` and 3 of `src/query.mn`, where this
+     box counts 5 and 3, since T5d and T5i ask which list a store reaches. Each
+     is read again and answered by one of the four questions above.
    - Directed flow check for M8 (§11.16, item 3). Symmetric place unification
      at a read-only comparison or branch join gives a short-lived value the
      place of the oldest value it meets. Before `K7b` lands, the candidate
