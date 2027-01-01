@@ -275,7 +275,7 @@ fn written_fn_row(row, owner) = match row {
 fn written_row_meaning(c, terms, owner) = match graph_chase(c) {
   GNode(NRowBound(bound), _) => bound,
   GNode(NBound(_), _) | GNode(NFree(_), _) | GNode(NRowFree(_), _) | GNode(NRecordRowBound(_, _), _)
-  | GNode(NErrorHole(_), _) => {
+  | GNode(NErrorHole(_), _) | GNode(NPlace(_), _) => {
     let folded = build_type_row(terms)
     graph_bind_row(c, folded, owner)
     folded

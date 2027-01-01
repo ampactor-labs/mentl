@@ -353,6 +353,7 @@ fn render_var(h) with !Mutate = match graph_chase(h) {
   GNode(NFree(_), _) => ty_var_name(graph_chase_handle(h), SortType),
   GNode(NRowFree(_), _) => ty_var_name(graph_chase_handle(h), SortRow),
   GNode(NErrorHole(reason), _) => "!hole[{show_reason(reason)}]",
+  GNode(NPlace(_), _) => "p{int_to_str(graph_chase_handle(h))}",
 }
 
 // An open record: its known fields, then the rest, `...e` for the row variable
@@ -412,6 +413,7 @@ fn show_handle(h) with !Mutate = {
     GNode(NFree(epoch), _) => "t{int_to_str(h)}@e{int_to_str(epoch)}",
     GNode(NRowFree(epoch), _) => "r{int_to_str(h)}@e{int_to_str(epoch)}",
     GNode(NErrorHole(reason), _) => "!hole[{show_reason(reason)}]",
+    GNode(NPlace(epoch), _) => "p{int_to_str(h)}@e{int_to_str(epoch)}",
   }
 }
 

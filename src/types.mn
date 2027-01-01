@@ -715,7 +715,7 @@ fn record_row_full(fields, v) = match graph_chase(v) {
       TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
       | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (fields, RowContinues(graph_chase_handle(v))),
     },
-    NFree(_) | NRowFree(_) | NErrorHole(_) | NRowBound(_) => (fields, RowContinues(graph_chase_handle(v))),
+    NFree(_) | NRowFree(_) | NErrorHole(_) | NRowBound(_) | NPlace(_) => (fields, RowContinues(graph_chase_handle(v))),
   },
 }
 
@@ -1695,7 +1695,7 @@ fn edge_row_of(kind) = match kind {
     | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
     | TAlias(_, _) | TValue(_) => None,
   },
-  NFree(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => None,
+  NFree(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) | NPlace(_) => None,
 }
 
 // Effect names carry optional install-time arguments. The `with IO`
@@ -1833,6 +1833,8 @@ type NodeKind
   | NRecordRowBound([(String, Ty)], RecordRowTail)
   // inference observed failure (Hazel marked hole)
   | NErrorHole(Reason)
+  // a place: the cell that says where a value's memory lives; its payload is the epoch at mint, as NFree's
+  | NPlace(Int)
 
 // What lies past the fields of a row. Two of the three close it: nothing more
 // follows, and the end says who closed it, a plain record or a value of the
@@ -2738,6 +2740,17 @@ type TypeDemand
   | DemandCopy(RowCopy)
   | DemandSpill(Int)
   | DemandHeld(Int)
+  // where the memory of the values that share a place comes from
+  | DemandOrigin(Origin)
+
+// Where the memory of the values that share a place comes from, kept on the place's root
+// as its demands: the memory made at a node (a literal, a call of a primitive that
+// builds); the memory a binder hands in (a parameter, a handler's configuration or state
+// field); static data at a node (a string literal, a declared function named as a value);
+// a module value's memory; and any memory, said at the node where the judgment cannot see
+// it. A copy of a declaration's place, made where the declaration is used, holds the
+// declaration's origins as they read at that use.
+type Origin = MadeAt(Int) | HandedBy(Int) | StaticAt(Int) | SharedBy(Int) | AnyAt(Int)
 
 // A record, the one made from it, and the names that the copy left out. Each use
 // of a function takes a copy of the function's relations, and `from` then says
@@ -4600,9 +4613,26 @@ effect RowWrite {
   graph_compress_row(Int, EffRow)
 }
 
+// The kinds of cell a mint makes, each free when it is made: a type variable, a row
+// variable and a place.
+type CellMint = MintType | MintRow | MintPlace
+
+// The node a mint of this kind starts as, in the epoch it is made in.
+fn minted_kind(mint, epoch) = match mint {
+  MintType => NFree(epoch),
+  MintRow => NRowFree(epoch),
+  MintPlace => NPlace(epoch),
+}
+
+fn graph_fresh_ty(reason) = graph_fresh(MintType, reason)
+
+fn graph_fresh_row(reason) = graph_fresh(MintRow, reason)
+
+fn graph_fresh_place(reason) = graph_fresh(MintPlace, reason)
+
 effect GraphWrite {
-  graph_fresh_ty(Reason) -> Handle
-  graph_fresh_row(Reason) -> Handle
+  // A cell of the kind named, at the handle the graph's count stands at.
+  graph_fresh(CellMint, Reason) -> Handle
   // THE VERSION (types.mn Version): this instance's state as a value — the
   // cells it wrote, every other fact it keeps, and the version it was seeded
   // with below them. An instance installed with it as its seed reads through
@@ -5799,6 +5829,7 @@ effect WrittenBack {
 effect FreshHandle {
   mint(Reason) -> Int
   mint_row(Reason) -> Int
+  mint_place(Reason) -> Int
 }
 
 // Tracks the stack of (locals, captures) frames so VarRef can resolve

@@ -68,14 +68,16 @@ fn unify(h_a, h_b, span: ValidSpan, reason) = {
 }
 
 // What a root holds, in the sort a unification reads it: a variable no one
-// has bound, a type, a row, or the hole an earlier error left.
-type CellSort = CellFree | CellType(Ty) | CellRow | CellHole
+// has bound, a type, a row, or the hole an earlier error left. A place, the
+// cell that says where a value's memory lives, meets only another place.
+type CellSort = CellFree | CellType(Ty) | CellRow | CellHole | CellPlace
 
 fn cell_sort(k) = match k {
   NFree(_) => CellFree,
   NBound(t) => CellType(t),
   NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) => CellRow,
   NErrorHole(_) => CellHole,
+  NPlace(_) => CellPlace,
 }
 
 // Two roots join whatever their sorts, and no pair is passed over in
@@ -85,7 +87,8 @@ fn cell_sort(k) = match k {
 // an operation's function parameter is the handler's instance argument, and
 // each install binds it (PLAN §4㉜). A type meeting a row is the judgment's
 // own error, named where it happens; none occurs in the wheel or the
-// batteries.
+// batteries. A place meets only a place (`join_places`), and a place meeting
+// a variable, a type or a row is the judgment's own error as well.
 fn unify_roots(ra, rb, sa, sb, span: ValidSpan, reason) = match sa {
   CellHole => (),
   CellFree => match sb {
@@ -93,12 +96,14 @@ fn unify_roots(ra, rb, sa, sb, span: ValidSpan, reason) = match sa {
     CellFree => alias_free(ra, rb, span, reason),
     CellType(_) => alias_free(ra, rb, span, reason),
     CellHole => alias_free(ra, rb, span, reason),
+    CellPlace => place_meets_other(span),
   },
   CellType(ta) => match sb {
     CellFree => alias_free(rb, ra, span, reason),
     CellType(tb) => unify_types(ta, tb, span, reason),
     CellRow => type_meets_row(ta, span),
     CellHole => (),
+    CellPlace => place_meets_other(span),
   },
   CellRow => match sb {
     CellFree => free_meets_row(rb, ra, span, reason),
@@ -112,8 +117,38 @@ fn unify_roots(ra, rb, sa, sb, span: ValidSpan, reason) = match sa {
       reason
     ),
     CellHole => (),
+    CellPlace => place_meets_other(span),
+  },
+  CellPlace => match sb {
+    CellPlace => join_places(ra, rb, span, reason),
+    CellFree | CellType(_) => place_meets_other(span),
+    CellRow => place_meets_other(span),
+    CellHole => (),
   },
 }
+
+// Two places are one where two values meet. A type with no place in a slot
+// takes part in nothing.
+fn unify_place(p, q, span: ValidSpan, reason) =
+  if p == place_none || q == place_none { () } else { unify(p, q, span, reason) }
+
+// The younger of two place roots is linked to the older, so a place minted
+// inside a function and joined with one minted before it keeps the older as
+// its root. What is known of the younger moves to the older, as a variable's
+// demands ride where two variables meet.
+fn join_places(ra, rb, span: ValidSpan, reason) =
+  if ra < rb { join_place_into(rb, ra, span, reason) } else { join_place_into(ra, rb, span, reason) }
+
+fn join_place_into(young, old, span: ValidSpan, reason) = {
+  demands_ride(young, old, span)
+  graph_bind(young, TVar(old), Located(span, reason))
+}
+
+// A place and a type variable, a type or a row are different sorts, so the
+// judgment that joined them broke its own rule, and says so where it did. An
+// error hole meets a place in silence, as it meets every other sort.
+fn place_meets_other(span: ValidSpan) =
+  report(EInternalInvariant("a place where memory lives meets a type or a row", span))
 
 // One variable comes to be another. What was asked of it is asked of the other
 // first (`demands_ride`). Each pair of records that waited for it is related
@@ -140,6 +175,7 @@ fn demand_wants_type(d) = match d {
   DemandLacks(_) => false,
   DemandSpill(_) => false,
   DemandHeld(_) => false,
+  DemandOrigin(_) => false,
 }
 
 // A type and a row of effects are different sorts, so the judgment that
@@ -152,7 +188,7 @@ fn type_meets_row(ty, span: ValidSpan) =
 // hole it is, and a row is no type's to meet.
 fn meet_ty(h, ty, span: ValidSpan, reason) = match graph_chase(graph_chase_handle(h)) {
   GNode(NFree(_) | NBound(_), _) => unify_types(TVar(h), ty, span, reason),
-  GNode(NErrorHole(_) | NRowFree(_) | NRowBound(_) | NRecordRowBound(_, _), _) => (),
+  GNode(NErrorHole(_) | NRowFree(_) | NRowBound(_) | NRecordRowBound(_, _) | NPlace(_), _) => (),
 }
 
 // Type-name equality with the String proof pinned at the boundary (the sibling

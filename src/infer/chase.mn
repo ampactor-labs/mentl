@@ -108,6 +108,7 @@ fn chase_changes(ty, d) = if d > 200 {
         NRecordRowBound(_, _) => false,
         NRowFree(_) => false,
         NErrorHole(_) => false,
+        NPlace(_) => false,
       },
     },
     TList(elem, _) => chase_changes(elem, d + 1),
@@ -254,6 +255,8 @@ fn chase_deep_build(ty, d) = if d > 200 {
         NRowFree(_) => ty,
         // error node — preserve TVar for diagnostics
         NErrorHole(_) => ty,
+        // a place is no type, and stays the cell it is
+        NPlace(_) => ty,
       },
     },
     TList(elem, pl) => TList(chase_deep_at(elem, d + 1), pl),

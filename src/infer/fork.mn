@@ -312,6 +312,10 @@ handler fresh_for_inference {
     let h = graph_fresh_row(reason)
     resume(h)
   },
+  mint_place(reason) => {
+    let h = graph_fresh_place(reason)
+    resume(h)
+  },
 }
 
 // The reports of work that may still be undone, held until it is kept or

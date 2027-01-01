@@ -7129,13 +7129,13 @@ fn var_read(w) = {
 fn is_structure_demand(d) = match d {
   DemandShape(WholeShape | OuterShape) => true,
   DemandShape(MovedShape | BlankShape) | DemandNumber(_) | DemandLacks(_) | DemandCopy(_)
-  | DemandSpill(_) | DemandHeld(_) => false,
+  | DemandSpill(_) | DemandHeld(_) | DemandOrigin(_) => false,
 }
 
 fn is_move_demand(d) = match d {
   DemandShape(MovedShape) => true,
   DemandShape(WholeShape | OuterShape | BlankShape) | DemandNumber(_) | DemandLacks(_)
-  | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => false,
+  | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) | DemandOrigin(_) => false,
 }
 
 // Whether the program opens an arena. An arena's install charges `Arena` to

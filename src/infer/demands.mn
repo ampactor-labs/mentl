@@ -39,7 +39,7 @@ fn numeric_gates_of(cell) = flat_map(demand_number, graph_demands_of(cell))
 
 fn demand_number(d) = match d {
   DemandNumber(g) => [g],
-  DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => [],
+  DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) | DemandOrigin(_) => [],
 }
 
 fn numeric_demand(lh, op, span: ValidSpan) = {
@@ -53,7 +53,7 @@ fn numeric_demand(lh, op, span: ValidSpan) = {
         AoUnproven(v) => numeric_gate_install(v, NumericGate({op, span}), span),
       },
       NErrorHole(_) => (),
-      NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) => (),
+      NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NPlace(_) => (),
     },
   }
 }
@@ -90,7 +90,7 @@ fn numeric_gate_install(cell, g: NumericGate, span: ValidSpan) = if numeric_gate
   match graph_chase(cell) {
     GNode(kind, _) => match kind {
       NBound(ty) => numeric_judge_push([g], ty, span),
-      NFree(_) | NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => (),
+      NFree(_) | NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) | NPlace(_) => (),
     },
   }
   numeric_install_instances(graph_instances_of(cell), g, span)
@@ -152,6 +152,7 @@ fn demands_ride(ra, rb, span: ValidSpan) = {
         },
         NRowBound(row) => each(held_push_row(??, row), flat_map(demand_held, ds)),
         NErrorHole(_) => (),
+        NPlace(_) => demands_install(ds, rb, span),
       },
     }
   }
@@ -198,7 +199,7 @@ fn held_push_row(scope, row) = held_push(scope, TFun([], TUnit, row, place_none)
 
 fn demand_held(d) = match d {
   DemandHeld(scope) => [scope],
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) => [],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandOrigin(_) => [],
 }
 
 // Whether a scope outside a declaration holds a cell, so that the
@@ -222,21 +223,22 @@ fn demand_install(cell, d, span: ValidSpan) = match d {
   DemandCopy(_) => (),
   DemandSpill(row) => spill_install(cell, row, span),
   DemandHeld(scope) => held_mark(scope, cell),
+  DemandOrigin(_) => graph_demand_add(cell, d),
 }
 
 fn demand_shape(d) = match d {
   DemandShape(read) => [read],
-  DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => [],
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) | DemandOrigin(_) => [],
 }
 
 fn demand_lacks(d) = match d {
   DemandLacks(names) => names,
-  DemandNumber(_) | DemandShape(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => [],
+  DemandNumber(_) | DemandShape(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) | DemandOrigin(_) => [],
 }
 
 fn demand_spill(d) = match d {
   DemandSpill(row) => [row],
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandHeld(_) => [],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandCopy(_) | DemandHeld(_) | DemandOrigin(_) => [],
 }
 
 // Instantiation's copy: the fresh var carries every demand its root does
@@ -252,7 +254,7 @@ fn demands_copy(ds, fresh) = match ds {
   [d, ...rest] => {
     match d {
       DemandNumber(_) | DemandShape(_) | DemandLacks(_) => graph_demand_add(fresh, d),
-      DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => (),
+      DemandCopy(_) | DemandSpill(_) | DemandHeld(_) | DemandOrigin(_) => (),
     }
     demands_copy(rest, fresh)
   },
@@ -296,6 +298,7 @@ fn shape_install(cell, read) = {
         shape_reach(r, read)
       },
       NFree(_) | NRowBound(_) | NRowFree(_) | NErrorHole(_) => shape_mark(r, read),
+      NPlace(_) => (),
     },
   }
   if r == cell { () } else { shape_reach(cell, read) }
@@ -330,7 +333,7 @@ fn shape_reach(cell, read) = match graph_instances_of(cell) {
 // neither covers the other. A blank is covered by a blank alone. The dedup is
 // also what ends the walk on a cycle.
 fn shape_covers(read, d) = match d {
-  DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) => false,
+  DemandNumber(_) | DemandLacks(_) | DemandCopy(_) | DemandSpill(_) | DemandHeld(_) | DemandOrigin(_) => false,
   DemandShape(have) => have == read || have == WholeShape && read != BlankShape,
 }
 
@@ -361,7 +364,7 @@ fn shape_whole_roots(t) = match t {
     GNode(kind, _) => match kind {
       NBound(bound) => shape_whole_roots(bound),
       NFree(_) => [graph_chase_handle(h)],
-      NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => [],
+      NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) | NPlace(_) => [],
     },
   },
   TInt => [],
@@ -398,7 +401,7 @@ fn shape_outer_roots(t) = match t {
     GNode(kind, _) => match kind {
       NBound(bound) => shape_outer_roots(bound),
       NFree(_) => [graph_chase_handle(h)],
-      NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => [],
+      NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) | NPlace(_) => [],
     },
   },
   TRecordOpen(fs, v, _) => match record_row_full(fs, v) {
@@ -600,7 +603,7 @@ fn spill_install(cell, row, span) = {
         spill_reach(r, row, span)
       },
       NFree(_) | NRowFree(_) => spill_mark(r, row, span),
-      NRowBound(_) | NErrorHole(_) => (),
+      NRowBound(_) | NErrorHole(_) | NPlace(_) => (),
     },
   }
   if r == cell { () } else { spill_reach(cell, row, span) }
@@ -665,7 +668,7 @@ fn copies_waiting(cell) = flat_map(demand_copy, graph_demands_of(cell))
 
 fn demand_copy(d) = match d {
   DemandCopy(c) => [c],
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => [],
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) | DemandOrigin(_) => [],
 }
 
 // A variable carries the relation of two records once for each use that brought it

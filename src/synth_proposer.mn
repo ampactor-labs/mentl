@@ -1758,6 +1758,7 @@ fn context_fact(h) = match graph_chase(h) {
     NRowFree(_) => None,
     NRecordRowBound(_, _) => None,
     NErrorHole(_) => None,
+    NPlace(_) => None,
   },
 }
 

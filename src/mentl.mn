@@ -1339,6 +1339,7 @@ fn verify_after_apply(handle) = match graph_chase(handle) {
     NRowBound(_) => false,
     NRecordRowBound(_, _) => false,
     NRowFree(_) => false,
+    NPlace(_) => false,
   },
 }
 

@@ -429,12 +429,13 @@ fn ty_of_kind(handle, kind) = match kind {
   NRecordRowBound(_, _) => TVar(handle),
   NRowFree(_) => TVar(handle),
   NErrorHole(_) => TVar(handle),
+  NPlace(_) => TVar(handle),
 }
 
 fn row_of_kind(kind) with Pure = match kind {
   NBound(ty) => extract_row_local(ty),
   NRowBound(r) => r,
-  NFree(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => mk_ef_pure(),
+  NFree(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) | NPlace(_) => mk_ef_pure(),
 }
 
 fn extract_row_local(ty) with Pure = match ty {
@@ -452,7 +453,7 @@ fn extract_row_local(ty) with Pure = match ty {
 // that want it). For non-function nodes, default Unmarked.
 fn ownership_of_kind(kind) = match kind {
   NBound(ty) => ownership_of_ty(ty),
-  NFree(_) | NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) => Unmarked,
+  NFree(_) | NRowBound(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) | NPlace(_) => Unmarked,
 }
 
 fn ownership_of_ty(ty) = match ty {

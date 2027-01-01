@@ -427,6 +427,7 @@ fn show_node_kind(kind) with Pure = match kind {
   NRowFree(_) => "row-free",
   NRecordRowBound(_, _) => "record-row-bound",
   NErrorHole(_) => "error-hole",
+  NPlace(_) => "place",
 }
 
 // The Propose line of the edit session's block: what is offered, then each

@@ -671,7 +671,7 @@ fn resolve_edge_compress(acc, e) = match acc {
       // A fn-typed edge FOLDS its row but is NEVER compressed: the cell's
       // binding IS the function type, and a compress write here would
       // overwrite the TFun with a row (the cell serves the type reads too).
-      k @ (NBound(_) | NFree(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_)) => match edge_row_of(k) {
+      k @ (NBound(_) | NFree(_) | NRowFree(_) | NRecordRowBound(_, _) | NErrorHole(_) | NPlace(_)) => match edge_row_of(k) {
         Some(inner) => edge_content_into(p, am, res, saw_all, edge_mask(e), resolve_row_compress(inner)),
         None => (p, am, tail_set_insert(res, e), saw_all, progressed),
       },

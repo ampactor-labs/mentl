@@ -41,7 +41,7 @@ fn relation_copy_one(mapping, at, fresh, d) = match d {
   DemandSpill(row) => match find_mapping(mapping, graph_chase_handle(row)) {
     m => if m >= 0 { spill_install(fresh, m, span_zero()) } else { () },
   },
-  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandHeld(_) => (),
+  DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandHeld(_) | DemandOrigin(_) => (),
 }
 
 // The relations that a copy was taken of, which wait for the variables of the function that
@@ -148,6 +148,8 @@ fn generalize_signature(handle) = {
       NRowFree(_) => ([handle], TVar(handle)),
       // error — preserve handle for diagnostics
       NErrorHole(_) => ([], TVar(handle)),
+      // a place asked for by itself quantifies nothing
+      NPlace(_) => ([], TVar(handle)),
     },
   }
 }
@@ -531,7 +533,7 @@ fn subst_row_walk(fields, v, mapping) = {
           TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)
           | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _) | TAlias(_, _) | TValue(_) => (fields, RowContinues(r)),
         },
-        NFree(_) | NRowFree(_) | NErrorHole(_) | NRowBound(_) => (fields, RowContinues(r)),
+        NFree(_) | NRowFree(_) | NErrorHole(_) | NRowBound(_) | NPlace(_) => (fields, RowContinues(r)),
       },
     }
   }
@@ -559,6 +561,7 @@ fn subst_row_chain_changes(v, mapping) = {
         NRowFree(_) => false,
         NErrorHole(_) => false,
         NRowBound(_) => false,
+        NPlace(_) => false,
       },
     }
   }
