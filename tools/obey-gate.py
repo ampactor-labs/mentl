@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
-"""The obey gate: a red gate is obeyed by fixing what it measures, and a
-capability grows in the medium, never in a sidecar beside it.
+"""The obey gate: a failing check is answered by fixing what it measures. Run by .githooks/pre-commit
+on the staged tree, and by the march with --worktree. It compares that tree with HEAD and refuses:
 
-Run by .githooks/pre-commit on the staged tree, and by the march with
---worktree before anything is staged. It compares that tree with HEAD and
-refuses, with no flag that lets a commit through:
-
-  1. a ceiling raised     — src/board.mn `Bound({ceiling: N, …})` and every
-                            `*_max:` line of tools/verify-baseline.txt (a key a dated `# paid` line names excepted)
+  1. a ceiling raised     — src/board.mn `Bound({ceiling: N, …})` and every `*_max:` line of
+                            tools/verify-baseline.txt (but a key that a dated `# paid` or `# replaced` line there names)
   2. a bound deleted      — the same entries, gone, unless the ceiling was 0
                             or it was reshaped into a bound born in the same
                             commit in either file (`reshaped: old -> new` in
@@ -74,6 +70,7 @@ def silencers(rev):
 PARTIAL = re.compile(r"\b(landed in part|partially landed|landed partially)\b", re.I)
 NOT_LANDED = re.compile(r"\bNOT LANDED\b")
 RESHAPED = re.compile(r"^reshaped: (\S+) -> ([a-z0-9_]+)$", re.M)
+REPLACED = re.compile(r"^# replaced \d{4}-\d\d-\d\d \((.+?)\): .+", re.M)
 
 
 def unfinished(rev, paths):
@@ -94,13 +91,15 @@ def main():
     texts = {path: (show("HEAD", path), show(":", path)) for path, _ in bounds}
     was_moved, moved = (dict(RESHAPED.findall("\n".join(t[i] for t in texts.values()))) for i in (0, 1))
     refusals += [f"the reshape record of `{k}` outlived its commit" for k in moved.keys() & was_moved.keys()]
+    stale, excuses = (set(REPLACED.findall(texts["tools/verify-baseline.txt"][i])) for i in (0, 1))
+    refusals += [f"the `# replaced` record of `{k}` outlived its commit" for k in sorted(stale & excuses)]
     born = set().union(*(read(texts[p][1]).keys() - read(texts[p][0]).keys() for p, read in bounds))
     for path, read in bounds:
         head, staged = (read(t) for t in texts[path])
         for key, was in head.items():
             if key not in staged and was != 0 and moved.get(key) not in born:
                 refusals.append(f"{path}: the bound on `{key}` (ceiling {was}) is gone")
-            elif key in staged and staged[key] > was and not re.search(rf"^# paid \d{{4}}-\d\d-\d\d \({key}\): .+", texts[path][1], re.M):
+            elif key in staged and staged[key] > was and key not in excuses and not re.search(rf"^# paid \d{{4}}-\d\d-\d\d \({re.escape(key)}\): .+", texts[path][1], re.M):
                 refusals.append(f"{path}: `{key}` raised {was} -> {staged[key]}")
 
     head_paths, paths = tracked("HEAD"), tracked(":")

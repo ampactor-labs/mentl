@@ -1387,8 +1387,9 @@ could not rise. So:
   board's counts of open claims, claims left open at calls, places that can trap and
   values not placed are each what a walk beside the judgment printed. A landing that
   replaces such a walk prints each count before and after, reads the sites that moved,
-  and sets the limit at what it measured. Its commit names the count and the mechanism,
-  and the commit gate takes the rise from that line.
+  and sets the limit at what it measured. Its commit names the count and the mechanism
+  on a dated `# replaced` line of tools/verify-baseline.txt, and the commit gate takes
+  the rise from that line (CLAUDE.md, "The hooks").
 - A box says its law in one sentence, the programs that test it and what it deletes.
   What a build teaches is written into the box before the next build.
 

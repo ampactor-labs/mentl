@@ -1,77 +1,62 @@
 #!/usr/bin/env bash
-# Mentl pre-commit — the FAIL-CLOSED thesis gate at commit time.
+# The commit gate. It runs on every commit, and no flag skips it.
 #
-# Claude Code's PostToolUse runs drift-audit during editing, but THIS hook
-# survives any editor, any model, any future tooling change: it REFUSES the
-# commit when the Mentl thesis is violated, instead of merely surfacing it.
-# It is the strongest pre-L1 shadow of the kernel's own verifier (the kernel
-# internalizes this enforcement BY CONSTRUCTION once first-light closes).
+# Every commit:
+#   - MENTL_MEMORY.md may not change.
+#   - tools/obey-gate.py refuses a limit raised, a bound deleted, a silencer
+#     added, a partly finished landing recorded in a document, and a script or
+#     a document grown beside the compiler.
+#   - Each staged file of src/ and lib/ is written in canonical form.
+#   - tools/drift-audit.sh reads each staged .mn file.
 #
-# Two gates fire:
+# A commit that stages compiler source or the boot is one of two things. The
+# boot decides which, by building the source:
+#   - A pin. The compiler that the source builds is the boot, byte for byte.
+#     The hook runs tools/verify.sh, judges every test directory with the
+#     boot, and requires the frontier gate to have passed on this boot. A
+#     landing pass keeps those answers, so after one this takes seconds.
+#   - A checkpoint of work in flight. The source builds, and the compiler it
+#     builds is not the boot. Nothing more is asked of it. It is saved on the
+#     session's branch, and .githooks/pre-push keeps it off main.
 #
-#   1. tools/drift-audit.sh on staged .mn — every drift mode is a syntactic
-#      tell of the Carried-Truth Law violated.
-#
-#   2. When any compiler source is staged: tools/verify.sh, and every test
-#      directory judged by the pinned boot. Both keep their green answers under
-#      the bytes they read, so after a landing pass this takes seconds, and a
-#      fixture changed since then is judged here.
-#
-# The fixpoint itself (m2 == m3) is the march's gate (tools/march.sh /
-# `mentl march`), run per landing — not per-commit (a full double-compile
-# per commit is wasteful; the pin ritual owns it).
-#
-# Enable: bash tools/setup-git-hooks.sh   (git config core.hooksPath .githooks)
-# Bypass: --no-verify is for non-source emergency fixes ONLY. Never bypass for
-# .mn sources — these gates ARE the discipline CLAUDE.md establishes.
+# Install: bash tools/setup-git-hooks.sh (git config core.hooksPath .githooks)
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 AUDIT="$REPO_ROOT/tools/drift-audit.sh"
 VERIFY="$REPO_ROOT/tools/verify.sh"
 
-# Staged source: .mn anywhere.
 mapfile -t staged_src < <(
     git diff --cached --name-only --diff-filter=ACMR \
       | grep -E '\.mn$' || true
 )
 
-# MENTL_MEMORY.md is the north star: once HEAD holds it, no commit may
-# change, rename or delete it.
+# MENTL_MEMORY.md is the north star for memory. Once HEAD holds it, no commit
+# may change, rename or delete it.
 if git cat-file -e HEAD:MENTL_MEMORY.md 2>/dev/null && ! git diff --cached --quiet HEAD -- MENTL_MEMORY.md; then
     echo "MENTL_MEMORY.md is the north star and is never edited. Change the work to match it."; exit 1
 fi
 
-# ─── Gate −1: the obey gate — a red gate is obeyed, never satisfied ──
-# A ceiling raised, a bound dropped, a red leg declared expected, a
-# silencer added, an OPEN peer parked: each turns a gate green without
-# changing what it measures, and each is refused here, with no flag that
-# lets it through (tools/obey-gate.py; CLAUDE.md ⚖ "A gate is obeyed").
+# The obey gate: a check that fails is answered by fixing what it measures.
 python3 "$REPO_ROOT/tools/obey-gate.py" || exit 1
 
-# ─── Gate 0: the fmt rung — canonical form enters history ────────────
-# The fmt fixpoint is proven (one-pass idempotent, whole-wheel, prose
-# conserved — the canonical-page landing), which licenses applying it in
-# place at the commit boundary: every staged WHEEL file (src/ lib/) is
-# rendered canonical and re-staged BEFORE the drift and comment gates
-# judge it. Guards: a file the parser refuses is restored untouched (fmt
-# is productive-under-error — a broken file must not be "canonicalized");
-# a partially-staged file is skipped (fmt-in-place would mix staged and
-# unstaged hunks); tests/ are excluded deliberately (frontier fixtures
-# bank exact spans — canonicalizing them moves banked coordinates).
+# Canonical form. Each staged file of src/ and lib/ is formatted in place and
+# staged again. A file the parser refuses is put back as it was. A file with
+# unstaged changes is skipped, since formatting it would mix the two. tests/
+# are left alone, because fixtures cite their own lines.
 if command -v mentl >/dev/null 2>&1 && [[ ${#staged_src[@]} -gt 0 ]]; then
     unstaged=$(git diff --name-only 2>/dev/null)
     for f in "${staged_src[@]}"; do
         case "$f" in src/*|lib/*) ;; *) continue ;; esac
         [[ -f "$REPO_ROOT/$f" ]] || continue
         if printf '%s\n' "$unstaged" | grep -qx "$f"; then
-            echo "fmt: SKIP $f (partially staged — stage it whole to canonicalize)"
+            echo "fmt: SKIP $f (partly staged: stage it whole to have it formatted)"
             continue
         fi
         before=$(git hash-object "$REPO_ROOT/$f")
         out=$(timeout 90 mentl fmt "$REPO_ROOT/$f" 2>&1 || true)
         if printf '%s' "$out" | grep -qE '^parser: (P_|[A-Za-z_]+ error:)'; then
-            echo "fmt: REFUSED $f (parse breakage — fix before committing):"
+            echo "fmt: REFUSED $f (it does not parse; fix it before committing):"
             printf '%s\n' "$out" | grep -E '^parser: (P_|[A-Za-z_]+ error:)' | head -3
             git checkout -- "$f" 2>/dev/null || true
             continue
@@ -79,12 +64,12 @@ if command -v mentl >/dev/null 2>&1 && [[ ${#staged_src[@]} -gt 0 ]]; then
         after=$(git hash-object "$REPO_ROOT/$f")
         if [[ "$before" != "$after" ]]; then
             git add "$f"
-            echo "fmt: canonicalized $f (re-staged)"
+            echo "fmt: formatted $f (staged again)"
         fi
     done
 fi
 
-# ─── Gate 1: drift-audit ─────────────────────────────────────────────
+# Drift: each staged .mn file is read for the shapes CLAUDE.md lists.
 if [[ -x "$AUDIT" && ${#staged_src[@]} -gt 0 ]]; then
     abspaths=()
     for f in "${staged_src[@]}"; do [[ -f "$REPO_ROOT/$f" ]] && abspaths+=("$REPO_ROOT/$f"); done
@@ -92,57 +77,58 @@ if [[ -x "$AUDIT" && ${#staged_src[@]} -gt 0 ]]; then
         echo "pre-commit: drift-audit on ${#abspaths[@]} staged source file(s)..."
         if ! bash "$AUDIT" "${abspaths[@]}"; then
             echo ""
-            echo "pre-commit: DRIFT detected — the commit is BLOCKED."
-            echo "Every drift mode is the Carried-Truth Law violated (re-derive / discard /"
-            echo "fabricate / cache what the graph proved). Rewrite in residue form. A true"
-            echo "false-positive may be suppressed with a trailing '# drift-audit: ignore'"
-            echo "(only after verifying it is NOT one of the nine drift modes in disguise)."
+            echo "pre-commit: drift found, so nothing is committed. Rewrite the lines it names."
             exit 1
         fi
     fi
 fi
 
-# ─── Gate 3: the thesis gate (compiler source staged) ────────────────
-has_compiler_change=false
+# A pin or a checkpoint: the boot builds the source, and the compiler that
+# comes out says which.
+touches_compiler=false
 for f in "${staged_src[@]}"; do
-    if [[ "$f" == src/*.mn || "$f" == lib/*.mn || "$f" == lib/*/*.mn ]]; then
-        has_compiler_change=true; break
+    if [[ "$f" == src/*.mn || "$f" == src/*/*.mn || "$f" == lib/*.mn || "$f" == lib/*/*.mn ]]; then
+        touches_compiler=true; break
     fi
 done
-
-if [[ "$has_compiler_change" == "true" && -x "$VERIFY" ]]; then
-    echo "pre-commit: tools/verify.sh, then every test directory by the pinned boot..."
-    if ! bash "$VERIFY" || ! ( cd "$REPO_ROOT"; source tools/wt-env.sh; for d in "${WT_BATTERIES[@]}"; do wt_battery boot/mentl.wasm "$d" || exit 1; done ); then
-        echo ""
-        echo "pre-commit: THE MENTL-THESIS GATE FAILED — the commit is BLOCKED."
-        echo "The medium broke or the first-light ratchet regressed. Fix it; do not bypass."
-        exit 1
-    fi
+if git diff --cached --name-only --diff-filter=ACMR | grep -qx 'boot/mentl.wasm'; then
+    touches_compiler=true
 fi
 
-# ─── Gate 4: the FULL-GREEN perimeter (frontier stamped at this boot) ─
-# Paid for at d51661f1 (2026-08-09): the general-severance commit landed
-# with frontier 358/1 RED because this hook ran verify only — the board
-# stamped `frontier: NOT RUN`, a visible blank that refuses nothing. The
-# full-green law says a wheel commit lands only when the frontier ran,
-# green, against the exact boot being committed. Mechanically: the gate
-# writes .build/frontier-stamp (the boot sha256) on a 0-red run and clears
-# it otherwise; this gate demands the stamp match the staged boot.
-# Boot↔source coherence stays the march's contract (m2 == m3). Green is
-# zero red legs: no leg is declared failing in advance.
-staged_boot=$(git diff --cached --name-only --diff-filter=ACMR | grep -cx 'boot/mentl.wasm' || true)
-if [[ "$has_compiler_change" == "true" || "$staged_boot" -gt 0 ]]; then
-    STAMP="$REPO_ROOT/.build/frontier-stamp"
-    boot_sha=$(sha256sum "$REPO_ROOT/boot/mentl.wasm" | cut -d' ' -f1)
-    if [[ ! -f "$STAMP" ]] || [[ "$(cat "$STAMP")" != "$boot_sha" ]]; then
-        echo ""
-        echo "pre-commit: THE FULL-GREEN PERIMETER REFUSES — the frontier has not"
-        echo "run green against this boot ($(echo "$boot_sha" | cut -c1-12)…). Run:"
-        echo "    bash tools/frontier-gate.sh"
-        echo "and commit only on 0 red: a red leg clears the stamp."
-        exit 1
-    fi
-    echo "pre-commit: full-green perimeter — frontier stamped green at this boot."
+if [[ "$touches_compiler" == "true" ]]; then
+    built=$( cd "$REPO_ROOT"; source tools/wt-env.sh
+             if C=$(wt_m2_ensure); then
+                 if cmp -s "$C/m2.wasm" boot/mentl.wasm; then echo pin; else echo flight; fi
+             else
+                 echo unbuilt
+             fi )
+    case "$built" in
+    unbuilt)
+        echo "pre-commit: the boot does not build this source, so nothing is committed."
+        echo "Read .build/m2cache/m2.err."
+        exit 1 ;;
+    flight)
+        echo "pre-commit: a checkpoint of work in flight. The boot builds this source, and the"
+        echo "compiler it builds is not the boot. Main takes it once \`mentl land\` has pinned it." ;;
+    pin)
+        echo "pre-commit: a pin. tools/verify.sh, then every test directory by the boot..."
+        if ! bash "$VERIFY" || ! ( cd "$REPO_ROOT"; source tools/wt-env.sh; for d in "${WT_BATTERIES[@]}"; do wt_battery boot/mentl.wasm "$d" || exit 1; done ); then
+            echo ""
+            echo "pre-commit: a check failed, so nothing is committed. Fix what it measures."
+            exit 1
+        fi
+        # The frontier gate writes .build/frontier-stamp, the boot's sha256,
+        # only when every one of its checks passed on that boot.
+        STAMP="$REPO_ROOT/.build/frontier-stamp"
+        boot_sha=$(sha256sum "$REPO_ROOT/boot/mentl.wasm" | cut -d' ' -f1)
+        if [[ ! -f "$STAMP" ]] || [[ "$(cat "$STAMP")" != "$boot_sha" ]]; then
+            echo ""
+            echo "pre-commit: the frontier gate has not passed on this boot ($(echo "$boot_sha" | cut -c1-12)). Run:"
+            echo "    bash tools/frontier-gate.sh"
+            exit 1
+        fi
+        echo "pre-commit: the frontier gate passed on this boot." ;;
+    esac
 fi
 
 exit 0

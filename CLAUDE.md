@@ -229,16 +229,30 @@ At commit time `.githooks/pre-commit` runs. Install it with
 - The obey gate (`tools/obey-gate.py`) refuses a commit that raises a limit,
   deletes a bound, adds a silencer, records a partly
   finished landing, adds a script or a `.md` file, or adds lines under
-  `tools/`.
+  `tools/`. One rise passes: a count whose mechanism the landing replaces
+  (PLAN §4㊹), named on a dated line of `tools/verify-baseline.txt`, `#
+  replaced 2027-01-02 (QCensus(CsSilentTrap)): the verifier's walk for a
+  value's memory`. The next commit deletes that line.
 - It formats each staged file in `src/` and `lib/`, and drift-checks each
   staged `.mn` file.
-- When compiler source is staged, it runs `tools/verify.sh`, judges every
-  test directory with the boot, and requires `.build/frontier-stamp` to equal
-  the boot's hash. Only a passing `tools/frontier-gate.sh` writes that stamp.
-  A landing pass leaves these answers kept, so after one the hook takes
-  seconds.
+- When compiler source or the boot is staged, it has the boot build the
+  source, and the compiler that comes out says what the commit is. Where it
+  is the boot itself, byte for byte, the commit is a pin: the hook runs
+  `tools/verify.sh`, judges every test directory with the boot, and requires
+  `.build/frontier-stamp` to equal the boot's hash. Only a passing
+  `tools/frontier-gate.sh` writes that stamp. A landing pass leaves these
+  answers kept, so after one the hook takes seconds. Where it is another
+  compiler, the commit is a checkpoint of work in flight: the source builds,
+  and nothing more is asked of it.
 - A commit that changes only documentation runs the obey gate alone, so run
   `bash tools/doc-truth.sh` yourself.
+
+At push time `.githooks/pre-push` runs. Main takes a commit only where the
+boot it holds is the compiler that its own source builds. So main always
+holds a pinned compiler, and a checkpoint stays on the session's branch.
+Morgan asked for both on 2027-01-01: work in flight is pushed as soon as it
+builds, so that nothing is kept only on the session's machine, and a check
+that holds the work back is changed.
 
 ## Testing with the candidate
 
@@ -436,8 +450,9 @@ order they run.
 7. **Commit through the hooks and push,** on the session's branch. Main
    follows every green pin (Morgan, 2026-11-12): once a landing has passed
    every gate, is pinned and is pushed, fast-forward main to it, so the
-   public repository and the browser page show the current compiler. No pull
-   request is opened unless he
+   public repository and the browser page show the current compiler. Work in
+   flight is pushed to the session's branch as checkpoints, and main does not
+   take one ("The hooks", above). No pull request is opened unless he
    asks. Leave the tree clean when the session ends, and end with a message
    that says what changed and what was measured.
 
@@ -522,9 +537,12 @@ The hooks and gates enforce these rules. They are not suggestions.
 
 ## No unfinished work
 
-- **Commit each landing whole.** No first pass and no list of what remains.
-  Split work too large for one commit into boxes that are each complete,
-  and write each one into PLAN §11.B.
+- **A landing reaches main whole.** No first pass and no list of what remains.
+  Split work too large for one landing into boxes that are each complete,
+  and write each one into PLAN §11.B. While a landing is built, each state
+  that the boot builds is committed and pushed to the session's branch as a
+  checkpoint. Its first line says which landing it is a part of, and that it
+  is not pinned.
 - **Build foundations first.** Before a landing starts, every fact it reads
   must already be carried by an edge from earlier work. A fact it needs that
   nothing carries yet is the landing to build first. Order the work so that
@@ -665,8 +683,8 @@ Each rule here was paid for by a stop or a wrong answer.
 - The builder's own fixtures pass. After a landing that changes what the
   compiler proves, write programs meant to break the claim and run them.
 - Work kept only on the session's machine is not kept. Commit and push each
-  finished piece, and send Morgan a copy of anything that cannot be pushed
-  yet.
+  state that builds: a finished landing to main, and work in flight to the
+  session's branch as a checkpoint.
 - Run `mentl verify` and `mentl query src/main.mn heads` on the candidate
   before the landing pass. New code raises the counts that grow with code,
   and a form the wheel has not used before (a pattern as a parameter) can

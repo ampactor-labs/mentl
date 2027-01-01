@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# The push gate. Main takes a commit only where the boot it holds is the
+# compiler that its own source builds, byte for byte. So main always holds a
+# pinned compiler, and a checkpoint of work in flight stays on the session's
+# branch. A push to any other branch is not looked at.
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+zero=0000000000000000000000000000000000000000
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [[ "$remote_ref" == refs/heads/main ]] || continue
+    if [[ "$local_sha" == "$zero" ]]; then
+        echo "pre-push: main is never deleted."; exit 1
+    fi
+    # A push that moves neither the source nor the boot is not a compiler's.
+    if [[ "$remote_sha" != "$zero" ]] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null \
+        && git diff --quiet "$remote_sha" "$local_sha" -- src lib boot/mentl.wasm; then
+        continue
+    fi
+    if [[ "$(git rev-parse HEAD)" != "$local_sha" ]] || ! git diff --quiet HEAD -- src lib boot/mentl.wasm; then
+        echo "pre-push: push main from the commit that is checked out, with src/, lib/"
+        echo "and the boot as that commit holds them, so that what is built is what is pushed."
+        exit 1
+    fi
+    built=$( cd "$REPO_ROOT"; source tools/wt-env.sh
+             if C=$(wt_m2_ensure); then
+                 if cmp -s "$C/m2.wasm" boot/mentl.wasm; then echo pin; else echo flight; fi
+             else
+                 echo unbuilt
+             fi )
+    if [[ "$built" != "pin" ]]; then
+        echo "pre-push: main does not take this commit. The compiler that its source builds"
+        echo "is not the boot it holds, so it is work in flight. Push it to the session's"
+        echo "branch, and push main once \`mentl land\` has pinned it."
+        exit 1
+    fi
+    echo "pre-push: the boot is the compiler this source builds. Main takes it."
+done
+
+exit 0
