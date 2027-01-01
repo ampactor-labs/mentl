@@ -4373,9 +4373,9 @@ K7. A value's place is a part of its type, and the walks that guess it
      `roots_union` stay.
    - What leaves: the walk from `roots_walk` to `roots_of_found` and
      `named_reference` (src/verify.mn, 44 functions, from about line
-     4820 to 5454 on K7a's tree, listed in `readers.md`) and
-     `param_handed` with its walk (`handed_at`, `handed_walk`,
-     src/graph.mn).
+     4820 to 5454 on K7a's tree, listed in `readers.md`). The edge from a
+     parameter to what its calls hand it (`param_handed`, src/graph.mn) stays,
+     since the new reader follows it.
    - The census and the caret. `census_note`, `unplaced_cause_add` and
      `census_matches` read `roots_read` as before; `beyond_said(n)` and
      `unplaced_cause_of(n)` name the node where any memory was said.
@@ -4426,6 +4426,44 @@ K7. A value's place is a part of its type, and the walks that guess it
      called at 14 places of `src/verify.mn` and 3 of `src/query.mn`, where this
      box counts 5 and 3, since T5d and T5i ask which list a store reaches. Each
      is read again and answered by one of the four questions above.
+   - What the carry onto pin 721 taught (2027-01-01; three checkpoints on the session's
+     branch, none pinned). The judgment's half is carried: every pointer type holds a
+     place, two types that meet join theirs, each use of a module-level function copies
+     the places of its signature, and each rule that makes memory writes where the memory
+     comes from. The compiler built from that source judges its own source with the
+     answers the pin gives (429 open obligations, 1,014 places that can trap). Three
+     things differ from the text above, and each is the form to land.
+     - The table of the list primitives takes one place, the operand's (`seq_face(cname,
+       elem, p)`, src/canon.mn). An answer that a primitive builds new keeps an empty
+       slot, which the graph's writer fills where the type is bound, so no second place
+       is minted for each call.
+     - `str_slice` answers at its operand's place, as `slice` does. A view refers to the
+       buffer it was cut from, and a place covers every memory a value can be (§4㉕). The
+       build of 2026-12-17 gave it a fresh place.
+     - A parameter's memory is read as what each call hands it, by the edge the graph
+       already holds from a parameter to the arguments of its calls (`param_handed`,
+       src/graph.mn), so that function stays. The build of 2026-12-17 ended by reading a
+       parameter as the parameter itself. That reading cannot see that one list was
+       handed to two parameters. The program below is the test. On pin 721 `mentl check`
+       leaves its division open ("pending partiality xs[0] != 0 …") and the run stops at
+       the divisor's check (exit 134). A reader that proves the division from the `4`
+       the caller wrote has a false proof.
+
+       ```
+       fn f(xs, ys) = {
+         let _ = list_set(ys, 0, 0)
+         100 / xs[0]
+       }
+
+       fn main() = {
+         let a = [4, 5]
+         f(a, a) - 25
+       }
+       ```
+     What is left: the verifier's reader (`roots_read`, src/verify.mn) answers from the
+     place, with a parameter read through `param_handed`; the walk from `roots_walk` to
+     `named_reference` leaves; the caret's Memory line; the two board bounds; the twelve
+     fixtures; and the counts set at what is measured.
    - Directed flow check for M8 (§11.16, item 3). Symmetric place unification
      at a read-only comparison or branch join gives a short-lived value the
      place of the oldest value it meets. Before `K7b` lands, the candidate

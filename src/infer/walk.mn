@@ -478,9 +478,13 @@ fn general_scheme(name, params, body_node, ret_ann, effs, handle, span: ValidSpa
   if any(report_is_error, diag_banked()) {
     []
   } else {
+    // The scheme leaves the fork as a value, and the fork's cells end with
+    // the fork. A variable is given a new cell where the scheme is assumed
+    // again (`rebind_recheck`). A place is left behind: each type of the
+    // assumed scheme takes a new one where it is bound.
     match graph_published(handle) {
       Some((sch, _, _)) => match judgment_pair(sch) {
-        (q, ty) => [(q, chase_deep(ty))],
+        (q, ty) => [(q |> filter(not_a_place), forget_places(chase_deep(ty)))],
       },
       None => [],
     }

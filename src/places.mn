@@ -43,6 +43,8 @@ fn is_place_handle(h) = match graph_chase(h) {
   GNode(_, _) => false,
 }
 
+fn not_a_place(h) = !is_place_handle(h)
+
 // What is known of where a place's values come from is written at the place's root, once.
 // A type with no place takes nothing.
 fn place_origin(p, o) = if p == place_none || origin_known(p, o) {
