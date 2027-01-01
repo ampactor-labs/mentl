@@ -21,6 +21,8 @@ import infer/rows
 
 import infer/schemes
 
+import places
+
 import render
 
 import types
@@ -242,9 +244,16 @@ fn unify_types(a, ref b, span: ValidSpan, reason) = {
       // value-equality); without this arm TByte fell to the catch-all's
       // type_mismatch and refused Byte vs Byte itself.
       TByte => expect_same(a, b, span, reason),
-      // An address meets only an address: same_ground holds no Int arm
-      // for it, so the number an address is never was and is a mismatch.
-      TAddr(_) => expect_same(a, b, span, reason),
+      // Two addresses join their places. An address meets no other type:
+      // `same_ground` has no arm that matches it with an Int, so
+      // `expect_same` reports every other pairing as a mismatch. A variable
+      // no one has bound has no place of its own, and binding it to this
+      // address gives it this place.
+      TAddr(pa) => {
+        let pb = ty_place(b)
+        if is_place_handle(pb) { unify_place(pa, pb, span, reason) } else { () }
+        expect_same(a, b, span, reason)
+      },
       TVar(ha) => match b {
         TVar(hb) => unify(ha, hb, span, reason),
         // A cell holds a shape (`shape_of`), so a refinement never enters
@@ -300,30 +309,43 @@ fn unify_types(a, ref b, span: ValidSpan, reason) = {
               // The same writer's demand half: every demand the cell carries
               // judges or reads the type entering it (demands_push), and the
               // records that waited for it are related again.
+              //
+              // Where the variable's values came from is where the type's
+              // values come from. The bind fills the type's empty slots, so
+              // the origins move once it has.
               let copies = copies_waiting(root)
-              demands_push(graph_demands_of(root), b, span)
+              let demands = graph_demands_of(root)
+              demands_push(demands, b, span)
               graph_bind(root, b, Located(span, reason))
+              origins_move(demands, place_at(root))
               copies |> each(rows_relate(??, span, reason))
             },
           }
         },
       },
-      TList(ea, _) => match b {
-        TList(eb, _) => unify_types(ea, eb, span, ListElement(reason)),
+      TList(ea, pa) => match b {
+        TList(eb, pb) => {
+          unify_place(pa, pb, span, reason)
+          unify_types(ea, eb, span, ListElement(reason))
+        },
         TVar(_) => unify_types(b, a, span, reason),
         TInt | TFloat | TUnit | TByte | TAddr(_) | TTuple(_, _) | TFun(_, _, _, _) | TName(_, _, _)
         | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
         | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
-      TTuple(ea, _) => match b {
-        TTuple(eb, _) => unify_type_lists(ea, eb, span, reason),
+      TTuple(ea, pa) => match b {
+        TTuple(eb, pb) => {
+          unify_place(pa, pb, span, reason)
+          unify_type_lists(ea, eb, span, reason)
+        },
         TVar(_) => unify_types(b, a, span, reason),
         TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TFun(_, _, _, _) | TName(_, _, _)
         | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
         | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
-      TFun(pa, ra, ea, _) => match b {
-        TFun(pb, rb, eb, _) => {
+      TFun(pa, ra, ea, fa) => match b {
+        TFun(pb, rb, eb, fb) => {
+          unify_place(fa, fb, span, reason)
           // DESIGN Ch 2 Insight 7: parameters ARE tuples. When arities
           // match, pair positionally. When one side has a single-param
           // TTuple(N) and the other has N params, decompose and pair
@@ -341,7 +363,7 @@ fn unify_types(a, ref b, span: ValidSpan, reason) = {
         | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
         | TAlias(_, _) | TValue(_) => type_mismatch(a, b, span, reason),
       },
-      TName(na, aa, _) => match b {
+      TName(na, aa, pa) => match b {
         // type_name_eq pins the String proof: a bare `na == nb` on two type
         // names carries no proof through the seed's weak inference and emits
         // POINTER-eq, so a name interned in one pass ("Iterate" at
@@ -350,7 +372,8 @@ fn unify_types(a, ref b, span: ValidSpan, reason) = {
         // then skip unify_type_lists and every effect-instance position stays
         // free (fold's accumulator floored at `acc ++ xs`). The §9 name-compare
         // class; the field_name_eq precedent, one home for the type-name compare.
-        TName(nb, ab, _) => if type_name_eq(na, nb) {
+        TName(nb, ab, pb) => if type_name_eq(na, nb) {
+          unify_place(pa, pb, span, reason)
           unify_type_lists(aa, ab, span, reason)
         } else {
           type_mismatch(a, b, span, reason)
@@ -391,8 +414,9 @@ fn unify_types(a, ref b, span: ValidSpan, reason) = {
         | TName(_, _, _) | TRecord(_, _) | TRecordOpen(_, _, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
         | TAlias(_, _) | TValue(_) => unify_types(base_a, b, span, reason),
       },
-      TCont(ria, saa, da, wa, _) => match b {
-        TCont(rib, sab, db, wb, _) => {
+      TCont(ria, saa, da, wa, pa) => match b {
+        TCont(rib, sab, db, wb, pb) => {
+          unify_place(pa, pb, span, reason)
           // The continuation's TYPE carries four facts; unify ALL four. (1)
           // resume input R. (2) answer S. (3) resume cardinality:
           // OneShot/MultiShot are distinct
@@ -557,7 +581,15 @@ fn unify_type_lists(as_list, bs_list, span: ValidSpan, reason) = if len(as_list)
 // Making two fields one can settle what a record related to one of the two waited
 // for (`RowCopy`), which writes at the end of a row. Where an end has moved so, the
 // two records are met again from what they are by then.
-fn unify_records(a, b, span: ValidSpan, reason) = match (record_spelled(a), record_spelled(b)) {
+//
+// Two records that meet are one memory, so their places join. A declared record's
+// fields are read with its place (`record_row_of`).
+fn unify_records(a, b, span: ValidSpan, reason) = {
+  unify_place(ty_place(a), ty_place(b), span, reason)
+  records_meet(a, b, span, reason)
+}
+
+fn records_meet(a, b, span: ValidSpan, reason) = match (record_spelled(a), record_spelled(b)) {
   (Some((fa, ea)), Some((fb, eb))) => {
     let extra_a = record_fields_diff(fa, fb)
     let extra_b = record_fields_diff(fb, fa)
@@ -571,7 +603,7 @@ fn unify_records(a, b, span: ValidSpan, reason) = match (record_spelled(a), reco
           (_, _) => if ea == eb { () } else { type_mismatch(a, b, span, reason) },
         }
       } else {
-        unify_records(a, b, span, reason)
+        records_meet(a, b, span, reason)
       }
     } else {
       type_mismatch(a, b, span, reason)

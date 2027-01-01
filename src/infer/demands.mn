@@ -13,6 +13,8 @@ import infer/ctx
 
 import infer/rows
 
+import places
+
 import types
 
 import verify
@@ -143,7 +145,10 @@ fn demands_ride(ra, rb, span: ValidSpan) = {
       GNode(kind, _) => match kind {
         NFree(_) => demands_install(ds, rb, span),
         NRowFree(_) => demands_install(ds, rb, span),
-        NBound(tb) => demands_push(ds, tb, span),
+        NBound(tb) => {
+          demands_push(ds, tb, span)
+          origins_move(ds, ty_place(tb))
+        },
         NRecordRowBound(fields, tail) => {
           each(shape_push_row(??, fields, tail), flat_map(demand_shape, ds))
           each(spill_push_row(??, fields, tail, span), flat_map(demand_spill, ds))
@@ -157,6 +162,11 @@ fn demands_ride(ra, rb, span: ValidSpan) = {
     }
   }
 }
+
+// Where a variable's values came from is where the values of the type it is
+// bound to come from: each origin among the variable's demands is written at
+// the type's place `p`. A word holds no memory, so its origins go.
+fn origins_move(ds: [TypeDemand], p) = flat_map(demand_origins, ds) |> each(place_origin(p, ??))
 
 // A row variable's demands reaching a row already bound: what it lacks is
 // judged against the fields the row holds and carried to its free end.

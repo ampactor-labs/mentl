@@ -42,6 +42,8 @@ import effects
 
 import imap
 
+import places
+
 import roots
 
 import strings
@@ -1467,15 +1469,26 @@ handler graph_handler(seed: Version) with nodes = pt_empty(), program = pt_empty
   // the enclosing chain held) nor charge GraphRead into this handler's
   // residual (the row leak that carried the render/guard ops past every
   // bracket into the wheel's own root row).
+  // The cell takes the SHAPE: a refinement is a fact about a value, read
+  // along its flow edges, and a cell is the class union-find merges
+  // values into (types.mn shape_of).
+  //
+  // A type enters a cell with a place at every pointer constructor. Each
+  // empty slot takes a place cell minted here, so no value's type is
+  // without one. Most binds are of a variable or of a type whose slots are
+  // full, and those mint nothing.
   if !occurs_in(nodes, seed, handle, ty) {
-    // The cell takes the SHAPE: a refinement is a fact about a value, read
-    // along its flow edges, and a cell is the class union-find merges
-    // values into (types.mn shape_of).
-    resume() with epoch = epoch + 1, nodes = pt_set(
+    let (filled, after) = places_filled(shape_of(ty), next)
+    let bound = pt_set(
       nodes,
       handle,
-      GNode(NBound(shape_of(ty)), accepted_reason(accepted, spans, module, program, seed, handle, reason))
+      GNode(NBound(filled), accepted_reason(accepted, spans, module, program, seed, handle, reason))
     )
+    if after == next {
+      resume() with epoch = epoch + 1, nodes = bound
+    } else {
+      resume() with epoch = epoch + 1, nodes = place_cells(bound, next, after, epoch, handle), module = place_modules(module, next, after, cur_module + 1), next = after
+    }
   } else if same_class(nodes, seed, handle, ty) {
     // A cell bound to its own class learns nothing, as a row that names
     // itself does (`graph_bind_row`). An answer judged at a hole does this
@@ -1856,6 +1869,20 @@ fn chase_node(ref nodes, seed, handle, depth) with !Mutate = if depth > 100 {
 fn emitfns_index_build(col, idx, i) = fold(idx, emitfn_index_note, slice(col, i, len(col)))
 
 fn emitfn_index_note(acc, e) = smap_add(acc, e.name, e)
+
+// The place cells a bind mints: at each handle from `from` up to `to`, a free
+// place minted at `epoch`, whose reason names the cell `h` that holds the type.
+fn place_cells(nodes, from, to, epoch, h) =
+  range(from, to) |> fold(nodes, place_cell_set(epoch, h, ??, ??))
+
+fn place_cell_set(epoch, h, nodes, p) = pt_set(nodes, p, GNode(NPlace(epoch), Fresh(h)))
+
+// The module column's half of the same mint: `m`, the module in force plus
+// one, written at each handle from `from` up to `to`, as `graph_fresh` writes
+// it at the one handle it mints.
+fn place_modules(module, from, to, m) = range(from, to) |> fold(module, module_cell_set(m, ??, ??))
+
+fn module_cell_set(m, module, p) = pt_set(module, p, m)
 
 // The cell a chain of links reaches next from `h`, or `h` itself where the
 // chain ends there. A type's cell links to another by holding a variable,
@@ -3450,7 +3477,7 @@ handler lookup_ty_graph with spec_pairs = [], spec_enc = "" {
   lookup_ty(h) => match graph_chase(h) {
     GNode(kind, reason) => if len(spec_pairs) > 0 {
       match kind {
-        NBound(t) => resume(spec_subst_pairs(t, spec_pairs)),
+        NBound(t) => resume(forget_places(spec_subst_pairs(t, spec_pairs))),
         NFree(_) => resume(spec_pair_or_var(h, spec_pairs)),
         NPlace(_) => resume(TVar(h)),
         NErrorHole(_) => resume(spec_pair_or_var(h, spec_pairs)),
@@ -3469,7 +3496,10 @@ handler lookup_ty_graph with spec_pairs = [], spec_enc = "" {
       }
     } else {
       match kind {
-        NBound(t) => resume(t),
+        // The lowering reads a type for its layout, and where a value's
+        // memory lives is no part of that, so the type it reads holds no
+        // place.
+        NBound(t) => resume(forget_places(t)),
         // A node the judgment gave up on answers as the variable it is, which
         // says that its type is not known.
         NErrorHole(_) => resume(TVar(h)),

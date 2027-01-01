@@ -13,6 +13,8 @@ import infer/ctx
 
 import infer/demands
 
+import places
+
 import types
 
 // A relation between two records, and a spill, copied for one use of a function.
@@ -72,7 +74,7 @@ fn first_of_use(held, c: RowCopy) =
 // kind gets its own arm with the same fallback spelled out; if a
 // new NodeKind is added, this function fails to compile until its
 // generalization semantic is decided.
-fn generalize_signature(handle) = {
+fn generalize_signature(decl, handle) = {
   let node = graph_chase(handle)
   match node {
     GNode(kind, _) => match kind {
@@ -101,7 +103,7 @@ fn generalize_signature(handle) = {
         // stay unquantified-and-shared.
         match body_ty {
           TFun(dps, ret, frow, _) => (
-            unique(free_in_params(dps) ++ free_in_ty(ret) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(frow))),
+            unique(free_in_params(dps) ++ free_in_ty(ret) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(frow)) ++ quantified_places(decl, body_ty)),
             body_ty
           ),
           // The continuation's world is a row POSITION exactly as a fn's
@@ -112,7 +114,7 @@ fn generalize_signature(handle) = {
           // the former wildcard quantified a continuation's world rows
           // and silently absorbed every future variant.
           TCont(input, answer, _, world, _) => (
-            unique(free_in_ty(input) ++ free_in_ty(answer) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(world))),
+            unique(free_in_ty(input) ++ free_in_ty(answer) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(world)) ++ quantified_places(decl, body_ty)),
             body_ty
           ),
           TInt => ([], body_ty),
@@ -154,6 +156,21 @@ fn generalize_signature(handle) = {
   }
 }
 
+// The places that each use of a declaration copies: every place its signature
+// holds, where the declaration stands at module level, but a place that a
+// module value's memory reaches, which every use shares. A function declared
+// inside another keeps its places, since they can be its enclosing function's.
+fn quantified_places(decl, ty) =
+  if at_module_level(decl) { places_in_ty(ty) |> filter(place_is_own) } else { [] }
+
+fn place_is_own(r) = is_place_handle(r) && !any(is_shared_origin, origins_of(r))
+
+fn is_shared_origin(o) = match o {
+  SharedBy(_) => true,
+  MadeAt(_) | HandedBy(_) => false,
+  StaticAt(_) | AnyAt(_) => false,
+}
+
 // What each use of a declaration takes a copy of: the variables its
 // signature leaves open, less those a scope around the declaration holds
 // (`held_outside`), which every use shares. With each comes every variable of a
@@ -169,7 +186,7 @@ fn generalize_signature(handle) = {
 // it is bound to costs, so each instance pays in a row of its own, never in
 // one every caller shares. A row the declaration's own row does not carry
 // was paid where the declaration already pays all it can come to hold.
-fn generalize_pair(decl, handle) = match generalize_signature(handle) {
+fn generalize_pair(decl, handle) = match generalize_signature(decl, handle) {
   (open, ty) => {
     let qs = own_cells(decl, open)
     let related = if any(waits_for_copy, qs) { own_cells(decl, rows_related_closure(qs)) } else { qs }
@@ -235,7 +252,7 @@ fn instantiate(scheme, at) = match scheme {
   Frozen(qs, ty) => if len(qs) == 0 {
     ty
   } else {
-    let mapping = build_inst_mapping(qs)
+    let mapping = build_inst_mapping(qs, at)
     relations_copy(mapping, at)
     subst_ty(ty, mapping)
   },
@@ -248,40 +265,70 @@ fn instantiate(scheme, at) = match scheme {
 // variable (graph_fresh_ty). The mint/mint_row op split mirrors
 // graph_fresh_ty/graph_fresh_row and keeps the handler swap total (query
 // renders both as display ids). Read the domain live; never re-derive it.
-fn build_inst_mapping(qs) = map(
-  (old) => {
-    // Key by the union-find ROOT, matching subst_ty's root-keyed lookup: a
-    // quantified var aliased after generalize still freshens (read the root,
-    // carry the whole instance).
-    let root = graph_chase_handle(old)
-    let fresh = if is_row_handle(root) {
-      mint_row(Instantiation("inst", Fresh(root)))
-    } else {
-      mint(Instantiation("inst", Fresh(root)))
-    }
-    // THE COPY IS GATED AS ITS ROOT IS — the gate is a property of the
-    // cell, read live at instantiation and never frozen into the scheme
-    // (the qualified-type reading, `∀r. (E ∉ r) ⇒ …`, with the constraint
-    // on the variable). And a copy minted while the root's declaration is
-    // still OPEN — a self-reference instantiating the pre-registered or
-    // assumed scheme, a cycle member instantiating an unjudged
-    // co-member's — is NOTED under the root, so the exit install that has
-    // not happened yet reaches it (a gate reaching a root walks its
-    // instances). The bound is exact: a root below the prereg ceiling is
-    // an unjudged co-member's cell, one at or above the open entry is this
-    // declaration's own; every other root belongs to an exited declaration
-    // whose gates the copy above already carries.
-    gates_copy(graph_gates_of(root), fresh)
-    demands_copy(graph_demands_of(root), fresh)
-    if root < inf_mint_ceiling() || root >= inf_decl_entry() {
-      graph_instance_note(root, fresh)
-    } else {
-      ()
-    }
-    (root, fresh)
-  },
-  qs
-)
+fn build_inst_mapping(qs, at) = map(inst_pair(at, ??), qs)
+
+// One quantified cell and its copy at the use `at`. A place is copied with
+// what is known of it, read at the use (`place_copy`). A variable is copied
+// with its gates and demands.
+fn inst_pair(at, old) = {
+  // Key by the union-find ROOT, matching subst_ty's root-keyed lookup: a
+  // quantified var aliased after generalize still freshens (read the root,
+  // carry the whole instance).
+  let root = graph_chase_handle(old)
+  if is_place_handle(root) { place_copy(root, at) } else { var_copy(root, at) }
+}
+
+// A place that a scheme quantifies is copied at each use with what is known of
+// the original, read at that use. A place nothing said anything of is any
+// memory there.
+fn place_copy(root, at) = {
+  let fresh = mint_place(Instantiation("inst", Fresh(root)))
+  match origins_of(root) {
+    [] => place_origin(fresh, AnyAt(at)),
+    os => origins_at_use(os, at) |> each(place_origin(fresh, ??)),
+  }
+  (root, fresh)
+}
+
+// A declaration's origins read at a use, each once: the memory it makes is
+// made by the use, any memory is any memory at the use, and static data stays.
+// What a binder is handed adds nothing, since the use joins its arguments into
+// the copy, and what a module value shares is never copied.
+fn origins_at_use(os, at) = os |> flat_map(origin_at_use(at, ??)) |> unique
+
+fn origin_at_use(at, o) = match o {
+  MadeAt(_) => [MadeAt(at)],
+  AnyAt(_) => [AnyAt(at)],
+  StaticAt(n) => [StaticAt(n)],
+  HandedBy(_) | SharedBy(_) => [],
+}
+
+fn var_copy(root, at) = {
+  let fresh = if is_row_handle(root) {
+    mint_row(Instantiation("inst", Fresh(root)))
+  } else {
+    mint(Instantiation("inst", Fresh(root)))
+  }
+  // The copy is gated as its root is. The gate is a property of the cell,
+  // read at each use and never kept in the scheme. A copy minted while the
+  // root's declaration is still open (a reference to itself, or a member of
+  // a cycle that refers to another member not judged yet) is noted under the
+  // root, so that what the declaration's exit installs at the root reaches
+  // it. A root below the pre-registered cells is another member's, and one
+  // at or above the open entry is this declaration's own. Every other root
+  // belongs to a declaration whose judgment has ended, and the copy above
+  // carries its gates.
+  gates_copy(graph_gates_of(root), fresh)
+  demands_copy(graph_demands_of(root), fresh)
+  // A variable's values come from where its root's did, read at the use.
+  origins_at_use(origins_of(root), at) |> each(place_origin(fresh, ??))
+  if root < inf_mint_ceiling() || root >= inf_decl_entry() {
+    graph_instance_note(root, fresh)
+  } else {
+    ()
+  }
+  (root, fresh)
+}
 
 fn gates_copy(gs, fresh) = match gs {
   [] => (),
@@ -307,6 +354,16 @@ fn is_row_handle(h) = match graph_chase(h) {
 // A polymorphic reference's clone volume collapses to the mapped spine.
 fn subst_ty(ty, mapping) = if subst_changes(ty, mapping) { subst_ty_build(ty, mapping) } else { ty }
 
+// A place slot maps where its root is a place that the scheme quantifies.
+fn place_maps(p, mapping) = p != place_none && find_mapping(mapping, graph_chase_handle(p)) >= 0
+
+fn place_mapped(p, mapping) = if p == place_none {
+  p
+} else {
+  let f = find_mapping(mapping, graph_chase_handle(p))
+  if f >= 0 { f } else { p }
+}
+
 // Would substitution differ from this record? An NBound var inlines its
 // binding (always differs); a free var differs only when the mapping
 // carries its root; aggregates OR their children (short-circuit).
@@ -315,7 +372,7 @@ fn subst_changes(ty, mapping) = match ty {
   TFloat => false,
   TUnit => false,
   TByte => false,
-  TAddr(_) => false,
+  TAddr(pl) => place_maps(pl, mapping),
   TValue(_) => false,
   // THE CHECK CHASES, SO THE BUILD CAN SHARE. This answered TRUE for every
   // bound var — "an NBound var inlines its binding (always differs)" — and
@@ -343,17 +400,17 @@ fn subst_changes(ty, mapping) = match ty {
       GNode(_, _) => false,
     }
   },
-  TList(elem, _) => subst_changes(elem, mapping),
-  TTuple(elems, _) => subst_list_changes(elems, mapping, 0, len(elems)),
-  TFun(params, ret, eff, _) => subst_params_changes(params, mapping, 0, len(params)) || subst_changes(ret, mapping) || subst_row_changes(eff, mapping),
-  TName(_, args, _) => subst_list_changes(args, mapping, 0, len(args)),
-  TRecord(fields, _) => subst_fields_changes(fields, mapping, 0, len(fields)),
+  TList(elem, pl) => place_maps(pl, mapping) || subst_changes(elem, mapping),
+  TTuple(elems, pl) => place_maps(pl, mapping) || subst_list_changes(elems, mapping, 0, len(elems)),
+  TFun(params, ret, eff, pl) => place_maps(pl, mapping) || subst_params_changes(params, mapping, 0, len(params)) || subst_changes(ret, mapping) || subst_row_changes(eff, mapping),
+  TName(_, args, pl) => place_maps(pl, mapping) || subst_list_changes(args, mapping, 0, len(args)),
+  TRecord(fields, pl) => place_maps(pl, mapping) || subst_fields_changes(fields, mapping, 0, len(fields)),
   // Mapping-first, matching the build: a quantified rest freshens even
   // when since-bound, so any hit IS a change — at the head or at any link
   // of the chain the build walks.
-  TRecordOpen(fields, v, _) => subst_fields_changes(fields, mapping, 0, len(fields)) || subst_row_chain_changes(v, mapping),
+  TRecordOpen(fields, v, pl) => place_maps(pl, mapping) || subst_fields_changes(fields, mapping, 0, len(fields)) || subst_row_chain_changes(v, mapping),
   TRefined(base, _) => subst_changes(base, mapping),
-  TCont(input, answer, _, world, _) => subst_changes(input, mapping) || subst_changes(answer, mapping) || subst_row_changes(world, mapping),
+  TCont(input, answer, _, world, pl) => place_maps(pl, mapping) || subst_changes(input, mapping) || subst_changes(answer, mapping) || subst_row_changes(world, mapping),
   TAlias(_, inner) => subst_changes(inner, mapping),
   TReprPin(_, base) => subst_changes(base, mapping),
 }
@@ -450,7 +507,7 @@ fn subst_ty_build(ty, mapping) = match ty {
   TFloat => ty,
   TUnit => ty,
   TByte => ty,
-  TAddr(_) => ty,
+  TAddr(pl) => TAddr(place_mapped(pl, mapping)),
   TValue(_) => ty,
   TVar(id) => {
     // THE FROZEN READ — the mapping decides BEFORE any live chase. A var in
@@ -473,11 +530,16 @@ fn subst_ty_build(ty, mapping) = match ty {
       }
     }
   },
-  TList(elem, pl) => TList(subst_ty(elem, mapping), pl),
-  TTuple(elems, pl) => TTuple(subst_list(elems, mapping), pl),
-  TFun(params, ret, eff, pl) => TFun(subst_params(params, mapping), subst_ty(ret, mapping), subst_row(eff, mapping), pl),
-  TName(name, args, pl) => TName(name, subst_list(args, mapping), pl),
-  TRecord(fields, pl) => TRecord(subst_fields(fields, mapping), pl),
+  TList(elem, pl) => TList(subst_ty(elem, mapping), place_mapped(pl, mapping)),
+  TTuple(elems, pl) => TTuple(subst_list(elems, mapping), place_mapped(pl, mapping)),
+  TFun(params, ret, eff, pl) => TFun(
+    subst_params(params, mapping),
+    subst_ty(ret, mapping),
+    subst_row(eff, mapping),
+    place_mapped(pl, mapping)
+  ),
+  TName(name, args, pl) => TName(name, subst_list(args, mapping), place_mapped(pl, mapping)),
+  TRecord(fields, pl) => TRecord(subst_fields(fields, mapping), place_mapped(pl, mapping)),
   // Freshen the rest, mirroring subst_row's edge walk: free_in_ty collects
   // the row's free rest, so generalize quantifies it and instantiate MUST
   // freshen it. The row is a CHAIN, and the instance is built from all of
@@ -488,7 +550,7 @@ fn subst_ty_build(ty, mapping) = match ty {
   // instance is the chain flattened, each field substituted, the rest a
   // fresh variable of this use or the end that closed the row.
   TRecordOpen(fields, v, pl) => match subst_row_walk(fields, v, mapping) {
-    (all, end) => record_ty(subst_fields(all, mapping), end, pl),
+    (all, end) => record_ty(subst_fields(all, mapping), end, place_mapped(pl, mapping)),
   },
   TRefined(base, pred) => TRefined(subst_ty(base, mapping), pred),
   TCont(input, answer, disc, world, pl) => TCont(
@@ -497,7 +559,7 @@ fn subst_ty_build(ty, mapping) = match ty {
     disc,
     // world is a row: freshen its row-var like TFun's eff (free_in/subst symmetry)
     subst_row(world, mapping),
-    pl
+    place_mapped(pl, mapping)
   ),
   TAlias(name, inner) => TAlias(name, subst_ty(inner, mapping)),
   TReprPin(r, base) => TReprPin(r, subst_ty(base, mapping)),
@@ -672,7 +734,9 @@ fn subst_eff_names(names, mapping) = map(
 // An instance argument under a scheme's mapping: a type substituted, an
 // instance variable the quantified one freshened or the value it stands for.
 fn subst_eff_arg(arg, mapping) = match arg {
-  EAType(ty) => EAType(subst_ty(ty, mapping)),
+  // A row's payload type holds no places, since where a value's memory lives
+  // is no part of which effect it is.
+  EAType(ty) => EAType(forget_places(subst_ty(ty, mapping))),
   EAVar(v) => value_of_instance(subst_ty(TVar(v), mapping), arg),
   EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) => arg,
 }

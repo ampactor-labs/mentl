@@ -849,13 +849,56 @@ fn ty_parts(ty) = match fold_resolve(ty) {
   | TReprPin(_, _) | TAlias(_, _) | TValue(_) => [],
 }
 
+// The type with every empty slot holding the place `p`. A declared type's fields live in
+// the memory of the value that holds them, so a field read off a value, by a pattern or by
+// name, has the value's place. A variable keeps whatever fills it.
+fn places_set(ty, p) = match ty {
+  TAddr(pl) => TAddr(slot_or_place(pl, p)),
+  TList(e, pl) => TList(places_set(e, p), slot_or_place(pl, p)),
+  TTuple(es, pl) => TTuple(map(places_set(??, p), es), slot_or_place(pl, p)),
+  TFun(ps, r, eff, pl) => TFun(params_placed(ps, p), places_set(r, p), eff, slot_or_place(pl, p)),
+  TName(n, args, pl) => TName(n, map(places_set(??, p), args), slot_or_place(pl, p)),
+  TRecord(fs, pl) => TRecord(fields_placed(fs, p), slot_or_place(pl, p)),
+  TRecordOpen(fs, v, pl) => TRecordOpen(fields_placed(fs, p), v, slot_or_place(pl, p)),
+  TCont(i, a, d, w, pl) => TCont(places_set(i, p), places_set(a, p), d, w, slot_or_place(pl, p)),
+  TAlias(n, inner) => TAlias(n, places_set(inner, p)),
+  TRefined(base, pred) => TRefined(places_set(base, p), pred),
+  TReprPin(w, base) => TReprPin(w, places_set(base, p)),
+  TVar(_) => ty,
+  TInt => ty,
+  TFloat => ty,
+  TUnit => ty,
+  TByte => ty,
+  TValue(_) => ty,
+}
+
+// A slot's place, or `p` where the slot holds none.
+fn slot_or_place(pl, p) = if pl == place_none { p } else { pl }
+
+// The fields of a declared type, each type with every empty slot holding `p`. A type
+// with no place gives its fields none.
+fn fields_placed(fields, p) =
+  if p == place_none { fields } else { map(field_placed(p, ??), fields) }
+
+fn field_placed(p, f) = {
+  let (n, t) = f
+  (n, places_set(t, p))
+}
+
+// The parameters of a function type, each type with every empty slot holding `p`. A
+// parameter's other parts are kept.
+fn params_placed(ps, p) = map(param_placed(p, ??), ps)
+
+fn param_placed(p, q) = param_with_ty(q, places_set(param_ty(q), p))
+
 // A record's fields and the end of its row, however its type is written: a
-// declared record's are the fields its declaration states.
+// declared record's are the fields its declaration states, each with the
+// place of the record that holds it.
 fn record_row_of(ty) = match ty {
   TRecord(fields, _) => Some((fields, RowPlain)),
   TRecordOpen(fields, v, _) => Some(record_row_full(fields, v)),
-  TName(name, args, _) => match (declared_record(name, args), env_resolve_declared(name)) {
-    (Some(fields), Some(decl)) => Some((fields, RowDeclared(decl))),
+  TName(name, args, p) => match (declared_record(name, args), env_resolve_declared(name)) {
+    (Some(fields), Some(decl)) => Some((fields_placed(fields, p), RowDeclared(decl))),
     (_, _) => None,
   },
   TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TFun(_, _, _, _) | TVar(_)

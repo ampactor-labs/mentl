@@ -12,6 +12,8 @@ import infer/needs
 
 import infer/rows
 
+import places
+
 import types
 
 // PARTIALITY IS A ROW FACT (C5). Integer `/` and `%` trap on a zero
@@ -365,7 +367,9 @@ fn chase_eff_names(names, d) = map(
 // An instance argument read through its cell: a type through its variables,
 // an instance variable as the value bound to it, or its root while free.
 fn chase_eff_arg(a, d) = match a {
-  EAType(t2) => EAType(chase_deep_at(t2, d)),
+  // A row's payload type holds no places, since where a value's memory lives
+  // is no part of which effect it is.
+  EAType(t2) => EAType(forget_places(chase_deep_at(t2, d))),
   EAVar(v) => value_of_instance(chase_deep_at(TVar(v), d), a),
   EAInt(_) | EAFloat(_) | EAString(_) | EAEffect(_) | EACon(_) | EANode(_) => a,
 }

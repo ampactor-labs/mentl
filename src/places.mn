@@ -36,6 +36,13 @@ fn ty_place(ty) = match ty {
 // The place of the value at a node.
 fn place_at(h) = ty_place(TVar(h))
 
+// Whether a handle's root is a place cell. A variable no one has bound can stand where a
+// place is read (`ty_place`), and it is joined as a type is, never as a place.
+fn is_place_handle(h) = match graph_chase(h) {
+  GNode(NPlace(_), _) => true,
+  GNode(_, _) => false,
+}
+
 // What is known of where a place's values come from is written at the place's root. A
 // type with no place takes nothing.
 fn place_origin(p, o) =
@@ -62,8 +69,9 @@ fn places_in_ty(ty) = match ty {
   TFun(ps, r, _, p) => place_roots_of(p) ++ flat_map(param_places, ps) ++ places_in_ty(r),
   TName(_, args, p) => place_roots_of(p) ++ flat_map(places_in_ty, args),
   TRecord(fs, p) => place_roots_of(p) ++ flat_map(field_places, fs),
-  TRecordOpen(fs, v, p) => match record_row_full(fs, v) {
-    (all, _) => place_roots_of(p) ++ flat_map(field_places, all),
+  TRecordOpen(fs, v, p) => {
+    let (all, _) = record_row_full(fs, v)
+    place_roots_of(p) ++ flat_map(field_places, all)
   },
   TCont(i, a, _, _, p) => place_roots_of(p) ++ places_in_ty(i) ++ places_in_ty(a),
   TAlias(_, inner) => places_in_ty(inner),
@@ -82,8 +90,9 @@ fn places_in_ty(ty) = match ty {
 // The places a parameter's type holds, and a field's.
 fn param_places(q) = places_in_ty(param_ty(q))
 
-fn field_places(f) = match f {
-  (_, t) => places_in_ty(t),
+fn field_places(f) = {
+  let (_, t) = f
+  places_in_ty(t)
 }
 
 // The root of a slot's place, or nothing where the slot holds no place.
@@ -115,48 +124,10 @@ fn forget_places(ty) = match ty {
 fn param_places_forgotten(q) = param_with_ty(q, forget_places(param_ty(q)))
 
 // A field whose type has no place in any slot.
-fn field_places_forgotten(f) = match f {
-  (n, t) => (n, forget_places(t)),
+fn field_places_forgotten(f) = {
+  let (n, t) = f
+  (n, forget_places(t))
 }
-
-// The type with every empty slot holding the place `p`. A declared type's fields live in
-// the memory of the value that holds them, so a field read off a value, by a pattern or by
-// name, has the value's place. A variable keeps whatever fills it.
-fn places_set(ty, p) = match ty {
-  TAddr(pl) => TAddr(slot_or_place(pl, p)),
-  TList(e, pl) => TList(places_set(e, p), slot_or_place(pl, p)),
-  TTuple(es, pl) => TTuple(map(places_set(??, p), es), slot_or_place(pl, p)),
-  TFun(ps, r, eff, pl) => TFun(params_placed(ps, p), places_set(r, p), eff, slot_or_place(pl, p)),
-  TName(n, args, pl) => TName(n, map(places_set(??, p), args), slot_or_place(pl, p)),
-  TRecord(fs, pl) => TRecord(fields_placed(fs, p), slot_or_place(pl, p)),
-  TRecordOpen(fs, v, pl) => TRecordOpen(fields_placed(fs, p), v, slot_or_place(pl, p)),
-  TCont(i, a, d, w, pl) => TCont(places_set(i, p), places_set(a, p), d, w, slot_or_place(pl, p)),
-  TAlias(n, inner) => TAlias(n, places_set(inner, p)),
-  TRefined(base, pred) => TRefined(places_set(base, p), pred),
-  TReprPin(w, base) => TReprPin(w, places_set(base, p)),
-  TVar(_) => ty,
-  TInt => ty,
-  TFloat => ty,
-  TUnit => ty,
-  TByte => ty,
-  TValue(_) => ty,
-}
-
-// A slot's place, or `p` where the slot holds none.
-fn slot_or_place(pl, p) = if pl == place_none { p } else { pl }
-
-// The fields of a declared type, each type with every empty slot holding `p`.
-fn fields_placed(fields, p) = map(field_placed(p, ??), fields)
-
-fn field_placed(p, f) = match f {
-  (n, t) => (n, places_set(t, p)),
-}
-
-// The parameters of a function type, each type with every empty slot holding `p`. A
-// parameter's other parts are kept.
-fn params_placed(ps, p) = map(param_placed(p, ??), ps)
-
-fn param_placed(p, q) = param_with_ty(q, places_set(param_ty(q), p))
 
 // Whether any slot of the type, at any level, holds no place. A row is not read.
 fn places_missing(ty) = match ty {
@@ -182,8 +153,9 @@ fn places_missing(ty) = match ty {
 // Whether a parameter's type, or a field's, has a slot that holds no place.
 fn param_places_missing(q) = places_missing(param_ty(q))
 
-fn field_places_missing(f) = match f {
-  (_, t) => places_missing(t),
+fn field_places_missing(f) = {
+  let (_, t) = f
+  places_missing(t)
 }
 
 // A slot and the counter after it: an empty slot takes the counter's handle and moves the
@@ -196,87 +168,89 @@ fn parts_filled(fill, parts, from) = fold(([], from), part_filled_step(fill, ??,
 
 // One step of `parts_filled`: the part `x` filled from the counter and kept behind the
 // parts filled before it.
-fn part_filled_step(fill, acc, x) = match acc {
-  (done, n) => match fill(x, n) {
-    (y, m) => (done ++ [y], m),
-  },
+fn part_filled_step(fill, acc, x) = {
+  let (done, n) = acc
+  let (y, m) = fill(x, n)
+  (done ++ [y], m)
 }
 
 // The type with each empty slot holding a place handle counted from `from`, and the first
 // handle after the last. The graph's bind arm mints a place cell at each, so every type
-// that a cell holds has a place at every pointer constructor.
-fn places_filled(ty, from) = if places_missing(ty) {
-  match ty {
-    TAddr(pl) => match slot_filled(pl, from) {
-      (s, n) => (TAddr(s), n),
-    },
-    TList(e, pl) => match slot_filled(pl, from) {
-      (s, n) => match places_filled(e, n) {
-        (e2, m) => (TList(e2, s), m),
-      },
-    },
-    TTuple(es, pl) => match slot_filled(pl, from) {
-      (s, n) => match parts_filled(places_filled, es, n) {
-        (es2, m) => (TTuple(es2, s), m),
-      },
-    },
-    TFun(ps, r, eff, pl) => match slot_filled(pl, from) {
-      (s, n) => match parts_filled(param_places_filled, ps, n) {
-        (ps2, m) => match places_filled(r, m) {
-          (r2, k) => (TFun(ps2, r2, eff, s), k),
-        },
-      },
-    },
-    TName(nm, args, pl) => match slot_filled(pl, from) {
-      (s, n) => match parts_filled(places_filled, args, n) {
-        (args2, m) => (TName(nm, args2, s), m),
-      },
-    },
-    TRecord(fs, pl) => match slot_filled(pl, from) {
-      (s, n) => match parts_filled(field_places_filled, fs, n) {
-        (fs2, m) => (TRecord(fs2, s), m),
-      },
-    },
-    TRecordOpen(fs, v, pl) => match slot_filled(pl, from) {
-      (s, n) => match parts_filled(field_places_filled, fs, n) {
-        (fs2, m) => (TRecordOpen(fs2, v, s), m),
-      },
-    },
-    TCont(i, a, d, w, pl) => match slot_filled(pl, from) {
-      (s, n) => match places_filled(i, n) {
-        (i2, m) => match places_filled(a, m) {
-          (a2, k) => (TCont(i2, a2, d, w, s), k),
-        },
-      },
-    },
-    TAlias(nm, inner) => match places_filled(inner, from) {
-      (t, n) => (TAlias(nm, t), n),
-    },
-    TRefined(base, pred) => match places_filled(base, from) {
-      (t, n) => (TRefined(t, pred), n),
-    },
-    TReprPin(w, base) => match places_filled(base, from) {
-      (t, n) => (TReprPin(w, t), n),
-    },
-    TVar(_) => (ty, from),
-    TInt => (ty, from),
-    TFloat => (ty, from),
-    TUnit => (ty, from),
-    TByte => (ty, from),
-    TValue(_) => (ty, from),
-  }
-} else {
-  (ty, from)
+// that a cell holds has a place at every pointer constructor. A type with no empty slot is
+// answered as it is.
+fn places_filled(ty, from) = if places_missing(ty) { slots_filled(ty, from) } else { (ty, from) }
+
+fn slots_filled(ty, from) = match ty {
+  TAddr(pl) => {
+    let (s, n) = slot_filled(pl, from)
+    (TAddr(s), n)
+  },
+  TList(e, pl) => {
+    let (s, n) = slot_filled(pl, from)
+    let (e2, m) = places_filled(e, n)
+    (TList(e2, s), m)
+  },
+  TTuple(es, pl) => {
+    let (s, n) = slot_filled(pl, from)
+    let (es2, m) = parts_filled(places_filled, es, n)
+    (TTuple(es2, s), m)
+  },
+  TFun(ps, r, eff, pl) => {
+    let (s, n) = slot_filled(pl, from)
+    let (ps2, m) = parts_filled(param_places_filled, ps, n)
+    let (r2, k) = places_filled(r, m)
+    (TFun(ps2, r2, eff, s), k)
+  },
+  TName(nm, args, pl) => {
+    let (s, n) = slot_filled(pl, from)
+    let (args2, m) = parts_filled(places_filled, args, n)
+    (TName(nm, args2, s), m)
+  },
+  TRecord(fs, pl) => {
+    let (s, n) = slot_filled(pl, from)
+    let (fs2, m) = parts_filled(field_places_filled, fs, n)
+    (TRecord(fs2, s), m)
+  },
+  TRecordOpen(fs, v, pl) => {
+    let (s, n) = slot_filled(pl, from)
+    let (fs2, m) = parts_filled(field_places_filled, fs, n)
+    (TRecordOpen(fs2, v, s), m)
+  },
+  TCont(i, a, d, w, pl) => {
+    let (s, n) = slot_filled(pl, from)
+    let (i2, m) = places_filled(i, n)
+    let (a2, k) = places_filled(a, m)
+    (TCont(i2, a2, d, w, s), k)
+  },
+  TAlias(nm, inner) => {
+    let (t, n) = places_filled(inner, from)
+    (TAlias(nm, t), n)
+  },
+  TRefined(base, pred) => {
+    let (t, n) = places_filled(base, from)
+    (TRefined(t, pred), n)
+  },
+  TReprPin(w, base) => {
+    let (t, n) = places_filled(base, from)
+    (TReprPin(w, t), n)
+  },
+  TVar(_) => (ty, from),
+  TInt => (ty, from),
+  TFloat => (ty, from),
+  TUnit => (ty, from),
+  TByte => (ty, from),
+  TValue(_) => (ty, from),
 }
 
 // A parameter with each empty slot of its type filled from the counter `n`.
-fn param_places_filled(q, n) = match places_filled(param_ty(q), n) {
-  (t, m) => (param_with_ty(q, t), m),
+fn param_places_filled(q, n) = {
+  let (t, m) = places_filled(param_ty(q), n)
+  (param_with_ty(q, t), m)
 }
 
 // A field with each empty slot of its type filled from the counter `n`.
-fn field_places_filled(f, n) = match f {
-  (name, t) => match places_filled(t, n) {
-    (t2, m) => ((name, t2), m),
-  },
+fn field_places_filled(f, n) = {
+  let (name, t) = f
+  let (t2, m) = places_filled(t, n)
+  ((name, t2), m)
 }
