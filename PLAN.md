@@ -3970,35 +3970,90 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- F5l. A function's unannotated parameter demands stand on its own face and are owed at
-  each reached call site, never aggregated across dead callers to blame the callee.
-  - Fails today (§7, pin 720): over `fn share(n) = 100 / n` and `fn main() = share(5)
-    - 20`, adding `fn unused(k) = share(k - 1)` opens the division claim inside `share`.
-    And `fn main() with !Trap = share(5) - 20` is refused with nothing added. Today
-    `discharge_arg` (`src/infer/claims.mn`) teaches an unannotated parameter a
-    `Learned` precondition onto its face when the body calls a refined function
-    (`learned_calls_owe`, in the same file), whereas a primitive partial operation (`/`,
-    `xs[i]`, `slice`) leaves the claim inside `share`, and `or_handed` (`src/verify.mn`,
-    asked again by `reask_settle`) walks every reference to `share` in
-    `graph_refs_of(d)`, reached or not.
-  - The unified form (connecting to `K2` and `T1b`, no second mechanism). An
-    unconditional primitive demand on an unannotated parameter (`100 / n` demanding `n
-    != 0`, `xs[i]` demanding `0 <= i && i < len(xs)`) publishes as a learned parameter
-    precondition on the declaration's face, guarded by `guard_stood`
-    (`src/infer/rows.mn`), and any residual call-handoff reading (`or_handed`) asks only
-    the calls in code that runs (`program_runs`, `src/reach.mn`) and attaches an open or
-    refuted handoff to the **call site** that failed it. Today `reask_settle` runs before
-    the note of what runs is written (`program_settled`, `src/infer.mn`), so that note
-    comes first.
-  - What a person sees. `main` calling `share(5)` proves `5 != 0` locally, pays no
-    `Trap` (closing §7's open-row gap on call-proven claims for direct primitive
-    demands), and is untouched by `unused(k) = share(k - 1)`. Running `mentl check` on
-    `share.mn` reports the open claim at `unused`'s call `share(k - 1)`, never inside
-    `share`. An edit that makes a call reachable or unreachable re-asks the claims
-    noted at that edge (`calls_reasked`, `src/verify.mn`).
-  - Measured before the box is cut: how many of the wheel's open obligations move from a
-    helper's body to its callers' sites, and whether any mutually recursive helper group
-    cycles while learning primitive preconditions.
+- F5l. What a function's code demands of its parameters is one fact on the function, and
+  each call is asked it (§4㊷, "Mistakes and blame"). Rewritten on 2027-01-01, and its first
+  form is in this file's history. A prototype of 38 builds measured what follows. It is kept
+  outside the repository, and is cut down to this text before it lands.
+  - What the first form got wrong.
+    - It published a demand as a learned rule on one parameter. Most demands of the
+      primitives relate two values: `xs[i]` needs `i < len(xs)`, and `t / n` needs `n != -1
+      || t != -2147483648`. A rule on one parameter cannot say them.
+    - A learned rule is taken on from a use that only some runs reach. `fn f(c, n) = if c {
+      inv(n) } else { 0 }` with `f(false, 0)` is right and is refused (pin 720).
+    - Three mechanisms answered one question: the learned rule, the reading of a parameter
+      over every call (`or_handed`), and the reading of a callee's code at a call (pins 718
+      and 719).
+  - Fails today (pin 720). Over `fn share(n) = 100 / n` and `fn main() = share(5) - 20`,
+    adding `fn unused(k) = share(k - 1)` opens the claim inside `share`. `fn main() with
+    !Trap = share(5) - 20` is refused with nothing added. `fn main() = share(0)` checks with
+    one open line inside `share`, and its run stops. On the compiler's own source 726 claims
+    are open or proven only through the calls, and 452 of them, in 331 functions, depend on
+    nothing but their function's own parameters (a counting build, 2027-01-01).
+  - The law. A need says: under these conditions, this must hold. It is written once, in
+    the function's own parameters' words, where the demand is raised: at an operation whose
+    claim only parameters leave open, and where a value is handed to a rule that only
+    parameters leave open. Its conditions are those on the way to the value and those on the
+    way to its use. It waits at the function's body. Each call is asked it with what the
+    call hands over. There it is proven; or it is broken, where the need is whole and the
+    values written at the call break it; or it is open. An open need that speaks only of the
+    caller's parameters becomes the caller's need, and any other is told once, at that call.
+    A need is whole where its conditions say everything that decides whether the demand
+    arises. A function that calls itself may assume its own needs.
+  - What a person sees. `share(5)` passes under `with !Trap`, since a call by name pays the
+    `Trap` only where it leaves a need open. `share(0)` is refused at the call: "`n != 0`,
+    which `share` needs at …, does not hold at …". A call in code that nothing uses is told
+    at that call, and stops nobody (pin 720). An operation that stays open is told once, at
+    the first call that leaves it open, with how many other calls do. On the compiler's own
+    source that is 432 lines, where the same build told each call and printed 1,462. A
+    refused `with !Trap` says what the callers would have to keep, and the caret and `mentl
+    why` say it in the same words.
+  - One mechanism. The learned rule leaves in this landing: `Learned`, `learn_precondition`,
+    `rules_taken_on`, `contract_grown`, and `learned_calls_owe` with the functions it calls.
+    So do `or_handed`, `reask_settle` and `reask_one`. A hand-off to a stated rule leaves a
+    need like any other. What a use of a general function writes into a declared record
+    (`fn with_den(r, d) = {...r, den: d}`) is asked at that use, of what the use hands for
+    the written value. The way from the use to the update is read along the copies of the
+    row relation that the judgment makes at each use (`relation_copy_one`), each of which
+    notes the use it was made at. Where a value on that way is computed inside a function
+    that another one wraps, or the functions call each other, it is told as open at the use.
+  - It adds no rule about what runs. It reads the conditions that `path_hyps` already says,
+    what a call's product hands, and the pinned test of whether code that a call entered
+    always runs (`reached_from`). A need that arises inside such code is whole only where
+    that test holds. What this leaves open is told at the call and never passed in silence,
+    and the evaluator owns it (§11.2).
+  - Fixed with it, each at its cause.
+    - A failed comparison of decimals says nothing, since either side can be NaN. `if x < y {
+      0 } else if x >= y { 1 } else { 100 / n }` under `!Trap` checked clean, and its run
+      stopped (pin 720; `cond_hyps`).
+    - What an install hands its handler is read from the product that the judgment wrote. So
+      a secret handed by name, by default or in a chain's member is seen, in three programs
+      that pin 720 passes.
+    - A handler's configuration is a parameter to the memory walk, so `StopConfig` and
+      `unfactored_targets` leave.
+    - Whether code runs each time is asked of the function's code (`runs_always`), and a
+      function literal written in a call is no exception, so a clause of `reached_from`
+      leaves. `maybe(false, inv, 0)` and `maybe(false, { f => f(0) }, inv)`, over `fn
+      maybe(c, f, x) = if c { f(x) } else { 0 }`, are right and were refused.
+  - What it leaves alone. The reading of a callee's code at a call, for a function that is
+    handed over and for what a call answers (pins 718 and 719), stays as pinned. Needs are
+    to take both over, each in a landing of its own under §11.3 that is measured first: a
+    function handed on is asked by what it needs, and an answer keeps what its parameters
+    keep. Members of a group of several keep their `Trap`, and so do a function value, a
+    partial call and a literal that an operator applies in place. A claim of a handler's arm
+    about its own parameters waits for K4.
+  - Facts it reads, each carried on pin 720: the conditions on a way (`mentl check
+    tests/micros/mn-path-excludes-fatal-tail.mn`), what waits at a function's body (`mentl
+    check tests/micros/mn-handed-function-is-asked.mn`), a call's product (`mentl check
+    tests/micros/mn-pipe-label-fills-its-slot.mn`), the row that a rule guards (`mentl
+    where tests/micros/mn-refined-read-guards-its-callers.mn at`), an update's row relation
+    (`mentl check tests/micros/mn-record-update-keeps-the-row.mn`) and whether an operation
+    can end its function (`mentl query tests/micros/mn-arm-never-ends.mn unwinds`).
+  - What pays for it. On the compiler's own source the prototype lowers three counts of the
+    board: open obligations from 60 to 53, claims open at explicit calls from 521 to 463,
+    and places that can trap with no claim from 553 to 527. Each limit is lowered to what
+    the landing measures.
+  - Proved by the prototype's programs, each compared on pin 720, on build 38 and on the cut
+    build: 490 written against it and 296 older ones. Then every battery, and `mentl land`.
 - F5m. A missing case or handler arm refuses a build only when reached code can
   produce it, and omitting an arm never skips the final runtime tag test (§4㊷,
   "Missing cases").

@@ -866,6 +866,14 @@ Each rule here was paid for by a stop or a wrong answer.
   handed in, and all five were refused. A smaller form of the change accepted two
   of them, and it was silent on one of the seven leaks. Two forms are compared
   program by program, each named, and never by how many each gets right.
+- A box that is found wrong is rewritten before the next build. F5l's box was found wrong
+  on its first day. Thirty-eight builds followed against a design that stood in no
+  document, and the later ones each added a rule after one program broke: which code is
+  sure to run, which chain of calls is shortest. Morgan asked whether that was a bolt-on
+  (2027-01-01). The fact at the centre was right, a demand recorded once on the function.
+  What grew around it was a second reading of the source, shape by shape, of the kind that
+  PLAN §4㉞ deletes. The sign to stop on: a new build refuses a right program that the pin
+  accepts, and the fix in hand is one more rule.
 
 ## Conventions
 
