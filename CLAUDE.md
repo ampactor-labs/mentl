@@ -419,7 +419,8 @@ order they run.
    output; never predict it. When a count falls, it stops at the bounds:
    lower that limit, in `src/board.mn` or, for the cost keys, in
    `tools/verify-baseline.txt`, say why in the commit's message, and run it
-   again. If a count would rise, reshape the landing.
+   again. If a count would rise, reshape the landing, unless the landing
+   replaces the mechanism that the count reads (PLAN §4㊹).
 5. **Pin once, with `mentl land`, when every gate passes.** The march reports
    CLEAN (m2 equals m3, pin m2), TRANSITION (m3 equals m4, pin m3) or BROKEN.
    It also requires the candidate's peak arena memory, the "line peak" its
@@ -540,6 +541,13 @@ The hooks and gates enforce these rules. They are not suggestions.
   under the design that owns it, and never park it anywhere else.
 - **When a gate fails, fix what it measures.** Deleting the symptom when its
   cause can be fixed is the same as raising the limit.
+- **A mechanism the plan deletes is replaced whole, never repaired first**
+  (Morgan, 2027-01-01; PLAN §4㊹). A wrong answer found in it goes into PLAN §7
+  with its program, as a test of what replaces it. A count that only reads what
+  the old mechanism printed does not refuse the replacement: the landing prints
+  the count before and after, reads the sites that moved, and sets the limit at
+  what it measured. The checks that say whether the compiler is right stay
+  whole, and no hook is skipped.
 - **A limit above zero is a landing's failing test, never a resting place.**
   An expected-failure entry, a silenced warning, an error class that is named
   but never produced, and a landing named outside PLAN §11 are one problem in
@@ -874,6 +882,16 @@ Each rule here was paid for by a stop or a wrong answer.
   What grew around it was a second reading of the source, shape by shape, of the kind that
   PLAN §4㉞ deletes. The sign to stop on: a new build refuses a right program that the pin
   accepts, and the fix in hand is one more rule.
+- Before a pass is called hung, time the same work with the compiler that
+  passed before. On 2027-01-01 a landing pass was stopped in its eleventh
+  minute because an earlier pass had judged the same folder in six. The
+  machine had slowed after a restart, both compilers took nine minutes there,
+  and the pass had to be run again.
+- Weigh a repair of a mechanism that the plan deletes against replacing it.
+  F5l repaired one rule inside the verifier's walk over the syntax. It took
+  about fifty builds and left four places where a claim is decided in two ways
+  (PLAN §7). K7b, which deletes two such walks, had stood built since
+  2026-12-17 behind a count whose limit could not rise (PLAN §4㊹).
 
 ## Conventions
 
