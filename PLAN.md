@@ -105,6 +105,11 @@ Every landing's commit keeps this screen current.
     (§7, "Claims and proof");
   - whether Escape and then Tab should leave the page's editor, as it does
     since 2026-11-19 so that play, stop and save can be reached by keyboard.
+  - whether the command line is `main`'s parameter list, so that `fn main(moons = 1,
+    rings = false)` is run as `orbit --moons 3 --rings` (§11.B, R4);
+  - whether a program's own code may store through an address without saying so, or
+    only the library and a file that states it (§7, the record written through its
+    address; §11.B, K7c).
 
 ---
 
@@ -294,6 +299,25 @@ its documents.
   be marked by hand. That is the promise `with !Alloc` makes. Mentl checks
   it on every build through every function the program calls, closures and
   handler arms included, since the compiler holds the whole program.
+- **A language announced on 2026-12-22 checks much of this by a list on every
+  function** (Blood, by Anomaly; its own page blood-lang.org and Copes's reading,
+  flaviocopes.com/blood, both read 2027-01-01; it calls itself early pre-alpha). A
+  function writes the services it uses, `needs { std.sys.Fs }`, and the errors it
+  raises, `fails { … }`, and `provide { std.sys.MemFs }` chooses the service for a
+  block, so a test runs against a file system in memory with faults it plans. A
+  borrowed view is checked against where it came from with no lifetime written. A
+  range is a type, `type Month = u8 where self >= 1 && self <= 12`, checked at a
+  literal when the program is compiled and by `.check` when it runs. Tests draw from
+  a tape of random answers, and a failing one is shrunk to the smallest input that
+  still fails. A change to one function's body checks in about 0.2 seconds in 3.6
+  million lines, and only the tests it can reach run again. Where Mentl differs: it
+  infers the list and has the author write the decision alone (`!Network`); a
+  handler can resume its caller, once or many times, where a service is a call; a
+  claim is to be proven or the program does not build (§4⑮, not built: T1), where
+  `.check` runs; and the layout of a list by columns is to follow the schedule (§4⑨,
+  not built: M9), where Blood's author writes `@derive(std.SoA)`. What Mentl takes
+  from it stands in the boxes it touches: R4,
+  F15, K7c and O1 (§11.B), §7's `Month`, and the seeded world (§11.15).
 
 ---
 
@@ -2348,6 +2372,28 @@ the landing that closes it.
     is told as open, also in a program that stores nothing into a list. Over `let steps:
     [Positive] = [2, 4, 5]` the claim of `100 / steps[0]` is left open, and over `let table
     = [4, 5]` the function `fn share() with !Trap = 100 / table[0]` is refused (§11.B, K7c).
+- A match whose literals cover every value its type allows is refused. The whole
+  program, on pin 721 (2027-01-01):
+
+  ```
+  type Month = Int where 1 <= self && self <= 12
+
+  fn quarter(m: Month) = match m {
+    1 | 2 | 3 => 1,
+    4 | 5 | 6 => 2,
+    7 | 8 | 9 => 3,
+    10 | 11 | 12 => 4,
+  }
+
+  fn main() = quarter(5) - 2
+  ```
+
+  `mentl check` answers "E_PatternInexhaustive error: match misses `_` — write its
+  arm". SYNTAX asks that every value the scrutinee can take reach an arm, and a
+  `Month` can take twelve. The check of arms reads the type's base and not its rule,
+  so the author writes an arm for values that cannot arrive, and has to make up what
+  it answers. Blood accepts this match (blood-lang.org, read 2027-01-01). The range
+  that F15 works out for each value is what the check of arms reads (§11.B, F15).
 - How a claim is decided is not one mechanism in four places (pin 721, 2027-01-01; K2 owns
   the first three, §11.B).
   - One verdict, `ClaimHanded`, stands for two facts: a claim left to the calls as a need
@@ -4840,6 +4886,11 @@ F15. An Int is the whole number, stored by what is proven of it (§4㊳). §7's
      them, as one more fact in the value's type (§4㉞); what a number with no
      limit is made of, a list of words or one word with a list behind it; and
      which operations wrap by name.
+   - Two more readers of a value's range, each seen working in Blood (blood-lang.org,
+     read 2027-01-01). The check of a match's arms: literals that cover the range
+     need no `_` (§7's `Month`). And the layout of a sum: the values a range leaves
+     out can say which constructor stands there, so an `Option(Month)` fits in one
+     byte with no tag beside it. The second is M9's, a projection of the range.
 
 F11. A list's facts are stated once, where they are formed, so the
    judgment decides them and no caller is charged for a check it cannot
@@ -5275,6 +5326,19 @@ F17. A source file holds one subject (§4⑲). The pin serves what makes the cut
   parameter is the host's `[String]`; a root whose result stays a variable
   is refused or decided, by the rule Morgan chooses (the opening screen).
   First measurement: how many of the 85 read it as something else.
+  A second form of the parameter is Morgan's to choose (the opening screen). A
+  parameter list is a product with names and defaults (SYNTAX, "Labeled call
+  arguments"), and a command line is a call written by a person at a shell. So `fn
+  main(moons = 1, rings = false)` would be run as `orbit --moons 3 --rings`: a label
+  is a flag, a default is what a flag left out means, a parameter's rule refuses a
+  bad value before `main` runs, and `orbit --help` prints the head with each
+  parameter's comment. The host's handler fills the product, as it checks the
+  environment's names before the program starts today. `main(argv)` stays the form
+  for a program that reads its words itself. Blood generates the same from a record
+  with `@derive(cli.Command)` (blood-lang.org, read 2027-01-01); Mentl would need no
+  second declaration. Measured on pin 721: that `main`, printing both values, is
+  refused with E_ShapeUnprovable twice, since a default does not decide the type of
+  a parameter that no call fills.
 
 #### Stage 8 · The gates and the loop at the keyboard, beside the stages above
 
@@ -5605,7 +5669,11 @@ These share no reads with the chain, so each lands when its box is exact.
   and which values a branch borrows (M8). Copying cannot serve the
   compiler's own forks: each reads a graph of 172,238,872 bytes (pin 690).
 - M7, a handle is {arena, offset}. O1: an edit costs what it changes, on the
-  face (K2, K5) and the reach's edit cone (K1). O2: every position of a
+  face (K2, K5) and the reach's edit cone (K1). `mentl test` then judges again only the
+  fixtures that reach a declaration whose face changed, by the way noted at each
+  declaration since pin 720 (`ReachedBy`); Blood's `blood test` does this for each
+  test (blood-lang.org, read 2027-01-01). A battery's verdict is kept by the bytes of
+  its whole folder today. O2: every position of a
   program is explored, nearest the caret first. O3: forks run on every core
   (§11.8). O4: a session streams its answers as they are proven.
 - R3. The host's clock, randomness and sleep are real (§11.11), then the
@@ -6800,6 +6868,14 @@ Each capability has a model that takes a seed and a
 fault plan (delays, skew, failures). A verb runs `main` under the
 models, checks the program's claims and stated properties at each step,
 and on a failure prints the seed that replays the run exactly.
+A failure is made small before it is shown. A model's answers in one run are a
+recording, which §4⑫ already gives each capability, and a shorter or smaller
+recording is replayed while the run still fails. So the person reads the least
+world that breaks the program: one reading, one failed write. No mechanism is
+added, since the recorder and the replayer are the two handlers a capability
+holds. Blood's tests work this way over a tape of random draws, and its file
+system model takes a plan of faults, `faults(.{eio_at: 2, space: 0})`
+(blood-lang.org, read 2027-01-01).
 
 What running a program this way would show, measured on 2026-12-21 on pin
 696 with scripts in place of the verb. The program is the grid
