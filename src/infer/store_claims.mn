@@ -359,7 +359,7 @@ fn seq_face_of_decl(decl) = if at_module_level(decl) {
   match graph_node_body(decl) {
     NStmt(FnStmt(name, _, _, _, _)) => {
       let key = if name == list_rest_cut() { list_rest_callee() } else { name }
-      seq_face(key, face_element())
+      seq_face(key, face_element(), place_none)
     },
     NExpr(_) | NStmt(_) => None,
     NPat(_) | NHole(_) => None,

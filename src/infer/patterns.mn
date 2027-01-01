@@ -29,6 +29,8 @@ import infer/unify
 
 import parser
 
+import places
+
 import types
 
 import verify
@@ -112,7 +114,7 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
             RecordSchemeKind(declared) => record_ctor_type(scheme, declared, handle),
             FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
             | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
-            | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => instantiate(scheme, handle),
+            | HandlerChainKind(_) | ValueScheme | PrimitiveKind(_) => ctor_placed(instantiate(scheme, handle)),
           }
           match ty {
             TFun(params, ret_ty, _row, _) => {
@@ -152,6 +154,7 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
         row_lacks_install(past, map(field_name, field_specs))
         let taken = mk_record_open([], past, place_none)
         infer_pat_part(r, taken, part_of(handle, PartRest), Inferred("record pattern rest"), span)
+        made_at(r)
         rows_relate(
           RowCopy{
             base: pat_ty,
@@ -480,8 +483,10 @@ fn infer_pat_list(pat, pats, rest, parent_handle, span: ValidSpan) = {
   note_pats_bounds(pats)
   match rest {
     None => (),
+    // The rest is a view of the list it was cut from, so it has that list's
+    // type and with it that list's place.
     Some(r) => {
-      infer_pat_part(r, list_ty, part_of(parent_handle, PartRest), Inferred("list rest pattern"), span)
+      infer_pat_part(r, TVar(pat), part_of(parent_handle, PartRest), Inferred("list rest pattern"), span)
       // a bound rest is cut as a slice at run time: the pattern calls the
       // slice and the list it cuts pays what the cut costs (`rest_cuts`)
       if rest_names_a_binder(rest) { rest_cuts(pat, parent_handle) }
@@ -663,6 +668,47 @@ fn declare_param_whole(owner, ip) = match ip {
       PWild | PLit(_) | PCon(_, _) | PTuple(_) | PList(_, _) | PRecord(_, _) | PAlt(_) => (),
     }
   },
+}
+
+// The type a cell holds, or `written` while nothing has bound the cell.
+fn cell_type_or(h, written) = match graph_chase(h) {
+  GNode(NBound(t), _) => t,
+  GNode(_, _) => written,
+}
+
+// A function's type is bound at its name's cell as a value, so the places of
+// its parameters and of its return are that value's own. Each is the place of
+// the parameter's node and of the return's cell, which the body is judged
+// with, so the two are joined, position by position.
+fn published_joined(handle, params, ret_handle, span: ValidSpan) = match fun_parts(cell_type_or(handle, TUnit)) {
+  Some((ps, ret, _)) => {
+    zip(ps, params) |> each(param_places_joined(span, ??))
+    places_joined(ret, TVar(ret_handle), span)
+  },
+  None => (),
+}
+
+fn param_places_joined(span: ValidSpan, pair) = {
+  let (tp, p) = pair
+  places_joined(param_ty(tp), TVar(p), span)
+}
+
+// Two types of one shape have their places in one order, so the places are
+// joined pair by pair. Types of two shapes are left as they are: the
+// unification that finds them unlike reports it.
+fn places_joined(a, b, span: ValidSpan) = {
+  let ps = places_in_ty(a)
+  let qs = places_in_ty(b)
+  if len(ps) == len(qs) { zip(ps, qs) |> each(place_pair_joined(span, ??)) } else { () }
+}
+
+fn place_pair_joined(span: ValidSpan, pair) = {
+  let (p, q) = pair
+  if is_place_handle(p) && is_place_handle(q) {
+    unify_place(p, q, span, Inferred("a published signature's place"))
+  } else {
+    ()
+  }
 }
 
 fn declare_param_parts(p) = {

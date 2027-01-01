@@ -83,6 +83,8 @@ import own
 
 import parser
 
+import places
+
 import types
 
 import verify
@@ -285,7 +287,12 @@ fn infer_stmt(node) = {
         },
         NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NRow(_) | NParam(_) => (),
       }
-      if at_module_level(node) { cells_open(node) |> unique |> each(value_left_open(node, ??)) }
+      // A module value is one value that every use shares, so each place its
+      // type holds, annotation included, is memory shared by every use.
+      if at_module_level(node) {
+        shared_by(expr, pat)
+        cells_open(node) |> unique |> each(value_left_open(node, ??))
+      }
     },
     NStmt(FnStmt(name, params, ret_ann, effs, body_node)) => if fn_fully_sigd(params, ret_ann) {
       infer_fn(name, params, body_node, ret_ann, effs, node, span, false)
@@ -592,6 +599,10 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
     },
     GNode(_, _) => report(EInternalInvariant("`{name}` is judged before it is registered", span)),
   }
+  // The registered type was written as a value, so its places are its own.
+  // They are the places of the parameters and of the return that the body
+  // is judged with.
+  published_joined(handle, params, ret_handle, span)
   // Enter the row-accumulation scope and infer body. The frame is born with
   // the authored declaration; the exit hands it back for enforcement below.
   // The fn body IS a region (§5.O layer 3 — the per-decl granularity the
@@ -678,6 +689,16 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
     ),
     Located(span, Inferred("ownership-resolved params of '{name}'"))
   )
+  // The published type is written as a value too, and its places are joined
+  // the same way. A module-level function's own value is static code, and a
+  // nested function's is a closure made where it is declared. What the
+  // parameters hold is memory that each caller hands in.
+  published_joined(handle, params, ret_handle, span)
+  place_origin(
+    place_at(handle),
+    if at_module_level(handle) { StaticAt(handle) } else { MadeAt(handle) }
+  )
+  hand_places(params)
   // If the FnStmt carries a declared effect row, verify the inferred
   // body's row is subsumed by it. If so, rebind row_handle to the
   // declared row so callers see the API contract. If not, emit
@@ -736,7 +757,12 @@ fn infer_expr(ref handle) = {
   match graph_node_body(handle) {
     NExpr(LitInt(_)) => graph_bind(handle, TInt, Located(span, Inferred("int literal"))),
     NExpr(LitFloat(_)) => graph_bind(handle, TFloat, Located(span, Inferred("float literal"))),
-    NExpr(LitString(_)) => graph_bind(handle, ty_string, Located(span, Inferred("string literal"))),
+    // A string literal's bytes are static data: the program's own memory,
+    // never made or freed.
+    NExpr(LitString(_)) => {
+      graph_bind(handle, ty_string, Located(span, Inferred("string literal")))
+      static_data_at(handle)
+    },
     NExpr(LitBool(_)) => graph_bind(handle, TName("Bool", [], place_none), Located(span, Inferred("bool literal"))),
     NExpr(LitUnit) => graph_bind(handle, TUnit, Located(span, Inferred("unit"))),
     NExpr(VarRef(name)) => infer_var_ref(name, handle, span, RefValued),
@@ -842,6 +868,8 @@ fn infer_expr(ref handle) = {
         unify_list_elems(drop_last(elems), fh, span)
         graph_bind(handle, TList(TVar(fh), place_none), Located(span, Inferred("list literal")))
       }
+      // The literal makes its list's memory here, empty or not.
+      made_at(handle)
       // H4.1: list elements may carry inner-region pointers; join.
       tag_alloc_join(handle, elems)
     },
@@ -858,6 +886,7 @@ fn infer_expr(ref handle) = {
         TTuple(collect_tvar_types(elems), place_none),
         Located(span, Inferred("tuple literal"))
       )
+      made_at(handle)
       tag_alloc_join(handle, elems)
     },
     NExpr(IndexExpr(receiver, index)) => {
@@ -943,6 +972,7 @@ fn infer_expr(ref handle) = {
       // interpolation calls it as `++` calls its own, and carries its row.
       if len(cells) > 0 { sugar_calls(handle, handle, interpolation_callee()) } else { () }
       graph_bind(handle, ty_string, Located(span, Inferred("string interpolation")))
+      made_at(handle)
     },
     NExpr(ShowExpr(inner)) => {
       // The splice's structural show as a judged node (γ's splice
@@ -958,6 +988,7 @@ fn infer_expr(ref handle) = {
       // not allocate for — sound, and the only over-charge in the rule.
       inf_add_row_at(handle, construction_row())
       graph_bind(handle, ty_string, Located(span, Inferred("splice show")))
+      made_at(handle)
     },
     NExpr(MakeRecordExpr(fields)) => {
       // Each field's value is inferred; the record's type is
@@ -967,6 +998,7 @@ fn infer_expr(ref handle) = {
       inf_add_row_at(handle, construction_row())
       let field_types = build_record_field_types(fields)
       graph_bind(handle, TRecord(field_types, place_none), Located(span, Inferred("record literal")))
+      made_at(handle)
       // H4.1: record fields may carry inner-region pointers; join.
       tag_alloc_join(handle, record_field_handles(fields))
     },
@@ -994,6 +1026,7 @@ fn infer_expr(ref handle) = {
         place_none
       )
       graph_bind(handle, made, Located(span, Inferred("record update")))
+      made_at(handle)
       shape_demand(handle, OuterShape)
       rows_relate(
         RowCopy{
@@ -1019,11 +1052,14 @@ fn infer_expr(ref handle) = {
           None => report(EMissingVariable("record type: {type_name}", head_span)),
           Some(entry) => match entry {
             (scheme, _, kind) => match kind {
+              // The literal makes one record here. Its declared fields live in
+              // that record's memory, so each is checked with the record's place.
               RecordSchemeKind(stated) => {
                 let (made, declared) = record_at_use(scheme, stated, head)
-                check_nominal_record_fields(declared, fields, type_name, span)
                 graph_bind(head, made, Located(head_span, Inferred("the record type '{type_name}'")))
                 graph_bind(handle, made, Located(span, Inferred("nominal record literal")))
+                made_at(handle)
+                check_nominal_record_fields(fields_placed(declared, place_at(handle)), fields, type_name, span)
               },
               FnScheme | ConstructorScheme(_, _) | EffectOpScheme(_, _, _) | EffectDeclKind(_, _)
               | HandlerKind(_, _, _, _, _) | ParamScheme(_) | RowAliasKind(_) | TypeVariants(_)
@@ -1429,6 +1465,10 @@ fn infer_lambda(params, body_node, handle, span: ValidSpan, binder, site) = {
     TFun(published, TVar(body_node), mk_ef_open([], row_handle), place_none),
     Located(span, Inferred("lambda"))
   )
+  // The literal makes its closure here, and what its parameters hold is
+  // memory that each caller hands in.
+  made_at(handle)
+  hand_places(params)
   // H4: every lambda allocates a closure record on the heap.
   tag_alloc(handle)
   env_scope_exit()
@@ -1877,6 +1917,7 @@ fn infer_fanout_nary(branches, handle, span: ValidSpan) = {
     TTuple(map(boundary_result_ty, edges), place_none),
     Located(span, Inferred("the product of the >< branches' results, each branch owning its input"))
   )
+  made_at(handle)
 }
 
 // Each branch its own value boundary, a divider between consecutive
@@ -1937,6 +1978,8 @@ fn infer_fanout_value_boundary(branch, span: ValidSpan, label: String) = {
     TName("PersistHandle", [], place_none),
     Located(span, InferredPipeResult("><", Inferred("{label} persist schedule ticket")))
   )
+  // The boundary makes its carrier, its thunk and both tickets here.
+  [carrier_h, thunk_h, thread_ticket_h, persist_ticket_h] |> each(made_at)
   inf_add_row_at(branch, thunk_row)
   BoundaryEdge(result_h, thunk_h, carrier_h, thread_ticket_h, persist_ticket_h, older_stores)
 }
@@ -1982,6 +2025,7 @@ fn infer_fanout_share(left, right, handle, span: ValidSpan) = {
     TTuple(map(boundary_result_ty, edges), place_none),
     Located(span, Inferred("the product of the <| branches' results, the input borrowed by each"))
   )
+  made_at(handle)
 }
 
 // Each `<|` branch is APPLIED to the borrowed input — lower emits
@@ -2049,6 +2093,8 @@ fn infer_fanout_apply_one(branch, input_h, span: ValidSpan) = {
     TName("PersistHandle", [], place_none),
     Located(span, InferredPipeResult("<|", Inferred("persist schedule ticket")))
   )
+  // The boundary makes its carrier, its thunk and both tickets here.
+  [carrier_h, thunk_h, thread_ticket_h, persist_ticket_h] |> each(made_at)
   inf_add_row_at(branch, thunk_row)
   BoundaryEdge(ret_h, thunk_h, carrier_h, thread_ticket_h, persist_ticket_h, older_stores)
 }
@@ -2133,6 +2179,9 @@ fn infer_binop(handle, op, lh, rh, span: ValidSpan) = {
         TVar(lh),
         Located(span, OpConstraint(lbl, Inferred("concat"), Inferred("operand")))
       )
+      // The joined sequence refers to both operands, so it is their memory,
+      // and it is also memory that the `++` makes here.
+      made_at(handle)
       // `++` IS a call to the concat primitive, so it contributes that
       // callee's row — exactly what infer_call does at :1176
       // (inf_add_row(crow), "the callee's effect row flows into the
@@ -2299,6 +2348,8 @@ fn infer_one_handler_arm(arm: {args: [Node], body: Node, op: Node}, result_h, in
     TCont(op_ret_ty, TVar(result_h), continuation_disc, mk_ef_open([], world_h), place_none),
     Located(arm_span, Inferred("handler arm continuation R -> S"))
   )
+  // A continuation that the arm holds is a record made here.
+  made_at(continuation_h)
   inf_enter_arm(continuation_h, op_ret_ty)
   infer_expr(arm.body)
   each(pay_arm_guard, arm.args)
@@ -2489,6 +2540,10 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
     ),
     Inferred("handler scheme of '{hname}' after its arms")
   )
+  // What an install hands each configuration parameter, and what each state
+  // field holds across resumes, is memory that the handler is handed.
+  hand_places(config)
+  state |> map(state_field_init) |> hand_places
   graph_publish(
     decl,
     generalize(decl, after_arms),

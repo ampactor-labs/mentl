@@ -43,10 +43,49 @@ fn is_place_handle(h) = match graph_chase(h) {
   GNode(_, _) => false,
 }
 
-// What is known of where a place's values come from is written at the place's root. A
-// type with no place takes nothing.
-fn place_origin(p, o) =
-  if p == place_none { () } else { graph_demand_add(graph_chase_handle(p), DemandOrigin(o)) }
+// What is known of where a place's values come from is written at the place's root, once.
+// A type with no place takes nothing.
+fn place_origin(p, o) = if p == place_none || origin_known(p, o) {
+  ()
+} else {
+  graph_demand_add(graph_chase_handle(p), DemandOrigin(o))
+}
+
+fn origin_known(p, o) = origins_of(p) |> any(same_origin(o, ??))
+
+fn same_origin(a, b) = a == b
+
+// The value at the node `h` is memory that `h` makes: a literal, a closure, a string
+// built there.
+fn made_at(h) = place_origin(place_at(h), MadeAt(h))
+
+// The value at the node `h` is static data, which the program never makes or frees.
+fn static_data_at(h) = place_origin(place_at(h), StaticAt(h))
+
+// The value at the node `h` can be any memory.
+fn any_at(h) = place_origin(place_at(h), AnyAt(h))
+
+// What each of these binders holds is memory that whoever fills the binder hands in: a
+// caller for a parameter, an install for a handler's configuration.
+fn hand_places(binders) = each(hand_place, binders)
+
+fn hand_place(b) = places_in_ty(TVar(b)) |> each(place_origin(??, HandedBy(b)))
+
+// Every place in the type of a module value, its annotation included, is memory that
+// every use of the value shares. `pat` is the value's binder.
+fn shared_by(value, pat) = places_in_ty(TVar(value)) |> each(place_origin(??, SharedBy(pat)))
+
+// A constructor's type at one use, with one fresh place for the value it builds and for
+// every place its fields write, so that a field taken apart by a pattern has the place
+// of the value it was taken from. A field whose type is a variable keeps whatever fills
+// it, and the constructor's own function value keeps the place the bind gives it.
+fn ctor_placed(ty) = {
+  let p = mint_place(Inferred("the value a constructor builds"))
+  match fun_parts(ty) {
+    Some((ps, ret, row)) => TFun(params_placed(ps, p), places_set(ret, p), row, ty_place(ty)),
+    None => places_set(ty, p),
+  }
+}
 
 // The origins written at a place's root.
 fn origins_of(r) = graph_demands_of(graph_chase_handle(r)) |> flat_map(demand_origins)

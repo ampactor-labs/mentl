@@ -48,6 +48,8 @@ import infer/values
 
 import parser
 
+import places
+
 import types
 
 import verify
@@ -123,12 +125,17 @@ fn judge_reference(name, handle, span: ValidSpan, use, scheme, reason, kind) = {
   // measured as `xs |> len` unifying List against Int while emitting
   // correctly, the 3.3 false-diagnostic drift). The row stays the callee's
   // own declared row.
+  // A constructor's use gets one place for the value it builds and the fields
+  // it holds (`ctor_placed`).
   let ty = if reaches_substrate(handle) {
     seq_face_ty(name, scheme, use, handle)
+  } else if ref_is_constructor(handle) {
+    ctor_placed(instantiate(scheme, handle))
   } else {
     instantiate(scheme, handle)
   }
   graph_bind(handle, ty, Located(span, VarLookup(name, reason)))
+  reference_origin(name, handle)
   // Carry parameter ownership from the declaration into Consume. No
   // recovery lookup: SchemeKind names the binding's construction origin.
   check_consume_at_use(name, kind, span)
@@ -147,6 +154,28 @@ fn judge_reference(name, handle, span: ValidSpan, use, scheme, reason, kind) = {
       | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_) | ValueScheme => (),
     },
   }
+}
+
+// Where the value of a reference lives, written once its type is bound. A
+// primitive named as a value is static code, and where the primitive builds,
+// each call of that value makes its answer. A constructor with no fields is
+// static data. Any other reference has the places of what it names.
+fn reference_origin(name, handle) = if reaches_substrate(handle) {
+  static_data_at(handle)
+  if face_builds(name) { built_by_calls(handle) } else { () }
+} else if ref_is_constructor(handle) {
+  match graph_chase(handle) {
+    GNode(NBound(TFun(_, _, _, _)), _) => (),
+    GNode(_, _) => static_data_at(handle),
+  }
+} else {
+  ()
+}
+
+// What a function value at `handle` answers is memory that its calls make.
+fn built_by_calls(handle) = match graph_chase(handle) {
+  GNode(NBound(TFun(_, ret, _, _)), _) => place_origin(ty_place(ret), MadeAt(handle)),
+  GNode(_, _) => (),
 }
 
 // The element that one use of a sequence primitive works on. A list made by its count
@@ -253,11 +282,14 @@ fn seq_force(ah, i, ty, span: ValidSpan) = if len(ah) > i {
 // every `|> list_set(??, …)` pipe mismatched — 14 wheel sites). A
 // position typed by a fresh var (seq_unconstrained) is deliberately
 // unconstrained: the presence test (slot_present) reads any slot's word.
+//
+// Each use of a face gets one fresh place, which the operand and the answer
+// share where the answer refers to the operand's memory (`seq_face`).
 fn seq_op_sig(cname, elem) = match cname {
   "slot_present" => Some(([seq_unconstrained()], TName("Bool", [], place_none))),
   "to_string" => Some(([seq_read_whole()], ty_string)),
   "hash" => Some(([seq_read_whole()], TInt)),
-  _ => seq_face(cname, elem),
+  _ => seq_face(cname, elem, mint_place(Inferred("a sequence operand"))),
 }
 
 fn seq_unconstrained() = TVar(mint(Inferred("unconstrained substrate operand")))
@@ -303,6 +335,8 @@ fn infer_seq_op(cname, fh, args, handle, answer, span: ValidSpan) = {
       (ptys, ret) => {
         seq_force_list(args, ptys, 0, span)
         graph_bind(answer, ret, Located(span, Inferred("substrate face of '{cname}'")))
+        // A face that builds makes its answer's memory at this call.
+        if face_builds(cname) { place_origin(place_at(answer), MadeAt(handle)) } else { () }
         // A hash folds its argument, which pays for a type that nests.
         if cname == "hash" && len(args) == 1 {
           fold_spill_charge(handle, list_index(args, 0), span)
@@ -324,6 +358,7 @@ fn infer_seq_op(cname, fh, args, handle, answer, span: ValidSpan) = {
     // productive-under-error alive if they ever diverge.
     None => {
       graph_bind(answer, TList(elem, place_none), Located(span, Inferred("sequence")))
+      made_at(answer)
       false
     },
   }
@@ -556,7 +591,7 @@ fn record_at_use(scheme, declared, at) = {
 // The function a record's name is where it is applied to a record, or takes
 // one apart: from a record of the declared fields to the declared type.
 fn record_ctor_type(scheme, declared, at) = match record_at_use(scheme, declared, at) {
-  (made, fields) => TFun(build_ctor_params([TRecord(fields, place_none)], 0), made, mk_ef_pure(), place_none),
+  (made, fields) => ctor_placed(TFun(build_ctor_params([TRecord(fields, place_none)], 0), made, mk_ef_pure(), place_none)),
 }
 
 // The type a record's name is applied at, in a cell of its own, where the
@@ -605,6 +640,8 @@ fn infer_call_partial(slots, params, pret, prow, handle, span: ValidSpan, site, 
       InferredCallReturn(cname, Inferred("partial application — the product with a hole"))
     )
   )
+  // A partial application makes the closure that holds what it was handed.
+  made_at(handle)
   (map(placed_slot_node, placed), map(placed_slot_node, open))
 }
 
@@ -1014,6 +1051,7 @@ fn infer_call_saturated(args, fh, handle, answer, span: ValidSpan, cname) = {
         grounded_perform_row(fh, cname, call_pays(fh, mutation_masked(handle, fh, crow, args)), args, span)
       )
       note_perform_install(handle, fh)
+      answer_origin(handle, answer, fh, args, span)
     },
     GNode(_, _) => (),
   }
@@ -1021,6 +1059,61 @@ fn infer_call_saturated(args, fh, handle, answer, span: ValidSpan, cname) = {
   // unification above met types alone, which hold no value that a rule could be asked of.
   call_owes(fh, args, handle)
   ages_call(handle, fh, args)
+}
+
+// Where a saturated call's answer lives, for the calls whose own shape says it.
+// A constructor makes the value it answers. An operation's answer is read by
+// which operation it is (`op_answer_origin`). A declared function's answer was
+// copied from its scheme, and a function value's answer is its type's.
+fn answer_origin(handle, answer, fh, args, span: ValidSpan) = if ref_is_constructor(fh) {
+  made_at(answer)
+} else {
+  match callee_binding(fh) {
+    Some((_, _, EffectOpScheme(_, _, _))) => op_answer_origin(handle, answer, fh, args, span),
+    Some(_) | None => (),
+  }
+}
+
+// Where an operation's answer lives. An allocation is memory made here. The
+// address of a value is that value's memory. An address made from a word, one
+// read out of memory and a restored image are any memory. An operation that
+// never returns answers nothing. Any other operation's answer is the memory of
+// the install that answers it in this function, and any memory where no
+// install in this function does.
+fn op_answer_origin(handle, answer, fh, args, span: ValidSpan) = if performs_one_of(fh, ["alloc", "heap_mark"]) {
+  made_at(answer)
+} else if performs_one_of(fh, ["addr", "addr_at"]) {
+  address_of_operand(answer, args, span)
+} else if performs_one_of(fh, ["word_addr", "load_addr", "image_restore"]) {
+  any_at(answer)
+} else if op_never_returns(performed_op(handle)) {
+  ()
+} else {
+  match graph_perform_install_of(handle) {
+    Some(install) => place_origin(place_at(answer), MadeAt(install)),
+    None => any_at(answer),
+  }
+}
+
+// Whether a callee's edge reaches the library's own operation of one of these
+// names.
+fn performs_one_of(fh, names) = match graph_ref_decl(fh) {
+  Some(d) => names |> any(is_vocabulary(d, ??)),
+  None => false,
+}
+
+// An address names its operand's memory. An operand whose type is a word or
+// still a variable has no place to join, so its address is any memory.
+fn address_of_operand(answer, args, span: ValidSpan) = match args {
+  [a, ..._] => {
+    let pa = place_at(a)
+    if pa != place_none && is_place_handle(pa) {
+      unify_place(place_at(answer), pa, span, Inferred("an address names its operand's memory"))
+    } else {
+      any_at(answer)
+    }
+  },
+  [] => (),
 }
 
 // The chain an install names, and the handlers it installs. None for a handler, a

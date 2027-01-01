@@ -52,11 +52,18 @@ cname == "str_slice" || cname == "str_concat" || cname == "str_of_single_byte" |
 // as a primitive's value is, never the raw body's symbol.
 fn is_fold_face(cname) with Pure = cname == "to_string" || cname == "hash"
 
-// The faces typed over the element var alone, minting nothing: the judgment
-// reads them beside the three faces whose operand is minted per call, and
-// the value walk reads which slot a writer stores — the one typed by the
-// element alone.
-fn seq_face(cname, elem) = match cname {
+// The String type at a place.
+fn ty_string_at(p) = TAlias("String", TList(TByte, p))
+
+// The faces built from the element type and one place, minting nothing. The
+// judgment reads them beside the three faces whose operand it mints per call,
+// and the value walk reads which slot a writer stores: the one typed by the
+// element alone. Where a face's answer refers to its operand's memory, as a
+// list written in place does and a view that "slice" or "str_slice" cuts, the
+// operand and the answer have the one place `p`. An operand that is only
+// read, and an answer that the face builds new, keep an empty slot, which is
+// filled where the type is bound.
+fn seq_face(cname, elem, p) = match cname {
   "slot_absent" => Some(([], elem)),
   "last" => Some(([TList(elem, place_none)], elem)),
   "list_index" => Some(([TList(elem, place_none), TInt], elem)),
@@ -64,14 +71,14 @@ fn seq_face(cname, elem) = match cname {
   // The String face: byte_at IS list_index over [byte], byte_len IS len.
   "byte_len" => Some(([ty_string], TInt)),
   "byte_at" => Some(([ty_string, TInt], TInt)),
-  "str_slice" => Some(([ty_string, TInt, TInt], ty_string)),
-  "str_concat" => Some(([ty_string, ty_string], ty_string)),
+  "str_slice" => Some(([ty_string_at(p), TInt, TInt], ty_string_at(p))),
+  "str_concat" => Some(([ty_string_at(p), ty_string_at(p)], ty_string_at(p))),
   "str_of_single_byte" => Some(([TInt], ty_string)),
   // str_payload resolves a String to the address of its contiguous stride-1
   // payload; str_of_buf is the way back, a filled buffer's address read as
   // the String it holds.
-  "str_payload" => Some(([ty_string], TAddr(place_none))),
-  "str_of_buf" => Some(([TAddr(place_none)], ty_string)),
+  "str_payload" => Some(([ty_string_at(p)], TAddr(p))),
+  "str_of_buf" => Some(([TAddr(p)], ty_string_at(p))),
   "float_to_str" => Some(([TFloat], ty_string)),
   "float_render_positive" => Some(([TFloat], ty_string)),
   "float_zero_pad" => Some(([TInt], ty_string)),
@@ -79,14 +86,28 @@ fn seq_face(cname, elem) = match cname {
   "float_format_scientific" => Some(([TList(TInt, place_none), TInt], ty_string)),
   "float_digits_to_str" => Some(([TList(TInt, place_none), TInt, TInt], ty_string)),
   "len" => Some(([TList(elem, place_none)], TInt)),
-  "drop_last" => Some(([TList(elem, place_none)], TList(elem, place_none))),
-  "list_set" => Some(([TList(elem, place_none), TInt, elem], TList(elem, place_none))),
-  "push" => Some(([TList(elem, place_none), elem], TList(elem, place_none))),
-  "slice" => Some(([TList(elem, place_none), TInt, TInt], TList(elem, place_none))),
-  "list_concat" => Some(([TList(elem, place_none), TList(elem, place_none)], TList(elem, place_none))),
+  "drop_last" => Some(([TList(elem, p)], TList(elem, p))),
+  "list_set" => Some(([TList(elem, p), TInt, elem], TList(elem, p))),
+  "push" => Some(([TList(elem, p), elem], TList(elem, p))),
+  "slice" => Some(([TList(elem, p), TInt, TInt], TList(elem, p))),
+  "list_concat" => Some(([TList(elem, p), TList(elem, p)], TList(elem, p))),
   // Flatten is representation-only: type-preserving [a] -> [a] (flat_raw is
   // its raw altitude; a raw-typed list_to_flat poisoned iterate's element).
-  "list_to_flat" => Some(([TList(elem, place_none)], TList(elem, place_none))),
+  "list_to_flat" => Some(([TList(elem, p)], TList(elem, p))),
   "make_list" => Some(([TInt], TList(elem, place_none))),
   _ => None,
 }
+
+// The faces whose call builds memory, so the call is where that memory was
+// made: the list and string builders and the structural show.
+fn face_builds(cname) with Pure = cname == "make_list" ||
+// The lists built from other lists.
+cname == "push" || cname == "slice" || cname == "drop_last" || cname == "list_concat" || cname == "list_to_flat" ||
+// The strings built from a number, a string or a byte.
+cname == "int_to_str" || cname == "str_slice" || cname == "str_concat" || cname == "str_of_single_byte" ||
+// The strings that render a float or a part of one.
+cname == "float_to_str" || cname == "float_render_positive" || cname == "float_zero_pad" ||
+// The strings that render a float's digits, given as a list.
+cname == "float_format_fixed" || cname == "float_format_scientific" || cname == "float_digits_to_str" ||
+// The structural show, which builds the String it answers.
+cname == "to_string"

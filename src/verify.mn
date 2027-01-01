@@ -6896,7 +6896,7 @@ fn param_writes(d, k, step) = if walking_state(d) {
 // The slots whose values a substrate writer stores into the list it writes:
 // those its face types by the element alone.
 fn face_stored_slots(d) = match graph_node_body(d) {
-  NStmt(FnStmt(name, _, _, _, _)) => match seq_face(name, face_element()) {
+  NStmt(FnStmt(name, _, _, _, _)) => match seq_face(name, face_element(), place_none) {
     Some((ptys, _)) => ptys |> enumerate |> flat_map({ (i, t) => if is_face_element(t) { [i] } else { [] } }),
     None => [],
   },
