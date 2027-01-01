@@ -3982,7 +3982,7 @@ then means.
       inv(n) } else { 0 }` with `f(false, 0)` is right and is refused (pin 720).
     - Three mechanisms answered one question: the learned rule, the reading of a parameter
       over every call (`or_handed`), and the reading of a callee's code at a call (pins 718
-      and 719).
+      and 719). The second leaves, and the first is held to what it can say truly.
   - Fails today (pin 720). Over `fn share(n) = 100 / n` and `fn main() = share(5) - 20`,
     adding `fn unused(k) = share(k - 1)` opens the claim inside `share`. `fn main() with
     !Trap = share(5) - 20` is refused with nothing added. `fn main() = share(0)` checks with
@@ -4007,20 +4007,31 @@ then means.
     source that is 432 lines, where the same build told each call and printed 1,462. A
     refused `with !Trap` says what the callers would have to keep, and the caret and `mentl
     why` say it in the same words.
-  - One mechanism. The learned rule leaves in this landing: `Learned`, `learn_precondition`,
-    `rules_taken_on`, `contract_grown`, and `learned_calls_owe` with the functions it calls.
-    So do `or_handed`, `reask_settle` and `reask_one`. A hand-off to a stated rule leaves a
-    need like any other. What a use of a general function writes into a declared record
+  - Two carriers, each with one subject. `or_handed`, `reask_settle` and `reask_one` leave.
+    The learned rule stays for the one case it states truly: a parameter with no annotation
+    that every run of its function hands whole to a place that states a rule. Each run comes
+    to the value and to the place, and nothing between them can leave the function
+    (`always_handed`). That rule travels in the function's type with the row it guards, so
+    whoever is handed the function owes it. Every other hand-off leaves a need, with the
+    conditions on its way. A build with the learned rule taken out was measured on
+    2027-01-01 and refused four right programs that pin 720 accepts: `fn wrap(x) with !Trap
+    = inv(x)` under `fn main() with !Trap = wrap(5) - 20`, `[4, 5] |> map(wrap)`, a stage
+    written as `{ n => inv(n) }`, and `mk()(5)` over `fn mk() = { n => inv(n) }`. A need
+    waits at a body and is asked of calls by name, so it does not reach a function that is
+    handed on. What a use of a general function writes into a declared record
     (`fn with_den(r, d) = {...r, den: d}`) is asked at that use, of what the use hands for
     the written value. The way from the use to the update is read along the copies of the
     row relation that the judgment makes at each use (`relation_copy_one`), each of which
-    notes the use it was made at. Where a value on that way is computed inside a function
-    that another one wraps, or the functions call each other, it is told as open at the use.
+    notes the use it was made at. A function that calls itself keeps, in every round, a
+    parameter that each such call hands back to its own place. Where a value on the way is
+    computed inside a function that another one wraps, or the functions call each other, it
+    is told as open at the use.
   - It adds no rule about what runs. It reads the conditions that `path_hyps` already says,
-    what a call's product hands, and the pinned test of whether code that a call entered
-    always runs (`reached_from`). A need that arises inside such code is whole only where
-    that test holds. What this leaves open is told at the call and never passed in silence,
-    and the evaluator owns it (§11.2).
+    what a call's product hands, whether an operation can end its function, and the pinned
+    test of whether code that a call entered always runs (`reached_from`). A need that
+    arises in code entered through a call that stands in entered code itself is whole only
+    where that test holds. What this leaves open is told at the call and never passed in
+    silence, and the evaluator owns it (§11.2).
   - Fixed with it, each at its cause.
     - A failed comparison of decimals says nothing, since either side can be NaN. `if x < y {
       0 } else if x >= y { 1 } else { 100 / n }` under `!Trap` checked clean, and its run
@@ -4038,7 +4049,9 @@ then means.
     handed over and for what a call answers (pins 718 and 719), stays as pinned. Needs are
     to take both over, each in a landing of its own under §11.3 that is measured first: a
     function handed on is asked by what it needs, and an answer keeps what its parameters
-    keep. Members of a group of several keep their `Trap`, and so do a function value, a
+    keep. The learned rule leaves once a need carries the row it guards and travels in a
+    function's type, so that one mechanism holds what a caller pays (K2). Members of a group
+    of several keep their `Trap`, and so do a function value, a
     partial call and a literal that an operator applies in place. A claim of a handler's arm
     about its own parameters waits for K4.
   - Facts it reads, each carried on pin 720: the conditions on a way (`mentl check
