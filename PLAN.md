@@ -30,7 +30,7 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `56c9352eff82` (pin 720: what a program does not use cannot stop it), on
+- The pin is `adc6b49c0a73` (pin 721: a function's needs are asked of each call), on
   wasmtime 36.0.17. `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
@@ -61,10 +61,10 @@ Every landing's commit keeps this screen current.
     change it (§4㊷). Since pin 720 the graph says of each declaration how the
     program leads to it, and the checks, the values that are computed and the
     lowering read that. So a half-written function that nothing uses stops
-    nobody, and importing a file runs nothing. Next, what a function's body
-    demands of a parameter moves onto the function's own face, and only the
-    calls that run are asked (`F5l`), so a dead caller never breaks `main` and
-    `mentl check` blames the bad call itself. A missing case or operation stops
+    nobody, and importing a file runs nothing. Since pin 721 what a function's
+    code demands of its parameters is a fact on the function, and each call is
+    asked it, so a caller that nothing uses never breaks `main` and `mentl
+    check` blames the bad call itself. Next, a missing case or operation stops
     a build only where code that runs constructs or performs it, and the last
     arm keeps its check at run time wherever a declared case has no arm
     (`F5m`). Mentl writes explicit import lists (`F5i`). Before two files may
@@ -1226,7 +1226,7 @@ just as cleanly to the terminal. The form is the builder's, and he reverses any
 part by saying so; its first part built 2027-01-01, pin 720). Whether a program
 builds, what is built and what it does depend on the declarations its `main`
 reaches, and on nothing else. Fifteen additions that nothing uses were tried on
-2026-12-26, and each changed a program that was right. Eleven still do (§7). The other half of the rule stands for the most part: a
+2026-12-26, and each changed a program that was right. Ten still do (§7). The other half of the rule stands for the most part: a
 program's row says what it does to the world, `!E` proves what it never does, and it
 acts through the handlers installed in it. The exception is the host's own `WASI`
 operations, which any code can perform with no handler (⑫, R3). So a program has two
@@ -1272,10 +1272,10 @@ what stands between them.
   `mentl check` on one anywhere in the project (built, pin 720). A mistake in the text
   itself, such as a bracket left open, counts for every line from the declaration above
   it to the next one. The parser reads on behind it by a guess, and what stands there
-  may have been meant as a part of that declaration. A function's unannotated parameter
-  demands belong on that function's own face, owed at each reached call site, so an
-  unreached bad caller neither breaks `main` nor misplaces blame onto the callee
-  under `mentl check` (F5l, K2).
+  may have been meant as a part of that declaration. What a function's code demands of
+  its parameters is a fact on that function, and each call is asked it where it stands.
+  So a bad caller that nothing uses does not break `main`, and `mentl check` blames the
+  call and not the function (built, pin 721).
 - Missing cases. SYNTAX asks that every value a case split can meet reach an arm,
   and a value that nothing builds is never met. So a constructor added to a type is
   told at each case split without an arm for it, and refuses a `main` build once
@@ -1554,7 +1554,7 @@ bootstrapping from scratch is kept at tag `first-light`.
 union-find, the forking handlers) · `types` (the metaschema: `Ty`, `Reason`,
 `NodeBody`, `DiagKind`, the compiler's effects) · `effects` (the row algebra)
 · `render` (a type, a row, a reason and a report as a person reads them)
-· `lexer`, `parser` (the text boundary) · `infer` and the 36 files under
+· `lexer`, `parser` (the text boundary) · `infer` and the 39 files under
 `infer/` (the judgment, the one writer) · `env` (the scope) · `intern` · `own`
 (ownership grades) · `verify` (refinements, the value walk, obligations) ·
 `egraph` · `derive` (derivative
@@ -1763,11 +1763,29 @@ the landing that closes it.
 - A refinement claim left pending is assumed by its callee and checked
   nowhere when the program runs, so a read it proves can read outside its
   list; Morgan decided on 2026-11-12 that a program holding such a claim
-  does not build (§4⑮), which is not built (§11.B, T1). A sum that can
-  wrap is such a claim since 2026-11-14:
-  tests/micros/mn-sum-that-wraps-stays-open.mn prints its claim as
-  pending, builds, and `mentl run` exits 4 after reading its list at the
-  index -2147483648.
+  does not build (§4⑮), which is not built (§11.B, T1).
+  tests/micros/mn-witness-proven-read-stops.mn is such a program: `mentl
+  check` tells its claim `0 <= k - 3` as open, and it builds. A sum that
+  can wrap was one until pin 721, which refuses the call that wraps it
+  (tests/micros/mn-sum-that-wraps-refuses.mn).
+- Four wrong programs are told as open and still build, and pin 720 refused the first
+  three at their 0 (pin 721, 2027-01-01). The first three open with `type Positive = Int
+  where 0 < self` and `fn inv(n: Positive) = 100 / n`, and each run stops with "integer
+  divide by zero" (exit 134).
+  - `fn main() = [inv] |> map({ f => f(0) }) |> sum` is told "pending comparison 0 < self"
+    at the pipeline.
+  - `fn main() = [{f: inv}] |> map({ o => o.f(0) }) |> sum` is told the same.
+  - Over `type Ops = {f: (Int) -> Int, n: Int}`, `fn succ(n) = n + 1` and `fn with_f(o, g)
+    = {...o, f: g}`, `fn main() = [with_f(Ops{f: succ, n: 1}, inv)] |> map({ o => o.f(0) })
+    |> sum` is told it twice.
+  - `fn share(n) = 100 / n`, `fn when_some(f, x) = if x >= 0 { f(x) } else { 0 }`, `fn
+    go(n) = when_some(share, n)` and `fn main() = go(0)` is told "pending precondition n !=
+    0 where n >= 0, which `go` needs", at `go(0)`, though the 0 written there breaks it. Its
+    run stops with "the divisor is 0" (exit 134). Pin 720 left this one open as well.
+  What a function that was handed over needs is told as open wherever the code around its
+  call is not sure to run, and a stage may call its function never. The value written
+  there is wrong in every run that reaches it, so a refusal is right (§11.3; until then T1c
+  refuses the build).
 - The judgment's proof that an arena's exit needs no journal is still
   wrong in one shape, found on 2026-11-20 by programs written to break
   F3a's probe, and older than F3a: it fails the same way on pin
@@ -1951,6 +1969,13 @@ the landing that closes it.
   if ok { a } else { b }` and `fn show(e: Entry) = log_line(e.line)`, the line
   `[either(password() == "hunter2", yes, no)] |> each(show)` is refused where
   `either` chooses the entry and again at the stage.
+  A leak through two functions that call each other is told twice, and then once more
+  as open (pin 721, 2027-01-01). Over the same labels and `Entry`, with `fn log_line(line:
+  Public) = len(line)`, `fn ping(e, s, k) = if k == 0 { e } else { pong({...e, line: s}, s,
+  k - 1) }`, `fn pong(e, s, k) = if k == 0 { e } else { ping({...e, line: s}, s, k - 1) }`
+  and `fn main() = log_line(ping(Entry{line: "ok", n: 1}, password(), 2).line)`, `mentl
+  check` refuses the value that `pong` writes, refuses the field read in `main`, and tells
+  "pending negation !secret(...)" at the call of `ping`.
 - A correct program is refused when a line opens with `[` after a `let`
   whose value is a function literal (2026-12-06, pin 681). In `fn main()
   = { let f = (c) => c + 1`, then `[f(2)] |> head }` on the next line,
@@ -2268,20 +2293,21 @@ the landing that closes it.
   - Over `type Maker = Maker(() -> a)`, `fn divided(m: Maker(Positive)) with !Trap = match m
     { Maker(f) => 100 / f(), }` is refused. What a declared type's argument says inside a
     function's type is asked of nobody, so nobody may rely on it (§11.B, T5b).
-  - An arm of `handler shares(d: Positive) { ask() => resume(100 / d), }` does not rely on
-    `d`, though each install owes it: `fn main() with !Trap = (ask() ~> shares(5)) - 20` is
-    refused (§11.3). And over `handler asks(f) { ask(n) => resume(f(n)), }`, `fn main() with
-    !Trap = (ask(5) ~> asks(inv)) - 20` is refused, since the arm is asked for every perform
-    at once (§11.B, K4).
+  - Over `handler asks(f) { ask(n) => resume(f(n)), }`, `fn main() with !Trap = (ask(5) ~>
+    asks(inv)) - 20` is refused, since the arm is asked for every perform at once (pin 721;
+    §11.B, K4).
   - `fn share(r) with !Trap = if 0 < r.den { 100 / r.den } else { 0 }` is refused, since a
     guard over a field is no fact about the field. With `let d = r.den` in front, and `d`
     in place of both reads, it is accepted (§11.3).
-  - Over `fn den_inv(r: {den: Positive}) = 100 / r.den`, a record is asked for the rule
-    where it was built, and a guard that stands around the use alone counts for nothing.
-    `fn guarded(x) = {`, `let r = {den: x}`, `if 0 < x { den_inv(r) } else { 0 }`, `}`
-    with `fn main() = guarded(0)` is refused at the 0, and so is `fn guarded(r) = if 0 <
-    r.den { den_inv(r) } else { 0 }` with `guarded({den: 0})`. A record built under the
-    guard is accepted (§11.3).
+  - A value that is a choice is asked for the rule where it is chosen, and the condition
+    around its use counts for nothing. `fn guarded(c) = {`, `let d = if c { 5 } else { 0
+    }`, `if c { inv(d) } else { 0 }`, `}` with `fn main() = guarded(false)` is refused at
+    the 0 (pin 721; §11.3). A parameter that stands there, whole or in a record, is asked
+    with both conditions since pin 721.
+  - Two functions that call each other keep their `Trap`. `fn even_sum(xs, i) = if i >=
+    len(xs) { 0 } else { xs[i] + odd_skip(xs, i + 1) }`, `fn odd_skip(xs, i) = if i >=
+    len(xs) { 0 } else { even_sum(xs, i + 1) }` and `fn main() with !Trap = even_sum([1,
+    2, 3], 0) - 4` is refused, though no claim is left open (pin 721; §11.3).
   - An element is read as any element of its list, also at a place that is written out.
     `fn main() = {`, `let xs = [5, 0]`, `100 / xs[0] - 20`, `}` is refused, and so is
     `at_head(inv, [5, 0]) - 20` over `fn at_head(f, xs) = f(xs[0])`. With `let xs =
@@ -2293,6 +2319,28 @@ the landing that closes it.
     is told as open, also in a program that stores nothing into a list. Over `let steps:
     [Positive] = [2, 4, 5]` the claim of `100 / steps[0]` is left open, and over `let table
     = [4, 5]` the function `fn share() with !Trap = 100 / table[0]` is refused (§11.B, K7c).
+- How a claim is decided is not one mechanism in four places (pin 721, 2027-01-01; K2 owns
+  the first three, §11.B).
+  - One verdict, `ClaimHanded`, stands for two facts: a claim left to the calls as a need
+    (`left_to_calls`, src/infer/needs.mn), and a claim proven only through what the
+    program's calls hand (`reask_of`, src/verify.mn). `mentl query FILE traps` says of both
+    that the "claim is proven only through what the program's calls hand it".
+  - After an edit, a session asks a claim again by another procedure than the one that
+    judged it first (`claim_settled`, src/infer/callers.mn, beside `operation_owes`,
+    src/infer/needs.mn, and `rule_decided`, src/infer/claims.mn). The two agree after each
+    of the page's 93 test edits (`node ide/test-shim.mjs`), and nothing makes them one.
+  - What a general function writes into a declared record is kept in a list of its own
+    (`FieldWrite`, src/infer/ctx.mn), beside the needs that wait at a function's body,
+    though it is a need of the same kind.
+  - Whether a comparison in a type's rule is one of whole numbers is read from the types of
+    its two sides, and a rule's declaration can be judged after a value was asked the rule.
+    A whole constant on either side, or the value that the rule is asked of, says it then
+    (`whole_numbers`, src/verify.mn). A rule that compares two other things still depends
+    on which was judged first, which is read from the code and was not seen in a program.
+    Statements are put in order by the names read off their text (`stmt_groups`,
+    src/infer/binding.mn), so a program that declares a function named `list_index`, as the
+    library does, has the library's `type WalkAt` judged behind its use (the page's test
+    edit `subscript`, ide/edits.mjs; F5c).
 - A rule about a length is left open even where the list or the text is written in place,
   so the right program and the wrong one look the same. Over `type Short = [Int] where
   len(self) < 3` and `fn short(xs: Short) = len(xs)`, `mentl check` tells "pending
@@ -2431,9 +2479,9 @@ the landing that closes it.
   696). The answer is 5, since the arm's function is never called; pin
   695 graded the resume as the stack return and answered 105 (§11.B,
   F9d).
-- A claim proven only through the program's calls leaves the `Trap` in the
-  row, so `with !Trap` cannot rest on it yet (§11.3). So does a claim about a
-  handler's state that is judged before an arm writes that state. Over
+- A claim about a handler's state that is judged before an arm writes that
+  state leaves the `Trap` in the row, so `with !Trap` cannot rest on it
+  (§11.3). Over
   `effect Count { tick() -> Int }`, the handler `counting with s = {den: 5, n:
   0} { tick() => resume(100 / s.den) with s = {...s, n: s.n + 1}, }` and `fn
   main() = ((tick() + tick()) ~> counting) - 40` leave no claim open and exit
@@ -2476,20 +2524,19 @@ the landing that closes it.
 - What a declared type states of a field is a fact only where the value is a
   parameter of that type. With `type R = {den: Positive, n: Int}` and `fn
   inv(r: R) with !Trap = 100 / r.den`, each of these is right and is refused
-  under `!Trap` (pin 704, 2026-12-23): `inv(R{den: 5, n: 1})`; `100 /
-  mk(1).den` over `fn mk(n: Int) -> R = R{den: 5, n: n}`; and `100 / k` under
-  `Circle(k) =>` over `type Shape = Circle(Positive) | Dot` (§11.B, T5b). A
+  under `!Trap` (pin 721, 2027-01-01): `inv(R{den: 5, n: 1})`, and `100 / k`
+  under `Circle(k) =>` over `type Shape = Circle(Positive) | Dot` (§11.B, T5b). A
   handler that keeps a `type Stack = Empty | Push(Positive, Stack)` as its
   state is refused too, at the arm `Push(top, more) => resume(100 / top) with
   st = more` (pin 714, 2026-12-26).
-- What a general function writes into a declared record is read over every call of
-  the function. With the same `R` and `fn with_den(r, d) = {...r, den: d}`,
-  `inv(with_den(R{den: 5, n: 1}, 4)) + with_den({den: 5, n: 1}, 0).n` leaves a claim
-  open at the first use, though the 0 goes into a plain record (pin 705,
-  2026-12-24). A use's own argument cannot decide it, since a function can call
-  itself: `fn walk(r, d, k) = if k == 0 { r } else { walk({...r, den: d}, d - 1, k -
-  1) }`, used once with an `R`, 3 and 5, writes 3, 2, 1, 0 and -1 (§11.3,
-  `Hβ.verify.parameter-is-what-its-calls-hand`).
+- What a general function writes into a declared record is asked at the use that says
+  which record it is (pin 721). One right shape is told as open there: two functions
+  that call each other and hand one value on, of which one writes it into the record
+  (tests/micros/mn-record-update-between-two-functions.mn). A function that calls
+  itself and changes the value in each round is told as open too, which is right for
+  `fn walk(r, d, k) = if k == 0 { r } else { walk({...r, den: d}, d - 1, k - 1) }`:
+  used once with an `R`, 3 and 5, it writes 3, 2, 1, 0 and -1
+  (tests/micros/mn-record-update-by-a-general-function-open.mn; §11.2, the evaluator).
 - What a handler's arm is handed is not read over the performs that hand it. Where
   the state `s` of a handler holds an `R`, the arm `put(d) => resume() with s =
   {...s, den: d}` leaves a claim open at `d`, though the program's one perform is
@@ -2596,13 +2643,8 @@ the landing that closes it.
   plain(n: Int) -> Int = n`, `fn said(n: Int) -> String = "{n}"`, and `fn
   kept(n: Int) -> Percent = if n < 0 { 0 } else if n > 100 { 100 } else { n
   }`.
-  - What the answer asks of the function's callers is not asked of them
-    (§11.B, L5e). `fn power(n) = n |> ??` with `fn main() = power(300)`
-    offers `takes`, and so it does through `fn outer(m) = power(m)` with
-    `fn main() = outer(300)`. The same gap refuses a right answer: `fn
-    power(n) = takes(??)` with `fn main() = 0` refuses `n`, though nothing
-    calls `power`. And what a function that stands as the answer
-    answers is not asked at the caret (pin 719, 2027-01-01). With `type Positive =
+  - What a function that stands as the answer answers is not asked at the
+    caret (§11.B, L5e; pin 719, 2027-01-01). With `type Positive =
     Int where 0 < self`, `fn inv(n: Positive) -> Int = 100 / n`, `fn zero() -> Int
     = 0`, `fn five() -> Int = 5` and `fn run(f: () -> Int) -> Int = inv(f())`, the
     caret at the hole of `fn main() -> Int = run(??)` offers `zero` as proven
@@ -3331,12 +3373,9 @@ the landing that closes it.
 - What a program does not use can change it (§4㊷). Each program below is right and
   runs to 0. Then a file it imports gains a declaration that nothing uses, and the
   program is refused, or a claim of it is left open. Of fifteen additions tried on
-  2026-12-26 these eleven still do that (pin 720, 2027-01-01). Writing the import lines
+  2026-12-26 these ten still do that (pin 720, 2027-01-01). The eleventh, a call of a
+  function from code that nothing uses, left with pin 721. Writing the import lines
   as lists changes none of the answers. Behind each stands the box that owns it.
-  - Calls. share.mn holds `fn share(n) = 100 / n`, and main.mn imports it and holds
-    `fn main() = share(5) - 20`. With `fn unused(k) = share(k - 1)` added to share.mn
-    the claim inside `share` is left open, since what a parameter can be is read over
-    every call in the program, reached or not (F5l).
   - Names. util.mn holds `fn twice(n) = n * 2`, and main.mn imports it and holds `fn
     main() = ([1, 2, 3] |> count({ x => x > 1 })) + twice(-1)`. With `fn count(a, b, c)
     = a + b + c` added to util.mn it is refused, though its `count` is the library's
@@ -3647,6 +3686,10 @@ the landing that closes it.
   host is not asked for the variable: the list climbs from a read to the install that
   answers it, and ends at a handler's declaration (`serving_up`, src/query.mn; §11.1(a),
   the install that answers each operation).
+- A function declared inside another one cannot read a field of a record that it names
+  no type for. `fn go(r) = {`, `fn den_of(q) = q.den`, `den_of(r)`, `}` with `fn main() =
+  go({den: 5, n: 1}) - 5` is right and is refused with E_FieldOffsetUnprovable, where a
+  function literal that does the same builds (pins 720 and 721, 2027-01-01; §11.3).
 - The verbs' own defects, found by running each one, are listed in §11.5.
 - A tuple pattern written as a parameter of a module-level function builds
   and runs, and its head does not print back as one declaration. Nor does the
@@ -3956,7 +3999,8 @@ change it (§4㊷), projected with equal elegance in the page and at a terminal.
 Since pin 720 the graph says of each declaration how the program leads to it
 (`ReachedBy`, src/types.mn, written by src/reach.mn), and the checks, the values that are
 computed and the lowering read that (SYNTAX, "What a program does not use cannot change
-it"). F5l and F5m read it for call preconditions and missing cases; F5i has Mentl write
+it"). F5l read it for what a function needs of its calls (pin 721), and F5m reads it for
+missing cases; F5i has Mentl write
 explicit import lists; and K3a keys
 lowering and emission by `Node` handle before F5c and F5g let two files declare the same
 name or rename an import, so no string-mangling patch is ever built. F5d, F5e and L2
@@ -3970,103 +4014,6 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- F5l. What a function's code demands of its parameters is one fact on the function, and
-  each call is asked it (§4㊷, "Mistakes and blame"). Rewritten on 2027-01-01, and its first
-  form is in this file's history. A prototype of 38 builds measured what follows. It is kept
-  outside the repository, and is cut down to this text before it lands.
-  - What the first form got wrong.
-    - It published a demand as a learned rule on one parameter. Most demands of the
-      primitives relate two values: `xs[i]` needs `i < len(xs)`, and `t / n` needs `n != -1
-      || t != -2147483648`. A rule on one parameter cannot say them.
-    - A learned rule is taken on from a use that only some runs reach. `fn f(c, n) = if c {
-      inv(n) } else { 0 }` with `f(false, 0)` is right and is refused (pin 720).
-    - Three mechanisms answered one question: the learned rule, the reading of a parameter
-      over every call (`or_handed`), and the reading of a callee's code at a call (pins 718
-      and 719). The second leaves, and the first is held to what it can say truly.
-  - Fails today (pin 720). Over `fn share(n) = 100 / n` and `fn main() = share(5) - 20`,
-    adding `fn unused(k) = share(k - 1)` opens the claim inside `share`. `fn main() with
-    !Trap = share(5) - 20` is refused with nothing added. `fn main() = share(0)` checks with
-    one open line inside `share`, and its run stops. On the compiler's own source 726 claims
-    are open or proven only through the calls, and 452 of them, in 331 functions, depend on
-    nothing but their function's own parameters (a counting build, 2027-01-01).
-  - The law. A need says: under these conditions, this must hold. It is written once, in
-    the function's own parameters' words, where the demand is raised: at an operation whose
-    claim only parameters leave open, and where a value is handed to a rule that only
-    parameters leave open. Its conditions are those on the way to the value and those on the
-    way to its use. It waits at the function's body. Each call is asked it with what the
-    call hands over. There it is proven; or it is broken, where the need is whole and the
-    values written at the call break it; or it is open. An open need that speaks only of the
-    caller's parameters becomes the caller's need, and any other is told once, at that call.
-    A need is whole where its conditions say everything that decides whether the demand
-    arises. A function that calls itself may assume its own needs.
-  - What a person sees. `share(5)` passes under `with !Trap`, since a call by name pays the
-    `Trap` only where it leaves a need open. `share(0)` is refused at the call: "`n != 0`,
-    which `share` needs at …, does not hold at …". A call in code that nothing uses is told
-    at that call, and stops nobody (pin 720). An operation that stays open is told once, at
-    the first call that leaves it open, with how many other calls do. On the compiler's own
-    source that is 432 lines, where the same build told each call and printed 1,462. A
-    refused `with !Trap` says what the callers would have to keep, and the caret and `mentl
-    why` say it in the same words.
-  - Two carriers, each with one subject. `or_handed`, `reask_settle` and `reask_one` leave.
-    The learned rule stays for the one case it states truly: a parameter with no annotation
-    that every run of its function hands whole to a place that states a rule. Each run comes
-    to the value and to the place, and nothing between them can leave the function
-    (`always_handed`). That rule travels in the function's type with the row it guards, so
-    whoever is handed the function owes it. Every other hand-off leaves a need, with the
-    conditions on its way. A build with the learned rule taken out was measured on
-    2027-01-01 and refused four right programs that pin 720 accepts: `fn wrap(x) with !Trap
-    = inv(x)` under `fn main() with !Trap = wrap(5) - 20`, `[4, 5] |> map(wrap)`, a stage
-    written as `{ n => inv(n) }`, and `mk()(5)` over `fn mk() = { n => inv(n) }`. A need
-    waits at a body and is asked of calls by name, so it does not reach a function that is
-    handed on. What a use of a general function writes into a declared record
-    (`fn with_den(r, d) = {...r, den: d}`) is asked at that use, of what the use hands for
-    the written value. The way from the use to the update is read along the copies of the
-    row relation that the judgment makes at each use (`relation_copy_one`), each of which
-    notes the use it was made at. A function that calls itself keeps, in every round, a
-    parameter that each such call hands back to its own place. Where a value on the way is
-    computed inside a function that another one wraps, or the functions call each other, it
-    is told as open at the use.
-  - It adds no rule about what runs. It reads the conditions that `path_hyps` already says,
-    what a call's product hands, whether an operation can end its function, and the pinned
-    test of whether code that a call entered always runs (`reached_from`). A need that
-    arises in code entered through a call that stands in entered code itself is whole only
-    where that test holds. What this leaves open is told at the call and never passed in
-    silence, and the evaluator owns it (§11.2).
-  - Fixed with it, each at its cause.
-    - A failed comparison of decimals says nothing, since either side can be NaN. `if x < y {
-      0 } else if x >= y { 1 } else { 100 / n }` under `!Trap` checked clean, and its run
-      stopped (pin 720; `cond_hyps`).
-    - What an install hands its handler is read from the product that the judgment wrote. So
-      a secret handed by name, by default or in a chain's member is seen, in three programs
-      that pin 720 passes.
-    - A handler's configuration is a parameter to the memory walk, so `StopConfig` and
-      `unfactored_targets` leave.
-    - Whether code runs each time is asked of the function's code (`runs_always`), and a
-      function literal written in a call is no exception, so a clause of `reached_from`
-      leaves. `maybe(false, inv, 0)` and `maybe(false, { f => f(0) }, inv)`, over `fn
-      maybe(c, f, x) = if c { f(x) } else { 0 }`, are right and were refused.
-  - What it leaves alone. The reading of a callee's code at a call, for a function that is
-    handed over and for what a call answers (pins 718 and 719), stays as pinned. Needs are
-    to take both over, each in a landing of its own under §11.3 that is measured first: a
-    function handed on is asked by what it needs, and an answer keeps what its parameters
-    keep. The learned rule leaves once a need carries the row it guards and travels in a
-    function's type, so that one mechanism holds what a caller pays (K2). Members of a group
-    of several keep their `Trap`, and so do a function value, a
-    partial call and a literal that an operator applies in place. A claim of a handler's arm
-    about its own parameters waits for K4.
-  - Facts it reads, each carried on pin 720: the conditions on a way (`mentl check
-    tests/micros/mn-path-excludes-fatal-tail.mn`), what waits at a function's body (`mentl
-    check tests/micros/mn-handed-function-is-asked.mn`), a call's product (`mentl check
-    tests/micros/mn-pipe-label-fills-its-slot.mn`), the row that a rule guards (`mentl
-    where tests/micros/mn-refined-read-guards-its-callers.mn at`), an update's row relation
-    (`mentl check tests/micros/mn-record-update-keeps-the-row.mn`) and whether an operation
-    can end its function (`mentl query tests/micros/mn-arm-never-ends.mn unwinds`).
-  - What pays for it. On the compiler's own source the prototype lowers three counts of the
-    board: open obligations from 60 to 53, claims open at explicit calls from 521 to 463,
-    and places that can trap with no claim from 553 to 527. Each limit is lowered to what
-    the landing measures.
-  - Proved by the prototype's programs, each compared on pin 720, on build 38 and on the cut
-    build: 490 written against it and 296 older ones. Then every battery, and `mentl land`.
 - F5m. A missing case or handler arm refuses a build only when reached code can
   produce it, and omitting an arm never skips the final runtime tag test (§4㊷,
   "Missing cases").
@@ -5035,10 +4982,10 @@ F17. A source file holds one subject (§4⑲). The pin serves what makes the cut
 - L5d. The search counts an entry's choices once, when its index is built.
   Today it counts them at every argument of every call it tries (§7).
 - L5e. What an answer asks of its caller goes where an argument's demand
-  goes. A contract claimed at a hole is raised on the hole alone, while an
-  argument's contract is learned by a parameter that states none
-  (`discharge_arg`, src/infer/claims.mn) and is owed by each call of the function
-  (`learned_calls_owe`). §7's first four programs.
+  goes. Since pin 721 what an answer needs of a parameter is asked of the calls
+  that hand it over, and of their callers in turn
+  (tests/proposals/callers-break-it.mn and its three neighbours). What is left
+  is §7's program whose answer is a function.
 - L5f. An answer is asked about every claim that stands on what the program
   does today. Since L7 a claim whose reading went through a function's calls
   or a handler's arms is noted at each of those places (`AwaitedBy`,
@@ -5190,8 +5137,10 @@ F17. A source file holds one subject (§4⑲). The pin serves what makes the cut
   Simonet write that a directed view of the flow is essential, since it is more precise
   than one that unification builds ("Information Flow Inference for ML", 5.2).
 - K2. The face's contract part: each declaration publishes the claim nodes its
-  body raised, beside its parameters' stated and learned preconditions (`F5l`)
-  and guard rows. The read of the whole verdict column, its two filters
+  body raised, beside its parameters' stated and learned preconditions, their
+  guard rows and the needs that wait at its body (pin 721). One mechanism then
+  holds what a caller pays: a need carries the row it guards and travels in a
+  function's type, and the learned rule leaves. The read of the whole verdict column, its two filters
   (`in_link_now`, `link_held`) and its read arenas leave with it (§11.10), and
   edit-cone cutoff (`O1`, §11.6) compares faces directly.
 - T1b. A call that leaves open a claim its callee's body leans on is
@@ -6030,6 +5979,17 @@ a span does not say which operands it came from, and a guard cannot say that
 either of two preconditions would do. The first two close when a claim's
 verdict and what it stood on are facts at its node, read by the leaf that
 stands under it. The third needs a guard that names a choice of parameters.
+Since pin 721 what a function's code needs of its parameters waits at the function's
+body, with the conditions on the way to the value and to its use, and each call by name is
+asked it (SYNTAX, "Partiality"). Two readings are to move onto such needs, each in a
+landing that is measured first. A function that is handed on is asked by what it needs,
+where today the code of what is called is read at the call (pins 718 and 719). And what a
+call answers keeps what its parameters keep. Until then the members of a group of several
+functions keep their `Trap`, and so do a function value, a partial call and a literal that
+an operator applies in place. Where a value is a choice made above its use, the local
+reading asks it without the conditions around the use (§7). A need that arises in code
+entered through a call which itself stands in entered code is whole only where that code
+always runs, and is told as open otherwise.
 An alias is registered as the type it declares with every name in it
 already read (built 2026-11-15), in the order its names depend on, so an
 alias may name another alias and a refinement inside it keeps its bound

@@ -8,11 +8,11 @@ import effects
 
 import imap
 
+import infer/needs
+
 import infer/rows
 
 import types
-
-import verify
 
 // PARTIALITY IS A ROW FACT (C5). Integer `/` and `%` trap on a zero
 // divisor, and `/` on INT_MIN / -1; the site raises the precondition as the
@@ -34,7 +34,7 @@ fn partiality_gate(handle, op, lh, rh) = match op {
 fn partiality_claim(handle, op, lh, rh) = if ty_is_float(chase_deep(TVar(lh))) {
   ()
 } else {
-  partial_owes(handle, PTotalDiv(op, lh, rh)) |> trap_where_stood(handle) ~> noting_stood
+  operation_owes(handle, PTotalDiv(op, lh, rh))
   ()
 }
 

@@ -1,0 +1,57 @@
+// expect: refuse E_RefinementRejected
+// Each function below the updaters makes a declared record of what an updater answers,
+// and hands over a value that breaks the rule of the field. The refusal stands at that
+// value, in the text of the use, and nothing is said of the updaters. Where an updater
+// works the value out itself, as `with_next` does, the refusal names both places
+// (record-updates.transcript).
+type Positive = Int where 0 < self
+
+type Large = Positive where 10 < self
+
+type R = {den: Positive, n: Int}
+
+type Q = {den: Large, n: Int}
+
+fn inv(r: R) = 100 / r.den
+
+fn with_den(r, d) = {...r, den: d}
+
+fn with_both(r, d) = {...with_den(r, d), n: 2}
+
+fn with_next(r, d) = {...r, den: d + 1}
+
+fn direct(r: R) = inv(with_den(r, 0))
+
+fn through_two(r: R) = inv(with_both(r, 0))
+
+fn piped(r: R) = r |> with_den(??, 0) |> inv
+
+fn staged(r: R) = [r] |> map(with_den(??, 0)) |> map(inv) |> sum
+
+fn computed(r: R) = inv(with_next(r, -1))
+
+fn written_over(r: R) = inv(with_den(with_den(r, 4), 0))
+
+fn nested(r: R) = {
+  fn upd(q, d) = {...q, den: d}
+  inv(upd(r, 0))
+}
+
+fn told_below(q) = {
+  let upd = (x) => {...q, den: x}
+  let s = upd(0)
+  let a = inv(q)
+  inv(s) + a
+}
+
+fn from_its_caller(r: R, d) = inv(with_den(r, d))
+
+// A 0 breaks the rule of `Positive`, so the rule built on it is not asked.
+fn lower_rule(q: Q) = with_den(q, 0).den
+
+fn main() = {
+  let r = R{den: 5, n: 1}
+  let plain = direct(r) + through_two(r) + piped(r) + staged(r) + computed(r)
+  let other = written_over(r) + nested(r) + told_below(r) + from_its_caller(r, 0)
+  plain + other + lower_rule(Q{den: 50, n: 1})
+}

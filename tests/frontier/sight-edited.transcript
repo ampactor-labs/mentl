@@ -13,7 +13,7 @@ $ mentl session tests/frontier/sight-demo/main.mn
 > fn main() = mid_fn() + leaf_fn() - 12
 < query	tests/frontier/sight-demo/main.mn	reports
   → 0 report(s)
-! session: exit 0, 8920 bytes kept, 3 declaration(s) in 1 module(s) judged again
+! session: exit 0, 10768 bytes kept, 3 declaration(s) in 1 module(s) judged again
 [changed tests/frontier/sight-demo/main.mn]
 > import mid
 >

@@ -91,6 +91,13 @@ fn judged_guards(handle, params, owner) = match graph_chase(handle) {
   GNode(_, _) => guard_cells(params, owner),
 }
 
+// A handler's configuration guards the cells that its registration published, so an install
+// that is judged before the arms pays what they charge there.
+fn registered_guards(decl, config, hname) = match graph_published(decl) {
+  Some((_, _, HandlerKind(_, _, registered, _, _))) => registered |> map(guard_cell_of(hname, ??)),
+  Some(_) | None => guard_cells(config, hname),
+}
+
 fn guard_cell_of(owner: String, p) = match param_row(p) {
   EfRow([], [], EtOpen([e])) => edge_cell(e),
   EfRow(_, _, _) => graph_fresh_row(Inferred("what a precondition of '{owner}' guards")),
@@ -124,10 +131,10 @@ fn stated_pre(p, resolved) = if param_annotated(p) {
 // of a field that a declared record holds, or of what a function takes or answers.
 fn states_contract(ty) = ty_carries_contract(ty) || ty_states_refinement(ty)
 
-// At the exit a parameter publishes what it learned — its callers owe the
-// precondition from here on — and its guard cell is written with what the
-// judgment charged, through the judged finalize: a gate a caller pushed onto
-// the open cell is checked here, where the charge it forbids arrives.
+// At the exit a parameter publishes the rule it took on, which its callers owe from
+// here on, and its guard cell is written with what the judgment charged, through the
+// judged finalize: a gate a caller pushed onto the open cell is checked here, where the
+// charge it forbids arrives.
 fn published_params(params, handles, owner: String, span: ValidSpan) = {
   let why = Located(span, Inferred("what a precondition of '{owner}' guards"))
   params |> enumerate |> map({
@@ -256,11 +263,15 @@ fn guard_owes_nothing(row) = match row {
 
 // What a parameter holds while its function is being judged. Once the function
 // has closed, its callers read what it was published as, so a parameter of it
-// learns nothing more: a contract learned later would bind none of them.
+// takes on nothing more: a rule taken on later would bind none of them.
 fn open_param(b) = match graph_binder_of(b) {
   Some(ParamFact(f)) => if inf_param_open(b) { Some(f) } else { None },
   Some(PartFact(_)) | Some(StateFact(_)) | None => None,
 }
+
+// Whether every function around a node is still being judged.
+fn still_judged(h) =
+  codes_around(h) |> flat_map({ body => option_list(graph_parent_of(body)) |> flat_map(params_at) }) |> all(inf_param_open)
 
 // An open record read to the end of its row (`record_row_full`): the fields it
 // states, then those that its row has taken on since.
@@ -425,28 +436,6 @@ fn ty_has_fn(t) = match t {
 
 fn field_has_fn(f) = match f {
   (_, t) => ty_has_fn(t),
-}
-
-// Whether a value of a type can hold a function, in a field of a declared type as well. One
-// whose type is still open can. `seen` names the declared types that were opened before.
-fn may_hold_fn(ty, seen) = match chase_ty(ty) {
-  TFun(_, _, _, _) | TCont(_, _, _, _, _) | TRecordOpen(_, _, _) | TVar(_) => true,
-  TInt | TFloat | TUnit | TByte | TAddr(_) | TValue(_) => false,
-  TList(inner, _) | TAlias(_, inner) | TRefined(inner, _) | TReprPin(_, inner) => may_hold_fn(inner, seen),
-  TTuple(elems, _) => elems |> any(may_hold_fn(??, seen)),
-  TRecord(fields, _) => fields |> any(field_may_hold(seen, ??)),
-  TName(name, args, _) => (args |> any(may_hold_fn(??, seen))) || !string_in_list(seen, name) && declared_may_hold(name, args, seen ++ [name]),
-}
-
-fn field_may_hold(seen, field) = {
-  let (_, ty) = field
-  may_hold_fn(ty, seen)
-}
-
-fn declared_may_hold(name, args, seen) = match declared_kind(name, args) {
-  Some(TypeVariants(specs)) => specs |> any({ (_, _, tys) => tys |> any(may_hold_fn(??, seen)) }),
-  Some(RecordSchemeKind(fields)) => fields |> any(field_may_hold(seen, ??)),
-  None | Some(_) => true,
 }
 
 fn fn_positions(i, t, path) = match t {

@@ -1,0 +1,10 @@
+// expect: 0
+// The twin of mn-learned-precondition-recursive-call.mn. The inner call hands on a
+// 0, and the count has run out by then, so `inv` is never handed it.
+type NonZero = Int where !(self == 0)
+
+fn inv(n: NonZero) = 100 / n
+
+fn f(x, k) = if k == 0 { 0 } else { inv(x) + f(0, k - 1) }
+
+fn main() = f(5, 1) - 20

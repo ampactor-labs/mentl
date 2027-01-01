@@ -28,6 +28,8 @@ import infer/installs
 
 import infer/instances
 
+import infer/needs
+
 import infer/register
 
 import infer/rows
@@ -333,11 +335,17 @@ fn infer_seq_op(cname, fh, args, handle, answer, span: ValidSpan) = {
   // representation era stale (measured then on the 559k-line wheel against
   // the 4GB ceiling; the current wheel compiles at ~694MB peak — the
   // re-measurement, not the arena, un-gated this).
-  // The row the call charges is its face's: where the face's claim held, the
-  // row of the form beneath the primitive's check, which the lowering calls;
-  // otherwise the primitive's own (`proven_form`).
-  match proven_form(cname, args, handle) {
-    Some(d) => calls_form(handle, handle, d),
+  // The row the call charges is its face's. Where nothing is left to check, the call is
+  // linked to the form beneath the primitive's check (`proven_twin`), which the lowering
+  // calls, and pays that form's row. Where the function's callers are asked for what the
+  // check tests, the check stays and the call pays the same row, since what they are asked
+  // for guards the check's `Trap`. Otherwise it pays the primitive's own row.
+  let owing = face_owing(cname, args, handle)
+  match if owing == OwesHere { None } else { proven_twin(cname) |> and_then(vocabulary_decl) } {
+    Some(beneath) => {
+      if owing == OwesNothing { graph_ref_link(handle, beneath) }
+      charge_published(handle, beneath)
+    },
     None => inf_add_row_at(handle, mutation_masked(handle, fh, substrate_row(fh), args)),
   }
   // What the face writes, asked of the arguments it writes.
@@ -345,30 +353,18 @@ fn infer_seq_op(cname, fh, args, handle, answer, span: ValidSpan) = {
   fresh
 }
 
-// What a sequence primitive needs of its arguments is claimed at every explicit
-// call, as `xs[i]` claims it, so the two spellings of one read owe one thing.
-// Where the claim is decided, the call is the form beneath the check
-// (`proven_twin`). This answers its declaration, and the call is linked to it,
-// charges its row and is lowered to it (`calls_form`). A broken claim is refused
-// at the call, which says the mistake once. Where the claim is open, the call
-// keeps the primitive, whose own row says `Trap`, and `mentl check` prints the
-// claim.
-fn proven_form(cname, args, call) = match face_claim(cname, args) {
-  Some(pred) => face_form(cname, pred, call) ~> noting_stood,
-  None => None,
-}
-
-// A proven claim is written nowhere, since the call's link to the form beneath
-// the check says it.
-fn face_form(cname, pred, call) = {
-  let verdict = predicate_decide(pred)
-  if verdict == Some(true) {
+// What a sequence primitive needs of its arguments is claimed at every explicit call, as
+// `xs[i]` claims it, so the two spellings of one read owe one thing. A proven claim is
+// written nowhere, since the call's link to the form beneath the check says it. A primitive
+// whose face states no claim owes what its own row says.
+fn face_owing(cname, args, call) = match face_claim(cname, args) {
+  Some(pred) => if predicate_decide(pred) == Some(true) {
     guard_stood(trap_row(), call)
+    OwesNothing
   } else {
-    partial_owes(call, pred)
-    ()
-  }
-  if verdict == None { None } else { proven_twin(cname) |> and_then(vocabulary_decl) }
+    operation_owes(call, pred)
+  } ~> noting_stood,
+  None => OwesHere,
 }
 
 // The claim a primitive's face states of the arguments of a call with every
@@ -1015,7 +1011,7 @@ fn infer_call_saturated(args, fh, handle, answer, span: ValidSpan, cname) = {
     GNode(NBound(TFun(_, _, crow, _)), _) => {
       inf_add_row_unified_at(
         handle,
-        grounded_perform_row(fh, cname, mutation_masked(handle, fh, crow, args), args, span)
+        grounded_perform_row(fh, cname, call_pays(fh, mutation_masked(handle, fh, crow, args)), args, span)
       )
       note_perform_install(handle, fh)
     },

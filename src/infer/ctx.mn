@@ -40,6 +40,10 @@ type FrameExit = {
 // where it ends.
 type Reentry = {decl: Int, site: Int, use: RefUse}
 
+// A value that an update wrote into a field, the type that the field has in the record's
+// declaration, and the relation whose copy came to be of that type.
+type FieldWrite = {copy: RowCopy, stated: Ty, value: Int}
+
 effect InferCtx {
   inf_enter_fn(Int, Span, [(RowTerm, Bool, EConn)])
   // Whether a cell is the row of a frame still open: the row its exit
@@ -123,6 +127,10 @@ effect InferCtx {
   // unfold nominal declarations while raising claims).
   inf_has_labels() -> LabelPresence
   inf_note_has_labels(LabelPresence)
+  // A value that general code wrote into a field of what came to be a declared
+  // type. Once every call is judged, all of them are taken at once and asked.
+  inf_note_write(FieldWrite)
+  inf_writes() -> [FieldWrite]
   // The instance's state as a value: a fork installs an instance seeded with
   // the state of the instance below it, so the frames and marks its option
   // pushes are its own, and a keep adopts the kept option's final state
@@ -147,6 +155,7 @@ type CtxSeed = {
   kept: [[Int]],
   mint_ceiling: Int,
   stack: [{accumulated_row: EffRow, declared: [(RowTerm, Bool, EConn)], fn_span: Span, owner: Bool, params: [Int], reentries: [Reentry], row_handle: Int, spills: [(Int, Int)]}],
+  writes: [FieldWrite],
 }
 
 // How a reference is used: as a call's callee, as a stage, or as a value. A

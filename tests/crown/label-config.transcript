@@ -1,0 +1,6 @@
+$ mentl check tests/crown/leak-label-config.mn
+! verify: E_RefinementRejected error: secret enters at tests/crown/leak-label-config:53:41 through what `password` is declared to answer, so `!secret(...)`, the rule of `Public`, does not hold of the value at tests/crown/leak-label-config:35:28-35:34
+! verify: E_RefinementRejected error: secret enters at tests/crown/leak-label-config:38:27 through what `password` is declared to answer, so `!secret(...)`, the rule of `Public`, does not hold of the value at tests/crown/leak-label-config:39:29-39:33
+! verify: E_RefinementRejected error: secret enters at tests/crown/leak-label-config:50:49 through what `password` is declared to answer, so `!secret(...)`, the rule of `Public`, does not hold of the value at tests/crown/leak-label-config:43:32-43:38
+[exit 1]
+$ mentl check tests/crown/sound-label-config.mn

@@ -13,6 +13,8 @@ import infer/demands
 
 import infer/guards
 
+import infer/needs
+
 import infer/schemes
 
 import types
@@ -157,6 +159,7 @@ fn answer_place(taken, rest, code: FnCode, kept) = PlacedAt(
       code.into,
       zip(code.params, code_taken(code, kept, taken)),
       code.leaf,
+      RunsHere,
       code.made_in.inside
     ) ~> walking_in(code.made_in),
   }
@@ -329,7 +332,7 @@ fn answer_in(call, at, within, entered: (FnCode, [WalkedArg])) = {
     at,
     Moment{
       at: RanTo(code.body),
-      inside: walk_into(code.into, zip(code.params, taken), call, code.made_in.inside) ~> walking_in(within),
+      inside: walk_into(code.into, zip(code.params, taken), call, RunsHere, code.made_in.inside) ~> walking_in(within),
     }
   )
 }
@@ -580,14 +583,6 @@ fn place_awaits(place) = match place {
   PlacedTyped(_) | PlacedUnseen => [],
 }
 
-// Whether calls hand a parameter its values, as they do a function's, a function literal's
-// and a handler's configuration. What an operation hands an arm is no such value.
-fn calls_fill(b) = match graph_parent_of(b) |> map_option(graph_node_body) {
-  Some(NStmt(FnStmt(_, _, _, _, _))) | Some(NExpr(LambdaExpr(_, _))) => true,
-  Some(NStmt(HandlerDeclStmt(_, _, config, _, _, _))) => handles_contain(config, b),
-  Some(_) | None => false,
-}
-
 // What a call calls, whether it fills every slot or leaves some open.
 fn callee_at(n) = match expr_at(n) {
   Some(CallExpr(callee, _)) => Some(callee),
@@ -638,8 +633,7 @@ fn leaf_of_stop(answers, h, stop) = match stop {
     [] => [h],
     writes => state_fn_leaves(answers, b, writes, h),
   },
-  StopParam(_) | StopConfig(_) | StopProduct(_, _) | StopStatic(_) | StopWord(_) | StopBeyond(_)
-  | StopPerform(_, _) => [h],
+  StopParam(_) | StopProduct(_, _) | StopStatic(_) | StopWord(_) | StopBeyond(_) | StopPerform(_, _) => [h],
 }
 
 // A function held in a handler's state is every function written into it,

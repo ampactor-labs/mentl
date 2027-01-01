@@ -9,14 +9,13 @@ $ mentl tests/frontier/obligation-module-demo/helper.mn:3
   Query: fn ratio(t, n) = t / n : (own t: a, own n: a) -> a with Trap
   Effects: Trap when called
   Ownership: own
-  Verify: pending partiality n != 0 && t / n fits (never INT_MIN / -1) at tests/frontier/obligation-module-demo/helper:3:18-3:23
+  Verify: each caller must keep n != 0 && (n != -1 || t != -2147483648) at tests/frontier/obligation-module-demo/helper:3:18-3:23
   Teach: `n` must make n != 0 && t / n fits (never INT_MIN / -1) hold (line 3), and no refinement in reach states it — declare one and annotate `n`
   Why: ownership-resolved params of 'ratio', at tests/frontier/obligation-module-demo/helper:3
        Trap enters `ratio`
        the operator /, at tests/frontier/obligation-module-demo/helper:3:18
   Uses: 0 of ratio
 $ mentl check tests/frontier/obligation-module-demo/uses.mn
-! verify: pending comparison 0 < self at tests/frontier/obligation-module-demo/uses:5:16-5:24
-! verify: pending comparison 0 < self at tests/frontier/obligation-module-demo/uses:7:37-7:45
-! verify: V_Pending VerificationPending: 2 verification obligations pending at tests/frontier/obligation-module-demo/uses:5:16-5:24
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/frontier/obligation-module-demo/uses:5:42-5:43
 ! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/obligation-module-demo/uses traps` lists each with its claim
+[exit 1]

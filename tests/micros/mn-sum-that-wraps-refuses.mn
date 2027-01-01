@@ -1,0 +1,13 @@
+// expect: refuse E_RefinementRejected
+// One more than the greatest Int is the least one, so a sum can be below 0
+// although neither of its parts is. What `at` is handed has to be at least 0, and
+// that is asked of each call of `next`. This call hands the greatest Int. A
+// compiler that gave a sum the low ends of its parts would prove the claim, and
+// the read would stand at -2147483648.
+type ValidOffset = Int where 0 <= self
+
+fn at(xs, i: ValidOffset) = if i < len(xs) { list_index(xs, i) } else { 0 }
+
+fn next(pos: ValidOffset) = at([4, 5], pos + 1)
+
+fn main() = next(2147483647)

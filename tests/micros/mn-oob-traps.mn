@@ -1,13 +1,10 @@
 // expect: 134 trap: a precondition failed at lists:
-// SYNTAX §Indexing: bounds-checking is RUNTIME for lists — traps on
-// out-of-range. This fixture is the law's executable form: xs[99] on a
-// three-element list must TRAP (exit 134), never read adjacent memory.
-// Before 2026-07-18 the tag-0 read was raw and this program returned
-// whatever word sat past the list — the silent-wrong the checked
-// list_index deleted. The index arrives through a parameter, so nothing
-// at the read proves or refutes its bounds and the read is the checked one;
-// a constant index past a literal is refuted before it runs (TRAP,
-// 2026-10-06 — tests/crown/leak-claim-index-past-literal.mn).
+// A read outside its list stops the run and never reads the memory beside the
+// list. The index stands in a text, which is read as the program runs, so the
+// compiler cannot say what it is: the claim that it lies in the list stays open
+// at the call in `main`, and the read keeps its check. With 99 written in place
+// of the text, `mentl check` refuses the call
+// (tests/micros/mn-explicit-read-handed-past-end-refuses.mn).
 fn at(xs, i) = xs[i]
 
-fn main() = at([10, 20, 30], 99)
+fn main() = at([10, 20, 30], parse_int("99"))

@@ -1,0 +1,7 @@
+// Helpers that divide. `share` leaves it to whoever calls it to hand over no 0, and so does
+// `behind`. `broken` hands over a 0.
+fn share(n) = 100 / n
+
+fn behind(k) = share(k - 1)
+
+fn broken() = share(0)

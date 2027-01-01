@@ -915,7 +915,7 @@ fn site_schedule_seed(fh) = match lower_site_schedule() {
 // reaches; it applies its instruction where it stands. A sequence primitive
 // called where the judgment proved its face's claim is the form beneath its
 // check, as `xs[i]` is: the judgment linked the call's node to that form
-// (`calls_form`), and the call is lowered to what the edge reaches, directly
+// (`face_owing`), and the call is lowered to what the edge reaches, directly
 // at its own signature. A call the judgment did not link, because its claim
 // stayed open or was never raised, is the call as written, its check in its
 // body. The link stands at the call's site, which for a share's branch is

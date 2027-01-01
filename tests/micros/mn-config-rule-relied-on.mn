@@ -1,0 +1,19 @@
+// expect: 0
+// A handler's configuration is a parameter, so an arm relies on the rule it
+// states, and each install owes that rule, as a call does. A default owes it where
+// it is written. Nothing here can stop the program.
+type Positive = Int where 0 < self
+
+effect Ask {
+  ask() -> Int
+}
+
+handler shares(d: Positive) {
+  ask() => resume(100 / d),
+}
+
+handler shares_five(d: Positive = 5) {
+  ask() => resume(100 / d),
+}
+
+fn main() with !Trap = (ask() ~> shares(4)) + (ask() ~> shares_five) - 45

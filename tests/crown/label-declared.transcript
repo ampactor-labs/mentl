@@ -18,7 +18,6 @@ $ mentl check tests/crown/leak-label-payload-chosen.mn
 ! verify: E_RefinementRejected error: secret enters at tests/crown/leak-label-payload-chosen:32:17 through what `password` is declared to answer, so `!secret(...)`, the rule of `Public`, does not hold of the value at tests/crown/leak-label-payload-chosen:27:26-27:30
 [exit 1]
 $ mentl check tests/crown/leak-label-entry-in-handler.mn
-! verify: E_RefinementRejected error: secret enters at tests/crown/leak-label-entry-in-handler:41:17 through what `password` is declared to answer, so `!secret(...)`, the rule of `Public`, does not hold of the value at tests/crown/leak-label-entry-in-handler:30:32-30:38
 ! verify: E_RefinementRejected error: secret enters at tests/crown/leak-label-entry-in-handler:41:17 through what `password` is declared to answer, so `!secret(...)`, the rule of `Public`, does not hold of a part of the value at tests/crown/leak-label-entry-in-handler:42:36-42:60
 ! verify: E_RefinementRejected error: secret enters at tests/crown/leak-label-entry-in-handler:41:17 through what `password` is declared to answer, so `!secret(...)`, the rule of `Public`, does not hold of a part of the value at tests/crown/leak-label-entry-in-handler:44:9-44:33
 [exit 1]

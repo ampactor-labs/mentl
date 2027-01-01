@@ -1,0 +1,57 @@
+// check: refuse E_RefinementRejected
+// A handler logs a text that it was installed with, and each install here hands it the
+// password: by name and in another order, by a default that the install leaves out, and
+// by name where a handler chain is declared. What an install hands over is read for the
+// parameter it fills, so each is refused (label-config.transcript).
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+effect Say {
+  say() -> Int
+}
+
+effect Tell {
+  tell() -> Int
+}
+
+effect Show {
+  show_it() -> Int
+}
+
+effect Other {
+  other() -> Int
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+handler by_name(first, second) {
+  say() => resume(log_line(second) + len(first)),
+}
+
+handler by_default(text = password()) {
+  tell() => resume(log_line(text)),
+}
+
+handler in_a_chain(first, second) {
+  show_it() => resume(log_line(second) + len(first)),
+}
+
+handler others {
+  other() => resume(1),
+}
+
+handler chained = others ~> in_a_chain(second = password(), first = "fine")
+
+fn main() = {
+  let named = say() ~> by_name(second = password(), first = "fine")
+  let left_out = tell() ~> by_default
+  let through = show_it() + other() ~> chained
+  named + left_out + through
+}

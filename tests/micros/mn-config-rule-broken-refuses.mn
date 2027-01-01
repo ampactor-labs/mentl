@@ -1,0 +1,26 @@
+// expect: refuse E_RefinementRejected
+// What an install hands a handler's configuration is asked as an argument is: for
+// the rule the configuration states, and for what the handler's start needs. A
+// default that breaks the rule is refused where it is written. needs.transcript
+// holds what each is told.
+type Positive = Int where 0 < self
+
+effect Ask {
+  ask() -> Int
+}
+
+fn share(n) = 100 / n
+
+handler shares(d: Positive) {
+  ask() => resume(100 / d),
+}
+
+handler shares_none(d: Positive = 0) {
+  ask() => resume(100 / d),
+}
+
+handler starts(k) with s = share(k) {
+  ask() => resume(s),
+}
+
+fn main() = (ask() ~> shares(0)) + (ask() ~> shares_none) + (ask() ~> starts(0))

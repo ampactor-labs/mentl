@@ -1,0 +1,15 @@
+// transcript
+type Low = Int where 0 < self
+
+type R = {den: Low, n: Int}
+
+fn share(n) = 100 / n
+
+fn with_den(r, d) = {...r, den: d}
+
+fn main() = share(5) + with_den(R{den: 9, n: 1}, 5).n - 21
+
+// The transcript's session edits `main` to hand over a 0, which `share` cannot take and
+// which the rule of `Low` excludes, and each is refused at the 0. It then writes the 5
+// again and makes the rule one that a 5 breaks, and only the use of `with_den` is refused.
+// The last edit brings the first text back, and nothing is said of it.

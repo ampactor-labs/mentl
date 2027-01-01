@@ -1,0 +1,37 @@
+// expect: 0
+// What a function needs of its callers is asked at each call, in the words of
+// that call. Each call here keeps it, or comes by a condition under which it is
+// not needed. So nothing can stop the program, and `main` says that with `!Trap`.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) with !Trap = 100 / n
+
+fn share(n) = 100 / n
+
+fn ratio(t, n) = t / n
+
+fn of_next(n) = inv(n + 1)
+
+fn per(r) = inv(r.den)
+
+fn at(xs, i) = xs[i]
+
+fn at_next(xs, i) = xs[i + 1]
+
+fn walk(xs, i) = if i >= len(xs) { 0 } else { xs[i] + walk(xs, i + 1) }
+
+fn if_asked(c, n) = if c { 100 / n } else { 0 }
+
+fn inv_if_asked(c, n) = if c { inv(n) } else { 0 }
+
+fn apply_if(c, f, x) = if c { f(x) } else { 0 }
+
+fn added(a, b) = a + b
+
+fn main() with !Trap = {
+  let divided = share(5) + ratio(100, 5) + of_next(4) + per({den: 5, n: 1})
+  let read = at([1, 2, 3], 0) + at_next([1, 2, 3], 0) + walk([1, 2, 3], 0)
+  let skipped = if_asked(false, 0) + inv_if_asked(false, 0) + apply_if(false, inv, 0)
+  let shared = (5 <| (share, share)) |> added
+  divided + read + skipped + shared - 129
+}

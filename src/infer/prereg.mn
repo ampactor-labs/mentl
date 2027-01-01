@@ -344,7 +344,7 @@ fn pre_register_handler_sig(hname, config, state, arms, decl) = {
   // meets it with its own body's answer (`install_answer`).
   let answer_h = mint(Inferred("the answer of '{hname}'"))
   let r_handle = graph_fresh_row(Inferred("residual of handler '{hname}'"))
-  let config_tparams = build_param_types(config)
+  let config_tparams = with_guards(build_param_types(config), guard_cells(config, hname))
   let scheme_body = handler_scheme(inst_ty, answer_h, residual_carried(r_handle), config_tparams)
   // The remainder world is minted HERE, below the pass's mint ceiling, so
   // the completion prune keeps it as a live link at every nested exit: a

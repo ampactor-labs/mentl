@@ -1,0 +1,9 @@
+// expect: 0
+// A need that several calls leave open is one question, so it is told once: at the
+// first of them, with the number of the others (needs.transcript). What a text
+// holds is read as the program runs, so no build can say that it is not 0.
+fn share(n) = 100 / n
+
+fn twice(text) = share(parse_int(text)) + share(parse_int(text) + 1)
+
+fn main() = share(parse_int("5")) + twice("4") - 65

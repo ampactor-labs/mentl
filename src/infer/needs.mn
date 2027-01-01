@@ -1,0 +1,329 @@
+// needs.mn — what a function's code needs of its callers
+//
+// Some operations stop the program on some operands, as a division by zero does and a read
+// outside of its list. Where only a function's own parameters decide that, the function
+// needs something of whoever calls it. It is said once, in the words of those parameters
+// (`Need`), and waits at the function's body, where each call finds it.
+//
+// What an operation needs guards its `Trap`. A call that meets every need of a function
+// performs none, and one that leaves a need open performs it there. So the row that the
+// function publishes names `Trap`, for whoever holds the function as a value and asks it
+// nothing, and a call by its name pays what it does not meet.
+import effects
+
+import graph
+
+import infer/rows
+
+import types
+
+import verify
+
+// What an operation still owes once its claim is read: nothing, or what each call of the
+// function around it is asked for, or the claim itself, which stays open where it stands.
+// The check that the operation makes as the program runs leaves only in the first case.
+type Owing = OwesNothing | OwedByCallers | OwesHere
+
+// What an operation asks of its operands, decided where it stands. What only parameters
+// leave open is needed of the callers, and the rest is told there. A part that is proven can
+// stand on a rule that a parameter states, or on one that is still owed, and the `Trap` goes
+// where that proof stood, beside what the calls are asked for.
+fn operation_owes(at, pred) = {
+  let claim = ClaimAt{about: None, node: at, pred, said_at: at, why: None, within: moment_taken(at)}
+  let (verdict, met) = decide_noting(claim)
+  let needed = if is_none(verdict) { needs_left(claim, at) } else { None }
+  match left_to_calls(claim, met, needed, at, true) {
+    OwesHere => if verdict_told(claim, (verdict, met)) |> trap_where_stood(at) { OwesNothing } else { OwesHere },
+    settled @ (OwesNothing | OwedByCallers) => {
+      guard_stood(trap_row(), at)
+      settled
+    },
+  }
+} ~> noting_stood
+
+// A claim that its operands leave open, settled by what it needs of the callers. It holds
+// where it needs nothing. What it does need is left for the calls to ask, with the `Trap`
+// that it guards. A claim that speaks of anything but parameters stays open where it stands,
+// and so does one that waits for an answer at a `??`.
+fn left_to_calls(claim: ClaimAt, met, needed, at, guarded) = if any(is_a_hole, met) {
+  OwesHere
+} else {
+  match needed {
+    None => OwesHere,
+    Some([]) => {
+      verdict_told(claim, (Some(true), met))
+      OwesNothing
+    },
+    Some(placed @ [_, ..._]) => {
+      let calls_pay = guarded && trap_left(at, placed |> map({ (body, _) => body }))
+      placed |> each({ (body, need) => need_waits(body, {...need, calls_pay}) })
+      graph_verdict_note((claim, ClaimHanded))
+      OwedByCallers
+    },
+  }
+}
+
+// Where the `Trap` is paid that a need guards. A function that is called by its name is asked
+// at each call for what waits at its own body, and its row names that `Trap` as it closes
+// (`with_needs`). So its node alone notes it, which keeps the check there. Any other code
+// pays it where it stands. The answer is whether the calls pay.
+fn trap_left(at, homes) = {
+  let here = frame_code(at)
+  let left = called_by_name(here) && all({ body => Some(body) == here }, homes)
+  if left { graph_row_note(at, trap_row()) } else { inf_add_row_at(at, trap_row()) }
+  left
+}
+
+fn called_by_name(code) = match code |> and_then(graph_parent_of) |> map_option(graph_node_body) {
+  Some(NStmt(FnStmt(_, _, _, _, _))) => true,
+  Some(_) | None => false,
+}
+
+// The row that a declaration publishes. One whose calls pay for what it needs names `Trap`.
+// Where nothing else puts it there, each call by name takes it off again (`call_pays`). That
+// waits on every call in the function's own code, so `asked` says whether each of them has
+// been asked by now. Functions that call each other are asked once the last of them is
+// judged, and keep the `Trap`.
+fn with_needs(d, asked, row) = match code_of(d) {
+  Some(body) => if any({ need => need.calls_pay }, needs_at(body)) {
+    if asked && !row_names_trap(resolve_row(row)) { graph_wait_note(body, TrapWaits(d)) }
+    row_join(trap_row(), row)
+  } else {
+    row
+  },
+  None => row,
+}
+
+// The row of a callee as a call by its name pays it: without the `Trap` that only its needs
+// guard, since the call is asked for each of them and pays what it does not meet.
+fn call_pays(callee, row) = match graph_ref_decl(callee) |> and_then(code_of) {
+  Some(body) => if calls_pay_trap(body) { row_names_without(names_trap, row) } else { row },
+  None => row,
+}
+
+// The needs that stand for a claim, in the words of the code that made the first call: an
+// operation's claim, or a type's rule about a value. None where a part of the claim that is
+// open has no words there. A claim that holds needs nothing.
+fn claim_needs(claim: ClaimAt, use) = match claim.about {
+  None => clauses_of(claim.pred, NoSelf) |> and_then({ clauses => goals_needed(operation_asks, claim.node, claim.node, [], as_goals(clauses)) }),
+  Some(path) => tail_ends(claim.node) |> map({ v => rule_needs({...claim, node: v}, path, use, taken_by(claim.node)) }) |> all_said,
+} ~> walking_in(claim.within)
+
+fn as_goals(clauses) = clauses |> map({ hyps => map(Compares, hyps) })
+
+// What a rule asks of one value that a choice can give, where that value does not keep it. It
+// is asked once `taker`, where something takes the value among others, has taken them all.
+fn rule_needs(claim: ClaimAt, path, use, taker) = if claim_decided(claim) == Some(true) {
+  Some([])
+} else {
+  rule_goals(claim.pred, claim.node, path) |> and_then(goals_needed(rule_asks, claim.node, use, taken_then_used(claim.node, use, taker), ??))
+}
+
+// The code that runs between a value and the demand on it, in the function that holds both:
+// what takes the value among others, and then its use. In a function that a call entered,
+// the use is that call, which the way there names already.
+fn taken_then_used(node, use, taker) = if use == node || is_none(expr_at(use)) || len(walked_in().inside) > 0 || handles_contain(taker, use) {
+  taker
+} else {
+  taker ++ [use]
+}
+
+// What each part of a claim asks of the callers, all together. The demand arises where
+// control comes to the value and then to its use, so the conditions on both ways count. In a
+// function that a call entered, the need is whole where the conditions there say all that
+// decides whether control comes to the value, and the calls that lead there always run
+// (`said_outside`).
+fn goals_needed(asks, node, use, ways, clauses) = {
+  let within = walked_in().inside
+  let facts = if use == node || len(within) > 0 {
+    path_hyps(node)
+  } else {
+    unique(path_hyps(node) ++ path_hyps(use))
+  }
+  let sure = match within {
+    [] => true,
+    [e, ..._] => any(way_said(node, ??), option_list(code_of(e.into))),
+  }
+  clauses |> map({ goals => asks(Need{asked: goals, calls_pay: false, facts, goals, op: node, sure, ways}) }) |> all_said
+}
+
+fn rule_asks(need: Need) =
+  if need_decide(need) == Some(true) { Some([]) } else { said_outside(need) }
+
+// What an operation asks of the callers. Where only what its function needs of them already
+// meets the operation's need, it asks for the same again, as a need of its own: one of those
+// may have come up from a function that this one calls, and stands for an operation there. A
+// call that leaves that open comes to this operation as well, which keeps its check.
+fn operation_asks(need: Need) = if need_met(need) {
+  Some([])
+} else if need_decide(need) == Some(true) {
+  Some(needs_around(need.op, walked_in().inside) |> map({ held => {...held, op: need.op} }))
+} else {
+  said_outside(need)
+}
+
+// A need in the words of the code that made the first call. It stays whole there only where
+// the call that leads to the function whose need it is always runs.
+fn said_outside(need: Need) = match needs_outside({...need, sure: need.sure && calls_run(walked_in().inside)}) {
+  [] => None,
+  needs @ [_, ..._] => Some(needs),
+}
+
+// Whether the call into the function that was entered last always runs. A call that stands
+// in the code which asks has its way counted there (`need_placed`). One that stands in code
+// entered in its turn is asked by the test of such code (`reached_from`). Nothing says when a
+// function runs that nobody in sight applies.
+fn calls_run(within: [Entered]) = match within {
+  [] => true,
+  [e, ..._] => e.runs == RunsHere && (len(e.from.inside) == 0 || is_some(reached_from(e.by, e.from.inside))),
+}
+
+// What a claim leaves to the callers: its needs, each with the body where it waits. A value
+// of a function that `call` leads to is asked about at that call. Any other is asked about
+// where it stands itself, since each value that a choice can give has a way of its own.
+fn needs_left(claim: ClaimAt, call) = {
+  let led_by = if len(claim.within.inside) > 0 { Some(call) } else { None }
+  claim_needs(claim, call) |> and_then(needs_placed(??, led_by, call))
+}
+
+// Needs, each with the body where it waits. None where one of them can wait nowhere.
+fn needs_placed(needs, led_by, use) =
+  needs |> map({ need => need_placed(need, unwrap_or(led_by, need.op), use) |> map_option({ placed => [placed] }) }) |> all_said
+
+// All of the parts together, where there is an answer for each.
+fn all_said(parts) =
+  if all(is_some, parts) { Some(parts |> flat_map(option_list) |> flat_map(id)) } else { None }
+
+// What a type's rule asks of a part of a value: that the parameter it comes from keeps the
+// rule, or else what the rule says of it in comparisons of whole numbers.
+fn rule_goals(rule, h, path) = match part_handed(h, path) ~> walking_in(no_moment) {
+  Some((b, steps)) => Some([[Keeps(b, steps, rule)]]),
+  None => clauses_of(rule, SelfNode(h, path)) |> map_option(as_goals),
+}
+
+// A need with the body where it waits: that of the innermost function that takes one of the
+// parameters it speaks of, around the place `at` where the code comes to the need. None where
+// a goal speaks of anything but parameters that calls fill, each of a function around the
+// place. Nobody calls the program's own `main`. The need is whole where the conditions say
+// all that decides whether control comes to `at`, and to the code `use` that takes the value.
+// A use that is no code, as a written type is, has no way of its own.
+fn need_placed(need: Need, at, use) = {
+  let params = need.goals |> flat_map(goal_binders)
+  let homes = codes_around(at) |> homes_of(params, ??)
+  match homes {
+    [] => None,
+    [body, ..._] => if is_the_root(body) || !all(filled_at(homes, ??), params) {
+      None
+    } else {
+      let facts = need.facts |> filter(said_in(homes, ??))
+      let sure =
+        need.sure && len(facts) == len(need.facts) && way_said(at, body) && (use == at || is_none(expr_at(use)) || way_said(use, body))
+      Some((body, {...need, facts: unique(facts), sure}))
+    },
+  }
+}
+
+fn homes_of(params, codes) = match codes {
+  [] => [],
+  [body, ...outer] => if any(takes(body, ??), params) { codes } else { homes_of(params, outer) },
+}
+
+fn takes(body, b) = (graph_parent_of(b) |> and_then(code_of)) == Some(body)
+
+fn is_the_root(body) = match program_main() {
+  Some(root) => code_of(root) == Some(body),
+  None => false,
+}
+
+// Whether a comparison speaks of nothing but what calls hand one of these functions.
+fn said_in(homes, hyp) = hyp_binders(hyp) |> all(filled_at(homes, ??))
+
+// Whether the calls of one of these functions hand it a parameter.
+fn filled_at(homes, b) = calls_fill(b) && any(takes(??, b), homes)
+
+// Whether calls hand a parameter its values, as they do a function's, a function literal's
+// and a handler's configuration. What an operation hands an arm is no such value.
+fn calls_fill(b) = match graph_parent_of(b) |> map_option(graph_node_body) {
+  Some(NStmt(FnStmt(_, _, _, _, _))) | Some(NExpr(LambdaExpr(_, _))) => true,
+  Some(NStmt(HandlerDeclStmt(_, _, config, _, _, _))) => handles_contain(config, b),
+  Some(_) | None => false,
+}
+
+// Whether everything that decides if control comes from the top of some code down to a node
+// is said by the conditions on the way.
+fn way_said(h, top) = h == top || match graph_parent_of(h) {
+  Some(p) => step_said(h, p) && way_said(p, top),
+  None => false,
+}
+
+fn step_said(h, p) = !is_an_arms_body(h) && (child_always_runs(h, p) || match expr_at(p) {
+  Some(IfExpr(c, t, _)) => cond_said(c, h == t),
+  Some(BinOpExpr(op, l, _)) => cond_said(l, op == BAnd),
+  Some(MatchExpr(s, arms)) => arms_said(h, s, arms),
+  Some(_) | None => false,
+})
+
+// Whether a condition that held, or failed, is said whole in comparisons.
+fn cond_said(c, holds) = match expr_at(c) {
+  Some(BinOpExpr(BAnd, l, r)) => holds && cond_said(l, true) && cond_said(r, true),
+  Some(BinOpExpr(BOr, l, r)) => !holds && cond_said(l, false) && cond_said(r, false),
+  Some(UnaryOpExpr(UNot, x)) => cond_said(x, !holds),
+  Some(VarRef(_)) => match let_read_by(c) {
+    Some(b) => cond_said(b, holds),
+    None => len(cond_hyps(c, holds)) > 0,
+  },
+  Some(BinOpExpr(_, _, _)) => len(cond_hyps(c, holds)) > 0,
+  Some(_) | None => false,
+}
+
+// Whether the literals of the arms up to this one say when it runs.
+fn arms_said(body, s, arms) = match arms {
+  [] => false,
+  [(pat, b), ...more] => if b == body { pat_said(s, pat, true) } else { pat_said(s, pat, false) && arms_said(body, s, more) },
+}
+
+fn pat_said(s, pat, holds) = match pat_of(pat) {
+  PLit(LVInt(_)) => is_some(term_of(s, NoSelf)),
+  PLit(LVBool(b)) => cond_said(s, b == holds),
+  PVar(_) | PWild => holds,
+  PLit(_) | PAs(_, _) | PAlt(_) | PCon(_, _) | PTuple(_) | PRecord(_, _) | PList(_, _) => false,
+}
+
+// A need waits at the body where each call finds it, unless one that waits there says as
+// much.
+fn need_waits(body, need: Need) = if needs_at(body) |> any(says_as_much(??, need)) {
+  ()
+} else {
+  graph_wait_note(
+    body,
+    ClaimWaits(ClaimAt{about: None, node: body, pred: PNeeds(need), said_at: need.op, why: None, within: no_moment})
+  )
+}
+
+fn says_as_much(a: Need, b: Need) =
+  a.goals == b.goals && (a.calls_pay || !b.calls_pay) && all({ f => any({ g => g == f }, b.facts) }, a.facts)
+
+// A need that comes round to a function of its own group. Where the function needs the same
+// already under other conditions, it needs it under those that the two share. Where only
+// the constant beside a measure has moved, or the part of a parameter that a rule is about,
+// every round would move it again, so no need says it.
+fn need_comes_round(placed: (Int, Need)) = {
+  let (body, need) = placed
+  let held = needs_at(body)
+  match held |> find({ before => before.goals == need.goals }) {
+    Some(before) => Some((
+      body,
+      {...need, facts: need.facts |> filter({ f => any({ g => g == f }, before.facts) }), sure: false}
+    )),
+    None => if held |> any(moved_on(??, need)) { None } else { Some(placed) },
+  }
+}
+
+fn moved_on(before: Need, need: Need) =
+  before.op == need.op && before.asked == need.asked && (before.goals |> map(still)) == (need.goals |> map(still))
+
+// A goal without what a round can move.
+fn still(goal) = match goal {
+  Compares(Holds(op, TermAt(a, _), TermAt(b, _))) => Compares(Holds(op, TermAt(a, 0), TermAt(b, 0))),
+  Keeps(b, _, rule) => Keeps(b, [], rule),
+}

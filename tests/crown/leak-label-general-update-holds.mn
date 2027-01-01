@@ -1,0 +1,18 @@
+// check: refuse E_RefinementRejected
+// The line of an `Entry` is declared to hold a secret, so a text that `with_line` writes
+// there is one, and logging it is refused, though `with_line` names no record type.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {line: Secret, n: Int}
+
+fn with_line(e, s) = {...e, line: s}
+
+fn log_line(line: Public) = len(line)
+
+fn main() = log_line(with_line(Entry{line: "ok", n: 1}, "abc").line)

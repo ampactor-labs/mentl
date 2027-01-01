@@ -1,0 +1,156 @@
+// written.mn — what a general function writes into a record, asked of the use that decides its type
+//
+// `fn with_den(r, d) = {...r, den: d}` updates any record that has such a field. Each use of
+// it decides which type its record is of. Where that is a declared type, the value written
+// owes what the type states of the field, and that value is the one the use hands over. So
+// the question is asked at the use, with each function that leads from there to the update
+// entered as a call enters it.
+//
+// What a use hands over can come from further out, and the type can be decided before some
+// of the calls are read. So the judgment notes each such value where a type is decided
+// (`inf_note_write`), and all of them are asked here once the program is judged.
+import arena
+
+import graph
+
+import infer/callers
+
+import infer/channel
+
+import infer/claims
+
+import infer/ctx
+
+import infer/demands
+
+import infer/guards
+
+import infer/schemes
+
+import reach
+
+import types
+
+import verify
+
+// A value that an update wrote, the type that the record's declaration states of the field,
+// and the uses that lead from where the type was decided down to the update.
+type WrittenThere = {stated: Ty, uses: [Int], value: Int}
+
+fn writes_owed() = inf_writes() |> flat_map(ways_written) |> unique |> each(written_asked)
+
+// A field that is declared to hold a label puts it on what is written there. The check of
+// labels reads one update as one value, whoever uses it. So that value is asked for every
+// caller alike, and its type is noted where the check reads it.
+fn ways_written(w: FieldWrite) = if says_a_label(w.stated) {
+  [WrittenThere{stated: w.stated, uses: [], value: w.value}]
+} else {
+  ways_down(w.copy, []) |> map({ uses => WrittenThere{stated: w.stated, uses, value: w.value} })
+}
+
+// The uses at which a relation between two records was copied on its way from the update that
+// wrote the value, from the outermost, for each way there is. Functions that call each other
+// copy one relation in a ring, and `met` holds those on the way so far.
+fn ways_down(c: RowCopy, met) = match c.from {
+  None => [[]],
+  Some(from) => copied_of(c, from) |> flat_map(ways_through(from.at, met, ??)),
+}
+
+fn ways_through(at, met, c: RowCopy) = if any(same_copy(c, ??), met) {
+  []
+} else {
+  ways_down(c, met ++ [c]) |> map({ way => [at] ++ way })
+}
+
+// What the value owes is asked at the outermost use, and what that leaves to the callers of
+// the functions around it is asked of them.
+fn written_asked(w: WrittenThere) = {
+  let said = match w.uses {
+    [first, ..._] => applied_from(first),
+    [] => w.value,
+  }
+  let fns = w.uses |> flat_map(means)
+  let around = codes_around(said)
+  let before = around |> map(waits_there)
+  let calls = if around |> any(belongs_to_one(fns, ??)) { EveryCall(fns) } else { OneCall }
+  written_owed(w, {...asking_at(said), calls})
+  before |> each(gained_asked(fns, ??))
+}
+
+fn written_owed(w: WrittenThere, asking: Asking) = match (w.uses, graph_parent_of(w.value)) {
+  ([_, ..._], Some(update)) => {
+    let within = Moment{at: RanTo(update), inside: entered_through(w.uses)}
+    let taken = asking_taken(w.value, {...asking, by: update, within})
+    value_owed(w.stated, w.value, places_of(w.value, []) ~> walking_in(taken.within), taken, taken)
+  },
+  (_, _) => claim_refinement(w.stated, w.value, w.value),
+}
+
+// The functions entered once every use of a way is followed. Where the last of them is not
+// the one that holds the update, as among functions that call each other, nothing says what
+// the written value is, and it is told as open at the first use.
+fn entered_through(way) = way |> fold([], use_entered)
+
+fn use_entered(inside, u) = match graph_ref_decl(u) {
+  Some(d) => {
+    let call = applied_from(u)
+    walk_into(d, zip(decl_params(d), handed_by_use(u, d)), call, RunsHere, inside) ~> walking_in({...moment_at(call), inside})
+  },
+  None => inside,
+}
+
+// What a use hands each parameter of the function it enters. A function whose code leads
+// back to it runs in rounds, and may hand itself another value in the next one.
+fn handed_by_use(u, d) = {
+  let params = decl_params(d)
+  match handed_each(params, u) {
+    Some(taken) => {
+      let led_to = functions_named(d) |> all_led_to(handle_set(64), functions_named)
+      if handles_contain(led_to, d) { kept_in_rounds(d, led_to, params, taken) } else { taken }
+    },
+    None => params |> map(unseen_value),
+  }
+}
+
+// What each parameter holds in every round of a function that calls itself. One that each
+// such call hands back to its own place holds what the first call handed. Nobody sees what
+// any other holds, nor any at all where a way back leads through another function.
+fn kept_in_rounds(d, led_to, params, taken) = {
+  let back = graph_refs_of(d) |> filter(written_in(led_to, ??))
+  let kept = if back |> all(written_in([d], ??)) {
+    back |> map(handed_again(params, ??)) |> fold(params |> map(always_kept), all_hold)
+  } else {
+    params |> map(never_kept)
+  }
+  zip_with(kept_or_unseen, taken, kept)
+}
+
+// Whether a reference stands in the code of one of some functions.
+fn written_in(fns, r) = codes_around(r) |> any(belongs_to_one(fns, ??))
+
+// For each parameter, whether a call hands it the parameter itself.
+fn handed_again(params, r) = match handed_each(params, r) {
+  Some(again) => zip_with(hands_itself, params, again),
+  None => params |> map(never_kept),
+}
+
+fn hands_itself(p, a) = match a {
+  ArgNode(n) => flow_param(n) == Some(p),
+  ArgAnyOf(_) | ArgPoint(_) | ArgTyped(_) | ArgOpaque => false,
+}
+
+fn all_hold(a, b) = zip_with(both_hold, a, b)
+
+fn both_hold(a, b) = a && b
+
+fn always_kept(_p) = true
+
+fn never_kept(_p) = false
+
+fn kept_or_unseen(first, kept) = if kept { first } else { unseen_value(0) }
+
+// The functions that the code of one names.
+fn functions_named(d) =
+  option_list(code_of(d)) |> flat_map(nodes_under) |> flat_map(means) |> filter({ f => is_some(code_of(f)) }) ~> arena
+
+fn means(r) = option_list(graph_ref_decl(r))

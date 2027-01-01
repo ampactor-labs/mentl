@@ -1,0 +1,35 @@
+// expect: 0
+// Each function below hands `inv` on with a 0, which `inv` does not take, and the code that
+// it is handed to never comes to the call. Nothing that the check can read says so. So no
+// call is refused: each is told as open, and the program runs (needs.transcript).
+type Positive = Int where 0 < self
+
+type Order = Skip | Go
+
+fn inv(n: Positive) = 100 / n
+
+fn run(f, x) = f(x)
+
+// The whole body of each of these three is a choice.
+fn maybe(c, f, x) = if c { run(f, x) } else { 0 }
+
+fn is_low(c, f, x) = c && run(f, x) < 3
+
+fn told(order, f, x) = match order {
+  Skip => 0,
+  Go => run(f, x),
+}
+
+// A literal that is written at the call is handed on like any other function.
+fn by_a_literal() = maybe(false, { f => f(0) }, inv)
+
+// A list stage runs its function once for each element, and these lists are empty.
+fn from_no_function() = [inv] |> drop(1) |> map({ f => f(0) }) |> sum
+
+fn from_no_record() = [{f: inv}] |> drop(1) |> map({ r => r.f(0) }) |> sum
+
+fn main() = {
+  let chosen = maybe(false, inv, 0) + told(Skip, inv, 0) + by_a_literal()
+  let low = if is_low(false, inv, 0) { 1 } else { 0 }
+  chosen + low + from_no_function() + from_no_record()
+}

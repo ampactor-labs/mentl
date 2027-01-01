@@ -318,7 +318,7 @@ fn targets_of_binder(b, scope, view) =
   stops_targets(stops_of_binder(b), scope, view, []) ~> visit_memo
 
 fn target_of_stop(scope, view, stop) = match stop {
-  StopLet(b) | StopConfig(b) => unfactored_targets(b, scope, view),
+  StopLet(b) => let_targets(b, scope, view),
   StopParam(b) => param_targets(b, scope, view),
   StopState(b) => state_targets(b, scope, view),
   // A part taken off a value is the value at that step (`part_targets_in`).
@@ -460,7 +460,7 @@ fn stop_part_targets_in(step, scope, view, stop) = match stop {
   StopLet(b) => let_part_targets_in(b, step, scope, view),
   StopWord(_) => [],
   StopPerform(h, _) => if op_never_returns(performed_op(h)) { [] } else { part_fallback_of_stop_in(scope, view, stop) },
-  StopConfig(_) | StopParam(_) => part_fallback_of_stop_in(scope, view, stop),
+  StopParam(_) => part_fallback_of_stop_in(scope, view, stop),
   StopState(_) | StopPart(_, _) => part_fallback_of_stop_in(scope, view, stop),
   StopDecl(_, _) | StopAlloc(_) => part_fallback_of_stop_in(scope, view, stop),
   StopStatic(_) | StopPartOf(_, _) => part_fallback_of_stop_in(scope, view, stop),
@@ -521,7 +521,7 @@ fn part_fallback_of_stop_in(scope, view, stop) = match stop {
   } else {
     part_of_targets_in(scope, view, target_of_stop(scope, view, stop))
   },
-  StopLet(_) | StopConfig(_) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
+  StopLet(_) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
   StopParam(_) | StopState(_) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
   StopPart(_, _) | StopDecl(_, _) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
   StopProduct(_, _) | StopAlloc(_) => part_of_targets_in(scope, view, target_of_stop(scope, view, stop)),
@@ -551,7 +551,7 @@ fn stop_holds_in(scope, view, stop) = match stop {
   StopLet(b) => let_holds_in(b, scope, view),
   StopWord(_) => [],
   StopPerform(h, _) => if op_never_returns(performed_op(h)) { [] } else { part_fallback_of_stop_in(scope, view, stop) },
-  StopConfig(_) | StopParam(_) => part_fallback_of_stop_in(scope, view, stop),
+  StopParam(_) => part_fallback_of_stop_in(scope, view, stop),
   StopState(_) | StopPart(_, _) => part_fallback_of_stop_in(scope, view, stop),
   StopDecl(_, _) | StopAlloc(_) => part_fallback_of_stop_in(scope, view, stop),
   StopStatic(_) | StopPartOf(_, _) => part_fallback_of_stop_in(scope, view, stop),
@@ -800,12 +800,13 @@ fn collect_resumes(h) = {
   here ++ (body_child_handles(body) |> flat_map(collect_resumes))
 }
 
-// A declared function's parameter is its own where the view counts the
-// scope's binders as its own, a closure's where the closure bound it, and a
-// capture otherwise; an arm reads every parameter as its install's memory.
+// A declared function's parameter, and a handler's configuration in its arms, is the
+// declaration's own where the view counts the scope's binders as its own. A
+// closure's is its own where the closure bound it, and a capture otherwise. What an
+// operation hands an arm is older memory there.
 fn param_targets(b, scope, view) = match scope {
   AgeScope(r) => match r.kind {
-    AgeFn(params) => if view_owns_binders(view, len(r.arenas)) && any(handle_is(b, ??), params) {
+    AgeFn(params) | AgeArm(_, _, params) => if view_owns_binders(view, len(r.arenas)) && any(handle_is(b, ??), params) {
       [TgParam(b, ReachValue)]
     } else {
       [TgOlder(0)]
@@ -815,7 +816,6 @@ fn param_targets(b, scope, view) = match scope {
     } else {
       capture_target(view, b)
     },
-    AgeArm(_, _, _) => [TgOlder(0)],
   },
 }
 
@@ -831,22 +831,6 @@ fn state_targets(b, scope, view) = match scope {
     },
     AgeFn(_) => [TgOlder(0)],
     AgeClosure(_) => capture_target(view, b),
-  },
-}
-
-// A binder with no fact of its own: a handler's config parameter, which is
-// the install's memory wherever the view counts the scope's binders as its
-// own (an arena's where the scope opened no arena), as a state field is
-// (`state_targets`) and as a declared function's parameter is its caller's;
-// or a let, read by the depth it was bound at.
-fn unfactored_targets(b, scope, view) = match scope {
-  AgeScope(r) => match r.kind {
-    AgeArm(_, _, configs) => if view_owns_binders(view, len(r.arenas)) && any(handle_is(b, ??), configs) {
-      [TgParam(b, ReachValue)]
-    } else {
-      let_targets(b, scope, view)
-    },
-    AgeFn(_) | AgeClosure(_) => let_targets(b, scope, view),
   },
 }
 

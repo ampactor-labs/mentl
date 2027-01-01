@@ -1,0 +1,324 @@
+// callers.mn — what a function needs, asked of calls that were judged before it was known
+//
+// A call asks what the function it calls needs of it. Three kinds of call are judged
+// before that is known: a call inside a group of functions that call each other, a call
+// of a function that gains a question from an answer tried at a `??`, and one of a
+// function whose own claim is read again once the whole program is judged. Each is asked
+// here, by the same functions that ask a call in its turn, and what a caller gains by
+// that is asked of the caller's own calls.
+import graph
+
+import infer/channel
+
+import infer/claims
+
+import infer/guards
+
+import infer/needs
+
+import types
+
+import verify
+
+// A call from inside a binding group into one of its members that is judged
+// while that member's parameters are still learning their preconditions
+// claims none of them. At the group's close each precondition a
+// member's parameter learned is claimed at every such call, as a call from
+// outside the group claims it: a constant that breaks it is refused at the
+// call, and an argument nothing decides is owed. A parameter handed back to
+// its own position claims nothing, as at any call (`handed_to_itself`). The
+// row the precondition guards was already paid at the call, through the
+// guard cell the member had not yet written (`pay_guard`).
+fn learned_calls_owe(hs, h) = match stmt_at(h) {
+  Some(FnStmt(_, params, _, _, _)) => {
+    let learned = params |> enumerate |> flat_map(learned_at)
+    if len(learned) > 0 {
+      graph_refs_of(h) |> filter(inside_members(hs, ??)) |> each(learned_call_owes(learned, ??))
+    } else {
+      ()
+    }
+  },
+  Some(_) | None => (),
+}
+
+fn learned_call_owes(learned, r) = match applied_in_sight(r) {
+  Some(args) => learned |> each(learned_arg_owes(args, applied_from(r), ??)),
+  None => (),
+}
+
+// The call that a reference to its callee stands in.
+fn applied_from(r) = unwrap_or(graph_parent_of(r), r)
+
+fn learned_arg_owes(args, said_at, l) = match l {
+  (i, b, c) => if i < len(args) {
+    let ah = list_index(args, i)
+    match flow_param(ah) {
+      Some(a) => if a == b { () } else { learned_claim(c, ah, said_at) },
+      None => learned_claim(c, ah, said_at),
+    }
+  } else {
+    ()
+  },
+}
+
+// A call judged after its callee published the precondition already claimed
+// it of the argument, where the claim is noted, so it is not claimed twice.
+fn learned_claim(c, ah, said_at) = if any({ t => t == c }, graph_claims_of(ah)) {
+  ()
+} else {
+  claim_refinement(c, ah, said_at)
+  ()
+}
+
+// A call from inside a group into one of its members, or into a function that a member made
+// and answered there: the function with its body and its parameters, what the call hands
+// each, and the functions entered around the place where it was made.
+type InnerCall = {
+  around: [Entered],
+  body: Int,
+  call: Int,
+  into: Int,
+  params: [Int],
+  taken: [WalkedArg],
+}
+
+// Whether something was asked of what a member answers before it was judged, or its code
+// asks something each time it runs.
+fn member_asks(h) = len([h] ++ option_list(code_of(h)) |> flat_map(graph_waits_of)) > 0
+
+// Once a group is judged, what was asked of a member's answer before that is asked again.
+// Then each call from inside the group is asked for what the code it enters asks each time
+// it runs: a member's, or that of a function which a member answers there. A member that
+// hands on what it was handed gains a question by that, so its own calls are asked again
+// as long as one of them gains any.
+fn waiting_calls_owe(hs) = {
+  let before = hs |> flat_map(graph_waits_of)
+  before |> each(asked_again)
+  let calls = (hs |> flat_map(inner_calls(hs, ??))) ++ (before |> flat_map(answered_calls(hs, ??)))
+  calls |> map(not_asked) |> calls_asked(inner_call_asked(hs, ??, ??))
+}
+
+// The calls by which a function calls itself, asked for what its code needs while its row is
+// still open, so that it pays there for what one of them leaves open.
+fn own_calls_asked(h) = inner_calls([h], h) |> map(not_asked) |> calls_asked(own_call_asked)
+
+fn own_call_asked(c: InnerCall, waiting) = match waiting {
+  ClaimWaits(claim) => option_list(claimed_need(claim.pred)) |> each({ need => need_asked(claim, need, entered_by(c), asking_each_round([c.into], c), need.calls_pay) }),
+  UseWaits(_) | TrapWaits(_) => (),
+}
+
+// A question can come to wait at a function's body after the calls of the function were
+// judged. An answer at a `??` asks one, and so does a claim that is read again once the
+// whole program is judged. It is asked then at every use of the function, and what a caller
+// gains by that at every use of the caller, and so on up. So whoever does what may ask
+// notes first how many questions wait at the code around it.
+fn waits_there(body) = (body, len(graph_waits_of(body)))
+
+fn gained_asked(hs, watched: (Int, Int)) = {
+  let (body, n) = watched
+  graph_waits_of(body) |> drop(n) |> each(asked_at_uses(hs, body, ??))
+}
+
+fn asked_at_uses(hs, body, waiting) = match graph_parent_of(body) {
+  Some(h) => match uses_by_name(h) {
+    Some(uses) => uses |> each(asked_at_use([h] ++ hs, h, params_at(h), body, waiting, ??)),
+    None => told_at_use(waiting, h),
+  },
+  None => (),
+}
+
+// The uses of a function by its name: of one that is declared, and of the name that a `let`
+// gives a function literal. None where the function has no name.
+fn uses_by_name(h) = match stmt_at(h) {
+  Some(FnStmt(_, _, _, _, _)) => Some(graph_refs_of(h)),
+  Some(_) => None,
+  None => match graph_parent_of(h) |> and_then(let_stmt_parts) {
+    Some((pat, value)) => match pat_binders(pat) {
+      [(_, b)] => if value == h && b == pat { Some(graph_refs_of(b)) } else { None },
+      _ => None,
+    },
+    None => None,
+  },
+}
+
+// A call that stands in a function which was asked on the way here comes round to it, so it
+// is asked as a call from inside a group is.
+fn asked_at_use(hs, h, params, body, waiting, r) = match inner_call(h, params, body, r) {
+  [] => told_at_use(waiting, r),
+  [c, ..._] => {
+    let around = codes_around(c.call)
+    let before = around |> map(waits_there)
+    let calls = if around |> any(belongs_to_one(hs, ??)) { EveryCall(hs) } else { OneCall }
+    wait_asked(entered_by(c), {...asking_at(c.call), calls}, nothing_paid(waiting))
+    before |> each(gained_asked(hs, ??))
+  },
+}
+
+fn belongs_to_one(hs, body) = graph_parent_of(body) |> option_list |> any(handles_contain(hs, ??))
+
+// A use of a function that is no call of it can ask nobody for what the code needs.
+fn told_at_use(waiting, r) = match waiting {
+  ClaimWaits(claim) => {
+    verdict_told({...claim, said_at: r}, (None, []))
+    ()
+  },
+  UseWaits(_) | TrapWaits(_) => (),
+}
+
+// A question asked once every row has closed, so that no call pays for it.
+fn nothing_paid(waiting) = match waiting {
+  ClaimWaits(claim) => match claimed_need(claim.pred) {
+    Some(need) => ClaimWaits({...claim, pred: PNeeds({...need, calls_pay: false})}),
+    None => waiting,
+  },
+  UseWaits(_) | TrapWaits(_) => waiting,
+}
+
+// A claim that stands in code judged before, left to the calls of the functions around it
+// where only their parameters leave it open. The answer is whether it was.
+fn left_late(claim: ClaimAt, met) = {
+  let needed = if claim_names_label(claim) {
+    None
+  } else {
+    needs_left(claim, claim.said_at) |> and_then(called_by_names)
+  }
+  left_to_calls(claim, met, needed, claim.said_at, false) != OwesHere
+}
+
+fn called_by_names(placed) =
+  if all({ (body, _) => called_by_name(Some(body)) }, placed) { Some(placed) } else { None }
+
+// A claim that waited for an answer, left to the calls where the answer leaves it open and
+// they decide it.
+fn left_answered(claim) = {
+  let (verdict, met) = decide_noting(claim)
+  if is_none(verdict) {
+    left_late(claim, met)
+    ()
+  }
+}
+
+// The claims that were read before everything was judged that they can read: a handler's
+// arms read each other's writes in any order, and a predicate may call a declaration that
+// stands later in the file.
+fn claims_settled() = claims_where(verdict_is(ClaimUnsettled, ??)) |> each(claim_settled)
+
+fn claim_settled(claim: ClaimAt) = {
+  let before = codes_around(claim.said_at) |> map(waits_there)
+  let (verdict, met) = reasked_apart(claim)
+  if verdict != ClaimOpen || !left_late(claim, met) { reasked_noted(claim, (verdict, met)) }
+  before |> each(gained_asked([], ??))
+}
+
+// The claims an edit asks again in code it left as it was. A claim at a node minted from
+// `below` on was settled with the edit, and one naming a label is asked at every settle.
+fn calls_reasked(claims, below) =
+  claims |> claimed_below(below) |> flat_map(claim_kept({ noted => !names_label(noted) }, ??)) |> each(claim_settled)
+
+// Whether a value would keep a rule, with every use of the functions around it asked for
+// what that leaves to them. It is tried in a fork, which holds nothing but what this asks.
+fn would_hold(rule, h) = {
+  let before = codes_around(h) |> map(waits_there)
+  let held = claim_refinement(rule, h, h)
+  before |> each(gained_asked([], ??))
+  held == Some(true) && all({ (_, verdict) => verdict == ClaimProven || verdict == ClaimHanded }, graph_verdicts_written())
+}
+
+fn answered_calls(hs, waiting) = match waiting {
+  UseWaits(w) => functions_from(w.fun) |> flat_map(answered_call(hs, w, ??)),
+  ClaimWaits(_) | TrapWaits(_) => [],
+}
+
+fn answered_call(hs, w: FnWait, place) = match place_code(place) {
+  Some((code, kept)) => if code.made_in.inside |> any({ e => handles_contain(hs, e.into) }) {
+    [
+      InnerCall{
+        around: code.made_in.inside,
+        body: code.body,
+        call: w.by,
+        into: code.into,
+        params: code.params,
+        taken: code_taken(code, kept, w.use.args),
+      }
+    ]
+  } else {
+    []
+  },
+  None => [],
+}
+
+fn asked_again(waiting) = match waiting {
+  UseWaits(w) => {
+    all_used(functions_from(w.fun), w.use, {...asking_at(w.by), within: w.within})
+    ()
+  },
+  ClaimWaits(_) | TrapWaits(_) => (),
+}
+
+fn inner_calls(hs, h) = match stmt_at(h) {
+  Some(FnStmt(_, params, _, _, body)) => graph_refs_of(h) |> filter(inside_members(hs, ??)) |> flat_map(inner_call(h, params, body, ??)),
+  Some(_) | None => [],
+}
+
+fn inner_call(into, params, body, r) = {
+  let call = applied_from(r)
+  option_list(handed_each(params, r)) |> map({ taken => InnerCall{around: [], body, call, into, params, taken} })
+}
+
+// What a reference's call hands each parameter of what it calls, where it hands that many.
+fn handed_each(params, r) =
+  option_list(inner_taken(r)) |> find({ taken => len(taken) == len(params) })
+
+// What a reference's call hands over. Nobody can see what fills a slot that it leaves open.
+fn inner_taken(r) = match applied_in_sight(r) {
+  Some(args) => Some(args |> map(ArgNode)),
+  None => suspended_around(r) |> map_option({ (nodes, open) => nodes |> map(slot_given(open, ??)) }),
+}
+
+// The slots of a call that leaves some open, where `r` is what it calls.
+fn suspended_around(r) = match graph_parent_of(r) {
+  Some(p) => match (graph_node_body(p), graph_product_at(p)) {
+    (NExpr(CallExpr(callee, _)), ProductOf(nodes, open, CallSuspended)) => if callee == r { Some((nodes, open)) } else { None },
+    (_, _) => None,
+  },
+  None => None,
+}
+
+fn slot_given(open, n) = if handles_contain(open, n) { unseen_value(n) } else { ArgNode(n) }
+
+// A call with how many of the things that wait at its code it was asked for.
+fn not_asked(c: InnerCall) = (c, 0)
+
+// Each round asks every call for what has come to wait at its code since the round before.
+// The rounds end with one that finds nothing to ask.
+fn calls_asked(ask, calls) = {
+  let asked = calls |> map(call_round(ask, ??))
+  if sum_by(asked_so_far, asked) == sum_by(asked_so_far, calls) {
+    ()
+  } else {
+    calls_asked(ask, asked)
+  }
+}
+
+fn asked_so_far(question: (InnerCall, Int)) = {
+  let (_, n) = question
+  n
+}
+
+fn call_round(ask, question: (InnerCall, Int)) = {
+  let (c, n) = question
+  let waits = graph_waits_of(c.body) |> drop(n)
+  waits |> each({ w => ask(c, w) })
+  (c, n + len(waits))
+}
+
+fn inner_call_asked(hs, c: InnerCall, waiting) = {
+  wait_asked(entered_by(c), asking_each_round(hs, c), waiting)
+  ()
+}
+
+// The functions entered once an inner call is.
+fn entered_by(c: InnerCall) =
+  walk_into(c.into, zip(c.params, c.taken), c.call, RunsHere, c.around) ~> walking_in(moment_at(c.call))
+
+fn asking_each_round(hs, c: InnerCall) = {...asking_at(c.call), calls: EveryCall(hs)}

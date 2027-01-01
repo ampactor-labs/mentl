@@ -1,0 +1,7 @@
+// expect: refuse E_RefinementRejected
+// What a read needs is asked where its function is called. The guard in `at`
+// proves `0 <= i`, and each caller must keep `i < len(xs)`. The first call keeps
+// it. The second hands 2 for a list of two, and is refused there.
+fn at(xs, i) = if 0 <= i { list_index(xs, i) } else { 0 }
+
+fn main() = at([1, 2, 3], 2) + at([1, 2], 2) - 3

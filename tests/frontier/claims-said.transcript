@@ -1,6 +1,6 @@
 $ mentl check tests/frontier/mn-proof-debt-surfaced.mn
-! verify: pending comparison 0 < self at tests/frontier/mn-proof-debt-surfaced:13:16-13:24
-! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/frontier/mn-proof-debt-surfaced:13:16-13:24
+! verify: pending comparison 0 < self at tests/frontier/mn-proof-debt-surfaced:22:17-22:43
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/frontier/mn-proof-debt-surfaced:22:17-22:43
 $ mentl check tests/frontier/mn-refine-join-pending.mn
 ! verify: pending conjunction 0.0 < self && self < 24000.0 at tests/frontier/mn-refine-join-pending:12:32-12:34
 ! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/frontier/mn-refine-join-pending:12:32-12:34

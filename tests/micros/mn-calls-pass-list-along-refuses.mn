@@ -1,0 +1,11 @@
+// expect: refuse E_RefinementRejected
+// The guard `2 < len(ys)` speaks of `ys`, and the read is of `xs`. The inner call
+// hands `ys` as the next `xs`, and a list of three as the next `ys`, so the guard
+// holds there while the read is of the list that `main` handed as `ys`. That list
+// has to hold three elements, and it holds one.
+fn g(xs, ys, n) = {
+  let r = if 2 < len(ys) { xs[2] } else { 0 }
+  if n > 0 { r + g(ys, [9, 9, 9], n - 1) } else { r }
+}
+
+fn main() = g([1, 2, 3], [1], 1)

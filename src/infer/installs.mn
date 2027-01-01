@@ -438,7 +438,7 @@ fn install_mutation(site, right, residual) = match tee_handler_decl(right) {
       let leaf = {claim, slots: SlotsInOrder, value: right}
       match charge_leaf(site, leaf, ArgList(install_config(right)), 0) {
         FateWhole => row_without_mutate(residual),
-        FateCarried => row_names_without_mutate(residual),
+        FateCarried => row_names_without(names_mutate, residual),
         FateStanding => residual,
         FateKept => {
           ages_note_opaque(site)

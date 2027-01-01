@@ -36,7 +36,7 @@ $ mentl tests/proposals/limit-divisor-itself.mn:8:33
 $ mentl tests/proposals/limit-answer-asks.mn:9:28
   Query: ?? : (Int) -> Int with e
   Propose: plain  — inferred from the in-scope function plain — row Pure admitted, since power states no row
-    · refused takes — `0 <= self && self <= 100`, the rule of `Percent`, does not hold of the value
+    · refused takes — `0 <= self && self <= 100`, the rule of `Percent`, does not hold of the value at tests/proposals/limit-answer-asks:9:21-9:24
   Topology: stage 1 of 1 of the |> at tests/proposals/limit-answer-asks:9:21
   Effects: whatever its position permits — a hole states no row
   Why: the call to ??, at tests/proposals/limit-answer-asks:9

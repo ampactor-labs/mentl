@@ -1,19 +1,11 @@
 // expect: 28
-// The interval fragment's acceptance face: a claim's lower bound, read off
-// the value's leaves, discharges what the ground fold alone cannot — `cap`
-// through the if-join's tails and the len floor, `bump` through Add over
-// its refined parameter's precondition, under a test that keeps the sum in
-// the word (a bare `v + 1` wraps at the greatest word). `wild` is the
-// SOUNDNESS control: `v - 1` can be one below zero, so it pends
-// visibly and still runs (debt surfaces, never blocks). Before P0 the
-// subtraction shared its operand's unification class, so it read Nat and a
-// runtime -1 escaped a `0 <= self` return. `wrap` proves the CALLEE leg: a
-// call's leaf is the callee's declared return, owed at the callee's own
-// declaration. `seek` proves the SELF-CALL leg: the recursive call's leaf
-// is the declaration's own authored `-> Nat`, so the if-join discharges.
-// The frontier leg asserts exactly ONE pending comparison survives this
-// file (wild), no more (the walk discharges), no fewer (a computation
-// never launders).
+// A rule that says how low a value may go is decided by how low each thing it can be is:
+// a constant, a length, what a parameter's rule says, or what another function states of
+// its answer. `bump` adds 1 only where the sum stays inside the word, since it would wrap
+// around at the largest Int. `seek` calls itself, and may rely on what it states itself.
+// What `wild` answers can be one below zero, so each of its calls is asked whether it is not.
+// One call hands it a number that `main` read from a text, which nobody knows before the
+// program runs. So `mentl check` says one thing about this file, and it is about that call.
 type Nat = Int where 0 <= self
 
 fn cap(xs) -> Nat = if len(xs) < 16 { 16 } else { len(xs) }
@@ -28,4 +20,8 @@ fn seek(xs, i: Nat) -> Nat = if i >= len(xs) { 0 } else { seek(xs, i + 1) }
 
 fn wild(v: Nat) -> Nat = v - 1
 
-fn main() = bump(cap([1, 2, 3])) + seek([1, 2, 3], 0) + wild(5) + wrap()
+fn main() = {
+  let typed = parse_int("2")
+  let read = if 0 <= typed { wild(typed) } else { 0 }
+  bump(cap([1, 2, 3])) + seek([1, 2, 3], 0) + wild(4) + read + wrap()
+}

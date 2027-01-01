@@ -21,6 +21,8 @@ import infer/binding
 
 import infer/brought
 
+import infer/callers
+
 import infer/calls
 
 import infer/chains
@@ -51,6 +53,8 @@ import infer/installs
 
 import infer/instances
 
+import infer/needs
+
 import infer/patterns
 
 import infer/prereg
@@ -72,6 +76,8 @@ import infer/store_ages
 import infer/store_targets
 
 import infer/unify
+
+import infer/written
 
 import own
 
@@ -115,10 +121,16 @@ fn exit_frame_of(decl) = {
     // judgment cell, which now finalizes) is checked against every gate it
     // carries there, and the gates ride the finalized value's free
     // terminals.
-    graph_finalize_row(x.row_handle, published, Located(x.fn_span, Inferred("fn effect row")))
+    graph_finalize_row(
+      x.row_handle,
+      option_list(decl) |> fold(published, needs_named),
+      Located(x.fn_span, Inferred("fn effect row"))
+    )
   }
   x.declared
 }
+
+fn needs_named(row, decl) = with_needs(decl, !ages_in_cycle(decl), row)
 
 // Whether a free edge of a frame's row outlives the frame: a cell the exit
 // keeps does, and so does one that a scope around the frame's declaration
@@ -626,6 +638,7 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
   // value of a declared type. A parameter that the update wrote then learns what
   // the type states for its field, before the parameter's guard settles.
   unify(body_node, ret_handle, span, FnReturn(name, Inferred("body")))
+  if ages_in_cycle(handle) { () } else { own_calls_asked(handle) }
   settle_own_guards(params, row_handle)
   report_unconsumed(consume_exit_fn())
   let declared_effs = exit_frame_of(Some(handle))
@@ -985,9 +998,9 @@ fn infer_expr(ref handle) = {
       rows_relate(
         RowCopy{
           base: copied,
+          from: None,
           left: map({ (name, v) => LeftOut{name, value: Some(v)} }, overrides),
           made,
-          used_at: None,
         },
         span,
         Inferred("record update")
@@ -1504,11 +1517,15 @@ fn stage_call(input, func, written, stage, site, answer, span: ValidSpan) = {
 // one. What the answer then leaves owing is a read of the claims
 // (`answer_owes`).
 fn infer_answer(hole_h, node, reason) = {
+  let before = codes_around(hole_h) |> map(waits_there)
   let asked = asked_type(hole_h)
   stand_at(hole_h, node)
   judge_in_place(hole_h)
   unify(asked, hole_h, graph_span_of(hole_h), reason)
   graph_claims_of(hole_h) |> each(claimed_in_place(hole_h, ??))
+  graph_awaits_of(hole_h) |> each(left_answered)
+  before |> each(gained_asked([], ??))
+  writes_owed()
   graph_guard_drain() |> reports_made
 }
 
@@ -2303,7 +2320,10 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   // the second argument of the handler's type. Generalized with it after the
   // arms, each install meets it with its own body's answer.
   let (s_h, r_handle, w_handle) = handler_cells(hname, span, decl)
-  let config_tparams = build_param_types(config)
+  // A configuration parameter is declared as a function's is: an arm relies on what its
+  // author stated of it, and each install owes that.
+  let config_tparams =
+    declare_params(config, build_param_types(config), registered_guards(decl, config, hname))
   let scheme_body = handler_scheme(inst_ty, s_h, residual_carried(r_handle), config_tparams)
   // Bind the scheme body to a handle so it can be RE-GENERALIZED after the arms
   // run: the arms unify the instance's result position with the state and the
@@ -2391,6 +2411,9 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
         infer_expr(d)
         let dsp = graph_span_of(d)
         unify_types(TVar(d), param_ty(p), dsp, DefaultReason(param_name(p), dsp))
+        // A bare install hands its handler the default with no call that would owe it.
+        let _ = discharge_arg(p, d, asking_at(d))
+        ()
       },
       None => (),
     },
@@ -2432,7 +2455,9 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   // The cut is computed here, where the graph is the judgment's own: every
   // edge of the open frame's row chasing to the remainder cell drops.
   inf_replace_row(row_without_self(inf_current_row(), w_handle))
+  settle_own_guards(config, r_handle)
   let declared_effs = exit_frame()
+  let published = published_params(config_tparams, config, hname, span)
   env_scope_exit()
   // The handler's own `with` row, judged exactly as a fn's at its exit (one
   // path for fns and handlers): the arms' row against the clause, the
@@ -2460,7 +2485,7 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
       inst_ty,
       s_h,
       TFun([], TUnit, resolve_row(mk_ef_open([], r_handle)), place_none),
-      config_tparams
+      published
     ),
     Inferred("handler scheme of '{hname}' after its arms")
   )
@@ -2468,7 +2493,7 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
     decl,
     generalize(decl, after_arms),
     Declared(hname),
-    HandlerKind(r_handle, w_handle, config_tparams, state, arms)
+    HandlerKind(r_handle, w_handle, published, state, arms)
   )
   // Each arm joins its operation's handlers again, now that it is judged. The
   // lowering reads them there to call an operation's only arm directly.

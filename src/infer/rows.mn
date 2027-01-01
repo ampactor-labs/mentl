@@ -95,18 +95,12 @@ fn mutate_row() = mutate_only_row
 // callee's rides the tail, and leaves with the present names.
 fn row_without_mutate(row) = diff_row(row, mutate_row())
 
-// Mutate taken from a row's names alone — the callee's own charges — with
-// the tail as it stands, so what a function this scope hands the callee
-// writes still reaches this scope's callers along it.
-fn row_names_without_mutate(row) = match row {
-  EfRow(present, absent, tail) => if any(names_mutate, present) {
-    ef_make(filter(names_other_than_mutate, present), absent, tail)
-  } else {
-    row
-  },
+// An effect taken from a row's names alone, which are what the callee's own code
+// performs. The tail stays, so what a function handed to the callee performs still
+// reaches this scope's callers along it.
+fn row_names_without(gone, row) = match row {
+  EfRow(present, absent, tail) => if any(gone, present) { ef_make(filter({ e => !gone(e) }, present), absent, tail) } else { row },
 }
-
-fn names_other_than_mutate(e) = !names_mutate(e)
 
 fn ty_is_float(ty) = match ty {
   TFloat => true,

@@ -1,0 +1,57 @@
+// expect: refuse E_RefinementRejected
+// A call that hands over what a function cannot take is refused where it stands.
+// The functions are right, and nothing is said of them. needs.transcript holds
+// what `mentl check` says of each call.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) with !Trap = 100 / n
+
+fn share(n) = 100 / n
+
+fn ratio(t, n) = t / n
+
+fn of_next(n) = inv(n + 1)
+
+fn per(r) = inv(r.den)
+
+fn walk(xs, i) = if i >= len(xs) { 0 } else { xs[i] + walk(xs, i + 1) }
+
+fn added(a, b) = a + b
+
+// Each of these states its answer, and keeps what it states for some numbers alone.
+fn lower(n: Int) -> Positive = n - 1
+
+fn lower_if(n: Int) -> Positive = if n < 1 {
+  let below = n - 1
+  below
+} else {
+  n
+}
+
+fn same(n: Int) -> Positive = n
+
+// A partial application keeps what it was handed, and is called in another function.
+fn of_hundred(f) = f(100)
+
+fn kept(n) = of_hundred(ratio(??, n))
+
+fn at(xs, i) = xs[i]
+
+fn third(f) = f(3)
+
+fn third_of(xs) = third(at(xs, ??))
+
+// The body of a feedback line runs wherever its function does.
+fn step(n) = { prev => prev + 100 / n } <~ delay(1)
+
+fn main() = {
+  let of_a_hundred = ratio(100, ??)
+  let divided = share(0) + of_a_hundred(0) + of_next(-1) + per({den: 0, n: 1})
+  let read = walk([1, 2, 3], -1)
+  let shared = (0 <| (share, share)) |> added
+  let stated = lower(1) + lower_if(-3) + same(0)
+  let by_a_literal = (1 <| ({ d => 100 / (d - 1) }, share)) |> added
+  let by_a_partial = kept(0) + third_of([1, 2])
+  let by_a_line = step(0)
+  divided + read + shared + stated + by_a_literal + by_a_partial + by_a_line
+}

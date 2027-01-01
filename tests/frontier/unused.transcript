@@ -2,8 +2,27 @@ A program is told of a mistake in what it does not use, and goes on. main.mn use
 function of util.mn. Another one there is half written, and a value there prints where
 it is computed. The check of main.mn says both in one line each and passes, and the
 check of util.mn is refused. In the session main.mn comes to use the half-written
-function, and then no longer.
+function, and then no longer. rate.mn uses one function of rates.mn that divides, and
+hands it a 5. What two others there hand it changes nothing in rate.mn, and the one that
+hands it a 0 is told where it does.
 
+$ mentl check tests/frontier/unused/rate.mn
+! mentl: `broken` in tests/frontier/unused/rates.mn has a mistake, and this program does not use it. `mentl check tests/frontier/unused/rates.mn` says what is wrong.
+$ mentl check tests/frontier/unused/rates.mn
+! verify: E_RefinementRejected error: `n != 0`, which `share` needs at tests/frontier/unused/rates:3:15, does not hold at tests/frontier/unused/rates:7:15-7:23
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/unused/rates traps` lists each with its claim
+[exit 1]
+$ mentl tests/frontier/unused/rates.mn:5:4
+! verify: E_RefinementRejected error: `n != 0`, which `share` needs at tests/frontier/unused/rates:3:15, does not hold at tests/frontier/unused/rates:7:15-7:23
+  Query: fn behind(k) = share(k - 1) : (own k: Int) -> Int with Trap
+  Effects: Trap when called
+  Ownership: own
+  Verify: each caller must keep k - 1 != 0 at tests/frontier/unused/rates:3:15-3:22
+  Why: ownership-resolved params of 'behind', at tests/frontier/unused/rates:5
+       Trap enters `behind`
+       calls `share`, at tests/frontier/unused/rates:5:16
+       the operator /, at tests/frontier/unused/rates:3:15
+  Uses: 0 of behind
 $ mentl check tests/frontier/unused/main.mn
 ! infer: W_ValueUnread Warning: nothing that runs reads `greeting`, so what it does never happens. Write it in `main` if it should at util:5:1-5:52
 ! mentl: `draft` in tests/frontier/unused/util.mn has a mistake, and this program does not use it. `mentl check tests/frontier/unused/util.mn` says what is wrong.
@@ -43,4 +62,4 @@ $ mentl session tests/frontier/unused/main.mn
 < check	tests/frontier/unused/main.mn
 ! infer: W_ValueUnread Warning: nothing that runs reads `greeting`, so what it does never happens. Write it in `main` if it should at util:5:1-5:52
 ! mentl: `draft` in tests/frontier/unused/util.mn has a mistake, and this program does not use it. `mentl check tests/frontier/unused/util.mn` says what is wrong.
-! session: exit 0, 11704 bytes kept, 4 declaration(s) in 2 module(s) judged again
+! session: exit 0, 9328 bytes kept, 4 declaration(s) in 2 module(s) judged again

@@ -170,15 +170,13 @@ The compiler keeps one graph of facts about the program. Type inference is the o
 
 ```
 $ mentl query examples/pulse/course/07-bounds.mn traps
-→ 4 place(s) where the program can stop with a trap
-  examples/pulse/course/07-bounds:80:15-80:60: no claim is checked here; inside the library, wav_header uses Trap: wav_header calls `store_tag` at audio/wav:39:3 → store_tag calls `byte_at` at audio/wav:57:15 → byte_at calls `list_index` at strings:44:20 → list_index calls `trap` at lists:234:37 → `trap` is an operation of Trap, declared at memory:233:1
-  examples/pulse/course/07-bounds:52:24-52:52: its claim is pending
-  examples/pulse/course/07-bounds:68:11-68:23: its claim is pending
+→ 2 place(s) where the program can stop with a trap
+  examples/pulse/course/07-bounds:68:11-68:23: its claim is proven only through what the program's calls hand it
   examples/pulse/course/07-bounds:72:3-72:26: no claim is checked here; inside the library, wav_frame uses Trap: wav_frame calls `pcm16` at audio/wav:88:18 → at audio/wav:75:30, `float_to_int`'s precondition, open at its argument
-4 place(s) can trap: 0 proven by their operands, 0 proven only through the program's calls, 2 pending, 0 refused, 2 with no claim
+2 place(s) can trap: 0 proven by their operands, 1 proven only through the program's calls, 0 pending, 0 refused, 1 with no claim
 ```
 
-The two pending claims are the two divisions `teach` offered to settle above. A claim the compiler cannot decide is never waved through: `mentl check` prints it at its line on every build, and the program still builds.
+The division at line 68 cannot fail in this program, since every call hands it a count that is not zero, and its line says that this rests on the calls. The annotation `teach` offered above makes it hold for every caller. A claim the compiler cannot decide is never waved through: `mentl check` prints it at its line on every build, and the program still builds.
 
 ## Memory you never manage
 
@@ -225,7 +223,7 @@ The compiler is written in Mentl, in `src/` and `lib/`. The pinned binary compil
 
 Never claimed: that a program does what its author meant. What the compiler cannot yet guarantee, each with the PLAN §11 step that closes it:
 
-- A claim the verifier cannot decide is printed as pending, and the program still builds. Lesson 6 leaves 1 such claim, lesson 7 leaves 4, Pulse 3 and Wasatch 7 ("The face: every declaration publishes one, and verification reads it").
+- A claim the verifier cannot decide is printed as pending, and the program still builds. Lesson 6 leaves 1 such claim, lesson 7 leaves 2, Pulse 3 and Wasatch 7 ("The face: every declaration publishes one, and verification reads it").
 - A function that says `!Trap` can still run out of stack when it recurses deeply enough, because no effect row shows running out of stack yet. `fn depth(n) with !Trap = if n == 0 { 0 } else { 1 + depth(n - 1) }` checks clean and stops with "call stack exhausted" a million calls deep ("The keystone: lowering is a column, and the graph gains its evaluator").
 - An effect can slip past a negation through a function of the caller's own recursive group when that function is first used where its row meets a pure one: such a program checks clean while the effect runs ("The soundness core: the crown modal, the row whole, the reach one walk").
 - A program's own handler of `trap` takes `Trap` out of its row while a failed check still stops the machine, so `main with !Trap` is accepted and the run stops ("An extent can end early, and leaves older memory as it found it").

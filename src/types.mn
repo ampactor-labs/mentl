@@ -2137,9 +2137,14 @@ type InEdge
   | WaitedBy(Waiting)
 
 // One function that a reading has entered: what each parameter takes there, the
-// application that entered it, the function, and the moment around that application, where
-// the values it hands over are read.
-type Entered = {binds: [(Int, WalkedArg)], by: Int, from: Moment, into: Int}
+// application that entered it, the moment around that application, where the values it hands
+// over are read, the function, and whether it is certain to run.
+type Entered = {binds: [(Int, WalkedArg)], by: Int, from: Moment, into: Int, runs: Runs}
+
+// A function that code in sight applies runs where that code does. One that is handed to
+// something known by its type alone may never run, and it stands as its own application. A
+// handler's arm runs only where its operation is performed.
+type Runs = RunsHere | MayRun
 
 // How far control has come where a value is read: to a node that has run, or that is a call
 // under way; to an application that has taken its values and not begun, since one of them
@@ -2175,11 +2180,13 @@ type Placed = PlacedAt(Int, [PartStep], Moment) | PlacedTyped(Ty) | PlacedUnseen
 // type hands it a value of each parameter's type, and wants the answer that it states.
 type FnUse = {args: [WalkedArg], wants: Option(Ty)}
 
-// What a function asks each time it runs, because it depends on a function that a call
-// hands in: a use of that function, or a claim about what it answers. A use names the
-// node that uses the function, where the function is read, and the moment of that use, with
-// the functions entered between the one that holds it and that node.
-type Waiting = UseWaits(FnWait) | ClaimWaits(ClaimAt)
+// What waits at a function's body for each call of it. A function that a call hands in is
+// used there, or something is claimed of what it answers, or of what the function needs of
+// its callers. A use names the node that uses the function, where the function is read, and
+// the moment of that use, with the functions entered between the one that holds it and that
+// node. The last says of the declaration at a node that nothing but what it needs puts
+// `Trap` in its row, so a call that meets those needs performs none.
+type Waiting = UseWaits(FnWait) | ClaimWaits(ClaimAt) | TrapWaits(Int)
 
 type FnWait = {by: Int, fun: Placed, use: FnUse, within: Moment}
 
@@ -2195,10 +2202,9 @@ type Roots = RootsAt([Int]) | RootsBeyond(Int)
 // own question allows: the verifier through a let to its value (roots_of,
 // src/verify.mn), the judgment through a product to its parts and through a
 // let the extent owns (the judgment's targets_of). A let's binder is its
-// value node; a configuration parameter is a binder with no fact of its own.
+// value node, and a handler's configuration is parameters as a function's are.
 type MemoryStop
   = StopLet(Int)
-  | StopConfig(Int)
   | StopParam(Int)
   | StopState(Int)
   // the part's binder, and the whole it was taken off
@@ -2453,17 +2459,16 @@ effect Stands {
   stands_owed()
 }
 
-// Where a parameter's precondition comes from. An unannotated parameter
-// handed straight to a refined one LEARNS that precondition — its own
-// callers owe it from then on — while a parameter annotated with a plain
-// type stated its intent and learns nothing (the claim at that edge stays
-// a claim).
+// What a parameter's own type says of it. A parameter with no annotation that each
+// run hands whole to a place that states a rule takes that rule on, so its own callers
+// owe it and it travels in the function's type. Any other demand of the function's code
+// waits at the function's body, and each call is asked for it (`Need`).
 type Precondition
   // the developer wrote a refinement
   = Stated(Ty)
-  // an argument edge handed the unannotated parameter to a refined one
+  // each run hands the unannotated parameter to a place that states a rule
   | Learned(Ty)
-  // no annotation, nothing learned yet
+  // no annotation, nothing taken on
   | Unstated
   // annotated with a type that states no refinement
   | Unrefined
@@ -2735,10 +2740,14 @@ type TypeDemand
   | DemandHeld(Int)
 
 // A record, the one made from it, and the names that the copy left out. Each use
-// of a function takes a copy of the function's relations, and `used_at` is then
-// the reference it was taken at. It is None where the update or the pattern
-// itself stands.
-type RowCopy = {base: Ty, left: [LeftOut], made: Ty, used_at: Option(Int)}
+// of a function takes a copy of the function's relations, and `from` then says
+// which one this is a copy of. It is None where the update or the pattern itself
+// stands.
+type RowCopy = {base: Ty, from: Option(CopiedFrom), left: [LeftOut], made: Ty}
+
+// The reference that a relation was copied at, and the two records as the function
+// it names relates them.
+type CopiedFrom = {at: Int, base: Ty, made: Ty}
 
 // A name that the copy of a record leaves out: the node of the value that an
 // update wrote in its place, or None where a pattern took the field.
@@ -3014,10 +3023,10 @@ type RowWait = {cell: Int, mask: [EffName], values: [Int]}
 //   topology — primitive #3 (Five verbs)       — the verbs that hold the node
 //   row      — primitive #4 (Effect algebra)   — what running it performs
 //   trace    — primitive #5 (Ownership)        — own/ref/inferred (existing ADT)
-//   verify   — primitive #6 (Refinement)       — pending obligations
+//   verify   — primitive #6 (Refinement)       — open claims, and what callers must keep
 //   teach    — primitive #7 (Gradient)         — the gradient's Teaching
 //   why      — primitive #8 (HM + Reasons)     — the node's Reason chain, then its type's
-type CursorView = CursorView(NodeKind, Proposal, [VerbFrame], RowFacet, Ownership, [ClaimAt], Teaching, [Reason])
+type CursorView = CursorView(NodeKind, Proposal, [VerbFrame], RowFacet, Ownership, [Debt], Teaching, [Reason])
 
 // ─── The View — what Mentl Space paints, typed ───────────────────────
 //
@@ -4196,6 +4205,37 @@ type Predicate
   // open, the primitive's own row carries the `Trap`, since that row already
   // says the program can stop there, and the claim stays open at the call.
   | PSliceBounds(Int, Int, Int)
+  // What a function's code needs of what a call hands its parameters.
+  | PNeeds(Need)
+
+// What a comparison of integers speaks of: nothing but a constant, the value that a
+// binder holds, or a length.
+type Measure = MZero | MBinder(Int) | MLength(Measure)
+
+// A measure and a constant beside it.
+type Term = TermAt(Measure, Int)
+
+type Hyp = Holds(BinOp, Term, Term)
+
+// What can be needed of what a call hands over: that a comparison holds, or that a part of
+// what one parameter takes keeps a type's rule.
+type Goal = Compares(Hyp) | Keeps(Int, [PartStep], Predicate)
+
+// What a function's code needs of its parameters for one of its operations, which stops the
+// program otherwise, or for one place that states a rule: wherever each of the facts holds,
+// one of the goals does. It keeps what was asked there in the words of that place, and the
+// calls through which it was handed on. It is sure where the facts say all that decides if
+// the code comes there. Its calls pay where no row holds the `Trap` that it guards yet, so
+// that a call which leaves the need open performs it.
+type Need = {
+  asked: [Goal],
+  calls_pay: Bool,
+  facts: [Hyp],
+  goals: [Goal],
+  op: Int,
+  sure: Bool,
+  ways: [Int],
+}
 
 // Option lives in lib/prelude.mn — the vocabulary type at the vocabulary
 // home, ONE declaration serving the wheel's self-build (src+lib) and every
@@ -5888,6 +5928,12 @@ type ClaimAt = {
   within: Moment,
 }
 
+// One thing that a program still owes. A function asks each of its callers for what one of
+// its operations needs, and hundreds of calls can leave that open. So it is told once, at
+// the first of those calls, with what that call leaves open and how many others do. At a
+// caret it is also what each caller of a function has to keep.
+type Debt = {claim: ClaimAt, needs: [Need], others: Int}
+
 // What the judgment or the settle decided of a claim (`graph_verdict_note`), the
 // only record of the claim. Open: the verifier cannot decide it. Unsettled:
 // open, and its reading met code the judgment had not reached, so the settle
@@ -6319,7 +6365,7 @@ fn divergence_arm(d) = match d {
 // IS its node, read live.
 fn node_to_predicate(node) = match graph_node_body(node) {
   NExpr(BinOpExpr(BEq, l, r)) => PCompare(BEq, l, r),
-  NExpr(BinOpExpr(BNe, l, r)) => PNot(PCompare(BEq, l, r)),
+  NExpr(BinOpExpr(BNe, l, r)) => PCompare(BNe, l, r),
   NExpr(BinOpExpr(BLt, l, r)) => PCompare(BLt, l, r),
   NExpr(BinOpExpr(BLe, l, r)) => PCompare(BLe, l, r),
   NExpr(BinOpExpr(BGt, l, r)) => PCompare(BLt, r, l),
@@ -6332,13 +6378,10 @@ fn node_to_predicate(node) = match graph_node_body(node) {
   | NRow(_) | NParam(_) => PBoolNode(node),
 }
 
+// A predicate as a message says it. What a pattern matched, and what a division or a read needs
+// of its operands, have no spelling in the language, so they are said in words.
 fn show_predicate(ref pred) = match pred {
-  PTrue => "true",
-  PCompare(op, a, b) => "{show_pred_operand(a)} {show_cmp_op(op)} {show_pred_operand(b)}",
-  PAnd(a, b) => "{show_predicate(a)} && {show_predicate(b)}",
-  POr(a, b) => "{show_predicate(a)} || {show_predicate(b)}",
-  PNot(p) => "!{show_predicate(p)}",
-  PBoolNode(n) => show_pred_operand(n),
+  PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) => pred_said(show_pred_operand, show_predicate, 0, pred),
   PPatternMatch(p, n) => "{show_pred_operand(n)} matches {show_pat(p)}",
   PTotalDiv(op, a, b) => match op {
     BMod => "{show_pred_operand(b)} != 0 (the divisor of {show_pred_atom(a)} % {show_pred_atom(b)})",
@@ -6346,7 +6389,24 @@ fn show_predicate(ref pred) = match pred {
   },
   PInBounds(recv, idx) => "0 <= {show_pred_operand(idx)} && {show_pred_operand(idx)} < len({show_pred_operand(recv)})",
   PSliceBounds(recv, start, end) => "0 <= {show_pred_operand(start)} && {show_pred_operand(start)} <= {show_pred_operand(end)} && {show_pred_operand(end)} <= len({show_pred_operand(recv)})",
+  PNeeds(need) => show_need(need),
 }
+
+// A predicate as its author wrote it: each operand as `operand` says it, and what has no
+// spelling as `words` does. Around it stands something that binds as tightly as `level`. What
+// binds looser than that is put in parentheses, as an alternative beside `&&` is, and a
+// comparison behind `!`.
+fn pred_said(operand, words, level, pred) = match pred {
+  PTrue => "true",
+  PCompare(op, a, b) => in_parens(level > 7, "{operand(a)} {show_cmp_op(op)} {operand(b)}"),
+  PAnd(a, b) => in_parens(level > 5, "{pred_said(operand, words, 5, a)} && {pred_said(operand, words, 6, b)}"),
+  POr(a, b) => in_parens(level > 4, "{pred_said(operand, words, 4, a)} || {pred_said(operand, words, 5, b)}"),
+  PNot(p) => "!{pred_said(operand, words, 90, p)}",
+  PBoolNode(n) => operand(n),
+  PPatternMatch(_, _) | PTotalDiv(_, _, _) | PInBounds(_, _) | PSliceBounds(_, _, _) | PNeeds(_) => words(pred),
+}
+
+fn in_parens(needed, text) = if needed { "({text})" } else { text }
 
 // The nodes that a predicate reads, in the order they are written.
 fn pred_operands(pred) = match pred {
@@ -6360,6 +6420,158 @@ fn pred_operands(pred) = match pred {
   PTotalDiv(_, a, b) => [a, b],
   PInBounds(recv, idx) => [recv, idx],
   PSliceBounds(recv, start, end) => [recv, start, end],
+  PNeeds(_) => [],
+}
+
+// What a function needs of its callers, in the names of its own parameters, and what needs it.
+fn show_need(need: Need) = "{what_is_needed(need)}, {needed_by(need)}"
+
+fn what_is_needed(need: Need) =
+  under_facts(need.facts, need.goals |> map(show_goal) |> join(" || "))
+
+fn under_facts(facts, goals) =
+  if len(facts) == 0 { goals } else { "{goals} where {facts |> map(show_hyp) |> join(" && ")}" }
+
+// What one operation asks that has several needs. They are said together where the same
+// conditions stand over each of them.
+fn needs_together(needs) = match needs |> map({ need => need.facts }) |> unique {
+  [facts] => under_facts(facts, needs |> map(goals_said) |> join(" && ")),
+  _ => needs |> map(what_is_needed) |> join(", and "),
+}
+
+fn goals_said(need: Need) = match need.goals {
+  [goal] => show_goal(goal),
+  goals => "({goals |> map(show_goal) |> join(" || ")})",
+}
+
+fn needed_by(need: Need) = {
+  let who =
+    need.goals |> flat_map(goal_binders) |> find_map(graph_parent_of) |> map_option(code_named)
+  "which {unwrap_or(who, "the function")} needs at {site_address(need.op)},"
+}
+
+// The function that takes a parameter, as a message names it.
+fn code_named(p) = unwrap_or(
+  decl_spelling(p) |> map_option({ name => "`{name}`" }),
+  "the function at {site_address(p)}"
+)
+
+// The parameters that a goal speaks of.
+fn goal_binders(goal) = match goal {
+  Compares(hyp) => hyp_binders(hyp),
+  Keeps(b, _, _) => [b],
+}
+
+fn hyp_binders(hyp) = {
+  let Holds(_, TermAt(a, _), TermAt(b, _)) = hyp
+  measure_binders(a) ++ measure_binders(b)
+}
+
+fn measure_binders(m) = match m {
+  MZero => [],
+  MBinder(b) => [b],
+  MLength(inner) => measure_binders(inner),
+}
+
+// The need that a claim is, where it is one.
+fn claimed_need(pred) = match pred {
+  PNeeds(need) => Some(need),
+  PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
+  | PTotalDiv(_, _, _) | PInBounds(_, _) | PSliceBounds(_, _, _) => None,
+}
+
+// What the code of a function needs of its callers.
+fn needs_at(body) = waiting_claims(body) |> flat_map(claimed_needs)
+
+fn claimed_needs(claim: ClaimAt) = match claimed_need(claim.pred) {
+  Some(need) => [need],
+  None => [],
+}
+
+// The claims that wait at the body of a function for its calls.
+fn waiting_claims(body) =
+  graph_waits_of(body) |> flat_map({ ClaimWaits(claim) => [claim], UseWaits(_) | TrapWaits(_) => [] })
+
+// Whether the code of a function stops the program only where a caller does not keep what it
+// needs.
+fn calls_pay_trap(body) =
+  graph_waits_of(body) |> any({ TrapWaits(_) => true, UseWaits(_) | ClaimWaits(_) => false })
+
+// A rule kept by a part of a parameter reads as an author states one: `r.den: Positive`.
+fn show_goal(goal) = match goal {
+  Compares(hyp) => show_hyp(hyp),
+  Keeps(b, path, rule) => {
+    let part = [show_measure(MBinder(b))] ++ map(show_step, path) |> join("")
+    match rule_type(rule) {
+      Some(name) => "{part}: {name}",
+      None => "{show_predicate(rule)} of {part}",
+    }
+  },
+}
+
+fn show_step(step) = match step {
+  PartField(name) => ".{name}",
+  PartIndex(i) => "[{int_to_str(i)}]",
+  PartElem | PartRest => "[_]",
+  PartCtor(name, _) => ".{name}",
+  PartTypeArg(_) | PartAnswer(_) | PartVar(_) => "",
+}
+
+fn show_hyp(hyp) = match hyp {
+  Holds(BEq, TermAt(MBinder(b), 0), TermAt(MZero, k)) => if is_truth(b) {
+    "{if k == 0 { "!" } else { "" }}{show_measure(MBinder(b))}"
+  } else {
+    "{show_measure(MBinder(b))} == {k}"
+  },
+  Holds(op, l, r) => "{show_term(l)} {show_cmp_op(op)} {show_term(r)}",
+}
+
+// Whether a name holds a truth value.
+fn is_truth(b) = declared_name(TVar(b)) == "Bool"
+
+fn show_term(term) = {
+  let TermAt(m, k) = term
+  if m == MZero {
+    int_to_str(k)
+  } else if k == 0 {
+    show_measure(m)
+  } else if k > 0 {
+    "{show_measure(m)} + {int_to_str(k)}"
+  } else {
+    "{show_measure(m)} - {int_to_str(0 - k)}"
+  }
+}
+
+fn show_measure(m) = match m {
+  MZero => "0",
+  MLength(inner) => "len({show_measure(inner)})",
+  MBinder(b) => match graph_node_body(b) {
+    NParam(p) => show_taken(p.pat),
+    NPat(_) => show_pat(b),
+    NExpr(_) | NHole(_) => show_pred_operand(b),
+    NStmt(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => "a value",
+  },
+}
+
+// What a message calls a parameter. A function literal of one case takes a parameter that
+// nobody named, and the case says what it takes.
+fn show_taken(pat) = {
+  let written = show_pat(pat)
+  if minted_param_name(written) {
+    unwrap_or(
+      graph_refs_of(pat) |> find_map(graph_parent_of) |> and_then(sole_case) |> map_option(show_pat),
+      "the argument"
+    )
+  } else {
+    written
+  }
+}
+
+// The pattern of a match that has one case.
+fn sole_case(h) = match graph_node_body(h) {
+  NExpr(MatchExpr(_, [(pat, _)])) => Some(pat),
+  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
+  | NRow(_) | NParam(_) => None,
 }
 
 // The type whose declaration states a rule. What a division or an index needs of its

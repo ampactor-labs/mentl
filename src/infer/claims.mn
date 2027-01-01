@@ -18,6 +18,8 @@ import infer/ctx
 
 import infer/guards
 
+import infer/needs
+
 import infer/rows
 
 import infer/store_targets
@@ -31,15 +33,20 @@ import verify
 // wants one, whether the application is certain, the node where an answer is told, and the
 // moment at which the value is read: control stands at the application, or at a value that it
 // takes before it runs.
-type Asking = {at: Int, by: Int, calls: Calls, fns: FnAsk, runs: Runs, said: Int, within: Moment}
+type Asking = {
+  at: Int,
+  by: Int,
+  calls: Calls,
+  fns: FnAsk,
+  guards: Bool,
+  runs: Runs,
+  said: Int,
+  within: Moment,
+}
 
 // One call, with the values it gives; every round of the calls among the functions of a
 // group; or none, where a function leaves sight before anything applies it.
 type Calls = OneCall | EveryCall([Int]) | NoCall
-
-// A function that code in sight applies runs where that code does. One that is handed to
-// something known by its type alone may never run.
-type Runs = RunsHere | MayRun
 
 // A function handed to code in sight is asked for what that code does with it, and where
 // its author wrote a type with a rule at the parameter, for that rule. A function that goes
@@ -47,8 +54,16 @@ type Runs = RunsHere | MayRun
 // of a construction is still in sight there.
 type FnAsk = AskedByUse | AskedByRule | AskedByField | AskedByType
 
-fn asking_at(h) =
-  Asking{at: h, by: h, calls: OneCall, fns: AskedByType, runs: RunsHere, said: h, within: moment_taken(h)}
+fn asking_at(h) = Asking{
+  at: h,
+  by: h,
+  calls: OneCall,
+  fns: AskedByType,
+  guards: false,
+  runs: RunsHere,
+  said: h,
+  within: moment_taken(h),
+}
 
 // The same asked of one value, which is read where it is handed over.
 fn asking_of(h, asking: Asking) = {...asking, within: {...asking.within, at: moment_handed(h).at}}
@@ -180,6 +195,7 @@ fn wait_noted(body, waiting) = {
       within: moment_kept(body, w.within),
     }),
     ClaimWaits(claim) => ClaimWaits({...claim, said_at: claim.node, within: moment_kept(body, claim.within)}),
+    TrapWaits(_) => waiting,
   }
   graph_wait_note(body, kept)
 }
@@ -191,13 +207,14 @@ fn entries_kept(body, within: [Entered]) = within |> map(entered_kept(body, with
 // A function that runs whenever the body does stands as entered by the body itself, and any
 // other as one that may never run.
 fn entered_kept(body, within, e: Entered) = {
-  let runs =
-    e.by != e.into && reached_from(None, e.by, e.from.inside) && any(runs_always(??, body), option_list(first_call(e)))
+  let certain =
+    e.runs == RunsHere && any(runs_always(??, body), option_list(reached_from(e.by, e.from.inside)))
   {
     ...e,
     binds: e.binds |> map(bind_kept(body, within, ??)),
-    by: if runs { body } else { e.into },
+    by: if certain { body } else { e.into },
     from: no_moment,
+    runs: if certain { RunsHere } else { MayRun },
   }
 }
 
@@ -247,28 +264,6 @@ fn stated_at(b, at) = match graph_binder_of(b) {
 fn stands_in(h, p) = h == p || match graph_parent_of(h) {
   Some(q) => stands_in(q, p),
   None => false,
-}
-
-// The body of the innermost function that holds a node: a function's, a function
-// literal's or an arm's. What a handler reads as it starts belongs to its declaration.
-fn code_around(h) = match graph_parent_of(h) {
-  Some(p) => match graph_node_body(p) {
-    NStmt(FnStmt(_, _, _, _, body)) => Some(body),
-    NExpr(LambdaExpr(_, body)) => Some(body),
-    NStmt(HandlerDeclStmt(_, _, _, _, arms, _)) => if any({ a => a.body == h }, arms) { Some(h) } else { Some(p) },
-    NModule(_) => None,
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => code_around(p),
-  },
-  None => None,
-}
-
-// The node that holds what a function's code asks each time it runs.
-fn code_of(p) = match graph_node_body(p) {
-  NStmt(FnStmt(_, _, _, _, body)) => Some(body),
-  NExpr(LambdaExpr(_, body)) => Some(body),
-  NStmt(HandlerDeclStmt(_, _, _, _, _, _)) => Some(p),
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => None,
 }
 
 fn out_of_sight_used(n, at, made_in, use: FnUse, asking: Asking) = {
@@ -416,16 +411,21 @@ handler rounds_entered with entered = [] {
   },
 }
 
-// The application that a function is entered by. One that may never run stands for its own,
-// so nothing in it is certain (`always_reached`).
+// The application that a function is entered by. Nobody says which one runs a function that
+// may never run, so it stands for its own.
 fn applies_by(code: FnCode, asking: Asking) = match asking.runs {
   RunsHere => asking.by,
   MayRun => code.into,
 }
 
 // The functions entered once this one is.
-fn entered_with(code: FnCode, taken, asking: Asking) =
-  walk_into(code.into, zip(code.params, taken), applies_by(code, asking), code.made_in.inside) ~> walking_in(moment_applied(asking))
+fn entered_with(code: FnCode, taken, asking: Asking) = walk_into(
+  code.into,
+  zip(code.params, taken),
+  applies_by(code, asking),
+  asking.runs,
+  code.made_in.inside
+) ~> walking_in(moment_applied(asking))
 
 // A function's code, run with what fills its parameters. What it answers is asked wherever
 // the function is wanted, whether or not it ever runs.
@@ -451,8 +451,7 @@ fn slot_holds_fn(slot) = {
 // states, and for what the code does with it each time that runs. A proof in the code that
 // stood on such a function handed the row it guards to the parameter, which is paid here
 // where one of those is open. A function that is still being judged has not said all that it
-// asks. So its calls are asked once its group is judged (`waiting_calls_owe`), and pay now
-// what they may owe then.
+// asks. So its calls are asked once its group is judged, and pay now what they may owe then.
 fn functions_asked(code: FnCode, taken, slots, inside, asking: Asking) = {
   let stated = slots |> map(slot_asked(inside, asking, ??)) |> all_held
   let used = if ages_in_open_group(code.into) {
@@ -549,12 +548,55 @@ fn code_wait_asked(code: FnCode, taken, inside, asking: Asking, waiting) = match
       asking
     )
   },
-  ClaimWaits(_) => wait_asked(inside, asking, waiting),
+  ClaimWaits(_) | TrapWaits(_) => wait_asked(inside, asking, waiting),
 }
 
 fn wait_asked(inside, asking: Asking, waiting) = match waiting {
   UseWaits(w) => use_asked(w, inside, rebased(w.within, inside), asking),
-  ClaimWaits(claim) => answer_asked({...claim, said_at: asking.said, within: rebased(claim.within, inside)}, asking),
+  ClaimWaits(claim) => match claimed_need(claim.pred) {
+    Some(need) => {
+      need_asked(claim, need, inside, asking, need.calls_pay && asking.calls == OneCall)
+      Some(true)
+    },
+    None => answer_asked({...claim, said_at: asking.said, within: rebased(claim.within, inside)}, asking),
+  },
+  TrapWaits(_) => Some(true),
+}
+
+// What a function's code needs of its callers, asked at a call. Where only parameters of the
+// code around the call leave it open, that code needs it in turn, in words of its own. What
+// nobody can say of a value is told at the call. A call that pays performs the `Trap` where
+// it leaves the need open, or leaves that to its own callers.
+fn need_asked(waits: ClaimAt, need: Need, inside, asking: Asking, pays) = {
+  let claim = {...waits, said_at: asking.said, within: {...asking.within, inside}}
+  let (verdict, met) = decide_noting(claim)
+  if is_some(verdict) {
+    let held = verdict_told(claim, (verdict, met))
+    if pays {
+      trap_where_stood(asking.at, held)
+      ()
+    }
+  } else {
+    let outside = said_outside(need) ~> walking_in(claim.within)
+    match outside |> and_then(needs_placed(??, Some(asking.at), asking.at)) |> and_then(needs_each_round(asking.calls, ??)) {
+      Some(placed) => placed |> each({ (body, left) => need_waits(body, {...left, calls_pay: pays && trap_left(asking.at, [body])}) }),
+      None => {
+        match asking.calls {
+          OneCall | EveryCall(_) => {
+            verdict_told(claim, (None, met))
+            ()
+          },
+          NoCall => (),
+        }
+        if pays { inf_add_row_at(asking.at, trap_row()) }
+      },
+    }
+  }
+} ~> noting_stood
+
+fn needs_each_round(calls, placed) = match calls {
+  OneCall | NoCall => Some(placed),
+  EveryCall(_) => placed |> map({ p => need_comes_round(p) |> map_option({ next => [next] }) }) |> all_said,
 }
 
 // What a function answers, asked once a call shows which function it is. Each value that it
@@ -665,7 +707,7 @@ fn install_owes(hd, right, site) = match stmt_at(hd) {
     if ages_in_open_group(hd) {
       written |> each(given_away(asking, ??))
     } else {
-      let inside = walk_into(hd, zip(config, written), site, []) ~> walking_in(moment_at(site))
+      let inside = walk_into(hd, zip(config, written), site, RunsHere, []) ~> walking_in(moment_at(site))
       waits_asked(hd, inside, asking)
       arms |> each(arm_owes(site, inside, asking, ??))
     }
@@ -677,7 +719,7 @@ fn arm_owes(site, inside, asking: Asking, arm) = {
   let body = arm.body
   waits_asked(
     body,
-    [Entered{binds: [], by: site, from: moment_at(site), into: body}] ++ inside,
+    [Entered{binds: [], by: site, from: moment_at(site), into: body, runs: MayRun}] ++ inside,
     asking
   )
 }
@@ -799,165 +841,6 @@ fn slot_owed(p, ah, asking: Asking) = match graph_node_body(ah) {
   NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => if handed_to_itself(p, ah) { Some(true) } else { discharge_arg(p, ah, asking) },
 }
 
-// A call from inside a binding group into one of its members that is judged
-// while that member's parameters are still learning their preconditions
-// claims none of them. At the group's close each precondition a
-// member's parameter learned is claimed at every such call, as a call from
-// outside the group claims it: a constant that breaks it is refused at the
-// call, and an argument nothing decides is owed. A parameter handed back to
-// its own position claims nothing, as at any call (`handed_to_itself`). The
-// row the precondition guards was already paid at the call, through the
-// guard cell the member had not yet written (`pay_guard`).
-fn learned_calls_owe(hs, h) = match stmt_at(h) {
-  Some(FnStmt(_, params, _, _, _)) => {
-    let learned = params |> enumerate |> flat_map(learned_at)
-    if len(learned) > 0 {
-      graph_refs_of(h) |> filter(inside_members(hs, ??)) |> each(learned_call_owes(learned, ??))
-    } else {
-      ()
-    }
-  },
-  Some(_) | None => (),
-}
-
-fn learned_call_owes(learned, r) = match applied_in_sight(r) {
-  Some(args) => learned |> each(learned_arg_owes(args, applied_from(r), ??)),
-  None => (),
-}
-
-// The call that a reference to its callee stands in.
-fn applied_from(r) = unwrap_or(graph_parent_of(r), r)
-
-fn learned_arg_owes(args, said_at, l) = match l {
-  (i, b, c) => if i < len(args) {
-    let ah = list_index(args, i)
-    match flow_param(ah) {
-      Some(a) => if a == b { () } else { learned_claim(c, ah, said_at) },
-      None => learned_claim(c, ah, said_at),
-    }
-  } else {
-    ()
-  },
-}
-
-// A call judged after its callee published the precondition already claimed
-// it of the argument, where the claim is noted, so it is not claimed twice.
-fn learned_claim(c, ah, said_at) = if any({ t => t == c }, graph_claims_of(ah)) {
-  ()
-} else {
-  claim_refinement(c, ah, said_at)
-  ()
-}
-
-// A call from inside a group into one of its members, or into a function that a member made
-// and answered there: the function with its body and its parameters, what the call hands
-// each, and the functions entered around the place where it was made.
-type InnerCall = {
-  around: [Entered],
-  body: Int,
-  call: Int,
-  into: Int,
-  params: [Int],
-  taken: [WalkedArg],
-}
-
-// Whether something was asked of what a member answers before it was judged, or its code
-// asks something each time it runs.
-fn member_asks(h) = len([h] ++ option_list(code_of(h)) |> flat_map(graph_waits_of)) > 0
-
-// Once a group is judged, what was asked of a member's answer before that is asked again.
-// Then each call from inside the group is asked for what the code it enters asks each time
-// it runs: a member's, or that of a function which a member answers there. A member that
-// hands on what it was handed gains a question by that, so its own calls are asked again
-// as long as one of them gains any.
-fn waiting_calls_owe(hs) = {
-  let before = hs |> flat_map(graph_waits_of)
-  before |> each(asked_again)
-  calls_asked(
-    hs,
-    (hs |> flat_map(inner_calls(hs, ??))) ++ (before |> flat_map(answered_calls(hs, ??))),
-    []
-  )
-}
-
-fn answered_calls(hs, waiting) = match waiting {
-  UseWaits(w) => functions_from(w.fun) |> flat_map(answered_call(hs, w, ??)),
-  ClaimWaits(_) => [],
-}
-
-fn answered_call(hs, w: FnWait, place) = match place_code(place) {
-  Some((code, kept)) => if code.made_in.inside |> any({ e => handles_contain(hs, e.into) }) {
-    [
-      InnerCall{
-        around: code.made_in.inside,
-        body: code.body,
-        call: w.by,
-        into: code.into,
-        params: code.params,
-        taken: code_taken(code, kept, w.use.args),
-      }
-    ]
-  } else {
-    []
-  },
-  None => [],
-}
-
-fn asked_again(waiting) = match waiting {
-  UseWaits(w) => {
-    all_used(functions_from(w.fun), w.use, {...asking_at(w.by), within: w.within})
-    ()
-  },
-  ClaimWaits(_) => (),
-}
-
-fn inner_calls(hs, h) = match stmt_at(h) {
-  Some(FnStmt(_, params, _, _, body)) => graph_refs_of(h) |> filter(inside_members(hs, ??)) |> flat_map(inner_call(h, params, body, ??)),
-  Some(_) | None => [],
-}
-
-fn inner_call(into, params, body, r) = {
-  let call = applied_from(r)
-  option_list(inner_taken(r)) |> filter({ taken => len(taken) == len(params) }) |> map({ taken => InnerCall{around: [], body, call, into, params, taken} })
-}
-
-// What a reference's call hands over. Nobody can see what fills a slot that it leaves open.
-fn inner_taken(r) = match applied_in_sight(r) {
-  Some(args) => Some(args |> map(ArgNode)),
-  None => suspended_around(r) |> map_option({ (nodes, open) => nodes |> map(slot_given(open, ??)) }),
-}
-
-// The slots of a call that leaves some open, where `r` is what it calls.
-fn suspended_around(r) = match graph_parent_of(r) {
-  Some(p) => match (graph_node_body(p), graph_product_at(p)) {
-    (NExpr(CallExpr(callee, _)), ProductOf(nodes, open, CallSuspended)) => if callee == r { Some((nodes, open)) } else { None },
-    (_, _) => None,
-  },
-  None => None,
-}
-
-fn slot_given(open, n) = if handles_contain(open, n) { unseen_value(n) } else { ArgNode(n) }
-
-fn call_waits(c: InnerCall) = graph_waits_of(c.body) |> map({ w => (c, w) })
-
-fn calls_asked(hs, calls, asked) = {
-  let fresh = calls |> flat_map(call_waits) |> filter({ q => !any({ a => a == q }, asked) })
-  if len(fresh) == 0 {
-    ()
-  } else {
-    fresh |> each(inner_call_asked(hs, ??))
-    calls_asked(hs, calls, asked ++ fresh)
-  }
-}
-
-fn inner_call_asked(hs, question: (InnerCall, Waiting)) = {
-  let (c, w) = question
-  let inside =
-    walk_into(c.into, zip(c.params, c.taken), c.call, c.around) ~> walking_in(moment_at(c.call))
-  wait_asked(inside, {...asking_at(c.call), calls: EveryCall(hs)}, w)
-  ()
-}
-
 // What a function gains to ask where a call in its own group hands on what it was handed.
 // Another round can hand over other values, so the question keeps which functions are used
 // and where, and none of the values.
@@ -1018,6 +901,7 @@ fn entered_each_round(members, within, e: Entered) = if any(stands_in(e.into, ??
     binds: e.binds |> filter(bind_holds_fn) |> map(bind_each_round(within, ??)),
     by: e.into,
     from: no_moment,
+    runs: MayRun,
   }
 } else {
   {
@@ -1047,47 +931,70 @@ fn bind_each_round(within, bind) = {
   )
 }
 
-// A parameter handed straight to one that states a rule takes that rule on, beside those it
-// took on before. Its own callers owe it from then on, and the claim here rests on it. Only
-// the parameter itself does, or a let of it, since a choice or a computation is another
-// value. A label is what can influence a value, which a computation carries and a rule taken
-// on would not, so it is owed where the label check finds its demands (`flow_settle`). What
-// the function's own guard proves asks nothing of its callers: over `fn f(k) = if 0 <= k &&
-// k <= 31 { want5(k) } else { 0 }`, `f(40)` answers 0.
-fn learn_precondition(ah, contract) = if ty_carries_refinement(contract) && !ty_names_a_label(contract) && !holds_where_it_stands(contract, ah) {
-  option_list(flow_param(ah)) |> each(rules_taken_on(contract, ??))
+// A parameter that its function always hands whole to a place that states a rule takes that
+// rule on, beside those it took on before. Its own callers owe it from then on, the claim
+// here rests on it, and it travels in the function's type, so whoever is handed the function
+// owes it too. Only the parameter itself does, or a let of it, since a choice or a
+// computation is another value, and only where each run of the function comes both to the
+// value and to the code `use` that asks the rule of it. Any other hand-off is needed of the
+// callers, with what the runs test (`rule_left`). A label is what can influence a value,
+// which a computation carries and a rule taken on would not, so it is owed where the label
+// check finds its demands (`flow_settle`).
+fn learn_precondition(ah, use, contract) = if ty_carries_refinement(contract) && !ty_names_a_label(contract) {
+  option_list(flow_param(ah)) |> each(rule_taken_on(ah, use, contract, ??))
 } else {
   ()
 }
 
-fn rules_taken_on(contract, b) = match open_param(b) {
-  Some(f) => match f.pre {
-    Unstated => graph_binder_note(b, ParamFact({...f, pre: Learned(contract)})),
-    Learned(first) => option_list(contract_grown(first, contract)) |> each({ both => graph_binder_note(b, ParamFact({...f, pre: Learned(both)})) }),
-    Stated(_) | Unrefined => (),
+// Only a parameter that can still take a rule on is asked whether every run hands it over.
+fn rule_taken_on(ah, use, contract, b) = match open_param(b) {
+  Some(f) => match taking_on(f.pre, contract) {
+    Some(both) => if always_handed(ah, use, b) {
+      graph_binder_note(b, ParamFact({...f, pre: Learned(both)}))
+    } else {
+      ()
+    },
+    None => (),
   },
   None => (),
 }
 
-// A precondition's claim at a call: taken on by a parameter handed straight
-// through, raised and decided, and the row it guards paid at the call unless
-// the claim held, where the row goes where the claim's proof stood
-// (`pay_guard`).
+// What a parameter would hold once it took a rule on, where that is more than it holds.
+fn taking_on(pre, contract) = match pre {
+  Unstated => Some(contract),
+  Learned(first) => contract_grown(first, contract),
+  Stated(_) | Unrefined => None,
+}
+
+// Whether each run of the function that takes a parameter comes to the value that it hands
+// on and to the code that takes it.
+fn always_handed(ah, use, b) = {
+  let code = option_list(graph_parent_of(b) |> and_then(code_of))
+  any(runs_always(ah, ??), code) && any(runs_always(use, ??), code) && !(any(may_leave(??, []), ran_by_handing(ah) ++ ran_at(use)) ~> flow_walk)
+}
+
+// A precondition's claim at a call: taken on by a parameter that every run hands straight
+// through, raised and decided, and the row it guards paid at the call unless the claim
+// held, where the row goes where the claim's proof stood (`pay_guard`).
 fn discharge_arg(p, ah, asking: Asking) = {
   let contract = param_ty(p)
-  learn_precondition(ah, contract)
+  learn_precondition(ah, asking.at, contract)
   if guard_owes_nothing(param_row(p)) {
-    placed_as(contract, ah, asking)
+    placed_as(contract, ah, {...asking, guards: false})
   } else {
-    slot_paid(p, asking, placed_as(contract, ah, asking)) ~> noting_stood
+    slot_paid(p, asking, placed_as(contract, ah, {...asking, guards: true})) ~> noting_stood
   }
 }
 
 // What fills a parameter inside the functions entered, with the row it guards.
 fn fill_owed(p, n, places, asking: Asking, there: Asking) = if guard_owes_nothing(param_row(p)) {
-  value_owed(param_ty(p), n, places, asking, there)
+  value_owed(param_ty(p), n, places, {...asking, guards: false}, {...there, guards: false})
 } else {
-  slot_paid(p, asking, value_owed(param_ty(p), n, places, asking, there)) ~> noting_stood
+  slot_paid(
+    p,
+    asking,
+    value_owed(param_ty(p), n, places, {...asking, guards: true}, {...there, guards: true})
+  ) ~> noting_stood
 }
 
 // A value that code inside the functions entered hands over. The code around it can say
@@ -1180,6 +1087,10 @@ fn unseen_rule_owed(stated, asking: Asking, part) = {
 // part. A declared record states what its fields state.
 fn labels_stated(ty) = if program_has_label_decls() { ty_label_parts(ty) } else { [] }
 
+// Whether a type says that a value, or a part of one, holds a label.
+fn says_a_label(ty) =
+  program_has_label_decls() && any({ (label, _) => ty_carries_label(ty, label) }, program_labels())
+
 // The labels a parameter's type states, claimed of the value at the node that hands it
 // over. What chose a value is read where the choice was made, so a claim follows the
 // parameters it came through and goes no further.
@@ -1256,11 +1167,18 @@ fn rules_placed(ty, h, asking: Asking) = {
 fn labels_aside(ty) =
   if program_has_label_decls() && ty_names_a_label(ty) { ty_without_labels(ty) } else { ty }
 
-// A parameter of a function that is still being judged learns what it is handed
-// to, so each call of the function owes that too.
+// A parameter of a function that is still being judged takes on what every run hands
+// it to, so each call of the function owes that too.
 fn learn_and_claim(stated, h, said_at) = {
-  learn_precondition(h, stated)
+  learn_precondition(h, said_at, stated)
   claim_refinement(stated, h, said_at)
+}
+
+// A parameter without a type of its own that stands where a part does takes on what
+// the part owes, as one that is handed over by itself does.
+fn placed_owed(ty, h, asking: Asking) = {
+  learn_precondition(h, asking.at, ty)
+  rules_placed(ty, h, asking)
 }
 
 // Every label a contract states of a value or any of its parts, raised once
@@ -1353,12 +1271,24 @@ fn rule_decided(claim: ClaimAt, asking: Asking) = match owed_of(claim.pred) {
       claim_waits(standing, later, asking)
       later |> each(waits_on_param)
       Some(true)
+    } else if is_none(verdict) && rule_left(standing, met, asking) {
+      Some(true)
     } else {
       match asking.calls {
         OneCall | EveryCall(_) => verdict_told(standing, (verdict, met |> filter({ m => !is_a_param(m) }))),
         NoCall => verdict,
       }
     }
+  },
+}
+
+// Whether what a rule leaves open is needed of the callers, who are asked for it then. The
+// calls pay the `Trap` that the rule guards, where it guards one.
+fn rule_left(claim: ClaimAt, met, asking: Asking) = match asking.calls {
+  NoCall => false,
+  OneCall | EveryCall(_) => {
+    let needed = needs_left(claim, asking.at) |> and_then(needs_each_round(asking.calls, ??))
+    left_to_calls(claim, met, needed, asking.at, asking.guards) != OwesHere
   },
 }
 
@@ -1408,13 +1338,6 @@ fn owed_at(ty, h, path, asking: Asking) = match path {
     },
     [_, ..._] => type_owed(ty, h, path, asking),
   },
-}
-
-// A parameter without a type of its own that stands where a part does learns what
-// the part owes, as one that is handed over by itself does.
-fn placed_owed(ty, h, asking: Asking) = {
-  learn_precondition(h, ty)
-  rules_placed(ty, h, asking)
 }
 
 // A value that goes where nothing here follows it, such as a slot of a list: what the

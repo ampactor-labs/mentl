@@ -1,6 +1,7 @@
 // expect: 134
 // A string piped into the first slot of `byte_at` completes the read, so an
-// index past a three-byte string keeps its bounds check and stops the run.
+// index past a three-byte string keeps its bounds check and stops the run. The
+// index stands in a text, so no build can say what it is.
 fn byte_past(s, i) = s |> byte_at(??, i)
 
-fn main() = byte_past("abc", 60)
+fn main() = byte_past("abc", parse_int("60"))

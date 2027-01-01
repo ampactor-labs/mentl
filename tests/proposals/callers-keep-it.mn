@@ -1,0 +1,11 @@
+// propose 11:21: ask value n or 0 or 100
+// What an answer needs of a parameter is asked of the calls that hand it over. Nothing calls
+// `power`, so its parameter is offered beside the two ends of the limit. callers-break-it.mn
+// has a call that hands over 300.
+type Percent = Int where 0 <= self && self <= 100
+
+fn takes(p: Percent) -> Int = p
+
+fn main() = 0
+
+fn power(n) = takes(??)

@@ -1,0 +1,7 @@
+// expect: refuse E_RefinementRejected
+// The inner call swaps the operands of the division. So `swap` needs both orders
+// to divide. The first call divides -1 by the least Int. The second divides the
+// least Int by -1, whose quotient no Int holds.
+fn swap(a, b, n) = if n == 0 { 0 } else { a / b + swap(b, a, n - 1) }
+
+fn main() = swap(-1, -2147483648, 2)

@@ -391,7 +391,7 @@ fn mutation_masked(site, callee_h, row, args) = if row_may_carry_mutate(row) {
   match callee_claim(callee_h) {
     ClaimFinal(leaves) => match fold(FateWhole, charged_fate(site, ArgList(args), ??, ??), leaves) {
       FateWhole => row_without_mutate(row),
-      FateCarried => row_names_without_mutate(row),
+      FateCarried => row_names_without(names_mutate, row),
       FateStanding => row,
       FateKept => {
         mark_args_opaque(args)
@@ -399,7 +399,7 @@ fn mutation_masked(site, callee_h, row, args) = if row_may_carry_mutate(row) {
         row
       },
     },
-    ClaimDeferred(_) => row_names_without_mutate(row),
+    ClaimDeferred(_) => row_names_without(names_mutate, row),
     ClaimParam(_) | ClaimPart(_, _) => {
       mark_args_opaque(args)
       row

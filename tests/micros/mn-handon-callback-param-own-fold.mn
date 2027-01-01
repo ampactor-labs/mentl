@@ -1,10 +1,10 @@
-// expect: refuse E_RefinementRejected
+// expect: refuse E_EffectMismatch
 // A fold written out in the program, so that nothing in it can fail: a handler holds the
 // function as its configuration and the sum so far as its state, and its arm hands the
 // function each element of the list. `run_with` is handed the function, and the list holds
 // `inv`, which takes only a number more than 0. What `main` hands in calls `inv` with 0.
-// Nothing but that division can fail here, so the refusal at the 0 can come from nowhere
-// else.
+// Nothing but that division can fail here, so `Trap` can come from nowhere else. Nothing says
+// whether the arm runs, so the 0 is told as open (handon.transcript).
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

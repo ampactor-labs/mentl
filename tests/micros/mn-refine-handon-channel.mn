@@ -1,7 +1,8 @@
-// expect: refuse E_RefinementRejected
+// expect: refuse E_EffectMismatch
 // `run` is handed two functions. It calls the second with 5, and then puts it into a list
 // that `fold` walks with the first. `fold` hands the first one each element, so the second
-// is called with 0, and `inv` takes only a number more than 0.
+// is called with 0, and `inv` takes only a number more than 0. A fold runs its function
+// once for each element, or never, so the 0 is told as open (handon.transcript).
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

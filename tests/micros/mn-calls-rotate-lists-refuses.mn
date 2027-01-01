@@ -1,0 +1,10 @@
+// expect: refuse E_RefinementRejected
+// The inner call hands the three lists on in turn, so the guard on `a` at one call
+// speaks of a list that the next call does not read. The third list is read at 2,
+// two calls down, and the call in `main` hands a list of one there.
+fn g(a, b, c, i) = {
+  let v = a[i]
+  if i < len(a) && i + 1 < len(a) { v + g(b, c, a, i + 1) } else { v }
+}
+
+fn main() = g([1, 2, 3], [1, 2, 3], [7], 0) - 6

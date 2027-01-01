@@ -349,7 +349,7 @@ users |> filter({ p => p.age > 18 })              // fills xs → equals filter(
 users |> filter({ p => p.age > 18 }) |> map({ p => p.name }) |> sort
 ```
 
-The pipe's type rule (§«`|>` — converge») requires `right : A -> B`, a product with exactly one hole, and a partial application is exactly that. So the pipe does not append syntax: it fills the product's one remaining hole with the piped value. The call it completes is judged as the call it is, where the pipe stands: it owes what the call owes and charges what the call charges, so `xs |> slice(??, 5, 9)` owes the cut's bounds at the pipe (`mentl check tests/micros/mn-pipe-cut-claim-pending.mn` prints `0 <= 5 && 5 <= 9 && 9 <= len(xs)` pending at 4:19), and a pipe into `slice` that a guard proves leaves `Trap` out of the row (mn-pipe-cut-proven-keeps-no-trap.mn). This is why the five verbs compose. Every stage is a product already filled with its configuration, and its data field is a hole the pipe completes: `x |> clamp(0, 255)` fills `clamp(lo, hi, x)`'s datum. A call that is genuinely not a stage names the pipe's target with `??` (`nodes |> list_set(??, i, v)`, §«The Stage Law»). A stage with more than one hole and none marked, or with no hole at all, is not an `A -> B`, and the pipe's unification refuses it (`E_TypeMismatch`, at its arity face: tests/micros/mn-pipe-into-complete-refuses.mn, mn-pipe-hole-ambiguous-refuses.mn).
+The pipe's type rule (§«`|>` — converge») requires `right : A -> B`, a product with exactly one hole, and a partial application is exactly that. So the pipe does not append syntax: it fills the product's one remaining hole with the piped value. The call it completes is judged as the call it is, where the pipe stands: it owes what the call owes and charges what the call charges, so `xs |> slice(??, 5, 9)` owes the cut's bounds at the pipe (`mentl check tests/micros/mn-pipe-cut-past-end-refuses.mn` refuses the call that hands its function a list of three: "`9 <= len(xs)`, which `cut_past` needs at tests/micros/mn-pipe-cut-past-end-refuses:5:19, does not hold at tests/micros/mn-pipe-cut-past-end-refuses:7:17-7:36"), and a pipe into `slice` that a guard proves leaves `Trap` out of the row (mn-pipe-cut-proven-keeps-no-trap.mn). This is why the five verbs compose. Every stage is a product already filled with its configuration, and its data field is a hole the pipe completes: `x |> clamp(0, 255)` fills `clamp(lo, hi, x)`'s datum. A call that is genuinely not a stage names the pipe's target with `??` (`nodes |> list_set(??, i, v)`, §«The Stage Law»). A stage with more than one hole and none marked, or with no hole at all, is not an `A -> B`, and the pipe's unification refuses it (`E_TypeMismatch`, at its arity face: tests/micros/mn-pipe-into-complete-refuses.mn, mn-pipe-hole-ambiguous-refuses.mn).
 
 **These five forms are one primitive.** Positional construction, construction by field label, defaults, the hole (partial application) and pipe completion are all the parameter-list product, constructed by identity with any subset of its fields supplied, defaulted or left as holes. There is no currying mechanism separate from the product. A "curried function" is a product with holes, and its arity is always exact, because the holes are named fields rather than a hidden nesting of one-argument functions.
 
@@ -1399,7 +1399,7 @@ let tagged = {...event, timestamp: now(), processed: true}
 
 **An update keeps every field it does not write.** Its type is the written fields in front of a copy of the base past them: the copy is the base's row without the written names, a relation the two rows' free ends carry, so a field added to either row reaches the other, whichever is known first. A field the base holds under a written name stays with the base: the new record holds one field of that name, the written one, and in a plain record it has the written value's type. Every other field of the base is kept, including those not known where the update is judged. So `fn with_b(r, b) = {...r, b}` hands back every field its caller passed in: over `{a: 1, b: 2, c: 3}` it overwrites `b`, over `{a: 4, c: 6, z: 1}` it adds one, and each record shape is built in its own copy of `with_b`, whose layout the emit reads under that copy (tests/micros/mn-record-update-keeps-the-row.mn, mn-record-update-shadows-the-field.mn, mn-record-update-in-a-stage.mn, mn-record-update-copies-the-base.mn). An update joins the record it copies, and a function threading a record through its own recursion by updates returns the shape it was handed: `if c { sc } else { {...sc, fb: 1} }` is one record, and so is `{...walk(sc, n - 1), fb: 1}` returned beside `sc` (mn-record-update-joins-its-base.mn, mn-record-update-through-recursion.mn). What is proven of a field that an update copies is kept with it, and a value that it writes is asked for the rule of the field it is put in, however deep the record stands (mn-record-update-keeps-each-part.mn, mn-record-update-writes-a-part-refuses.mn).
 
-**An update of a declared record is a value of the same type, where it writes only fields the type has.** Each value it writes owes what the type states of its field, as in `R{…}`. Over `type R = {den: Positive, n: Int}` and an `r` of that type, `{...r, den: 0}` is refused at the `0`, and `{...r, n: "x"}` is refused where it is written (tests/micros/mn-record-update-owes-its-field.mn, mn-record-update-takes-no-other-type.mn). A type's own parameter may change: `{...b, value: "x"}` over a `b: Box(Int)` is a `Box(String)`. An update that writes a field the type does not have makes a plain record. In a function that names no type, each use decides: `fn with_den(r, d) = {...r, den: d}` makes an `R` of an `R`, and there `d` owes what `R` states, at that use. What `d` can be is read over every call of the function, so one call that hands it a wrong value leaves the claim open at each such use (tests/micros/mn-record-update-by-a-general-function.mn, mn-record-update-by-a-general-function-open.mn).
+**An update of a declared record is a value of the same type, where it writes only fields the type has.** Each value it writes owes what the type states of its field, as in `R{…}`. Over `type R = {den: Positive, n: Int}` and an `r` of that type, `{...r, den: 0}` is refused at the `0`, and `{...r, n: "x"}` is refused where it is written (tests/micros/mn-record-update-owes-its-field.mn, mn-record-update-takes-no-other-type.mn). A type's own parameter may change: `{...b, value: "x"}` over a `b: Box(Int)` is a `Box(String)`. An update that writes a field the type does not have makes a plain record. In a function that names no type, each use decides: `fn with_den(r, d) = {...r, den: d}` makes an `R` of an `R`, and there `d` owes what `R` states, at that use. That use is asked for what it hands over, so a wrong value is refused at the use that hands it, and no other use is asked about it (tests/micros/mn-record-update-by-a-general-function.mn, mn-record-update-asked-at-each-use.mn, mn-record-update-asked-at-each-use-refuses.mn). A function that calls itself and changes the value in each round, and two functions that call each other, are told as open at the use (mn-record-update-by-a-general-function-open.mn, mn-record-update-between-two-functions.mn).
 
 ---
 
@@ -1724,6 +1724,10 @@ made, under the installs in effect there. The medium decides such a claim
 only where the perform's answer is visible to it. Lesson 6 of the course waits
 for that reading (`PLAN.md` §7).
 
+**A rule can say what a value is not.** `type Outside = Int where !(0 <= self && self <
+10)` is decided like any other rule, and `mentl fmt` writes it back as its author wrote it
+(tests/micros/mn-rule-with-not.mn, mn-rule-with-not-refuses.mn).
+
 **Bounds are joined with `&&`. There is no comparison chaining.** A chained
 `-1.0 <= self <= 1.0` parses left-associatively as `(-1.0 <= self) <= 1.0`,
 because there is one precedence table and no special case. The result is
@@ -1822,10 +1826,7 @@ using the precondition is guarded by the precondition:
 by the claim on `n`. A caller is charged with that row fact exactly when its
 own claim is open: `inv(5)` leaves nothing to prove, `inv(m + 1)` charges
 `Trap` to its caller, and a caller that passes its own `p: Positive` passes
-the guard on to its own callers. A parameter with no annotation that is
-passed straight into a refined position takes on that precondition
-(`fn wrap(x) = inv(x)` requires `Positive` of its callers), and one passed
-into two such positions takes on both. What the function's own guard already
+the guard on to its own callers. A parameter with no annotation that every run of its function passes straight into a refined position takes on that precondition (`fn wrap(x) = inv(x)` requires `Positive` of its callers), and one passed into two such positions takes on both. Where only some runs pass it there, the function needs the rule of its callers under the conditions of those runs (§«Partiality»; tests/micros/mn-learned-precondition-calm-call.mn). What the function's own guard already
 proves there is not taken on: `fn f(k) = if 0 <= k && k <= 31 { want5(k) }
 else { 0 }` asks nothing of its callers, and `f(40)` answers 0
 (tests/micros/mn-refine-own-guard-owes-callers-nothing.mn; a guard that
@@ -1975,6 +1976,11 @@ a function body relies on its parameter's: under `put(v: Positive)`, a
 division by `v` inside an arm is proven. What the precondition guards is
 charged where the arm runs, at the install, because a handler's arms may be
 judged after its performers, whose rows are already published by then.
+
+**A handler's configuration is a parameter.** An arm relies on the rule that the
+configuration states, each install owes that rule as a call owes an argument's, and a
+default owes it where it is written (tests/micros/mn-config-rule-relied-on.mn,
+mn-config-rule-broken-refuses.mn).
 
 **An op's declared return is a contract that every resume must satisfy.** A
 performer relies on the value its op is declared to return, so a refinement
@@ -3588,7 +3594,12 @@ holds over each. A source the path excludes never reaches the site: after
 xs[i] }` is proven, where the same read written bare is refused at the
 join's `-1` tail (tests/micros/mn-path-excludes-fatal-tail.mn), and a
 division or a refinement claim behind such a guard is proven the same way.
-The conditions are about terms, each plus a constant: a
+A comparison of decimals that fails says nothing about its opposite, since a decimal that
+is no number is neither below another nor at least as large. So the last branch of `if x <
+y { … } else if x >= y { … } else { … }` can run over decimals
+(tests/crown/leak-failed-comparison-of-decimals.mn), and cannot over whole numbers
+(tests/crown/sound-failed-comparison-of-whole-numbers.mn). The conditions are about terms,
+each plus a constant: a
 constant, a binder read along its edge, or the length that the vocabulary's
 `len` returns (a parameter named `len` is not a length). They are decided as
 difference bounds. A condition is a fact about machine words, so a term with
@@ -3633,30 +3644,49 @@ charges no `Trap`, so `fn from(s, k) with !Trap = if 0 <= k && k <=
 byte_len(s) { str_slice(s, k, byte_len(s)) } else { "" }` is accepted.
 Refuted, the call is refused where it stands: `slice([1, 2, 3], 1, 5)` is
 `E_RefinementRejected`. Open, the call keeps the primitive, whose own row
-carries the `Trap`, and its claim is owed where the call stands, so `mentl
-check` prints it as it prints an open claim at `xs[i]` or at `/`: "verify:
-pending partiality 0 <= i && i < len(xs) at
-tests/micros/mn-explicit-read-handed-past-end-pending:5:28-5:45"
+carries the `Trap`, and its claim is owed where the call stands, as an open claim at `xs[i]` or at `/` is. Where only the parameters of the function
+around the call leave it open, that function's callers are asked (below): `mentl check
+tests/micros/mn-explicit-read-handed-past-end-refuses.mn` refuses the call that hands
+an index past the end, "`i < len(xs) where 0 <= i`, which `at` needs at
+tests/micros/mn-explicit-read-handed-past-end-refuses:5:28, does not hold at
+tests/micros/mn-explicit-read-handed-past-end-refuses:7:32-7:45"
 (tests/micros/mn-explicit-read-proven-is-total.mn,
 mn-explicit-cut-proven-is-total.mn,
 mn-explicit-cut-fixed-out-of-range-refuses.mn). T1c makes `make_list`'s count
 and `list_set`'s index claims of the same kind. A call that a
 pipe completes (`xs |> slice(??, 5, 9)`) is that call, so it owes the same
-claim where the pipe stands: `mentl check` prints "verify: pending
-partiality 0 <= 5 && 5 <= 9 && 9 <= len(xs) at
-tests/micros/mn-pipe-cut-keeps-its-check:5:19-5:40", and on a list of three
+claim where the pipe stands: `mentl check` prints "verify: pending precondition 5 <= end && end <= len(xs), which `cut_past` needs
+at tests/micros/mn-pipe-cut-keeps-its-check:6:24, at
+tests/micros/mn-pipe-cut-keeps-its-check:8:17-8:52", and on a list of three
 the cut keeps the primitive's check and stops the run ("trap: a
 precondition failed at lists:360:57").
 
-A bound that a parameter takes from every call, such as `0 <= i` where each
-call passes `0` or `i + 1`, is read after the judgment
-(`Hβ.verify.parameter-is-what-its-calls-hand`). In `fn walk(xs, i) = if i
->= len(xs) { 0 } else { xs[i] + walk(xs, i + 1) }`, called as `walk([1, 2,
-3], 0)`, the read's claim leaves what `mentl check` prints and stays on
-`walk`'s face, where `mentl teach` still proposes it ("`i` must make 0 <= i
-&& i < len(xs) hold (line 5)"), and `walk`'s row keeps the `Trap` it was
-charged (`with Memory + Trap + Address + Diverge`,
-tests/micros/mn-settle-index-inductive.mn). A destructuring pattern follows
+**What a function's code needs of its parameters is asked of each call.** `fn
+share(n) = 100 / n` cannot say by itself that `n` is not 0. So the demand waits on the
+function, in its parameters' words and with the conditions on the way to it, and each
+call by name is asked it with what the call hands over. A call that keeps it pays
+nothing: `fn main() with !Trap = share(5) - 20` is accepted
+(tests/micros/mn-needs-kept.mn). A read that needs what a function called beside it
+already needs of the callers asks for the same again, whichever of the two is written
+first (tests/micros/mn-need-after-a-call.mn). A call whose written values break it is refused where
+it stands, and nothing is said of the function: "`n != 0`, which `share` needs at
+tests/micros/mn-needs-broken-refuses:9:15, does not hold at
+tests/micros/mn-needs-broken-refuses:49:17-49:25". A call that leaves it open hands it
+on to its own callers where only its function's parameters are in question. Any other
+is told once, at the first such call: "verify: pending precondition n != 0, which
+`share` needs at tests/micros/mn-need-open-told-once:5:15, at
+tests/micros/mn-need-open-told-once:7:18-7:40, and 2 more calls leave it open". A call
+is refused only where the code it enters is sure to come to what stops it
+(tests/micros/mn-need-after-leaving.mn). A function that promises `!Trap` and needs
+something of its callers is refused with what they would have to keep, "ratio uses Trap
+where a caller does not keep parts != 0 && (parts != -1 || total != -2147483648)", so
+its author can state that on the parameter (tests/micros/mn-trap-says-what-to-keep.mn;
+needs.transcript holds each answer). A function that calls itself may rely on what it
+needs itself. In `fn walk(xs, i) = if i >= len(xs) { 0 } else { xs[i] + walk(xs, i +
+1) }`, called as `walk([1, 2, 3], 0)`, `mentl check` prints nothing, `mentl teach`
+offers a type for the index ("add `i: WalkAt` — the index stays in bounds, which
+unlocks trap-free"), and `walk`'s own row keeps the `Trap` (`with Trap + Memory +
+Address + Diverge`, tests/micros/mn-settle-index-inductive.mn). A destructuring pattern follows
 the same rule in another form: the shape it asserts is its precondition,
 decided by the same walk (§«Exhaustiveness»).
 

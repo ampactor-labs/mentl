@@ -1,4 +1,4 @@
-// expect: refuse E_RefinementRejected
+// expect: refuse E_EffectMismatch
 // The fold of tests/micros/mn-handon-callback-param-own-fold.mn, in a function that is
 // handed both functions. It calls the second one with 5, which that one takes, and puts it
 // into the list. The first one then takes it out and calls it with 0, which it does not

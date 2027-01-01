@@ -1,0 +1,21 @@
+// check: refuse E_EffectMismatch
+// A decimal that is no number, as 0.0 / 0.0 is, is neither below another nor at least as
+// large, and it does not equal itself. So where a comparison of decimals fails, its opposite
+// need not hold, and the code behind it can run. Each of these functions would then divide
+// by 0. sound-failed-comparison-of-whole-numbers.mn asks the same of whole numbers.
+fn neither_way(x: Float, y: Float, n: Int) with !Trap = if x < y {
+  0
+} else if x >= y {
+  1
+} else {
+  100 / n
+}
+
+fn not_itself(x: Float, n: Int) with !Trap = if x == x { 1 } else { 100 / n }
+
+fn not_at_most_itself(x: Float, n: Int) with !Trap = if x <= x { 1 } else { 100 / n }
+
+fn main() = {
+  let odd = 0.0 / 0.0
+  neither_way(odd, 1.0, 0) + not_itself(odd, 0) + not_at_most_itself(odd, 0)
+}

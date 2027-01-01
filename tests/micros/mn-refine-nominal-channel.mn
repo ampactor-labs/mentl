@@ -1,10 +1,8 @@
-// expect: refuse E_RefinementRejected
-// A nominal type is a container of its type arguments' values: `Option(a)`
-// in `opt_apply`'s declared signature carries the function `Some(inv)` was
-// built with to the callback the same `a` reaches, and the callback applies
-// it at 0. The constant decides the claim false. The H4 tree before the
-// nominal arm ran this to a trap (exit 134); boot e23392f6 refused it as
-// effect debt, by reading the class unification merged.
+// expect: refuse E_EffectMismatch
+// `Some(inv)` carries `inv` to the function that `opt_apply` is handed first, and that
+// function calls it with 0. Whether `opt_apply` calls what it is handed depends on which
+// case its second argument is, and the check does not read that. So the claim of `inv` is
+// told as open, and `main`, which promises never to trap, is refused.
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

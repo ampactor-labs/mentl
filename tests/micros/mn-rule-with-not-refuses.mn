@@ -1,0 +1,37 @@
+// expect: refuse E_RefinementRejected
+// Each call breaks a rule that says what a value is not, and the message says that rule so
+// that it reads right. An alternative beside `&&` keeps its parentheses.
+type NonZero = Int where self != 0
+
+type AlsoNonZero = Int where !(self == 0)
+
+type Outside = Int where !(0 <= self && self < 10)
+
+type Neither = Int where !(self == 3 || self == 4)
+
+type Number = Float where self == self
+
+type Edge = Int where (self < 3 || 7 < self) && self != 9
+
+type Odd = Int where !(self % 2 == 0) && (self == 1 || !(self < 5))
+
+fn a(n: NonZero) = n
+
+fn b(n: AlsoNonZero) = n
+
+fn c(n: Outside) = n
+
+fn d(n: Neither) = n
+
+fn number(x: Number) = x
+
+fn edge(n: Edge) = n
+
+fn odd(n: Odd) = n
+
+fn without_end() -> Float = 1.0 / 0.0
+
+fn main() = {
+  let _ = number(without_end() - without_end())
+  a(0) + b(0) + c(5) + d(3) + edge(5) + odd(3) + edge(9)
+}

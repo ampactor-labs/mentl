@@ -13,6 +13,10 @@ import infer/ctx
 
 import infer/demands
 
+import infer/guards
+
+import infer/needs
+
 import infer/rows
 
 import infer/schemes
@@ -20,8 +24,6 @@ import infer/schemes
 import render
 
 import types
-
-import verify
 
 // Whether a row cell must not be bound by a use, the test `unify_row` asks
 // when two open rows each bring cells of their own: a declaration's
@@ -666,7 +668,7 @@ fn check_nominal_record_loop(declared, provided, type_name, span: ValidSpan, i, 
         let expect_h = mint(Inferred("record field type"))
         graph_bind(expect_h, dt, Located(span, Inferred("declared field type")))
         unify(pv, expect_h, span, OpConstraint("record field", Inferred("declared"), Inferred("provided")))
-        field_owes(dt, pv, pv)
+        field_owes(dt, pv)
         check_nominal_record_loop(declared, provided, type_name, span, i + 1, j + 1, ni, nj)
       } else if str_lt(dn, pn) {
         report(ERecordFieldMissing(dn, type_name, span))
@@ -732,17 +734,19 @@ fn infer_index_force(rh, ih, handle, span: ValidSpan) = {
   unify(rh, exp_r, span, Inferred("subscript receiver"))
   graph_bind(handle, TVar(elem_h), Located(span, Inferred("subscript result")))
   // A read needs its index to lie inside the list, and claims that here
-  // (`PInBounds`). Where the claim is proven, the read is the one without a check,
-  // and the `Trap` goes where the proof stood (`trap_where_stood`). A broken claim
-  // is refused where the read stands. An open one puts `Trap` in the row here, so
-  // that a program judged without the library says it too. The lowering reads the
-  // verdict to choose the read that it emits (`claim_open_at`).
-  let decided = partial_owes(handle, PInBounds(rh, ih)) |> trap_where_stood(handle) ~> noting_stood
-  // The sugar calls what its lowering performs: `xs[i]` emits the read the
-  // claim's verdict chose, so the node is linked to it and charges its
-  // declared row (`sugar_calls`). The tuple-const route stays chargeless:
-  // its extraction is compile-time.
-  sugar_calls(handle, handle, subscript_callee(decided))
+  // (`PInBounds`). The claim chooses the read that the node is linked to, which is the
+  // one that runs: the read without a check where nothing is left to check, and the one
+  // that checks where the claim is open or where the function's callers are asked for it.
+  // Its row is charged here. What the callers are asked for guards the check's `Trap`, so
+  // there the read beneath the check is charged. A part of a tuple is read when the program
+  // is compiled, and charges nothing.
+  let owing = operation_owes(handle, PInBounds(rh, ih))
+  form_calls(
+    handle,
+    handle,
+    subscript_callee(owing == OwesNothing),
+    subscript_callee(owing != OwesHere)
+  )
 }
 
 // A record row variable's write: what it is bound to learns the reads the
@@ -909,23 +913,31 @@ fn stays_plain(ty, span: ValidSpan, reason) = match record_spelled(ty) {
 }
 
 // Each value that an update wrote owes what the declared type of the record it
-// made states of its field.
+// made states of its field. Where the update's own function decided the type and is
+// still being judged, the value is asked at once, as one in a construction is. Where a use
+// of a general function decided it, only the calls say what was written. So it is noted,
+// and asked once all of them are judged.
 fn written_owe(c: RowCopy) = match record_spelled(fold_resolve(c.made)) {
-  Some((stated, _)) => c.left |> each(written_owes(stated, c.used_at, ??)),
+  Some((stated, _)) => c.left |> each(written_owes(stated, c, ??)),
   None => (),
 }
 
-fn written_owes(stated, used_at, out: LeftOut) = match (find({ (name, _) => name == out.name }, stated), out.value) {
-  (Some((_, ty)), Some(v)) => field_owes(ty, v, unwrap_or(used_at, v)),
+fn written_owes(stated, c: RowCopy, out: LeftOut) = match (find({ (name, _) => name == out.name }, stated), out.value) {
+  (Some((_, ty)), Some(v)) => if is_none(c.from) && still_judged(v) {
+    field_owes(ty, v)
+  } else if states_something(ty) {
+    inf_note_write(FieldWrite{copy: c, stated: ty, value: v})
+  } else {
+    ()
+  },
   (_, _) => (),
 }
 
 // What a declared type states of a field, asked of the value written there. A
-// parameter of a function still being judged learns it, so each call of the
-// function owes it. The claim is said where the value is written, or at the use of
-// a general function that decided which type the record is of.
-fn field_owes(stated, v, said_at) = {
-  learn_and_claim(stated, v, said_at)
+// parameter of a function still being judged that every run writes there takes it on,
+// so each call of the function owes it.
+fn field_owes(stated, v) = {
+  learn_and_claim(stated, v, v)
   ()
 }
 
@@ -937,18 +949,16 @@ fn field_owes(stated, v, said_at) = {
 // cost lands. The library is judged before the modules that import it, so the
 // row is there to read. A program linked without the function draws no edge and
 // is charged nothing, and the lowering reports what is missing.
-fn sugar_calls(at, charged, name) = match vocabulary_decl(name) {
-  Some(d) => calls_form(at, charged, d),
-  None => (),
-}
+fn sugar_calls(at, charged, name) = form_calls(at, charged, name, name)
 
-// A node that calls a declaration the judgment chose for it, a sugar's
-// primitive or the form beneath a proven check, is linked to that
-// declaration, which is what the lowering calls there, and the declaration's
-// row is charged where the construct's cost lands.
-fn calls_form(at, charged, d) = {
-  graph_ref_link(at, d)
-  charge_published(charged, d)
+// A form that calls one library function and pays the row of another: of the one beneath
+// its check, where something else answers for the check.
+fn form_calls(at, charged, called, paid) = match vocabulary_decl(called) {
+  Some(d) => {
+    graph_ref_link(at, d)
+    vocabulary_decl(paid) |> option_list |> each(charge_published(charged, ??))
+  },
+  None => (),
 }
 
 // A declaration's published row, charged where a construct's cost lands.

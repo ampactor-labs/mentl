@@ -35,7 +35,7 @@ $ mentl tests/frontier/caret-facets/walk.mn:13:26
 $ mentl tests/frontier/caret-facets/walk.mn:21:18
   Query: 100 / (k - 1) : Int
   Effects: Trap
-  Verify: pending partiality k - 1 != 0 && 100 / (k - 1) fits (never INT_MIN / -1) at tests/frontier/caret-facets/walk:21:14-21:27
+  Verify: each caller must keep k - 1 != 0 at tests/frontier/caret-facets/walk:21:14-21:27
   Why: the operator /, at tests/frontier/caret-facets/walk:21
        result
        operand

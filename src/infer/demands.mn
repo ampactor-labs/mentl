@@ -668,16 +668,23 @@ fn demand_copy(d) = match d {
   DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandSpill(_) | DemandHeld(_) => [],
 }
 
-// A variable carries the relation of two records once. The same two are met
-// again wherever a function's copy of a relation is unified with the rows it was
-// copied from, and inside a large group of functions that happens at every use.
+// A variable carries the relation of two records once for each use that brought it
+// there. The same two are met again wherever a function's copy of a relation is
+// unified with the rows it was copied from, and inside a large group of functions that
+// happens at every use.
 fn row_copy_carry(end, c) = {
   let r = graph_chase_handle(end)
   if any(same_copy(c, ??), copies_waiting(r)) { () } else { graph_demand_add(r, DemandCopy(c)) }
 }
 
-fn same_copy(a: RowCopy, b: RowCopy) =
+// Two uses of one function can relate the same two records, as the branches of an `if` do,
+// and each of them writes a value of its own.
+fn same_copy(a: RowCopy, b: RowCopy) = copied_at(a) == copied_at(b) && same_rows(a, b)
+
+fn same_rows(a: RowCopy, b: RowCopy) =
   a.left == b.left && chase_deep(a.base) == chase_deep(b.base) && chase_deep(a.made) == chase_deep(b.made)
+
+fn copied_at(c: RowCopy) = c.from |> map_option({ from => from.at })
 
 fn field_name(f) = match f {
   (n, _) => n,

@@ -1,0 +1,38 @@
+// expect: refuse E_EffectMismatch
+// A rule can prove one part of what an operation needs, while each call is asked for the
+// rest. The proven part still stands on that rule, so whoever does not keep the rule can stop
+// the program, whatever the rest says. Each function that promises `!Trap` here keeps the
+// rest and not the rule. mn-part-proven-holds.mn keeps both.
+type NonNeg = Int where 0 <= self
+
+type Positive = Int where 0 < self
+
+type Index3 = Int where 0 <= self && self < 3
+
+fn at(xs, i: NonNeg) = xs[i]
+
+fn get3(i: Index3) = [1, 2, 3][i]
+
+fn low(p: NonNeg) = get3(p)
+
+fn share(n) = 100 / n
+
+fn claimed(x: Int) -> NonNeg = x
+
+fn claimed_above(x: Int) -> Positive = x
+
+fn read_behind(xs, k) with !Trap = if k - 3 < len(xs) { at(xs, k - 3) } else { 0 }
+
+fn read_claimed(xs, x) with !Trap = {
+  let i = claimed(x)
+  if i < len(xs) { xs[i] } else { 0 }
+}
+
+fn one_of_three(x) with !Trap = if x < 3 { low(x) } else { 0 }
+
+fn shared(x) with !Trap = share(claimed_above(x))
+
+fn main() = {
+  let typed = parse_int("-5")
+  read_behind([1, 2], typed) + read_claimed([1, 2], typed) + one_of_three(typed) + shared(typed)
+}

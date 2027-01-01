@@ -89,15 +89,15 @@ $ mentl doc lib/prelude.mn
   find_map(ref f: (a) -> Option(b) with e, own xs: [a]) -> Option(b) with Alloc + Address + Memory + MemoryWrite + Diverge + e
       The first answer `f` gives: `f` of the first element it maps to `Some`.
   count(ref pred: (a) -> Bool with e, own xs: [a]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + e
-  head(ref xs: [a]) -> a with Trap + Memory + Address + Diverge
-  rest(ref xs: [a]) -> [a] with Memory + Trap + Address + Alloc + MemoryWrite
+  head(ref xs: [a]) -> a with Trap + Address + Memory + Diverge
+  rest(ref xs: [a]) -> [a] with Trap + Memory + Address + Alloc + MemoryWrite
   reverse(own xs: [a]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
   flatten(own xss: [[a]]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
   flat_map(ref f: (a) -> [b] with e, own xs: [a]) -> [b] with Alloc + Address + Memory + MemoryWrite + Diverge + e
   sum(own xs: [Int]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge
   product(own xs: [Int]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge
   concat(own xss: [[a]]) -> [a] with Alloc + Address + Memory + MemoryWrite + Diverge
-  reduce(ref xs: [a], ref f: (a, a) -> a with e) -> a with Trap + Memory + Address + Diverge + Alloc + MemoryWrite + e
+  reduce(ref xs: [a], ref f: (a, a) -> a with e) -> a with Trap + Address + Memory + Diverge + Alloc + MemoryWrite + e
   zip_with(ref f: (a, b) -> c with e, own xs: [a], own ys: [b]) -> [c] with Address + Memory + Alloc + MemoryWrite + Diverge + e
       `f` of the two elements at each position, as far as the shorter list goes.
   zip_onto(ref f: (a, b) -> c with e, ref xs: [a], ref ys: [b], own i: WalkAt, own out: [c]) -> [c] with Memory + Address + Diverge + Alloc + MemoryWrite + e
@@ -111,8 +111,8 @@ $ mentl doc lib/prelude.mn
   repeat(own n: Int, own x: a) -> [a] with Alloc + Memory + Address + MemoryWrite + Diverge
   chunk(own n: Int, ref xs: [a]) -> [[a]] with Memory + Alloc + Address + MemoryWrite + Diverge
   sum_by(ref f: (a) -> Int with e, own xs: [a]) -> Int with Alloc + Address + Memory + MemoryWrite + Diverge + e
-  max_by(ref f: (a) -> b with e, ref xs: [a]) -> a with Alloc + Trap + Memory + Address + Diverge + MemoryWrite + e
-  min_by(ref f: (a) -> b with e, ref xs: [a]) -> a with Alloc + Trap + Memory + Address + Diverge + MemoryWrite + e
+  max_by(ref f: (a) -> b with e, ref xs: [a]) -> a with Trap + Alloc + Address + Memory + Diverge + MemoryWrite + e
+  min_by(ref f: (a) -> b with e, ref xs: [a]) -> a with Trap + Alloc + Address + Memory + Diverge + MemoryWrite + e
   compose(ref f: (a) -> b with e, ref g: (b) -> c with e1) -> ((a) -> c with e + e1) with Alloc
       compose is the pipe as a value: f first, then g, so
       `x |> compose(f, g)` is `x |> f |> g`. id is its identity element:
@@ -159,8 +159,8 @@ $ mentl doc lib/prelude.mn
   replace(own s: String, ref old: String, own new: String) -> String with Memory + Alloc + Address + MemoryWrite + Diverge
       Each `old` in `s` replaced by `new`: the text between them, joined with
       `new` between each two pieces into one flat string.
-  trim(ref s: String) -> String with Memory + Trap + Address + Diverge + Alloc + MemoryWrite
-  parse_int(ref s: String) -> Int with Memory + Alloc + Address + Diverge + Trap
+  trim(ref s: String) -> String with Memory + Address + Diverge + Alloc + Trap + MemoryWrite
+  parse_int(ref s: String) -> Int with Memory + Alloc + Address + Diverge
   type FeedbackSpec  at prelude:433
     Delay(Int)
     Accumulate(a)

@@ -1,12 +1,12 @@
 // check: refuse E_EffectMismatch
-// The same read written `xs[i]`: the index's refinement and the guard prove
-// the bounds, so the caller that hands -2 pays Trap and `main with !Trap` is
-// refused. Pin 47767c1238b2 accepted it, and the run read before the list's
-// start.
+// A read written `xs[i]` whose bounds the index's refinement and the guard
+// prove. The check is left out of the read, so a caller whose argument does not
+// prove `0 <= self` pays Trap where it calls. What `main` hands on stands in a
+// text, so nothing proves it, and `main with !Trap` is refused.
 type NonNeg = Int where 0 <= self
 
 fn at(xs, i: NonNeg) with !Trap = if i < len(xs) { xs[i] } else { 0 }
 
 fn go(k) = at([4, 5], k - 3)
 
-fn main() with !Trap = go(1)
+fn main() with !Trap = go(parse_int("1"))

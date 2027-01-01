@@ -1,0 +1,22 @@
+// expect: refuse E_EffectMismatch
+// A handler's arm writes into the list that its install hands it. That list is the caller's,
+// so the function around the install writes memory older than itself, and its promise is
+// refused. mn-config-own-memory.mn hands over a list of its own.
+effect Put {
+  put(v: Int)
+}
+
+handler fills(buf) {
+  put(v) => {
+    let _ = list_set(buf, 0, v)
+    resume()
+  },
+}
+
+fn writes(ref xs, n) with !Mutate = put(n) ~> fills(xs)
+
+fn main() = {
+  let xs = [1, 2]
+  writes(xs, 7)
+  xs |> sum
+}

@@ -1,0 +1,53 @@
+// expect: 0
+// A call is refused only where the code it enters is sure to come to what stops
+// it. Here something ends the work first, as `bail` does: the dividend, the
+// other branch of a share, what is piped, an argument worked out before, a
+// function that was handed in, or an arm that answers on the way. So each of
+// these calls hands a 0 that nothing divides by, and answers 7.
+effect Bail {
+  bail() -> Int
+}
+
+effect Ask {
+  ask() -> Int
+}
+
+handler sevens {
+  bail() => 7,
+}
+
+handler asks {
+  ask() => {
+    let x = bail()
+    resume(x)
+  },
+}
+
+fn plus(a, b) = a + b
+
+fn in_operand(n) = bail() / n
+
+fn in_branch(n) = {
+  let (a, b) = n <| ({ x => x + bail() }, { x => 100 / x })
+  a + b
+}
+
+fn in_stage(n) = n + bail() |> { x => x + 100 / n }
+
+fn in_argument(n) = plus(b = 100 / n, a = bail())
+
+fn after(f, n) = f() + 100 / n
+
+fn by_handed(f, n) = after(f, n)
+
+fn by_arm(n) = ask() + 100 / n
+
+fn main() = {
+  let a = in_operand(0) ~> sevens
+  let b = in_branch(0) ~> sevens
+  let c = in_stage(0) ~> sevens
+  let d = in_argument(0) ~> sevens
+  let e = by_handed(() => bail(), 0) ~> sevens
+  let f = by_arm(0) ~> asks ~> sevens
+  a + b + c + d + e + f - 42
+}

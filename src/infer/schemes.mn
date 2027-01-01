@@ -28,7 +28,12 @@ fn relation_copy(mapping, at, pair) = match pair {
 fn relation_copy_one(mapping, at, fresh, d) = match d {
   DemandCopy(c) => row_copy_carry(
     fresh,
-    {...c, base: subst_ty(c.base, mapping), made: subst_ty(c.made, mapping), used_at: Some(at)}
+    {
+      ...c,
+      base: subst_ty(c.base, mapping),
+      from: Some(CopiedFrom{at, base: c.base, made: c.made}),
+      made: subst_ty(c.made, mapping),
+    }
   ),
   // The instance's spill lands in the instance's copy of the row, which the
   // instantiated signature's row carries to the caller that took it; a row
@@ -38,6 +43,18 @@ fn relation_copy_one(mapping, at, fresh, d) = match d {
   },
   DemandNumber(_) | DemandShape(_) | DemandLacks(_) | DemandHeld(_) => (),
 }
+
+// The relations that a copy was taken of, which wait for the variables of the function that
+// the use names. The update itself is one where it stands in that function, and each use
+// there that brought the same two records together is another.
+fn copied_of(c: RowCopy, from: CopiedFrom) = {
+  let there = {...c, base: from.base, made: from.made}
+  copy_relatives(there) |> unique |> flat_map(copies_waiting) |> filter(same_rows(there, ??)) |> fold([], first_of_use)
+}
+
+// A relation waits for every variable of its two records, so it is met more than once.
+fn first_of_use(held, c: RowCopy) =
+  if any({ h => copied_at(h) == copied_at(c) }, held) { held } else { held ++ [c] }
 
 // Generalization — Damas-Milner let-gen.
 // Quantify handles that are free in the body but NOT free in env.

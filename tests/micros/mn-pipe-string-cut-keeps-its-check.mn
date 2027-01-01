@@ -1,6 +1,7 @@
 // expect: 134
 // A pipe into the end slot of `str_slice` completes the cut, so an end past a
-// three-byte string keeps its bounds check and stops the run.
+// three-byte string keeps its bounds check and stops the run. The end stands in
+// a text, so no build can say what it is.
 fn cut_text(s, end) = end |> str_slice(s, 0, ??)
 
-fn main() = len(cut_text("abc", 9))
+fn main() = len(cut_text("abc", parse_int("9")))

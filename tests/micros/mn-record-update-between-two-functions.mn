@@ -1,0 +1,16 @@
+// expect: 25
+// Two functions that call each other hand one value on, and one of them writes it into
+// the record. The value is the same in every round, so the claim holds. What a round
+// writes is read only where a function calls itself, so here the claim is told as open, at
+// the call that says which record it is (record-updates.transcript).
+type Positive = Int where 0 < self
+
+type R = {den: Positive, n: Int}
+
+fn inv(r: R) = 100 / r.den
+
+fn ping(r, d, k) = if k == 0 { r } else { pong({...r, den: d}, d, k - 1) }
+
+fn pong(r, d, k) = if k == 0 { r } else { ping(r, d, k - 1) }
+
+fn main() = inv(pong(R{den: 5, n: 1}, 4, 3))

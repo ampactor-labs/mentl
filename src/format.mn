@@ -1150,49 +1150,9 @@ fn render_variants_vertical(ref variants, i) with !Mutate = if i >= len(variants
 // compression, and a refinement's declaration renders its expression.
 fn render_type_tokens(ty) with !Mutate = render_ty(ty) ~> authored_names(render_predicate_tokens)
 
-// The formatter's OWN predicate projection — the parse's inverse, never
-// the voice: show_predicate compresses a call operand to `(...)` (the
-// diagnostic register's economy), and a page rendered through it
-// destroyed the authored refinement — `len(self)` became `len(...)`, a
-// parse break the render register then scoped out of the user's stderr
-// (the whole-weave fan collapse this projection exists to prevent). An
-// operand is a node HANDLE: read its body live, render through the
-// total token render; the cmp glyph is binop_to_str, total by match.
-fn render_predicate_tokens(pred) with !Mutate = match pred {
-  PTrue => "true",
-  PCompare(op, a, b) => "{render_pred_node(a)} {binop_to_str(op)} {render_pred_node(b)}",
-  PAnd(a, b) => "{render_pred_grouped(a, 5, false)} && {render_pred_grouped(b, 5, true)}",
-  POr(a, b) => "{render_pred_grouped(a, 4, false)} || {render_pred_grouped(b, 4, true)}",
-  PNot(p) => "!{render_pred_grouped(p, 90, false)}",
-  PBoolNode(n) => render_pred_node(n),
-  // What a pattern matched, and what a division or an index needs of its operands, has
-  // no spelling of its own in the language. A message says it in words, and `mentl fmt`
-  // would refuse a page that held one.
-  PPatternMatch(p, n) => show_predicate(PPatternMatch(p, n)),
-  PTotalDiv(op, a, b) => show_predicate(PTotalDiv(op, a, b)),
-  PInBounds(recv, idx) => show_predicate(PInBounds(recv, idx)),
-  PSliceBounds(recv, start, end) => show_predicate(PSliceBounds(recv, start, end)),
-}
-
-// Precedence-inverse at the predicate altitude — render_operand's rule
-// on the predicate tree: a child strictly looser than its parent (or a
-// right child at the same tier) re-wraps in the parens the parse consumed.
-fn render_pred_grouped(pred, parent_prec, is_right) with !Mutate = {
-  let cp = pred_prec(pred)
-  if cp < parent_prec || cp == parent_prec && is_right {
-    "({render_predicate_tokens(pred)})"
-  } else {
-    render_predicate_tokens(pred)
-  }
-}
-
-fn pred_prec(pred) with Pure = match pred {
-  PCompare(op, _, _) => binop_prec(op),
-  PAnd(_, _) => 5,
-  POr(_, _) => 4,
-  PTrue | PNot(_) | PBoolNode(_) | PPatternMatch(_, _) | PTotalDiv(_, _, _) | PInBounds(_, _)
-  | PSliceBounds(_, _, _) => 90,
-}
+// A rule that stands in a type, as its author wrote it. A message says a call by its name
+// alone (`show_predicate`), and here it is written out.
+fn render_predicate_tokens(pred) with !Mutate = pred_said(render_pred_node, show_predicate, 0, pred)
 
 fn render_pred_node(h) with !Mutate = render_body_tokens(h, graph_node_body(h))
 

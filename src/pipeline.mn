@@ -212,9 +212,9 @@ fn gated_link(way, path) = match link_program() |> saturate_pass |> lower_progra
 fn judged_apart(module, audience, work) =
   driver_link_scoped(module, audience) |> work ~> compile_context
 
-// The open claims of the program's own modules, whoever hears them, each in the
+// What the program's own modules still owe, whoever hears it, each thing in the
 // line that says it.
-fn own_debt() = debt_heard(owed_claims(), own_scope()) |> map(debt_text)
+fn own_debt() = debt_heard(owed_claims(), own_scope()) |> debts_of |> map(debt_text)
 
 // A module withheld: how many errors withheld it, where any did, and the
 // command's exit code.

@@ -1,0 +1,56 @@
+// check: accepted
+// Each handler is installed with the password and with a text that is no secret, and logs
+// the text alone. The password is handed over by name and in another order, by a default,
+// and by name where a handler chain is declared.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+effect Say {
+  say() -> Int
+}
+
+effect Tell {
+  tell() -> Int
+}
+
+effect Show {
+  show_it() -> Int
+}
+
+effect Other {
+  other() -> Int
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+fn password() -> Secret = "hunter2"
+
+fn log_line(line: Public) = len(line)
+
+handler by_name(first, second) {
+  say() => resume(log_line(first) + len(second)),
+}
+
+handler by_default(first, second = password()) {
+  tell() => resume(log_line(first) + len(second)),
+}
+
+handler in_a_chain(first, second) {
+  show_it() => resume(log_line(first) + len(second)),
+}
+
+handler others {
+  other() => resume(1),
+}
+
+handler chained = others ~> in_a_chain(second = password(), first = "fine")
+
+fn main() = {
+  let named = say() ~> by_name(second = password(), first = "fine")
+  let left_out = tell() ~> by_default("fine")
+  let through = show_it() + other() ~> chained
+  named + left_out + through
+}

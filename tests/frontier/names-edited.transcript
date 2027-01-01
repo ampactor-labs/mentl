@@ -15,10 +15,7 @@ $ mentl session tests/frontier/names-demo/size.mn
 >
 > fn main() = share(5) - 20
 < check	tests/frontier/names-demo/size.mn
-! verify: pending partiality n != 0 && 100 / n fits (never INT_MIN / -1) at tests/frontier/names-demo/size:5:21-5:28
-! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/frontier/names-demo/size:5:21-5:28
-! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/names-demo/size traps` lists each with its claim
-! session: exit 0, 13160 bytes kept, 4 declaration(s) in 1 module(s) judged again
+! session: exit 0, 14744 bytes kept, 4 declaration(s) in 1 module(s) judged again
 $ mentl session tests/frontier/names-demo/keep.mn
 ! mentl session: one command on each line, a tab between its words; an empty line ends it
 < check	tests/frontier/names-demo/keep.mn
@@ -44,13 +41,8 @@ $ mentl session tests/frontier/names-demo/keep.mn
 $ mentl session tests/frontier/names-demo/chained.mn
 ! mentl session: one command on each line, a tab between its words; an empty line ends it
 < check	tests/frontier/names-demo/chained.mn
-! verify: pending comparison 0 < self at tests/frontier/names-demo/chained:13:16-13:21
-! verify: pending partiality parts != 0 && 100 / parts fits (never INT_MIN / -1) at tests/frontier/names-demo/chained:14:5-14:16
-! verify: pending comparison 0 < self at tests/frontier/names-demo/chained:18:23-18:29
-! verify: pending partiality parts != 0 && 100 / parts fits (never INT_MIN / -1) at tests/frontier/names-demo/chained:18:23-18:29
-! verify: V_Pending VerificationPending: 4 verification obligations pending at tests/frontier/names-demo/chained:13:16-13:21
 ! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/names-demo/chained traps` lists each with its claim
-! session: exit 0, 4432 bytes kept
+! session: exit 0, 2336 bytes kept
 [changed tests/frontier/names-demo/chained.mn]
 > type Count = Int where 0 <= self
 >
@@ -71,13 +63,8 @@ $ mentl session tests/frontier/names-demo/chained.mn
 >
 > fn main() = (ask() ~> shares) - 20
 < check	tests/frontier/names-demo/chained.mn
-! verify: pending comparison 0 <= self at tests/frontier/names-demo/chained:13:16-13:21
-! verify: pending partiality parts != 0 && 100 / parts fits (never INT_MIN / -1) at tests/frontier/names-demo/chained:14:5-14:16
-! verify: pending comparison 0 <= self at tests/frontier/names-demo/chained:18:23-18:29
-! verify: pending partiality parts != 0 && 100 / parts fits (never INT_MIN / -1) at tests/frontier/names-demo/chained:18:23-18:29
-! verify: V_Pending VerificationPending: 4 verification obligations pending at tests/frontier/names-demo/chained:13:16-13:21
 ! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/names-demo/chained traps` lists each with its claim
-! session: exit 0, 21712 bytes kept, 3 declaration(s) in 1 module(s) judged again
+! session: exit 0, 19816 bytes kept, 3 declaration(s) in 1 module(s) judged again
 $ mentl session tests/frontier/names-demo/calm.mn
 ! mentl session: one command on each line, a tab between its words; an empty line ends it
 < query	tests/frontier/names-demo/calm.mn	refs of Quiet
@@ -102,4 +89,4 @@ $ mentl session tests/frontier/names-demo/calm.mn
 > fn main() = (ask() ~> answers) - 7
 < query	tests/frontier/names-demo/calm.mn	refs of Quiet
   → 0 reference(s)
-! session: exit 0, 11688 bytes kept, 2 declaration(s) in 1 module(s) judged again
+! session: exit 0, 13272 bytes kept, 2 declaration(s) in 1 module(s) judged again

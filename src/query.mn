@@ -598,7 +598,7 @@ fn query_answer(q) = match q {
   // The claims raised at an explicit call of a partial primitive are counted
   // by a question of their own (`census call-claims`), so this one counts
   // the obligations the board bounded before those claims were raised.
-  QVerifyDebt => QRVerifyDebt(owed_claims() |> filter(raised_beside_a_call)),
+  QVerifyDebt => QRVerifyDebt(owed_operations() |> filter(raised_beside_a_call)),
   QReports => QRReports(program_reports() |> filter(report_heard(own_scope(), ??))),
   // The same bank, handed to the render that speaks solver. Nothing is
   // re-derived here and nothing may be: a second walk that collected the
@@ -1174,18 +1174,6 @@ fn effect_row_join(path: String, acc, d) with !Mutate = match effect_decl_ops(d)
   None => acc,
 }
 
-// The effect a declaration declares, with its ops; none for any other
-// declaration. The two reports of a link's effects read it.
-fn effect_decl_ops(d) with !Mutate = match graph_node_body(d) {
-  NStmt(s) => match s {
-    EffectDeclStmt(n, _, ops) => Some((n, ops)),
-    LetStmt(_, _, _) | FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | HandlerDeclStmt(_, _, _, _, _, _)
-    | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_, _) | RefineStmt(_, _, _) | AliasStmt(_, _)
-    | RowAliasStmt(_, _) => None,
-  },
-  NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => None,
-}
-
 fn op_is_unperformed(stmt, op) with !Mutate = match op {
   (_, _, _, onode) => !any(performs_at, outside_refs(stmt, onode)),
 }
@@ -1495,7 +1483,7 @@ fn census_noted(shape) with !Mutate = if shape == CsWildcardOverSum {
 } else if shape == CsLongFile {
   long_files(file_lines_most)
 } else if shape == CsCallClaim {
-  owed_claims() |> filter(raised_at_a_call) |> map(claim_place) |> map(unnoted)
+  owed_operations() |> filter(raised_at_a_call) |> map(claim_place) |> map(unnoted)
 } else if is_root_shape(shape) {
   root_sites(shape)
 } else {
@@ -4106,13 +4094,15 @@ fn trap_lines() = trap_sites() |> map(with_trap_claim) |> map(trap_line)
 // primitive. A cut's bounds are raised nowhere else. A read's bounds stand
 // at a call when the list they bound is a call's argument: the node above
 // it reaches the primitive through its callee, where `xs[i]` draws its own
-// edge to the primitive it calls.
+// edge to the primitive it calls. What a function needs of its callers was
+// raised where the operation stands that needs it.
 fn raised_at_a_call(claim: ClaimAt) = match claim.pred {
   PSliceBounds(_, _, _) => true,
   PInBounds(recv, _) => match graph_parent_of(recv) {
     Some(p) => graph_ref_decl(p) == None,
     None => false,
   },
+  PNeeds(need) => graph_verdicts_of(need.op) |> flat_map(claim_kept(verdict_is(ClaimHanded, ??), ??)) |> any(raised_at_a_call),
   PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
   | PTotalDiv(_, _, _) => false,
 }

@@ -1,0 +1,12 @@
+// propose 10:32: fill plain
+// A stage hands `power` each element of a list, and one of them is no percent, so `takes` is
+// not offered.
+type Percent = Int where 0 <= self && self <= 100
+
+fn takes(p: Percent) -> Int = p
+
+fn plain(n: Int) -> Int = n
+
+fn power(n: Int) -> Int = n |> ??
+
+fn main() = [5, 300] |> map(power) |> sum

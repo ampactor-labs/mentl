@@ -1,0 +1,37 @@
+// expect: refuse E_RefinementRejected
+// The twins of mn-need-after-leaving.mn. Here the division comes first, or what
+// was handed in comes back, so the 0 is divided by. needs.transcript holds what
+// each call is told.
+effect Bail {
+  bail() -> Int
+}
+
+effect Ask {
+  ask() -> Int
+}
+
+handler sevens {
+  bail() => 7,
+}
+
+handler fives {
+  ask() => resume(5),
+}
+
+fn plus(a, b) = a + b
+
+fn divided_first(n) = plus(100 / n, bail())
+
+fn named_first(n) = plus(b = bail(), a = 100 / n)
+
+fn after(f, n) = f() + 100 / n
+
+fn by_handed(f, n) = after(f, n)
+
+fn main() = {
+  let a = divided_first(0) ~> sevens
+  let b = named_first(0) ~> sevens
+  let c = by_handed(() => 7, 0)
+  let d = by_handed(() => ask(), 0) ~> fives
+  a + b + c + d
+}

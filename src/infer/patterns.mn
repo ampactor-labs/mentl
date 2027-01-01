@@ -36,16 +36,7 @@ import verify
 // A bound rest is linked to the slice it cuts with, and pays the row of the
 // cut beneath the slice's bounds check: the arm runs only where the list
 // holds the prefix, so that check never raises its `Trap`.
-fn rest_cuts(at, charged) = match vocabulary_decl(list_rest_callee()) {
-  Some(d) => {
-    graph_ref_link(at, d)
-    match vocabulary_decl(list_rest_cut()) {
-      Some(cut) => charge_published(charged, cut),
-      None => (),
-    }
-  },
-  None => (),
-}
+fn rest_cuts(at, charged) = form_calls(at, charged, list_rest_callee(), list_rest_cut())
 
 // Pattern inference
 //
@@ -164,9 +155,9 @@ fn infer_pat(pat, handle, span: ValidSpan) = match pat_of(pat) {
         rows_relate(
           RowCopy{
             base: pat_ty,
+            from: None,
             left: map({ (name, _) => LeftOut{name, value: None} }, field_specs),
             made: taken,
-            used_at: None,
           },
           span,
           Inferred("record pattern rest")

@@ -1,8 +1,8 @@
-// teach 10: none
-// The body proves the contract through the sum's lower bound, and the call is
-// what the body computes there: `inc(p)` is at least 2, so the caller's claim
-// owes nothing and no stated return is needed. On the boot before the call
-// reading it proposed `-> Positive`.
+// teach 10: add -> Positive
+// `h` hands the answer of `inc` to `inv`, whose rule holds only as long as the sum does not
+// wrap around at the largest Int. The one call hands over a 3, so a stated `-> Positive`
+// holds, and it says in one place what `h` relies on. return-unstated-wraps.mn hands over
+// the largest Int.
 type Positive = Int where 0 < self
 
 fn inv(n: Positive) = 100 / n

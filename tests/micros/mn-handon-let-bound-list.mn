@@ -1,4 +1,4 @@
-// expect: refuse E_RefinementRejected
+// expect: refuse E_EffectMismatch
 // The fold of tests/micros/mn-handon-callback-param-own-fold.mn, over a list that was given
 // a name first. The list holds `inv`, which takes only a number more than 0, and what
 // `main` hands in calls it with 0.

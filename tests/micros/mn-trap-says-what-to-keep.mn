@@ -1,0 +1,20 @@
+// expect: refuse E_EffectMismatch
+// Each function here promises that it cannot stop the program, and it can where a caller
+// hands it the wrong value. Its one caller hands it a right one. The refusal says what a
+// caller has to keep, in the function's own words, so its author can state that on the
+// parameter and keep the promise.
+type ValidOffset = Int where 0 <= self
+
+fn ratio(total, parts) with !Trap = total / parts
+
+fn shared(total, parts) = total / parts
+
+fn per_day(sum, days) with !Trap = shared(sum, days) * 2
+
+fn at(xs, i: ValidOffset) = if i < len(xs) { list_index(xs, i) } else { 0 }
+
+fn before(xs, n) with !Trap = at(xs, n - 1)
+
+fn sometimes(c, n) with !Trap = if c { shared(100, n) } else { 0 }
+
+fn main() = ratio(10, 5) + per_day(10, 5) + before([4, 5], 1) + sometimes(true, 5) - 30

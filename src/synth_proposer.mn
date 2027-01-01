@@ -1696,11 +1696,23 @@ fn segment_judge(candidate, hole_h, below) = {
 // breaks or leaves open. The answers' own nodes were minted from `below` on,
 // and a hole among them is a part of the answer still to be written.
 fn refusal_of(hole_h, below) = match diag_banked() {
-  [(diag, _), ..._] => Some(diag_message(diag)),
+  [report, ..._] => Some(banked_words(hole_h, report)),
   [] => match answer_owes(hole_h, below) {
     [] => None,
     [(claim, asked), ..._] => Some(owed_words(hole_h, claim, asked)),
   },
+}
+
+// A report in words, with its place where that is another than the hole's: a call of the
+// function around the hole can be what an answer breaks.
+fn banked_words(hole_h, report) = {
+  let (diag, mh) = report
+  let span = diag_span(diag)
+  if span_eq(span, span_zero()) || span_eq(span, graph_span_of(hole_h)) {
+    diag_message(diag)
+  } else {
+    "{diag_message(diag)} at {module_name_of_handle(mh)}:{show_span(span)}"
+  }
 }
 
 // A claim an answer breaks or leaves open, in words, with the place that
@@ -1711,7 +1723,10 @@ fn owed_words(hole_h, claim: ClaimAt, asked) = {
   let stated = graph_span_of(claim.said_at)
   let place =
     if span_eq(stated, span_zero()) { site_address(hole_h) } else { site_address(claim.said_at) }
-  let fact = "with it here, `{show_predicate(claim.pred)}` at {place}"
+  let fact = match claimed_need(claim.pred) {
+    Some(need) => "with it here, `{what_is_needed(need)}`, {needed_by(need)} at {place}",
+    None => "with it here, `{show_predicate(claim.pred)}` at {place}",
+  }
   match asked {
     (verdict, met) => if verdict == ClaimRefused {
       "{fact} is false{unwrap_or(label_entry(claim) |> map_option({ entry => ", since {entry}" }), "")}"

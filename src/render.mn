@@ -757,11 +757,11 @@ fn effect_breach(declared, inferred, why) = {
   let clause = "`with {render_row(declared)}`"
   match unlocated(why) {
     EffectEnters(eff, site, next) => match graph_node_body(site) {
-      NStmt(FnStmt(name, _, _, _, _)) => {
+      NStmt(FnStmt(name, _, _, _, body)) => {
         // The effect as the body uses it, with its instance, so a pin's
         // conflict reads as the two instances.
         let used = used_instance(inferred, eff)
-        "{name} is declared {clause}, which does not allow {used}, and {name} uses {used}: {enters_path(name, next)}"
+        "{name} is declared {clause}, which does not allow {used}, and {effect_used(name, used, eff, body, next)}"
       },
       // A path from a module value's initializer is held to main's clause,
       // the one clause an initializer runs under.
@@ -779,6 +779,18 @@ fn effect_breach(declared, inferred, why) = {
     | InferredCallReturn(_, _) | InferredPipeResult(_, _) | DefaultReason(_, _) | Accepted(_, _, _)
     | LabelEnters(_, _, _) | ChainInstall(_, _) | StateBinding(_, _) => "the declaration says {clause}, and the code here uses {row_breach(declared, inferred)}, which that clause does not allow: {show_reason(why)}",
   }
+}
+
+// That a function uses an effect, when it does, and the path from its body to the operation.
+fn effect_used(name, used, eff, body, next) with !Mutate =
+  "{name} uses {used}{where_not_kept(eff, body)}: {enters_path(name, next)}"
+
+// What the callers of a function have to keep, where that alone decides whether its code stops
+// the program.
+fn where_not_kept(eff, body) = if names_trap(ENamed(intern_str(eff))) && calls_pay_trap(body) {
+  " where a caller does not keep {needs_at(body) |> filter({ need => need.calls_pay }) |> needs_together}"
+} else {
+  ""
 }
 
 // One part of what a program's start allocates, as the refusal says it.
@@ -910,10 +922,15 @@ fn enters_tail(next) with !Mutate = match next {
 // where it was made is said too.
 fn refused_words(claim: ClaimAt, span) with !Mutate = {
   let cause = unwrap_or(label_entry(claim) |> map_option({ entry => "{entry}, so " }), "")
-  let rule = "`{show_predicate(claim.pred)}`"
-  match rule_type(claim.pred) {
-    Some(name) => "{cause}{rule}, the rule of `{name}`, does not hold of {value_words(claim, span)}",
-    None => "{cause}{rule} does not hold",
+  match claimed_need(claim.pred) {
+    Some(need) => "{cause}`{what_is_needed(need)}`, {needed_by(need)} does not hold",
+    None => {
+      let rule = "`{show_predicate(claim.pred)}`"
+      match rule_type(claim.pred) {
+        Some(name) => "{cause}{rule}, the rule of `{name}`, does not hold of {value_words(claim, span)}",
+        None => "{cause}{rule} does not hold",
+      }
+    },
   }
 }
 
@@ -978,7 +995,7 @@ fn show_reason(ref reason) with !Mutate = match reason {
   // and where, and the chain ends at the operation that performs the effect,
   // or at a construct that charges it by itself.
   EffectEnters(eff, site, next) => match graph_node_body(site) {
-    NStmt(FnStmt(name, _, _, _, _)) => "{name} uses {eff}: {enters_path(name, next)}",
+    NStmt(FnStmt(name, _, _, _, body)) => effect_used(name, eff, eff, body, next),
     NStmt(LetStmt(_, _, _)) => "a module value, computed before main runs, uses {eff}: {enters_path("its initializer", next)}",
     NStmt(EffectDeclStmt(ename, _, _)) => op_terminal(ename, site, next),
     body @ (

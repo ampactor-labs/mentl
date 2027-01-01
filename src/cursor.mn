@@ -408,7 +408,7 @@ fn cursor_view_of(handle) = match graph_chase(handle) {
       { (h, _) => verb_path_of(h) },
       { (h, k) => row_facet_at(h, k) },
       { (_, k) => ownership_of_kind(k) },
-      { (h, _) => verify_pending_at(h) },
+      { (h, _) => verify_facet_at(h) },
       { (h, _) => teach_gradient(h) },
       { (h, _) => teach_why(h) }
     ) {
@@ -1160,16 +1160,24 @@ fn absorbed_step(path, acc, i) with !Mutate = match graph_node_body(list_index(p
   | NRow(_) | NParam(_) => acc,
 }
 
-// The claims still owed at the caret's node: those said there or below it
-// (`owed_below`), and those said above it of its value or of a part of its value,
-// as a call says what it owes of an argument and a written type what it asks of
-// the value it stands beside.
-fn verify_pending_at(handle) with !Mutate =
-  owed_below(handle) ++ owed_above(handle, graph_parent_of(handle))
+// What is open at the caret's node, each thing once: what is said there or below it, and what
+// is said above it of its value or of a part of its value, as a call says what it owes of an
+// argument and a written type what it asks of the value it stands beside. Then what each
+// caller of the functions around it has to keep, because of the code that stands there.
+fn verify_facet_at(handle) with !Mutate =
+  (owed_below(handle) ++ owed_above(handle, graph_parent_of(handle)) |> debts_of) ++ asked_of_callers(handle)
 
 fn owed_above(h, at) with !Mutate = match at {
   Some(p) => ([p] ++ filter(is_written_type, node_children(p)) |> flat_map(graph_verdicts_of) |> flat_map(claim_kept(is_told, ??)) |> filter(claims_about(h, ??))) ++ owed_above(h, graph_parent_of(p)),
   None => [],
 }
+
+fn asked_of_callers(h) =
+  option_list(code_of(h)) ++ codes_around(h) |> flat_map({ code => waiting_claims(code) |> filter(waits_for(h, ??)) |> debts_of })
+
+// Whether a need comes of the code at a node or below it: of an operation there, or of a call
+// there that leads to one.
+fn waits_for(h, claim) =
+  claimed_needs(claim) |> any({ need => [need.op] ++ need.ways |> any(inside(??, h)) })
 
 fn claims_about(h, claim: ClaimAt) = inside(claim.node, h)

@@ -1,0 +1,9 @@
+// expect: refuse E_RefinementRejected
+// Two functions that call each other: `g` hands the operands of the division back
+// in the other order. So `f` needs both orders to divide, and the second of them
+// is the least Int by -1, whose quotient no Int holds.
+fn f(a, b, n) = if n == 0 { 0 } else { a / b + g(a, b, n) }
+
+fn g(x, y, n) = f(y, x, n - 1)
+
+fn main() = f(-1, -2147483648, 2)

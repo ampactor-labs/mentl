@@ -19,6 +19,8 @@ import graph
 
 import infer
 
+import infer/callers
+
 import infer/fork
 
 import infer/modules
@@ -657,7 +659,7 @@ fn edit_round(walk, planned, held, left, seeds, start, counted) = {
     let called = called_before ++ decls_called_by(fresh) |> distinct_handles
     let moved_claims =
       if hosted == is_some(program_main()) { called |> flat_map(graph_awaits_of) } else { face_debt() }
-    calls_reasked(moved_claims, start)
+    calls_reasked(moved_claims, start) ~> judgment_core
     let moved =
       served_moved(served_before, flat_map(handler_served, fresh)) ++ used_before ++ uses_moved(fresh)
     match moved |> filter({ d => d < start && graph_node_current(d) }) {

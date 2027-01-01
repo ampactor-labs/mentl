@@ -1,0 +1,7 @@
+// expect: refuse E_RefinementRejected
+// A pipe that completes a call of `slice` needs the cut's bounds, as the explicit
+// call does. Nothing in `cut_past` says how long the list is, so each caller must
+// keep `9 <= len(xs)`, and this call hands a list of three.
+fn cut_past(xs) = xs |> slice(??, 5, 9)
+
+fn main() = len(cut_past([1, 2, 3]))

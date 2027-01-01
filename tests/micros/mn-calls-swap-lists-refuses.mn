@@ -1,0 +1,8 @@
+// expect: refuse E_RefinementRejected
+// A function that calls itself is asked at each of its calls what it needs. The
+// guard `i + 1 < len(xs)` on the way to the inner call speaks of the caller's
+// `xs`, and that call hands `ys` as the next `xs`. So `f` needs an index inside
+// `ys` as well, and the call in `main` hands a list of one.
+fn f(xs, ys, i, n) = if n == 0 { xs[i] } else if i < 5 { if i + 1 < len(xs) { f(ys, xs, i + 1, n - 1) } else { 0 } } else { 0 }
+
+fn main() = f([1, 2, 3], [9], 0, 1) - 9

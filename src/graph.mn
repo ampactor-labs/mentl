@@ -505,6 +505,7 @@ fn edge_from(e) = match e {
 fn wait_from(waiting) = match waiting {
   UseWaits(w) => w.by,
   ClaimWaits(claim) => claim.said_at,
+  TrapWaits(d) => d,
 }
 
 // The nodes that in-edges of one kind arrive at `d` from, each once. The column
@@ -851,15 +852,16 @@ fn state_writers(b) = match graph_binder_of(b) {
 }
 
 // The stop a binder is, by the fact the judgment holds at it: a parameter, a
-// state field, a part of a whole, a let's value, or a configuration parameter,
-// which is a cell with no fact of its own.
+// state field or a part of a whole. Two binders have no fact of their own: a
+// let's value, and what an operation hands an arm, which is a parameter too.
 fn stops_of_binder(b) = match graph_binder_of(b) {
   Some(ParamFact(_)) => [StopParam(b)],
   Some(StateFact(_)) => [StopState(b)],
   Some(PartFact(f)) => [StopPart(b, f.whole)],
   None => match graph_node_body(b) {
     NExpr(_) => [StopLet(b)],
-    NParam(_) | NPat(_) | NStmt(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => [StopConfig(b)],
+    NParam(_) => [StopParam(b)],
+    NPat(_) | NStmt(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => [StopBeyond(b)],
   },
 }
 
@@ -954,9 +956,9 @@ fn is_word_addr(callee) = match graph_node_body(callee) {
 // every other stop keeps what it names.
 fn word_as_address(h, stop) = match stop {
   StopWord(_) => StopBeyond(h),
-  StopLet(_) | StopConfig(_) | StopParam(_) | StopState(_) | StopPart(_, _) | StopDecl(_, _)
-  | StopCall(_, _, _) | StopPerform(_, _) | StopProduct(_, _) | StopAlloc(_) | StopStatic(_)
-  | StopPartOf(_, _) | StopBeyond(_) => stop,
+  StopLet(_) | StopParam(_) | StopState(_) | StopPart(_, _) | StopDecl(_, _) | StopCall(_, _, _)
+  | StopPerform(_, _) | StopProduct(_, _) | StopAlloc(_) | StopStatic(_) | StopPartOf(_, _)
+  | StopBeyond(_) => stop,
 }
 
 fn field_value(field) = match field {
@@ -3004,6 +3006,15 @@ fn argument_name(h) = match written_name_at(h) {
 fn is_written_type(h) = match graph_node_body(h) {
   NTypeAnn(_) | NRow(_) => true,
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NName(_) | NParam(_) => false,
+}
+
+// The effect a declaration declares, with its ops; none for any other declaration.
+fn effect_decl_ops(d) with !Mutate = match stmt_at(d) {
+  Some(EffectDeclStmt(n, _, ops)) => Some((n, ops)),
+  Some(LetStmt(_, _, _) | FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | HandlerDeclStmt(_, _, _, _, _, _)
+  | HandlerChainStmt(_, _) | ExprStmt(_) | ImportStmt(_, _) | RefineStmt(_, _, _) | AliasStmt(_, _)
+  | RowAliasStmt(_, _)) => None,
+  None => None,
 }
 
 // The pattern and initializer expression of a let statement, or None for any

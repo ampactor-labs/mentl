@@ -20,6 +20,8 @@ import arena
 
 import effects
 
+import infer/callers
+
 import infer/calls
 
 import infer/chase
@@ -46,6 +48,8 @@ import infer/values
 
 import infer/walk
 
+import infer/written
+
 import reach
 
 import types
@@ -67,10 +71,11 @@ fn infer_program_once(stmts, parse_start, parse_end) = {
   field_rows_close(stmts) ~> arena
   phase("settling the judgment")
   comment_refs_check(parse_start, parse_end)
-  // A claim left open is asked again once everything it can read is judged: a
-  // handler's arms read each other's writes in any order, and a predicate may
-  // call a declaration that stands later in the file.
-  reask_settle() ~> arena
+  // Some claims waited for more than had been judged, and are asked again now.
+  claims_settled() ~> arena
+  // What a general function wrote into a record is asked of the uses that decided which
+  // type the record is of.
+  writes_owed() ~> arena
   // What can reach a value is a fact of the whole program, so a claim that names a
   // label is decided here.
   flow_settle() ~> arena

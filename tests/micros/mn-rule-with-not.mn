@@ -1,0 +1,51 @@
+// expect: 0
+// A rule can say what a value is not. It is decided like any other, and `mentl fmt` writes it
+// back as its author wrote it. What is at least 1 is not 0, whoever says so: another rule, or
+// a length.
+type NonZero = Int where self != 0
+
+type AlsoNonZero = Int where !(self == 0)
+
+type Outside = Int where !(0 <= self && self < 10)
+
+type Neither = Int where !(self == 3 || self == 4)
+
+type Twice = Int where !(!(self < 7))
+
+type Edge = Int where (self < 3 || 7 < self) && self != 9
+
+type Positive = Int where 0 < self
+
+type NotBelow = Int where !(self < 0)
+
+type AtLeast = Int where 0 <= self
+
+fn inv(n: NonZero) with !Trap = 100 / n
+
+fn inv_too(n: AlsoNonZero) with !Trap = 100 / n
+
+fn outer_value(n: Outside) = n
+
+fn neither(n: Neither) = n
+
+fn twice_not(n: Twice) = n
+
+fn edge(n: Edge) = n
+
+fn high(x: AtLeast) = x
+
+fn guarded(n: Int) with !Trap = if n != 0 { inv(n) + inv_too(n) } else { 0 }
+
+fn outside(n: Int) = if n < 0 { outer_value(n) } else if n >= 10 { outer_value(n) } else { 0 }
+
+fn by_rule(p: Positive) with !Trap = inv(p)
+
+fn by_length(xs) = inv(len(xs) + 1)
+
+fn not_below(x: NotBelow) = high(x)
+
+fn main() = {
+  let divided = guarded(5) + by_rule(4) + by_length([1])
+  let kept = outside(-5) + outside(12) + neither(5) + twice_not(6) + edge(8) + not_below(3)
+  divided + kept - 144
+}

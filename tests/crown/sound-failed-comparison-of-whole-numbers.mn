@@ -1,0 +1,17 @@
+// check: accepted
+// Of two whole numbers one is below the other or at least as large, and each equals itself.
+// So where a comparison of whole numbers fails its opposite holds, and none of these
+// divisions is ever reached. leak-failed-comparison-of-decimals.mn asks the same of decimals.
+fn neither_way(x: Int, y: Int, n: Int) with !Trap = if x < y {
+  0
+} else if x >= y {
+  1
+} else {
+  100 / n
+}
+
+fn not_itself(x: Int, n: Int) with !Trap = if x == x { 1 } else { 100 / n }
+
+fn not_at_most_itself(x: Int, n: Int) with !Trap = if x <= x { 1 } else { 100 / n }
+
+fn main() with !Trap = neither_way(5, 1, 0) + not_itself(5, 0) + not_at_most_itself(5, 0) - 3

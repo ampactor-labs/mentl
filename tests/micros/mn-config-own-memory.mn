@@ -1,0 +1,22 @@
+// expect: 7
+// A handler's arm writes into the list that its install hands it. The function around the
+// install made that list itself, so it writes no memory older than itself, and its promise
+// holds.
+effect Put {
+  put(v: Int)
+}
+
+handler fills(buf) {
+  put(v) => {
+    let _ = list_set(buf, 0, v)
+    resume()
+  },
+}
+
+fn fresh(n) with !Mutate = {
+  let xs = make_list(1)
+  let _ = put(n) ~> fills(xs)
+  xs |> sum
+}
+
+fn main() = fresh(7)

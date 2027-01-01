@@ -1,7 +1,6 @@
-// check: refuse E_RefinementRejected
-// f hands x to inv, so x learns inv's precondition NonZero. The recursive
-// call hands 0 as the next x, and mentl check refuses that call, as it
-// refuses a call from outside the recursion that hands a zero.
+// expect: refuse E_RefinementRejected
+// The inner call hands on a 0, which `inv` refuses, unless the count has run out
+// by then. So `f` needs a count of 0 or 1, and this call hands 2.
 type NonZero = Int where !(self == 0)
 
 fn inv(n: NonZero) = 100 / n

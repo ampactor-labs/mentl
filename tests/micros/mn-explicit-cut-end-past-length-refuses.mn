@@ -1,0 +1,8 @@
+// expect: refuse E_RefinementRejected
+// What a cut needs is asked where its function is called. The guard in `upto`
+// bounds the start and orders the bounds, and nothing there bounds the end by
+// the length of the list. So each caller must keep `b <= len(xs)`, and this call
+// hands 4 for a list of three.
+fn upto(xs, b) = if 0 <= b { slice(xs, 0, b) } else { [] }
+
+fn main() = len(upto([1, 2, 3], 4))

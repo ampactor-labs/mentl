@@ -1,0 +1,6 @@
+// expect: refuse E_RefinementRejected
+// The guard in `at` bounds the index from above, and nothing bounds it from
+// below. So each caller must keep `0 <= i`, and this call hands 0 - 1.
+fn at(xs, i) = if i < len(xs) { xs[i] } else { 0 }
+
+fn main() = at([4, 5], 0 - 1)

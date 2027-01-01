@@ -1,0 +1,7 @@
+// expect: refuse E_RefinementRejected
+// The inner call hands the list `[9]` as the next `xs`, so its guard on the
+// caller's `xs` says nothing of the next read. That read is asked for an index
+// inside a list of one, so `i + 1` must be 0, and the call in `main` hands 0.
+fn walk(xs, i) = xs[i] + (if i < len(xs) && i + 1 < len(xs) { walk([9], i + 1) } else { 0 })
+
+fn main() = walk([1, 2, 3], 0) - 1

@@ -1,6 +1,6 @@
 $ mentl check tests/frontier/mn-absorb-keeps-trap.mn
-! verify: pending partiality n != 0 && 1 / n fits (never INT_MIN / -1) at tests/frontier/mn-absorb-keeps-trap:6:16-6:21
-! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/frontier/mn-absorb-keeps-trap:6:16-6:21
+! verify: pending precondition n != 0, which `scaled` needs at tests/frontier/mn-absorb-keeps-trap:6:16, at tests/frontier/mn-absorb-keeps-trap:8:13-8:35
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/frontier/mn-absorb-keeps-trap:8:13-8:35
 ! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/frontier/mn-absorb-keeps-trap traps` lists each with its claim
 $ mentl check tests/frontier/mn-dead-base-unnarrated.mn
 $ mentl check tests/frontier/mn-own-across-replay.mn
@@ -14,5 +14,5 @@ $ mentl check tests/frontier/mn-refine-transport-meets.mn
 ! verify: E_RefinementRejected error: `0.0 < self && self < 22050.0`, the rule of `Hz`, does not hold of the value made at tests/frontier/mn-refine-transport-meets:14:43 and used at tests/frontier/mn-refine-transport-meets:16:16-16:40
 [exit 1]
 $ mentl check tests/frontier/mn-verify-interval.mn
-! verify: pending comparison 0 <= self at tests/frontier/mn-verify-interval:29:20-29:23
-! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/frontier/mn-verify-interval:29:20-29:23
+! verify: pending precondition 0 <= v - 1, which `wild` needs at tests/frontier/mn-verify-interval:21:26, at tests/frontier/mn-verify-interval:25:30-25:41
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/frontier/mn-verify-interval:25:30-25:41

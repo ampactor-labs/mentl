@@ -1,0 +1,13 @@
+// teach 9: none
+// The sum can wrap around at the largest Int, and the one call hands that number over. So a
+// stated `-> Positive` would promise what the function does not keep here, and none is
+// offered. return-computed.mn hands over a 3.
+type Positive = Int where 0 < self
+
+fn inv(n: Positive) = 100 / n
+
+fn inc(x: Positive) = x + 1
+
+fn h(p: Positive) = inv(inc(p))
+
+fn main() = h(2147483647)

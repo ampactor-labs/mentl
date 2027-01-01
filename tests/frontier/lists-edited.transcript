@@ -20,7 +20,7 @@ $ mentl session tests/frontier/list-demo/small.mn
 > fn main() = area(Line(3)) + area(Dot) - 3
 < query	tests/frontier/list-demo/small.mn	reports
   → 0 report(s)
-! session: exit 0, 7024 bytes kept, 2 declaration(s) in 1 module(s) judged again
+! session: exit 0, 8872 bytes kept, 2 declaration(s) in 1 module(s) judged again
 [changed tests/frontier/list-demo/shapes.mn]
 > type Shape = Dot | Line(Int)
 >
@@ -36,4 +36,4 @@ $ mentl session tests/frontier/list-demo/small.mn
   infer: E_MissingVariable error: `shapes` declares no `area` at tests/frontier/list-demo/small:1:16-1:20
   infer: E_MissingVariable error: area at tests/frontier/list-demo/small:3:13-3:17
   infer: E_MissingVariable error: area at tests/frontier/list-demo/small:3:29-3:33
-! session: exit 0, 16112 bytes kept, 4 declaration(s) in 2 module(s) judged again
+! session: exit 0, 14264 bytes kept, 4 declaration(s) in 2 module(s) judged again

@@ -1,0 +1,46 @@
+// expect: 88
+// A function that updates any record names no record type, so each use says which
+// record it is. What that use hands over owes the rule of the field it is put in, and no
+// other use is asked about it. So every claim here is proven, though `plain` writes a 0
+// twice: its records state nothing (record-updates.transcript).
+type Positive = Int where 0 < self
+
+type R = {den: Positive, n: Int}
+
+fn inv(r: R) = 100 / r.den
+
+fn with_den(r, d) = {...r, den: d}
+
+fn with_both(r, d) = {...with_den(r, d), n: 2}
+
+fn plain() = with_den({den: 5, n: 1}, 0).n + with_both({den: 5, n: 1}, 0).n
+
+// One of two updates is taken.
+fn either(r, d, e, c) = if c { with_den(r, d) } else { with_den(r, e) }
+
+// The second update writes over the first.
+fn twice(r, d, e) = with_den(with_den(r, d), e)
+
+// The use stands under a test of what its own caller handed over.
+fn guarded(r: R, d) = if 0 < d { inv(with_den(r, d)) } else { 0 }
+
+// A function literal writes into a record that only the line below it shows to be an `R`.
+fn told_below(q) = {
+  let upd = (x) => {...q, den: x}
+  let s = upd(4)
+  let a = inv(q)
+  inv(s) + a
+}
+
+// A function that calls itself hands its value back to its own place in every round.
+fn each_round(r, d, k) = if k == 0 { r } else { each_round({...r, den: d}, d, k - 1) }
+
+// The function that is handed over says which record it is.
+fn apply_to(f, r, d) = f({...r, den: d})
+
+fn main() = {
+  let r = R{den: 5, n: 1}
+  let taken = inv(either(r, 4, 5, false)) + inv(twice(r, 4, 5)) + guarded(r, 4) + guarded(r, 0)
+  let further = told_below(r) + inv(each_round(r, 4, 3)) + apply_to(inv, r, 4) + inv(with_both(r, 4))
+  plain() + taken + further - 100
+}

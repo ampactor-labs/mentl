@@ -25,7 +25,7 @@ $ mentl mcp tests/frontier/mn-mcp-problems.mn
 > fn main() with !Alloc = scaled(2) + noisy() + ??
 < {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"frontier","arguments":{}}}
   {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"Field: 1 hole(s), 1 pending proof(s), 0 tightening(s), 2 gradient position(s) in tests/frontier/mn-mcp-problems\n\n── tests/frontier/mn-mcp-problems:8:47\nQuery: ?? : Int\nPropose: 5 proven survivors — a tie:\n  noisy()  — inferred from an in-scope call noisy() — row Pure admitted by !Alloc\n  scaled(noisy())  — inferred from an in-scope call of scaled with its arguments from the scope — row Pure admitted by !Alloc\n  0  — inferred from the type's integer inhabitants\n  1  — inferred from the type's integer inhabitants\n  -1  — inferred from the type's integer inhabitants\n  the survivors differ in SHAPE — what structure does this position hold?\nEffects: whatever its position permits — a hole states no row\nWhy: the operator +, at tests/frontier/mn-mcp-problems:8\n     left\n     right\n     its type: returned from fn, at tests/frontier/mn-mcp-problems:8\n     the call to scaled\n     unification\n\n── tests/frontier/mn-mcp-problems:4:17\nPending: 0 < self — undischarged; a ground witness or a refinement collapses it\nWhy: the rule of `Pos`\n\n── tests/frontier/mn-mcp-problems:4:1\nQuery: fn scaled(x) -> Pos = x * 3 : (own x: Int) -> Pos\nEffects: Pure when called\nOwnership: own\nVerify: pending comparison 0 < self at tests/frontier/mn-mcp-problems:4:17-4:20\nTeach: `x` must make 0 < self hold (line 4), and no refinement in reach states it — declare one and annotate `x`\nWhy: ownership-resolved params of 'scaled', at tests/frontier/mn-mcp-problems:4\n\n── tests/frontier/mn-mcp-problems:6:1\nQuery: fn noisy() = 7 : () -> Int\nEffects: Pure when called\nTeach: add `with !Alloc` — unlocks real-time safe (it never allocates memory); `main` stands on it\nWhy: ownership-resolved params of 'noisy', at tests/frontier/mn-mcp-problems:6\n"}],"isError":false}}
-! session: exit 0, 18352 bytes kept, 4 declaration(s) in 1 module(s) judged again
+! session: exit 0, 18880 bytes kept, 4 declaration(s) in 1 module(s) judged again
 $ mentl mcp tests/frontier/mn-session-project.mn
 ! mentl mcp: the gate on stdio — nothing executes unproven
 < {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}
@@ -42,7 +42,7 @@ $ mentl mcp tests/frontier/mn-session-project.mn
 > fn main() = triple(14)
 < {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"query","arguments":{"question":"type triple"}}}
   {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"→ (own x: Int) -> Int\n  Reason: at 4:1-4:21: declared as triple\n"}],"isError":false}}
-! session: exit 0, 16448 bytes kept, 2 declaration(s) in 1 module(s) judged again
+! session: exit 0, 15128 bytes kept, 2 declaration(s) in 1 module(s) judged again
 < {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"audit","arguments":{}}}
   {"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"Nothing in this module uses Alloc, Trap, so it is real-time safe (it never allocates memory) and trap-free (nothing it reaches can stop with an error; that it always finishes is not proven)\n  It also never uses 14 other effect(s) that the program declares.\nwidth performs no effect (Pure)\ntriple performs no effect (Pure)\nmain performs no effect (Pure)\n"}],"isError":false}}
 ! session: exit 0, 5640 bytes kept
@@ -67,9 +67,9 @@ $ mentl mcp tests/frontier/mn-mcp-double.mn
 $ mentl mcp tests/frontier/mn-mcp-double.mn
 ! mentl mcp: the gate on stdio — nothing executes unproven
 < {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"propose","arguments":{"source":"fn half(total, parts) = total / parts\n\nfn main() = half(10, len([1, 2]))\n"}}}
-! verify: pending partiality parts != 0 && total / parts fits (never INT_MIN / -1) at .build/mcp/proposal:1:25-1:38
-! verify: V_Pending VerificationPending: 1 verification obligations pending at .build/mcp/proposal:1:25-1:38
-  {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"PENDING — 1 claim(s) the verifier could not decide and 1 place(s) that can stop the program with a trap; the program was built to .build/mcp/last.wat, and each is printed below at its line.\nverify: pending partiality parts != 0 && total / parts fits (never INT_MIN / -1) at .build/mcp/proposal:1:25-1:38\ntraps:\n  .build/mcp/proposal:1:25-1:38: its claim is pending\nverify: V_Pending VerificationPending: 1 verification obligations pending at .build/mcp/proposal:1:25-1:38\n"}],"isError":false}}
+! verify: pending precondition parts != 0, which `half` needs at .build/mcp/proposal:1:25, at .build/mcp/proposal:3:13-3:34
+! verify: V_Pending VerificationPending: 1 verification obligations pending at .build/mcp/proposal:3:13-3:34
+  {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"PENDING — 1 claim(s) the verifier could not decide and 1 place(s) that can stop the program with a trap; the program was built to .build/mcp/last.wat, and each is printed below at its line.\nverify: pending precondition parts != 0, which `half` needs at .build/mcp/proposal:1:25, at .build/mcp/proposal:3:13-3:34\ntraps:\n  .build/mcp/proposal:1:25-1:38: its claim is proven only through what the program's calls hand it\nverify: V_Pending VerificationPending: 1 verification obligations pending at .build/mcp/proposal:3:13-3:34\n"}],"isError":false}}
 < {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"propose","arguments":{"source":"fn double(x) = x * 2\n\nfn main() = double(21)\n"}}}
   {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"PROVEN — every claim in the program is proven, nothing in it can stop with a trap, and it was built to .build/mcp/last.wat\n"}],"isError":false}}
 < {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"propose","arguments":{"source":"effect E { op() -> Int }\nfn bad() with !E = op()\nfn main() = bad()\n"}}}

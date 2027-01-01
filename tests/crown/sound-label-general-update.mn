@@ -1,0 +1,27 @@
+// check: accepted
+// One use of `with_line` writes the password into a plain record, and nobody logs it.
+// The others write a text that is no secret into an `Entry`, and one of them is logged.
+// Each use is asked about what it hands over, and no other use is.
+effect Secrecy {
+  secret(v: String) -> Bool
+}
+
+type Secret = String where secret(self)
+
+type Public = String where !secret(self)
+
+type Entry = {line: Public, n: Int}
+
+fn password() -> Secret = "hunter2"
+
+fn with_line(e, s) = {...e, line: s}
+
+fn between(e, p) = with_line(e, p)
+
+fn log_line(line: Public) = len(line)
+
+fn main() = {
+  let first = Entry{line: "ok", n: 1}
+  let kept = with_line({line: "ok", n: 1}, password()).n + between({line: "ok", n: 1}, password()).n
+  kept + log_line(with_line(first, "fine").line) + log_line(between(first, "ab").line)
+}

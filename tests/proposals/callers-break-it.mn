@@ -1,0 +1,15 @@
+// propose 11:20: fill plain
+// What an answer needs of a parameter is asked of the calls that hand it over, and of their
+// callers in turn. `takes` wants a percent, and the 300 comes through two functions, so it is
+// not offered.
+type Percent = Int where 0 <= self && self <= 100
+
+fn takes(p: Percent) -> Int = p
+
+fn plain(n: Int) -> Int = n
+
+fn power(n) = n |> ??
+
+fn outer(m) = power(m)
+
+fn main() = outer(300)

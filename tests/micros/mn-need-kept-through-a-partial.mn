@@ -1,0 +1,24 @@
+// expect: 0
+// A partial application keeps what it was handed, and is called in another function. What
+// that call needs of the value it kept is asked where the value came from, so the check says
+// nothing of these, and refuses the same calls with a 0 and with a list that is too short
+// (tests/micros/mn-needs-broken-refuses.mn).
+type Positive = Int where 0 < self
+
+fn inv(t, n: Positive) = t / n
+
+fn ratio(t, n) = t / n
+
+fn at(xs, i) = xs[i]
+
+fn of_hundred(f) = f(100)
+
+fn third(f) = f(3)
+
+fn kept(n) = of_hundred(ratio(??, n))
+
+fn kept_under_a_rule(n) = of_hundred(inv(??, n))
+
+fn third_of(xs) = third(at(xs, ??))
+
+fn main() = kept(5) + kept_under_a_rule(5) + third_of([1, 2, 3, 4]) - 44

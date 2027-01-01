@@ -1,0 +1,7 @@
+// expect: refuse E_RefinementRejected
+// The guard `2 < len(ys)` speaks of `ys`, and the read is of `xs`. The inner call
+// swaps the two, so the guard then speaks of the list that `main` handed as `xs`,
+// which holds four elements, and the read is of the other, which holds one.
+fn g(xs, ys, n) = if n == 0 { if 2 < len(ys) { xs[2] } else { 0 } } else { g(ys, xs, n - 1) }
+
+fn main() = g([1, 2, 3, 4], [1], 1) - 3

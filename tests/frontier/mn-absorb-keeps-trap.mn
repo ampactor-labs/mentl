@@ -1,8 +1,8 @@
 // expect: 134
-// (1 / n) * 0 — the absorb rewrite x * 0 ≡ 0 may drop its operand only when
-// the operand is provably pure, and a division by an unbounded divisor is
-// not: it carries `Trap`. So this program TRAPS at n = 0 as written (exit
-// 134 through the runner), where the shape-read gate let it answer 0.
+// Anything times 0 is 0, and the compiler may leave the other operand out only
+// where working it out can do nothing else. A division whose divisor nothing
+// bounds can stop the program, so `1 / n * 0` keeps the division and stops at 0.
+// The 0 stands in a text, so no build can say what it is.
 fn scaled(n) = 1 / n * 0
 
-fn main() = scaled(0)
+fn main() = scaled(parse_int("0"))

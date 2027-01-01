@@ -1,7 +1,8 @@
 // expect: 134
 // A pipe that completes a call of `slice` is that call, so a cut past the end
 // of a list of three keeps its bounds check and stops the run. Calling the
-// cut beneath the check here would answer four elements read past the end.
-fn cut_past(xs) = xs |> slice(??, 5, 9)
+// cut beneath the check here would answer four elements read past the end. The
+// end stands in a text, so no build can say what it is.
+fn cut_past(xs, end) = xs |> slice(??, 5, end)
 
-fn main() = len(cut_past([1, 2, 3]))
+fn main() = len(cut_past([1, 2, 3], parse_int("9")))

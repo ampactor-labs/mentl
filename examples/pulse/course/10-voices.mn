@@ -72,9 +72,10 @@ fn add_pair(a, b) = match (a, b) {
   ((l1, r1), (l2, r2)) => (l1 + l2, r1 + r2),
 }
 
-// The four voices summed frame by frame: zipped, never read by index.
-fn chord(voices) =
-  voices |> enumerate |> map({ (v, samples) => placed(v, samples) }) |> reduce(??, zip_with(add_pair, ??, ??))
+// Voices summed frame by frame: zipped, never read by index. No voices sum to no frames.
+let summed = { [first, ...others] => others |> fold(first, zip_with(add_pair, ??, ??)), [] => [] }
+
+fn chord(voices) = voices |> enumerate |> map({ (v, samples) => placed(v, samples) }) |> summed
 
 // Each pair soft-clipped into the file at its frame.
 fn write_frames(buf, mixed) =

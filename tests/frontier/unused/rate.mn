@@ -1,0 +1,5 @@
+// A program that uses one helper of rates.mn and keeps what it needs. What the two others
+// hand over changes nothing here.
+import rates
+
+fn main() with !Trap = share(5) - 20

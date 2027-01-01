@@ -10,20 +10,33 @@ $ mentl check tests/micros/mn-record-update-owes-its-field.mn
 ! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:44:46-44:47
 ! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:49:30-49:31
 ! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-owes-its-field:54:26-54:27
-! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-record-update-owes-its-field:26:38 and used at tests/micros/mn-record-update-owes-its-field:61:36-61:52
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-record-update-owes-its-field:26:38 and used at tests/micros/mn-record-update-owes-its-field:61:36-61:55
 ! verify: 12 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-record-update-owes-its-field traps` lists each with its claim
 [exit 1]
 $ mentl check tests/micros/mn-record-update-keeps-its-type.mn
 ! verify: 5 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-record-update-keeps-its-type traps` lists each with its claim
 $ mentl check tests/micros/mn-record-update-by-a-general-function.mn
 ! verify: 4 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-record-update-by-a-general-function traps` lists each with its claim
+$ mentl check tests/micros/mn-record-update-asked-at-each-use.mn
+! verify: 8 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-record-update-asked-at-each-use traps` lists each with its claim
+$ mentl check tests/micros/mn-record-update-asked-at-each-use-refuses.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-asked-at-each-use-refuses:23:35-23:36
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-asked-at-each-use-refuses:25:41-25:42
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-asked-at-each-use-refuses:27:36-27:37
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-asked-at-each-use-refuses:29:43-29:44
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value made at tests/micros/mn-record-update-asked-at-each-use-refuses:21:34 and used at tests/micros/mn-record-update-asked-at-each-use-refuses:31:25-31:41
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-asked-at-each-use-refuses:33:54-33:55
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-asked-at-each-use-refuses:37:14-37:15
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-asked-at-each-use-refuses:42:15-42:16
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-asked-at-each-use-refuses:50:35-50:36
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-record-update-asked-at-each-use-refuses:55:80-55:81
+! verify: 10 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-record-update-asked-at-each-use-refuses traps` lists each with its claim
+[exit 1]
 $ mentl check tests/micros/mn-record-update-by-a-general-function-open.mn
-! verify: pending comparison 0 < self at tests/micros/mn-record-update-by-a-general-function-open:26:27-26:36
-! verify: pending comparison 0 < self at tests/micros/mn-record-update-by-a-general-function-open:27:7-27:11
-! verify: pending comparison 0 < self at tests/micros/mn-record-update-by-a-general-function-open:27:28-27:35
-! verify: pending comparison 0 < self at tests/micros/mn-record-update-by-a-general-function-open:27:55-27:63
-! verify: V_Pending VerificationPending: 4 verification obligations pending at tests/micros/mn-record-update-by-a-general-function-open:26:27-26:36
-! verify: 4 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-record-update-by-a-general-function-open traps` lists each with its claim
+! verify: pending comparison 0 < self at tests/micros/mn-record-update-by-a-general-function-open:20:7-20:20
+! verify: pending comparison 0 < self at tests/micros/mn-record-update-by-a-general-function-open:20:28-20:47
+! verify: V_Pending VerificationPending: 2 verification obligations pending at tests/micros/mn-record-update-by-a-general-function-open:20:7-20:20
+! verify: 2 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-record-update-by-a-general-function-open traps` lists each with its claim
 $ mentl check tests/micros/mn-record-update-takes-no-other-type.mn
 ! infer: E_TypeMismatch error: [Byte] vs Int — inferred from record update at tests/micros/mn-record-update-takes-no-other-type:14:17-14:33
 ! infer: E_TypeMismatch error: [Byte] vs Int — call to 'named' → inferred from unification at tests/micros/mn-record-update-takes-no-other-type:15:17-15:25
@@ -38,3 +51,7 @@ $ mentl check tests/micros/mn-type-argument-asked-of-a-field.mn
 ! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-type-argument-asked-of-a-field:21:38-21:39
 ! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-type-argument-asked-of-a-field:21:57-21:58
 [exit 1]
+$ mentl check tests/micros/mn-record-update-between-two-functions.mn
+! verify: pending comparison 0 < self at tests/micros/mn-record-update-between-two-functions:16:17-16:44
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-record-update-between-two-functions:16:17-16:44
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-record-update-between-two-functions traps` lists each with its claim

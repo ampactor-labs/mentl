@@ -1,0 +1,7 @@
+// expect: refuse E_RefinementRejected
+// The inner call hands the divisor to the dividend's place and -1 to the
+// divisor's. So `step` needs a `b` that -1 divides, and the call in `main` hands
+// the least Int, whose quotient by -1 no Int holds.
+fn step(a, b, n) = if n == 0 { 0 } else { a / b + step(b, -1, n - 1) }
+
+fn main() = step(1, -2147483648, 2)

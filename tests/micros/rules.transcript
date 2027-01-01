@@ -1,3 +1,15 @@
+$ mentl check tests/micros/mn-rule-with-not.mn
+$ mentl check tests/micros/mn-rule-with-not-refuses.mn
+! verify: E_RefinementRejected error: `self != 0`, the rule of `NonZero`, does not hold of the value at tests/micros/mn-rule-with-not-refuses:36:5-36:6
+! verify: E_RefinementRejected error: `!(self == 0)`, the rule of `AlsoNonZero`, does not hold of the value at tests/micros/mn-rule-with-not-refuses:36:12-36:13
+! verify: E_RefinementRejected error: `!(0 <= self && self < 10)`, the rule of `Outside`, does not hold of the value at tests/micros/mn-rule-with-not-refuses:36:19-36:20
+! verify: E_RefinementRejected error: `!(self == 3 || self == 4)`, the rule of `Neither`, does not hold of the value at tests/micros/mn-rule-with-not-refuses:36:26-36:27
+! verify: E_RefinementRejected error: `(self < 3 || 7 < self) && self != 9`, the rule of `Edge`, does not hold of the value at tests/micros/mn-rule-with-not-refuses:36:36-36:37
+! verify: E_RefinementRejected error: `!(self % 2 == 0) && (self == 1 || !(self < 5))`, the rule of `Odd`, does not hold of the value at tests/micros/mn-rule-with-not-refuses:36:45-36:46
+! verify: E_RefinementRejected error: `(self < 3 || 7 < self) && self != 9`, the rule of `Edge`, does not hold of the value at tests/micros/mn-rule-with-not-refuses:36:55-36:56
+! verify: pending comparison self == self at tests/micros/mn-rule-with-not-refuses:35:11-35:48
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-rule-with-not-refuses:35:11-35:48
+[exit 1]
 $ mentl check tests/micros/mn-rule-over-a-rule.mn
 $ mentl check tests/micros/mn-rule-over-a-rule-refuses.mn
 ! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-rule-over-a-rule-refuses:26:19-26:20

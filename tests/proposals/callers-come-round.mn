@@ -1,0 +1,17 @@
+// propose 12:8: fill plain
+// `power` calls itself and hands on one more each time, so no limit holds over every round,
+// and `takes`, which wants a percent, is not offered.
+type Percent = Int where 0 <= self && self <= 100
+
+fn takes(p: Percent) -> Int = p
+
+fn plain(n: Int) -> Int = n
+
+fn power(n: Int, k: Int) -> Int = if k == 0 {
+  // the number that all rounds together made
+  n |> ??
+} else {
+  power(n + 1, k - 1)
+}
+
+fn main() = power(5, 3)

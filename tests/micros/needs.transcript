@@ -1,0 +1,137 @@
+What a function's code needs of its parameters is asked at each call, in the words of that
+call. The caret says what each caller must keep, and a broken promise says it too.
+
+$ mentl check tests/micros/mn-trap-says-what-to-keep.mn
+! effects: E_EffectMismatch error: ratio is declared `with !Trap`, which does not allow Trap, and ratio uses Trap where a caller does not keep parts != 0 && (parts != -1 || total != -2147483648): at tests/micros/mn-trap-says-what-to-keep:8:37, the operator / at tests/micros/mn-trap-says-what-to-keep:8:1-8:50
+! effects: E_EffectMismatch error: per_day is declared `with !Trap`, which does not allow Trap, and per_day uses Trap where a caller does not keep days != 0 && (days != -1 || sum != -2147483648): per_day calls `shared` at tests/micros/mn-trap-says-what-to-keep:12:36 → at tests/micros/mn-trap-says-what-to-keep:10:27, the operator / at tests/micros/mn-trap-says-what-to-keep:12:1-12:57
+! effects: E_EffectMismatch error: before is declared `with !Trap`, which does not allow Trap, and before uses Trap where a caller does not keep 0 <= n - 1: at tests/micros/mn-trap-says-what-to-keep:16:31, a value handed to `at` at tests/micros/mn-trap-says-what-to-keep:16:1-16:44
+! effects: E_EffectMismatch error: sometimes is declared `with !Trap`, which does not allow Trap, and sometimes uses Trap where a caller does not keep n != 0 where c: sometimes calls `shared` at tests/micros/mn-trap-says-what-to-keep:18:40 → at tests/micros/mn-trap-says-what-to-keep:10:27, the operator / at tests/micros/mn-trap-says-what-to-keep:18:1-18:67
+[exit 1]
+$ mentl why tests/micros/mn-trap-says-what-to-keep.mn per_day Trap
+! effects: E_EffectMismatch error: ratio is declared `with !Trap`, which does not allow Trap, and ratio uses Trap where a caller does not keep parts != 0 && (parts != -1 || total != -2147483648): at tests/micros/mn-trap-says-what-to-keep:8:37, the operator / at tests/micros/mn-trap-says-what-to-keep:8:1-8:50
+! effects: E_EffectMismatch error: per_day is declared `with !Trap`, which does not allow Trap, and per_day uses Trap where a caller does not keep days != 0 && (days != -1 || sum != -2147483648): per_day calls `shared` at tests/micros/mn-trap-says-what-to-keep:12:36 → at tests/micros/mn-trap-says-what-to-keep:10:27, the operator / at tests/micros/mn-trap-says-what-to-keep:12:1-12:57
+! effects: E_EffectMismatch error: before is declared `with !Trap`, which does not allow Trap, and before uses Trap where a caller does not keep 0 <= n - 1: at tests/micros/mn-trap-says-what-to-keep:16:31, a value handed to `at` at tests/micros/mn-trap-says-what-to-keep:16:1-16:44
+! effects: E_EffectMismatch error: sometimes is declared `with !Trap`, which does not allow Trap, and sometimes uses Trap where a caller does not keep n != 0 where c: sometimes calls `shared` at tests/micros/mn-trap-says-what-to-keep:18:40 → at tests/micros/mn-trap-says-what-to-keep:10:27, the operator / at tests/micros/mn-trap-says-what-to-keep:18:1-18:67
+  per_day uses Trap where a caller does not keep days != 0 && (days != -1 || sum != -2147483648): per_day calls `shared` at tests/micros/mn-trap-says-what-to-keep:12:36 → at tests/micros/mn-trap-says-what-to-keep:10:27, the operator /
+$ mentl tests/micros/mn-trap-says-what-to-keep.mn:12:4
+! effects: E_EffectMismatch error: ratio is declared `with !Trap`, which does not allow Trap, and ratio uses Trap where a caller does not keep parts != 0 && (parts != -1 || total != -2147483648): at tests/micros/mn-trap-says-what-to-keep:8:37, the operator / at tests/micros/mn-trap-says-what-to-keep:8:1-8:50
+! effects: E_EffectMismatch error: per_day is declared `with !Trap`, which does not allow Trap, and per_day uses Trap where a caller does not keep days != 0 && (days != -1 || sum != -2147483648): per_day calls `shared` at tests/micros/mn-trap-says-what-to-keep:12:36 → at tests/micros/mn-trap-says-what-to-keep:10:27, the operator / at tests/micros/mn-trap-says-what-to-keep:12:1-12:57
+! effects: E_EffectMismatch error: before is declared `with !Trap`, which does not allow Trap, and before uses Trap where a caller does not keep 0 <= n - 1: at tests/micros/mn-trap-says-what-to-keep:16:31, a value handed to `at` at tests/micros/mn-trap-says-what-to-keep:16:1-16:44
+! effects: E_EffectMismatch error: sometimes is declared `with !Trap`, which does not allow Trap, and sometimes uses Trap where a caller does not keep n != 0 where c: sometimes calls `shared` at tests/micros/mn-trap-says-what-to-keep:18:40 → at tests/micros/mn-trap-says-what-to-keep:10:27, the operator / at tests/micros/mn-trap-says-what-to-keep:18:1-18:67
+  Query: fn per_day(sum, days) with !Trap = shared(sum, days) * 2 : (own sum: Int, own days: Int) -> Int with Trap
+  Effects: Trap when called
+  Ownership: own
+  Verify: each caller must keep days != 0 && (days != -1 || sum != -2147483648) at tests/micros/mn-trap-says-what-to-keep:10:27-10:40
+  Why: ownership-resolved params of 'per_day', at tests/micros/mn-trap-says-what-to-keep:12
+       Trap enters `per_day`
+       calls `shared`, at tests/micros/mn-trap-says-what-to-keep:12:36
+       the operator /, at tests/micros/mn-trap-says-what-to-keep:10:27
+  Uses: 1 of per_day
+    at tests/micros/mn-trap-says-what-to-keep:20:28-20:35
+$ mentl check tests/micros/mn-part-proven-pays-refuses.mn
+! effects: E_EffectMismatch error: read_behind is declared `with !Trap`, which does not allow Trap, and read_behind uses Trap where a caller does not keep 0 <= k - 3 where k - 3 < len(xs): read_behind calls `at` at tests/micros/mn-part-proven-pays-refuses:24:57 → at tests/micros/mn-part-proven-pays-refuses:12:24, the index at tests/micros/mn-part-proven-pays-refuses:24:1-24:83
+! effects: E_EffectMismatch error: read_claimed is declared `with !Trap`, which does not allow Trap, and read_claimed uses Trap: at tests/micros/mn-part-proven-pays-refuses:28:20, the index at tests/micros/mn-part-proven-pays-refuses:26:1-29:2
+! effects: E_EffectMismatch error: one_of_three is declared `with !Trap`, which does not allow Trap, and one_of_three uses Trap where a caller does not keep x: NonNeg where x < 3: one_of_three calls `low` at tests/micros/mn-part-proven-pays-refuses:31:44 → at tests/micros/mn-part-proven-pays-refuses:16:21, a value handed to `get3` at tests/micros/mn-part-proven-pays-refuses:31:1-31:63
+! effects: E_EffectMismatch error: shared is declared `with !Trap`, which does not allow Trap, and shared uses Trap: shared calls `share` at tests/micros/mn-part-proven-pays-refuses:33:27 → at tests/micros/mn-part-proven-pays-refuses:18:15, the operator / at tests/micros/mn-part-proven-pays-refuses:33:1-33:50
+! verify: pending precondition 0 <= k - 3 where k - 3 < len(xs), which `read_behind` needs at tests/micros/mn-part-proven-pays-refuses:24:64, at tests/micros/mn-part-proven-pays-refuses:37:3-37:29
+! verify: pending comparison 0 <= self at tests/micros/mn-part-proven-pays-refuses:37:32-37:59
+! verify: pending comparison 0 <= self at tests/micros/mn-part-proven-pays-refuses:37:62-37:81
+! verify: pending comparison 0 < self at tests/micros/mn-part-proven-pays-refuses:37:84-37:97
+! verify: V_Pending VerificationPending: 4 verification obligations pending at tests/micros/mn-part-proven-pays-refuses:37:3-37:29
+! verify: 4 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/micros/mn-part-proven-pays-refuses traps` lists each with its claim
+[exit 1]
+$ mentl check tests/micros/mn-part-proven-holds.mn
+$ mentl check tests/micros/mn-needs-kept.mn
+$ mentl tests/micros/mn-needs-kept.mn:9:19
+  Query: 100 / n : Int
+  Effects: Trap
+  Verify: each caller must keep n != 0 at tests/micros/mn-needs-kept:9:15-9:22
+  Why: the operator /, at tests/micros/mn-needs-kept:9
+       result
+       operand
+       its type: int literal, at tests/micros/mn-needs-kept:9
+$ mentl tests/micros/mn-needs-kept.mn:21:49
+  Query: xs[i] : Int
+  Effects: Trap + Address + Memory + Diverge
+  Verify: each caller must keep 0 <= i where i < len(xs) at tests/micros/mn-needs-kept:21:47-21:52
+  Why: subscript result, at tests/micros/mn-needs-kept:21
+       its type: int literal, at tests/micros/mn-needs-kept:21
+$ mentl tests/micros/mn-needs-kept.mn:25:30
+  Query: { inv(n) } : Int
+  Effects: Trap
+  Verify: each caller must keep n: Positive where c at tests/micros/mn-needs-kept:25:36-25:37
+  Why: block result, at tests/micros/mn-needs-kept:25
+       its type: returned from fn, at tests/micros/mn-needs-kept:25
+       the call to inv
+       unification
+$ mentl check tests/micros/mn-needs-broken-refuses.mn
+! verify: E_RefinementRejected error: `n != 0`, which `share` needs at tests/micros/mn-needs-broken-refuses:9:15, does not hold at tests/micros/mn-needs-broken-refuses:49:17-49:25
+! verify: E_RefinementRejected error: `n != 0`, which `ratio` needs at tests/micros/mn-needs-broken-refuses:11:18, does not hold at tests/micros/mn-needs-broken-refuses:49:28-49:43
+! verify: E_RefinementRejected error: `0 < n + 1`, which `of_next` needs at tests/micros/mn-needs-broken-refuses:13:21, does not hold at tests/micros/mn-needs-broken-refuses:49:46-49:57
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of a part of the value at tests/micros/mn-needs-broken-refuses:49:64-49:78
+! verify: E_RefinementRejected error: `0 <= i where i < len(xs)`, which `walk` needs at tests/micros/mn-needs-broken-refuses:17:47, does not hold at tests/micros/mn-needs-broken-refuses:50:14-50:33
+! verify: E_RefinementRejected error: `n != 0`, which `share` needs at tests/micros/mn-needs-broken-refuses:9:15, does not hold at tests/micros/mn-needs-broken-refuses:51:23-51:28
+! verify: E_RefinementRejected error: `n != 0`, which `share` needs at tests/micros/mn-needs-broken-refuses:9:15, does not hold at tests/micros/mn-needs-broken-refuses:51:30-51:35
+! verify: E_RefinementRejected error: `0 < n - 1`, which `lower` needs at tests/micros/mn-needs-broken-refuses:22:32, does not hold at tests/micros/mn-needs-broken-refuses:52:16-52:24
+! verify: E_RefinementRejected error: `0 < n - 1 where n < 1`, which `lower_if` needs at tests/micros/mn-needs-broken-refuses:26:3, does not hold at tests/micros/mn-needs-broken-refuses:52:27-52:39
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-needs-broken-refuses:52:47-52:48
+! verify: E_RefinementRejected error: `d - 1 != 0`, which the function at tests/micros/mn-needs-broken-refuses:53:29 needs at tests/micros/mn-needs-broken-refuses:53:36, does not hold at tests/micros/mn-needs-broken-refuses:53:36-53:49
+! verify: E_RefinementRejected error: `n != 0`, which `kept` needs at tests/micros/mn-needs-broken-refuses:11:18, does not hold at tests/micros/mn-needs-broken-refuses:54:22-54:29
+! verify: E_RefinementRejected error: `3 < len(xs)`, which `third_of` needs at tests/micros/mn-needs-broken-refuses:38:16, does not hold at tests/micros/mn-needs-broken-refuses:54:32-54:48
+! verify: E_RefinementRejected error: `n != 0`, which `step` needs at tests/micros/mn-needs-broken-refuses:45:31, does not hold at tests/micros/mn-needs-broken-refuses:55:19-55:26
+! verify: 4 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/micros/mn-needs-broken-refuses traps` lists each with its claim
+[exit 1]
+$ mentl check tests/micros/mn-need-kept-through-a-partial.mn
+! verify: 2 place(s) can stop this program with a trap, 1 of them inside the library through the program's calls; `mentl query tests/micros/mn-need-kept-through-a-partial traps` lists each with its claim
+$ mentl check tests/micros/mn-need-on-an-unsaid-way.mn
+! verify: pending precondition 0 <= n - 1, which `handed_over` needs at tests/micros/mn-need-on-an-unsaid-way:12:45, at tests/micros/mn-need-on-an-unsaid-way:35:3-35:17
+! verify: pending precondition 0 <= n - 1, which `by_a_let` needs at tests/micros/mn-need-on-an-unsaid-way:15:33, at tests/micros/mn-need-on-an-unsaid-way:35:20-35:31
+! verify: pending precondition 0 <= n - 1, which `stated` needs at tests/micros/mn-need-on-an-unsaid-way:19:45, at tests/micros/mn-need-on-an-unsaid-way:35:34-35:43
+! verify: pending precondition 0 <= n - 1, which `by_a_case` needs at tests/micros/mn-need-on-an-unsaid-way:22:14, at tests/micros/mn-need-on-an-unsaid-way:35:46-35:64
+! verify: pending precondition 0 <= n - 1, which `by_a_call` needs at tests/micros/mn-need-on-an-unsaid-way:28:24, at tests/micros/mn-need-on-an-unsaid-way:35:67-35:79, and 1 more call leaves it open
+! verify: V_Pending VerificationPending: 5 verification obligations pending at tests/micros/mn-need-on-an-unsaid-way:35:3-35:17
+$ mentl check tests/micros/mn-handed-function-may-never-run.mn
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-may-never-run:24:21-24:53
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-may-never-run:27:25-27:63
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-may-never-run:29:23-29:68
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-may-never-run:32:16-32:36
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-may-never-run:32:39-32:57
+! verify: pending comparison 0 < self at tests/micros/mn-handed-function-may-never-run:33:16-33:37
+! verify: V_Pending VerificationPending: 6 verification obligations pending at tests/micros/mn-handed-function-may-never-run:24:21-24:53
+! verify: 6 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-handed-function-may-never-run traps` lists each with its claim
+$ mentl check tests/micros/mn-need-open-told-once.mn
+! verify: pending precondition n != 0, which `share` needs at tests/micros/mn-need-open-told-once:5:15, at tests/micros/mn-need-open-told-once:7:18-7:40, and 2 more calls leave it open
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-need-open-told-once:7:18-7:40
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-need-open-told-once traps` lists each with its claim
+$ mentl check tests/micros/mn-need-after-leaving.mn
+! verify: pending precondition n != 0, which `in_operand` needs at tests/micros/mn-need-after-leaving:28:20, at tests/micros/mn-need-after-leaving:46:11-46:24
+! verify: pending precondition n != 0, which `in_branch` needs at tests/micros/mn-need-after-leaving:31:50, at tests/micros/mn-need-after-leaving:47:11-47:23
+! verify: pending precondition n != 0, which `in_stage` needs at tests/micros/mn-need-after-leaving:35:43, at tests/micros/mn-need-after-leaving:48:11-48:22
+! verify: pending precondition n != 0, which `in_argument` needs at tests/micros/mn-need-after-leaving:37:30, at tests/micros/mn-need-after-leaving:49:11-49:25
+! verify: pending precondition n != 0, which `by_handed` needs at tests/micros/mn-need-after-leaving:39:24, at tests/micros/mn-need-after-leaving:50:11-50:37
+! verify: pending precondition n != 0, which `by_arm` needs at tests/micros/mn-need-after-leaving:43:24, at tests/micros/mn-need-after-leaving:51:11-51:20
+! verify: V_Pending VerificationPending: 6 verification obligations pending at tests/micros/mn-need-after-leaving:46:11-46:24
+! verify: 6 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-need-after-leaving traps` lists each with its claim
+$ mentl check tests/micros/mn-need-nothing-leaves-refuses.mn
+! verify: E_RefinementRejected error: `n != 0`, which `divided_first` needs at tests/micros/mn-need-nothing-leaves-refuses:23:28, does not hold at tests/micros/mn-need-nothing-leaves-refuses:32:11-32:27
+! verify: E_RefinementRejected error: `n != 0`, which `named_first` needs at tests/micros/mn-need-nothing-leaves-refuses:25:42, does not hold at tests/micros/mn-need-nothing-leaves-refuses:33:11-33:25
+! verify: E_RefinementRejected error: `n != 0`, which `by_handed` needs at tests/micros/mn-need-nothing-leaves-refuses:27:24, does not hold at tests/micros/mn-need-nothing-leaves-refuses:34:11-34:32
+! verify: E_RefinementRejected error: `n != 0`, which `by_handed` needs at tests/micros/mn-need-nothing-leaves-refuses:27:24, does not hold at tests/micros/mn-need-nothing-leaves-refuses:35:11-35:36
+[exit 1]
+$ mentl check tests/micros/mn-config-rule-relied-on.mn
+$ mentl check tests/micros/mn-config-rule-broken-refuses.mn
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-config-rule-broken-refuses:18:35-18:36
+! verify: E_RefinementRejected error: `0 < self`, the rule of `Positive`, does not hold of the value at tests/micros/mn-config-rule-broken-refuses:26:30-26:31
+! verify: E_RefinementRejected error: `k != 0`, which `starts` needs at tests/micros/mn-config-rule-broken-refuses:12:15, does not hold at tests/micros/mn-config-rule-broken-refuses:26:62-26:80
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-config-rule-broken-refuses traps` lists each with its claim
+[exit 1]
+$ mentl check tests/micros/mn-learned-precondition-calm-call.mn
+! verify: pending precondition k - 1 == 0 || k == 0, which `f` needs at tests/micros/mn-learned-precondition-calm-call:8:41, at tests/micros/mn-learned-precondition-calm-call:8:46-8:57
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-learned-precondition-calm-call:8:46-8:57
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-learned-precondition-calm-call traps` lists each with its claim
+$ mentl check tests/micros/mn-learned-precondition-recursive-call.mn
+! verify: E_RefinementRejected error: `k - 1 == 0 || k == 0`, which `f` needs at tests/micros/mn-learned-precondition-recursive-call:8:41, does not hold at tests/micros/mn-learned-precondition-recursive-call:10:13-10:20
+! verify: pending precondition k - 1 == 0 || k == 0, which `f` needs at tests/micros/mn-learned-precondition-recursive-call:8:41, at tests/micros/mn-learned-precondition-recursive-call:8:46-8:57
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-learned-precondition-recursive-call:8:46-8:57
+! verify: 1 place(s) can stop this program with a trap, 0 of them inside the library through the program's calls; `mentl query tests/micros/mn-learned-precondition-recursive-call traps` lists each with its claim
+[exit 1]

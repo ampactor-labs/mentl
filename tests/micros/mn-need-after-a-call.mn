@@ -1,0 +1,12 @@
+// expect: 0
+// Two reads of one list need the same thing of the caller: that the list is not empty.
+// One of them is made by a function that this one calls, so that need comes up from
+// there, and the read that stands beside the call asks for the same again. The caller
+// keeps it, so nothing here can stop the program, whichever of the two is written first.
+fn front_of(xs) = list_index(xs, 0)
+
+fn after_the_call(xs) = front_of(xs) + list_index(xs, 0)
+
+fn before_the_call(xs) = list_index(xs, 0) + front_of(xs)
+
+fn main() with !Trap = after_the_call([4, 5]) + before_the_call([4, 5]) - 16

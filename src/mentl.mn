@@ -26,6 +26,8 @@ import imap
 
 import infer
 
+import infer/callers
+
 import infer/chase
 
 import infer/claims
@@ -548,7 +550,8 @@ fn predicate_leans(pred) = match pred {
   PTotalDiv(_, a, b) => value_leans(b) ++ value_leans(a),
   PInBounds(recv, idx) => value_leans(idx) ++ value_leans(recv),
   PSliceBounds(recv, start, end) => value_leans(start) ++ value_leans(end) ++ value_leans(recv),
-  PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _) => [],
+  PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
+  | PNeeds(_) => [],
 }
 
 // The parameters a value leans on that state no precondition, each with the
@@ -755,7 +758,8 @@ fn made_safe(claim: ClaimAt) = match claim.pred {
   PTotalDiv(_, _, _) => "the division cannot fail",
   PInBounds(_, _) => "the index stays in bounds",
   PSliceBounds(_, _, _) => "the cut stays inside the sequence",
-  PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _) => "the claim holds",
+  PTrue | PCompare(_, _, _) | PAnd(_, _) | POr(_, _) | PNot(_) | PBoolNode(_) | PPatternMatch(_, _)
+  | PNeeds(_) => "the claim holds",
 }
 
 // WHAT THE DEBT PAID UNLOCKS. A precondition that pays every open claim Trap
@@ -917,7 +921,7 @@ fn value_calls(h, decl) = match join_tails(h) {
 // counted on a trail of their own (`speculate`), undone, built after.
 fn return_counts(f, resting, alias) = match alias {
   (_, contract) => {
-    let body_holds = verdict_holds(dry_return_claim(contract, f.body))
+    let body_holds = would_hold(contract, f.body) ~> diag_quiet
     resting |> each(rest_on_contract(contract, ??))
     (body_holds, resting |> filter(rest_holds) |> len, resting |> filter(rest_refuted) |> len)
   },
@@ -947,8 +951,6 @@ fn return_proven(counted) = match counted {
     []
   },
 }
-
-fn dry_return_claim(contract, body) = claim_refinement(contract, body, body) ~> diag_quiet
 
 fn rest_on_contract(contract, r) = match r {
   (_, chs) => chs |> each(return_as(contract, ??)),

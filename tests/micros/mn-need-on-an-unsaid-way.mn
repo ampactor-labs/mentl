@@ -1,0 +1,35 @@
+// expect: 0
+// Each function takes one from its number where `large` says so, and `large` never
+// says so of a 0. What `large` answers is no comparison that the callers could be
+// asked for. So nobody is told that a call is wrong: each need is told as open,
+// and the program runs (needs.transcript).
+type Offset = Int where 0 <= self
+
+fn want(o: Offset) = o
+
+fn large(n) = n * n > 3
+
+fn handed_over(n: Int) = want(if large(n) { n - 1 } else { 0 })
+
+fn by_a_let(n: Int) = {
+  let k: Offset = if large(n) { n - 1 } else { 0 }
+  k
+}
+
+fn stated(n: Int) -> Offset = if large(n) { n - 1 } else { 0 }
+
+fn by_a_case(n: Int, o) = want(match o {
+  Some(_) => n - 1,
+  None => 0,
+})
+
+fn by_a_call(n: Int) = if large(n) { less(n) } else { 0 }
+
+fn less(n: Int) = want(n - 1)
+
+fn when_large(f, x) = if large(x) { f(x) } else { 0 }
+
+fn by_a_handed_function(n: Int) = when_large(less, n)
+
+fn main() =
+  handed_over(0) + by_a_let(0) + stated(0) + by_a_case(0, None) + by_a_call(0) + by_a_handed_function(0)

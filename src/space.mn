@@ -549,7 +549,7 @@ fn frame_cell(verb, n, entry) = match entry {
 // claims a developer wrote, so they mark nothing; a claim still owed is
 // marked open (`module_owed`).
 fn decided_noted(noted) = match noted {
-  (claim, _) => !is_owed(noted) && claim_is_marked(claim.pred),
+  (claim, _) => !is_owed(noted) && claim.pred != PTrue,
 }
 
 // A claim the module still owes, as the Ledger lists it and the strip marks
@@ -558,18 +558,6 @@ fn decided_noted(noted) = match noted {
 // position beside the hole.
 fn module_owed(noted) = match noted {
   (claim, _) => if is_owed(noted) && !claim_is_a_holes_demand(claim) { [claim] } else { [] },
-}
-
-fn claim_is_marked(pred) = match pred {
-  PTrue => false,
-  PCompare(_, _, _) => true,
-  PAnd(_, _) => true,
-  POr(_, _) => true,
-  PNot(_) => true,
-  PBoolNode(_) => true,
-  PPatternMatch(_, _) => true,
-  PTotalDiv(_, _, _) => true,
-  PInBounds(_, _) | PSliceBounds(_, _, _) => true,
 }
 
 // A decided claim's cell and mark, at the span the claim was said at. A
@@ -799,9 +787,10 @@ fn refusal_note(rejected) = match rejected {
   (name, why) => NoteRefusal(name, why),
 }
 
-// One open obligation where it stands, worded as `mentl check` words it.
-fn obligation_note(claim) = match claim_place(claim) {
-  (module, span) => NoteObligation(obligation_text(claim), module, span),
+// One obligation where it stands, worded as `mentl check` words an open one.
+fn obligation_note(debt: Debt) = {
+  let (module, span) = claim_place(debt.claim)
+  NoteObligation(owed_text(debt), module, span)
 }
 
 // The Teach facet says what it found: the annotation to add, the question

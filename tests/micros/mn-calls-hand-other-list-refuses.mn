@@ -1,0 +1,10 @@
+// expect: refuse E_RefinementRejected
+// The inner call hands `ys` as the next `xs`, and its guard `i + 1 < len(xs)`
+// speaks of the caller's `xs`. So `g` needs the next index inside `ys` as well,
+// and the call in `main` hands a list of one.
+fn g(xs, ys, i) = {
+  let v = xs[i]
+  if i < len(xs) && i + 1 < len(xs) { v + g(ys, ys, i + 1) } else { v }
+}
+
+fn main() = g([1, 2, 3], [1], 0) - 3

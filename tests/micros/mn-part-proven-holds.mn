@@ -1,0 +1,19 @@
+// expect: 0
+// A rule proves one part of what an operation needs, and each call is asked for the rest.
+// Both are kept here, so nothing can stop the program. mn-part-proven-pays-refuses.mn holds
+// functions that do not keep the rule.
+type NonNeg = Int where 0 <= self
+
+type Index3 = Int where 0 <= self && self < 3
+
+fn at(xs, i: NonNeg) = xs[i]
+
+fn get3(i: Index3) = [1, 2, 3][i]
+
+fn low(p: NonNeg) = get3(p)
+
+fn one_of_three(x) with !Trap = if 0 <= x && x < 3 { low(x) } else { 0 }
+
+fn read(xs, k: NonNeg) with !Trap = if k < len(xs) { at(xs, k) } else { 0 }
+
+fn main() with !Trap = one_of_three(2) + read([4, 5], 1) + at([6], 0) - 14
