@@ -31,6 +31,8 @@ import parser
 
 import persist
 
+import reach
+
 import render
 
 import rings
@@ -249,16 +251,17 @@ fn judged_from(path, text, mh) = {
   m.file == path && m.text == text
 }
 
-// A text's import lines, read off its tokens. An import that is no import is
-// refused where the module is parsed, so nothing is said here.
-fn lines_imported(text) = text |> lex |> import_edges ~> diag_quiet
+// A text's import lines, read off its tokens, which are given back with each text. An
+// import that is no import is refused where the module is parsed, so nothing is said
+// here.
+fn lines_imported(text) = text |> lex |> import_edges ~> diag_quiet ~> arena
 
 // The program a command names, held by the context when this returns, with its
 // reports said for the audience. Where the context holds it already, nothing is
 // read: whoever holds a program between commands brings it up to date
 // (`link_current`). Answers the node of the module named, or None where no file
 // answers its name.
-fn driver_link(entry_module) = driver_link_scoped(entry_module, Project)
+fn driver_link(entry_module) = driver_link_scoped(entry_module, Project(ByFile))
 
 fn driver_link_scoped(entry_module, audience) = match held_program(entry_module) {
   Some(mh) => {
@@ -274,7 +277,7 @@ fn driver_link_scoped(entry_module, audience) = match held_program(entry_module)
 
 // The module an address names: in the program the context holds, where that
 // program has it, and at the head of its own program otherwise.
-fn driver_link_at(module_name) = driver_link_at_scoped(module_name, Project)
+fn driver_link_at(module_name) = driver_link_at_scoped(module_name, Project(ByNothing))
 
 fn driver_link_at_scoped(module_name, audience) = match held_module(module_name) {
   Some(mh) => {
@@ -354,7 +357,7 @@ fn program_linked(audience, walk: ProgramWalk) = {
 // was found in, or no one's.
 fn link_scope(audience, layer) = match audience {
   Census => ScopeAll,
-  Project => ScopeProject(layer),
+  Project(way) => ScopeProject(layer, way),
   Unheard => ScopeNone,
 }
 
@@ -365,7 +368,48 @@ fn link_told(scope) = {
   lines_heard(scope) |> each(said)
 }
 
-fn lines_heard(scope) = program_reports() |> filter(report_heard(scope, ??)) |> map(banked_line)
+// What a program is told under a scope: each report heard. Where no mistake stands in
+// the way of what was asked, one line follows for each file that holds a mistake in
+// something the program does not use.
+fn lines_heard(scope) = {
+  let reports = program_reports()
+  let heard = reports |> filter(report_heard(scope, ??)) |> map(banked_line)
+  heard ++ match scope {
+    ScopeProject(_, way) => if any(in_the_way(way, ??), reports) {
+      []
+    } else {
+      link_modules() |> flat_map(mistakes_aside(reports, ??))
+    },
+    ScopeAll | ScopeNone => [],
+  }
+}
+
+// The line for a file's mistakes that stand in the way of nothing that was asked. It
+// names one declaration that holds such a mistake and the command that says what is
+// wrong.
+fn mistakes_aside(reports, mh) = match reports |> filter(errs_in(mh, ??)) |> flat_map(holder_of) |> map(spoken_stmt) |> unique {
+  [] => [],
+  [one] => [
+    "mentl: {one} in {module_of(mh).file} has a mistake, and this program does not use it. `mentl check {module_of(mh).file}` says what is wrong.\n"
+  ],
+  [one, ...more] => [
+    "mentl: {one} and {len(more)} more in {module_of(mh).file} have mistakes, and this program uses none of them. `mentl check {module_of(mh).file}` says what is wrong.\n"
+  ],
+}
+
+// A statement as a person speaks of it: by its name, and by its line where it has none.
+fn spoken_stmt(s) = match first_name(s) {
+  Some(name) => "`{name}`",
+  None => {
+    let Span(line, _, _, _) = graph_span_of(s)
+    "line {line}"
+  },
+}
+
+fn errs_in(mh, report) = {
+  let (_, at) = report
+  at == mh && report_is_error(report)
+}
 
 // The program the context holds, brought up to date with its files. Its walk is
 // taken again, so a file that changed, appeared or went is seen where an import
@@ -452,7 +496,7 @@ fn driver_warm_image(entry_module) = {
 // saved then. Any other is judged from its text, and its analysis is saved.
 fn driver_compile_entry(entry_module: String) = match held_program(entry_module) {
   Some(_) => {
-    driver_link(entry_module)
+    driver_link_scoped(entry_module, Project(ByName))
     ()
   },
   None => match driver_warm_image(entry_module) {
@@ -462,19 +506,19 @@ fn driver_compile_entry(entry_module: String) = match held_program(entry_module)
       driver_incremental()
     },
     None => {
-      driver_link(entry_module)
+      driver_link_scoped(entry_module, Project(ByName))
       driver_warm_persist(entry_module)
     },
   },
 }
 
-// The analysis saved whole, graph and all, where no error stands in it. The
+// The analysis saved whole, graph and all, where no mistake stops the program. The
 // image is written from memory as it lies, so a judgment of any size can be
 // saved. No continuation is saved with it: a compile that reads it back starts
 // from the program its graph holds, so the header names none. The header is made
 // outside the handler that writes the file, so the chain of handlers it keeps is
 // the one the reader stands under.
-fn driver_warm_persist(ref entry_module) = if diag_errors() == 0 {
+fn driver_warm_persist(ref entry_module) = if errors_in_way(ByName) == 0 {
   fs_mkdir(".build")
   let header = image_header(null_addr())
   let path = driver_warm_path(entry_module)
@@ -602,7 +646,7 @@ fn edit_round(walk, planned, held, left, seeds, start, counted) = {
   let served_before = flat_map(handler_served, gone)
   let used_before = uses_moved(gone)
   let called_before = decls_called_by(gone)
-  let hosted = is_some(env_resolve("main"))
+  let hosted = is_some(program_main())
   commit_edits(walk, edits, left, gone)
   held ++ held_too |> reports_made
   let fresh = flat_map(edit_read, edits)
@@ -611,11 +655,8 @@ fn edit_round(walk, planned, held, left, seeds, start, counted) = {
   let tally = (statements + len(fresh), modules + count(edit_reads, edits))
   if any(edit_keeps, edits) {
     let called = called_before ++ decls_called_by(fresh) |> distinct_handles
-    let moved_claims = if hosted == is_some(env_resolve("main")) {
-      called |> flat_map(graph_awaits_of)
-    } else {
-      face_debt()
-    }
+    let moved_claims =
+      if hosted == is_some(program_main()) { called |> flat_map(graph_awaits_of) } else { face_debt() }
     calls_reasked(moved_claims, start)
     let moved =
       served_moved(served_before, flat_map(handler_served, fresh)) ++ used_before ++ uses_moved(fresh)
@@ -661,18 +702,16 @@ fn commit_edits(walk: ProgramWalk, edits, left, gone) = {
   edits |> filter(edit_moves) |> each(rewrite_module(keyed, ??))
   graph_supersede(gone)
   gone |> each(retract_stmt)
-  let prelude = match walk.prelude {
-    Some(key) => keyed_node(keyed, key),
-    None => None,
-  }
+  let entry = keyed_node(keyed, walk.entry)
   match graph_link() {
     Some(link) => graph_register_node(
       link,
       NLink({
-        entry: keyed_node(keyed, walk.entry),
+        entry,
         layer: walk.layer,
+        main: entry |> and_then(file_main),
         modules: map({ (_, mh) => mh }, keyed),
-        prelude,
+        prelude: walk.prelude |> and_then(keyed_node(keyed, ??)),
       })
     ),
     None => (),

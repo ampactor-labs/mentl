@@ -278,7 +278,7 @@ fn enumerate_vocabulary_calls(target_ty, allowed_row, context, rings, face) with
     let at = {
       admitted: admitted_text(face, allowed_row),
       allowed: allowed_row,
-      entry: env_resolve("main"),
+      entry: program_main(),
       reaching: decls_reaching(enclosing),
       rings,
       target: target_ty,

@@ -1,0 +1,9 @@
+// Helpers that a program imports. `draft` is half written, and `greeting` prints where
+// it is computed.
+import io
+
+let greeting = print_string("util.mn says hello\n")
+
+fn twice(n) = n * 2
+
+fn draft(n) = n + missing

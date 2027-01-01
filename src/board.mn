@@ -125,7 +125,7 @@ fn board_bounds() = [
   Bound({ceiling: 0, question: QCensus(CsEta)}),
   // Function literals that perform an effect. Most stand where a name, or a call
   // with a `??`, would do.
-  Bound({ceiling: 101, question: QCensus(CsEffectfulLambda)}),
+  Bound({ceiling: 100, question: QCensus(CsEffectfulLambda)}),
   // A `_` arm that answers zero.
   Bound({ceiling: 0, question: QCensus(CsWildcardZero)}),
   // A failure hidden behind a value.
@@ -156,16 +156,16 @@ fn board_bounds() = [
   // The claims the verifier could neither prove nor refute (`mentl query
   // src/main.mn verification`). One is settled by a proof or by a fact stated at a
   // binder, or leaves with the code that raised it.
-  Bound({ceiling: 61, question: QVerifyDebt}),
+  Bound({ceiling: 60, question: QVerifyDebt}),
   // The bounds left open where a read or a cut is called by name, as in
   // `list_index(xs, i)` or `slice(xs, a, b)` (`mentl query src/main.mn "census
   // call-claims"`).
-  Bound({ceiling: 522, question: QCensus(CsCallClaim)}),
+  Bound({ceiling: 521, question: QCensus(CsCallClaim)}),
   // The places whose `Trap` reaches the row of `main` while no claim stands there
   // (`mentl query src/main.mn "census silent-trap"`). Most call a library function
   // that stops on something no claim states. Places in a handler's arms are not
   // counted (PLAN §7).
-  Bound({ceiling: 584, question: QCensus(CsSilentTrap)}),
+  Bound({ceiling: 553, question: QCensus(CsSilentTrap)}),
   // The arenas whose exit keeps what it cannot read, since the body applies a
   // function nothing names, writes memory nothing names, or calls a member of its
   // own group before what that member stores is known (`ArenaRoots`).
@@ -197,12 +197,12 @@ fn board_bounds() = [
   Bound({ceiling: 0, question: QRootsUnder("examples", CsRootResult)}),
   // The functions that thread an index through their own call, where a stage over
   // the list belongs (`mentl query src/main.mn "census iteration"`).
-  Bound({ceiling: 302, question: QCensus(CsIterationCostume)}),
+  Bound({ceiling: 300, question: QCensus(CsIterationCostume)}),
   // The match arms that list three or more constructors with only `_` for their
   // arguments (`mentl query src/main.mn "census wildcard-roster"`). A constructor
   // added to a sum must be added to each of them. A default that answers the empty
   // value (PLAN §4⑪), a record or an edge takes their place.
-  Bound({ceiling: 1248, question: QCensus(CsWildcardRoster)}),
+  Bound({ceiling: 1241, question: QCensus(CsWildcardRoster)}),
   // The files longer than a reader takes in one go (`file_lines_most`). `mentl
   // query src/main.mn groups` says how each comes apart, and `mentl move` parts
   // it. A new subject is a new file.
@@ -210,8 +210,8 @@ fn board_bounds() = [
   // The cells the parser made and the judgment never bound (`mentl query
   // src/main.mn ghosts`).
   Bound({ceiling: 0, question: QGhosts}),
-  // The compiler's own functions that nothing reaches from `main` (`mentl query
-  // src/main.mn unreachable`).
+  // The compiler's own declarations that it does not use, each listed by its name
+  // (`mentl query src/main.mn unreachable`).
   Bound({ceiling: 0, question: QUnreachable}),
   // The import lines that bring nothing their file names (`mentl query src/main.mn
   // imports`).

@@ -1,0 +1,6 @@
+// expect: 0
+// A value at the top of a file is computed before `main` where the program reads it.
+// Nothing reads `stopped`, so no run gets to its `trap()`.
+let stopped = trap()
+
+fn main() = 0

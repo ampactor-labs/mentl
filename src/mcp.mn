@@ -42,13 +42,14 @@ import types
 // artifact and linked by the walk every compile uses, so its imports resolve to
 // the library the project runs with, and its spans name its own lines. A sibling
 // module of the project does not resolve from there yet (PLAN §11, a module is a
-// scope). The gate hears the proposal's own layer (`Project`), as `mentl check`
-// does. Its module is written to `wat_path`, and a refused proposal writes none.
+// scope). The gate asks about everything the proposal links (`ByNothing`), as `mentl
+// check` asks about a project. Its module is written to `wat_path`, and a refused
+// proposal writes none.
 fn mcp_judge(source, wat_path) = {
   fs_mkdir(".build")
   fs_mkdir(".build/mcp")
   fs_write_file("{mcp_proposal_module()}.mn", source)
-  judged_apart(mcp_proposal_module(), Project, mcp_verdict(wat_path, ??))
+  judged_apart(mcp_proposal_module(), Project(ByNothing), mcp_verdict(wat_path, ??))
 }
 
 // The module a proposal's text stands as while it is judged, beside the
@@ -62,7 +63,7 @@ fn mcp_proposal_module() with Pure = ".build/mcp/proposal"
 // place that can trap as `mentl query <file> traps` prints it, then the
 // reports the judgment made, in the words check uses.
 fn mcp_verdict(wat_path, _entry) = {
-  let left = gated_link(wat_path)
+  let left = gated_link(ByNothing, wat_path)
   let pending = own_debt()
   let traps = trap_lines()
   let heard = lines_heard(diag_scope_of())

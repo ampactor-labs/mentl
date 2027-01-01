@@ -1,11 +1,8 @@
-// expect: refuse E_OccursCheck
-// The poly-recursion TEACH (§11 5.3, the question beats the guess):
-// a shape the Mycroft rounds cannot stabilize — `bad` RETURNS x while
-// self-calling at [x], so the recheck round meets ret ~ [ret] and the
-// occurs refusal stands honestly (round 3's soundness working) — and
-// the refusal carries T_PolyRecursionSignature naming the fn. The
-// single-call fragment (see mn-poly-fragment) infers instead; this
-// fixture pins the graceful K-exhausted floor.
+// check: refuse E_OccursCheck
+// `bad` answers `x` and calls itself with `[x]`, so its answer would have to be
+// a list of itself, and no type is that. The refusal says so, and asks for a
+// written signature that names `bad` (T_PolyRecursionSignature).
+// mn-poly-fragment.mn calls itself once in this way and needs none.
 fn bad(x, n) = if n <= 0 { x } else { bad([x], n - 1) }
 
 fn main() = 0

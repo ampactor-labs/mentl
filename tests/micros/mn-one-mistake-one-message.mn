@@ -1,4 +1,4 @@
-// expect: refuse E_RefinementRejected
+// check: refuse E_RefinementRejected
 // Each function holds one mistake and says that nothing in it can fail. Each mistake is told
 // once, where the wrong value or the wrong operation stands (rules.transcript). The refusal
 // says all there is to say, so the clause that the mistake breaks as well is not told beside

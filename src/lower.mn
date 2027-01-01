@@ -70,11 +70,11 @@ import infer/unify
 
 import infer/walk
 
-import io
-
 import parser
 
 import persist
+
+import reach
 
 import types
 
@@ -2701,7 +2701,7 @@ fn lower_stage_call(answer, site, stage, given) = {
 fn stage_product_slots(site) = match graph_product_at(site) {
   ProductOf(slots, _, _) => slots,
   NoProduct => {
-    if diag_errors() == 0 {
+    if errors_in_way(ByName) == 0 {
       report(EInternalInvariant(
         "a stage's call was never judged: the lowering reached a pipe the judgment did not complete",
         graph_span_of(site)
@@ -3509,23 +3509,7 @@ fn lower_fanout_seq(handle, fh, f_h, lo_args) = {
     Some(s) => [(s, fanout_seq_form(handle, fh, s, lo_args))],
     None => [(Seq, fanout_seq_form(handle, fh, Seq, lo_args))] ++ fanout_seq_linked(handle, fh, lo_args, Threaded, "fanout_threaded") ++ fanout_seq_linked(handle, fh, lo_args, Persisted, "fanout_persisted"),
   }
-  // The forms' callees are declarations the lowering chose — no source
-  // reference reaches them — so construction is told them here, where they
-  // are chosen, and enqueues them beside the constructed decl's own
-  // references (`reach_root`); the emit reach walks the selected form alone
-  // and decides what is emitted.
-  fanout_form_note(fold([], fanout_form_callee, forms))
   LFanout(handle, lexical, FanSeq(f_h), forms)
-}
-
-fn fanout_form_callee(acc, sf) = match sf {
-  (_, LDirectCall(_, fh, DeclaredAt(d), _, _)) => push(acc, (fh, d)),
-  (_, _) => acc,
-}
-
-// A form's callee as the reference construction enqueues.
-fn fanout_form_ref(p) = match p {
-  (fh, d) => RefCall(fh, DeclaredAt(d)),
 }
 
 // A spawning schedule's form, when its implementation is linked.
@@ -3832,10 +3816,7 @@ fn lower_member_into(acc, member) = match member {
   },
 }
 
-// A lowered statement appended to the buffer. Its holes stay pending to the
-// top-level declaration being constructed, which the reach keeps or drops
-// whole (`reach_construct`): a nested lambda's, thunk's or arm's hole shares
-// its declaration's reachability.
+// A lowered statement appended to the buffer.
 fn lowered_into(acc, lo) = match acc {
   (buf, count) => (list_set(list_extend_to(buf, count + 1), count, lo), count + 1),
 }
@@ -6020,35 +6001,25 @@ fn resolve_captures_outer(uses, owner_h) = if len(uses) == 0 {
   }
 }
 
-// The cross-declaration facts every declaration's lowering reads, settled
-// before any declaration is constructed. Each `FnStmt` / `LambdaExpr`
-// pushes its own frame, and a name no frame binds is module scope.
+// The program lowered: what a run can reach (`lowered_declarations`), behind the
+// facts that the lowering of each declaration reads. They are read off the effects
+// that the program uses and off the handlers that it runs, so one that nothing uses
+// changes the code of nothing. Each is found in an arena (lib/arena.mn), which keeps
+// the fact and gives back the walk that found it.
 fn lower_program(stmts) = {
-  // Each pre-pass is an arena (lib/arena.mn): its fact crosses, the walk
-  // that found it does not. Does any declared effect carry a yielding op?
-  // No ⇒ nothing can yield ⇒ `can_yield` is false everywhere and the
-  // boundary machinery contributes zero bytes.
-  let facts = effect_yield_facts(stmts) ~> arena
+  // Where no effect has an operation that may yield, `can_yield` is false
+  // everywhere, and no call checks for an unwind.
+  let facts = stmts |> filter(reached_at_least(ByName, ??)) |> effect_yield_facts ~> arena
   ls_register_yield_facts(facts)
   let yields = any({ (_, (y, _)) => y }, facts)
   ls_register_may_yield(yields)
   // AN-2 — the ops whose direct performs are followed by the boundary
   // check; nothing unwinds in a program where nothing yields.
-  ls_register_unwinding_ops(if yields { unwinding_ops(stmts) ~> arena } else { [] })
+  ls_register_unwinding_ops(if yields { stmts |> filter(program_runs) |> unwinding_ops ~> arena } else { [] })
   // the ops whose direct performs may hand back a LIVE continuation, which
   // takes the rest of the performer's frame with it
-  ls_register_live_ops(if yields { live_ops(stmts) ~> arena } else { [] })
-  // No pre-register pass: every handler decl's (config, state, arms) was
-  // published at its declaration (register_handler), so an install reads
-  // its handler's declaration off its reference's edge regardless of source
-  // order. The lower-handler-stack is installed by the compile chain, not
-  // here — its extent is the whole remainder (see the effect's own decl).
-  //
-  // Construction is RELOCATED to the demand worklist (reachable_from_main —
-  // Hβ.lower.lowering-is-a-column): lower_program IS its pre-passes, the
-  // three cross-decl facts every per-decl lower_stmt call reads. The program
-  // flows on; each decl constructs when reachability demands it.
-  stmts
+  ls_register_live_ops(if yields { stmts |> filter(program_runs) |> live_ops ~> arena } else { [] })
+  lowered_declarations(stmts)
 }
 
 // W7.1 lexical frame stack. State:
@@ -6548,22 +6519,6 @@ fn field_of(w) = match w {
   (name, _) => name,
 }
 
-// A generic function prints its variable as a word, and a copy of it made for
-// a call may print a Float or an address there. A body that calls for such a
-// copy therefore reaches what prints both, since a declaration is lowered only
-// where something reaches it. The walk over the copies themselves then keeps
-// what they do call (`show_reach_names`, read under each copy's types).
-fn wide_seed(refs) =
-  if any(ref_is_wide, refs) { flat_map(shown_by, [ShFloat, ShAddress]) } else { [] }
-
-fn ref_is_wide(r) = match r {
-  RefSite(h, c) => !spec_enc_is_floor(twin_site_key(h, c).enc),
-  RefCall(h, c) => !spec_enc_is_floor(twin_site_key(h, c).enc),
-  RefArm(ih, _) => byte_len(arm_install_enc(ih)) > 0,
-  RefDeclArm(_, _) => false,
-  RefName(_) => false,
-}
-
 // The decl's emitted name — "" for statements that are not named fns
 // (module value lets stay unconditionally; they run in __init_lets).
 fn reach_decl_name(stmt) = match stmt {
@@ -6580,224 +6535,6 @@ fn reach_decl_name(stmt) = match stmt {
   | LArena(_, _) | LFeedback(_, _, _, _, _) | LFeedbackPrior(_) | LPerform(_, _, _)
   | LFieldLoad(_, _, _) | LPrim(_, _, _) | LStateSlotStore(_, _, _, _) | LStateInit(_, _, _, _)
   | LShow(_, _) | LHash(_, _) | LInvariantFailure(_, _) | LWasiCall(_, _, _) => "",
-}
-
-// The top-level declaration a lowered reference reaches. A reference carries
-// the declaration its writer decided — the edge the judgment drew at a
-// source reference, through a nested scope, a shadow, a module that spells
-// the name too, or the vocabulary a lowering minted at a borrowed site (`map`
-// where the source wrote `fanout`, `str_concat` at an interpolation's cell)
-// — and an install's arm follows the install to its handler's declaration.
-// The runtime an emit's show or comparison calls is vocabulary resolved once
-// here at the link's scope; a synthesized unit reaches nothing to construct.
-fn ref_target(r) = match r {
-  RefSite(_, c) => callee_target(c),
-  RefCall(_, c) => callee_target(c),
-  RefArm(ih, _) => install_target(ih),
-  RefDeclArm(hd, _) => enclosing_decl(hd),
-  RefName(n) => vocabulary_target(n),
-}
-
-fn callee_target(c) = match c {
-  DeclaredAt(d) => enclosing_decl(d),
-  Synthesized(_) => None,
-}
-
-fn install_target(ih) = match install_handler_expr(ih) {
-  Some(right) => match tee_handler_decl(right) {
-    Some(hd) => enclosing_decl(hd),
-    None => None,
-  },
-  None => None,
-}
-
-fn vocabulary_target(n) = match vocabulary_decl(n) {
-  Some(d) => enclosing_decl(d),
-  None => None,
-}
-
-// THE DEMAND WORKLIST (Hβ.lower.lowering-is-a-column): construction IS
-// reachability. A declaration popping from the frontier CONSTRUCTS, and the
-// constructed body is the edge list, read once. A lower-minted reference (a
-// synthesized thunk's callee, a twin's wide leaf) exists exactly when its
-// parent constructs; a dead decl never constructs at all, and emission and
-// reachability agree by construction. Every reference leads to the top-level
-// declaration holding what it reaches (`ref_target`), so the frontier, the
-// reached set and the constructed declarations are keyed by that statement's
-// handle: membership is one word-keyed read, and the walk is linear in what
-// it reaches. Reaching one arm reaches every sibling, so no function value
-// dangles: an arm's target is its handler's statement, which constructs
-// whole.
-//
-// An executable is a module whose top level declares `fn main` — the
-// program's own read (main_param_count's precedent: the FnStmt is the
-// canonical main). A library folds false and emits whole.
-fn stmt_is_main_fn(node) = match graph_node_body(node) {
-  NStmt(FnStmt(name, _, _, _, _)) => name == "main",
-  // not a fn decl — cannot be the entry
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => false,
-}
-
-// A stmt DEFERS to the demand frontier when it runs only where a reference
-// reaches it: a named fn, and a container with arms, which constructs whole
-// when any arm is reached. Everything else is the always-live set: module
-// value lets (__init_lets runs them), zero-arm containers, the trivial
-// type/effect/import decls, bare exprs — the seed constructs them in source
-// order.
-fn reach_stmt_defers(node) = match graph_node_body(node) {
-  NStmt(s) => match s {
-    FnStmt(_, _, _, _, _) => true,
-    HandlerDeclStmt(_, _, _, _, arms, _) => len(arms) > 0,
-    HandlerChainStmt(_, _) => false,
-    LetStmt(_, _, _) => false,
-    TypeDefStmt(_, _) => false,
-    EffectDeclStmt(_, _, _) => false,
-    ImportStmt(_, _) => false,
-    RefineStmt(_, _, _) => false,
-    AliasStmt(_, _) => false,
-    RowAliasStmt(_, _) => false,
-    ExprStmt(_) => false,
-  },
-  NExpr(_) => false,
-  NPat(_) => false,
-  NHole(_) => false,
-  NModule(_) => false,
-  NLink(_) => false,
-  NTypeAnn(_) => false,
-  NName(_) => false,
-  NRow(_) => false,
-  NParam(_) => false,
-}
-
-// The seed — the always-live set constructs in source order. A module value
-// let ROOTS its init's references (it RUNS before main in __init_lets, so
-// its callees are live by construction); a closure-valued let leaves its
-// references to a reference that reaches it; every other always-live entry
-// roots nothing (a bare expr or a trivial decl draws no reach edge) past
-// what its construction minted.
-fn reach_seed(stmts, i, w, frontier) = if i >= len(stmts) {
-  frontier
-} else {
-  let s = list_index(stmts, i)
-  if reach_stmt_defers(s) {
-    reach_seed(stmts, i + 1, w, frontier)
-  } else {
-    let lo = reach_construct(w, s)
-    reach_seed(
-      stmts,
-      i + 1,
-      w,
-      match lo {
-        LLet(_, _, LMakeClosure(_, _, _)) => frontier,
-        LLet(_, _, init) => reach_root(w, s, init, frontier),
-        LConst(_, _) | LLocal(_, _) | LGlobal(_, _) | LUpval(_, _) | LBinOp(_, _, _, _)
-        | LUnaryOp(_, _, _) | LCall(_, _, _) | LTailCall(_, _, _) | LDirectCall(_, _, _, _, _)
-        | LReturn(_, _) | LMakeClosure(_, _, _) | LYield(_, _, _, _) | LCheck(_, _, _) | LAbandon(_, _, _)
-        | LDeclareFn(_) | LIf(_, _, _, _) | LBlock(_, _) | LMakeList(_, _) | LMakeTuple(_, _)
-        | LSimdLanes(_, _) | LFanout(_, _, _, _) | LMakeRecord(_, _) | LRecordUpdate(_, _, _)
-        | LMakeVariant(_, _, _) | LMatch(_, _, _) | LResumeK(_, _, _, _) | LHandleWith(_, _, _, _, _, _)
-        | LDerive(_, _, _) | LArena(_, _) | LFeedback(_, _, _, _, _) | LFeedbackPrior(_) | LPerform(_, _, _)
-        | LFieldLoad(_, _, _) | LPrim(_, _, _) | LStateSlotStore(_, _, _, _) | LStateInit(_, _, _, _)
-        | LShow(_, _) | LHash(_, _) | LInvariantFailure(_, _) | LWasiCall(_, _, _) => reach_mint_root(w, s, lo, frontier),
-      }
-    )
-  }
-}
-
-// One declaration constructed: lowered in an extent of its own, with the
-// holes its lowering noted kept beside it, so the executable gate reads a
-// hole exactly where the declaration that holds it is kept.
-fn reach_construct(w, s) = {
-  let lo = lower_stmt(s) ~> arena
-  wmap_add(w.built, s, lo)
-  wmap_add(w.holes, s, graph_hole_drain())
-  lo
-}
-
-// What one constructed entry adds to the frontier, once: the runtime its
-// construction minted (a fanout's schedule forms), the references E draws,
-// and the wide family when a site of E projects wide. The reads are an
-// extent of their own: the frontier and the maps keep what they gain, and
-// the reference lists and every lookup die here, so the walk's scratch is
-// one entry's, never the program's.
-fn reach_root(w, s, e, frontier) = {
-  wmap_add(w.rooted, s, 1)
-  {
-    let refs = low_refs([], e)
-    reach_enqueue(
-      w,
-      map(fanout_form_ref, fanout_form_drain()) ++ refs ++ map(RefName, wide_seed(refs)),
-      frontier
-    )
-  } ~> arena
-}
-
-// An always-live entry that roots nothing of its own: only what its
-// construction minted and the wide family its sites project join the
-// frontier.
-fn reach_mint_root(w, s, e, frontier) = {
-  wmap_add(w.rooted, s, 1)
-  reach_enqueue(
-    w,
-    map(fanout_form_ref, fanout_form_drain()) ++ map(RefName, wide_seed(low_refs([], e))),
-    frontier
-  ) ~> arena
-}
-
-// The frontier drain: pop a declaration (LIFO, a deterministic
-// discipline), construct it on first touch, and root its constructed body
-// exactly once — a closure-valued let the seed constructed roots here, when
-// a reference reaches it. The order is a pure function of the program; the
-// reach SET is its order-invariant fixpoint.
-fn reach_drain(w, frontier) = if len(frontier) == 0 {
-  ()
-} else {
-  let s = last(frontier)
-  let rest = drop_last(frontier)
-  let d = match wmap_get(w.built, s) {
-    Some(lo) => lo,
-    None => reach_construct(w, s),
-  }
-  match wmap_get(w.rooted, s) {
-    Some(_) => reach_drain(w, rest),
-    None => reach_drain(w, reach_root(w, s, d, rest)),
-  }
-}
-
-// EMISSION is source order from the decls' own order: walk the statements
-// and keep each constructed decl the program keeps (`reach_kept`).
-fn reach_collect(stmts, w, i, buf, count) = if i >= len(stmts) {
-  slice(buf, 0, count)
-} else {
-  match reach_kept(w, list_index(stmts, i)) {
-    Some(d) => reach_collect(stmts, w, i + 1, list_set(list_extend_to(buf, count + 1), count, d), count + 1),
-    None => reach_collect(stmts, w, i + 1, buf, count),
-  }
-}
-
-// A constructed declaration the program keeps: one a reference reached, or
-// one that waits for no reference — no name of its own and no function
-// inside it, as the value let and the zero-arm container; a closure-valued
-// let the seed constructed and nothing reached drops here.
-fn reach_kept(w, s) = match wmap_get(w.built, s) {
-  None => None,
-  Some(d) => match wmap_get(w.reached, s) {
-    Some(_) => Some(d),
-    None => if reach_decl_name(d) == "" && len(reach_nested_names(d, [])) == 0 { Some(d) } else { None },
-  },
-}
-
-// The value holes of the executable: what each kept declaration's
-// construction noted, in source order.
-fn reach_holes(stmts, w) = flat_map(kept_holes(w, ??), stmts)
-
-fn kept_holes(w, s) = match reach_kept(w, s) {
-  None => [],
-  Some(_) => match wmap_get(w.holes, s) {
-    Some(hs) => hs,
-    None => [],
-  },
 }
 
 // Every nested decl name a container holds — the container LIVES iff
@@ -6825,25 +6562,6 @@ fn reach_nested_names_list(stmts, acc) = if len(stmts) == 0 {
   acc
 } else {
   reach_nested_names_list(drop_last(stmts), reach_nested_names(last(stmts), acc))
-}
-
-// Queue each reference's declaration not yet reached — the frontier stays a
-// set, its membership one word-keyed read.
-fn reach_enqueue(w, refs, frontier) = if len(refs) == 0 {
-  frontier
-} else {
-  reach_enqueue(w, drop_last(refs), reach_push(w, frontier, ref_target(last(refs))))
-}
-
-fn reach_push(w, frontier, target) = match target {
-  None => frontier,
-  Some(s) => match wmap_get(w.reached, s) {
-    Some(_) => frontier,
-    None => {
-      wmap_add(w.reached, s, 1)
-      push(frontier, s)
-    },
-  },
 }
 
 // The surviving-hole census over the REACHABLE emitted tree — the executable
@@ -7424,16 +7142,14 @@ fn is_move_demand(d) = match d {
 // the frame it stands in and no handler answers it, so `main`'s row carries
 // it exactly when an arena is reachable — the judged fact, settled before a
 // single body is lowered, that every barrier's read is keyed by.
-fn program_opens_arenas() = match env_lookup("main") {
-  Some(entry) => match entry {
-    (scheme, _, _) => match judgment_ty(scheme) {
-      TFun(_, _, row, _) => match resolve_row(row) {
-        EfRow(p, _, _) => any(names_arena, p),
-      },
-      TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
-      | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
-      | TAlias(_, _) | TValue(_) => false,
+fn program_opens_arenas() = match program_main() |> and_then(graph_published) {
+  Some((scheme, _, _)) => match judgment_ty(scheme) {
+    TFun(_, _, row, _) => match resolve_row(row) {
+      EfRow(p, _, _) => any(names_arena, p),
     },
+    TInt | TFloat | TUnit | TByte | TAddr(_) | TList(_, _) | TTuple(_, _) | TVar(_) | TName(_, _, _)
+    | TRecord(_, _) | TRecordOpen(_, _, _) | TRefined(_, _) | TReprPin(_, _) | TCont(_, _, _, _, _)
+    | TAlias(_, _) | TValue(_) => false,
   },
   None => false,
 }
@@ -7480,7 +7196,7 @@ fn alloc_name() = ENamed(intern_str("Alloc"))
 // author makes about the program's size. It is read off the declaration's
 // own clause, since nothing performs the claim and so no inferred row
 // carries it. None where `main` claims nothing.
-fn program_footprint() = match env_resolve("main") {
+fn program_footprint() = match program_main() {
   Some(d) => match graph_node_body(d) {
     NStmt(FnStmt(_, _, _, effs, _)) => match resolve_declared_instances(effs) |> find_map(footprint_bytes(intern_str("Footprint"), ??)) {
       Some(bytes) => Some({at: d, bytes}),
@@ -7702,27 +7418,26 @@ fn spec_target_name(h, c) = {
   }
 }
 
-// The demand worklist's driver — reachable_from_main takes the PROGRAM
-// (lower_program is its pre-passes) and constructs exactly what emission
-// keeps. The seed builds the always-live set in source order; the frontier
-// then drains from `main`, constructing each popped declaration and
-// enqueuing the CONSTRUCTED body's references, so construction IS
-// reachability and every entry constructs at most once, before any assembly
-// byte. The runtime emit mints calls to after construction roots as
-// vocabulary: the contract, `wasi_args` where main takes argv
-// (Hβ.emit.wasi-argv-in-start), so a 0-param main() never pulls it, and the
-// launch gate the module's start may call (lib/environ.mn), which reaches
-// nothing where the program does not link it. Then the holes of what is
-// kept are published for the executable gate.
-//
-// The walk is an EXTENT (lib/arena.mn): what it publishes is the constructed
-// declarations in source order, and everything else it builds on the way —
-// each entry's reference list, the twin key read at every site to seed the
-// wide family, the frontier and the maps keyed by statement — dies at its
-// exit. Measured 2026-10-13 on the self-compile: the declarations published
-// 8.2 MB past their own arenas while the walk's scratch stood at 56 MB of
-// the heap with nothing to reclaim it, 8 MB more than on the source before
-// the landing, and the cost ratchet refused the pin.
+// What a run of the program can reach, lowered: its functions, its values and its
+// handlers, in the order of their text. Each is lowered in an arena of its own. The
+// holes that their lowering met are then published for the gate.
+fn lowered_declarations(stmts) = {
+  let used = stmts |> filter(is_lowered) |> order_value_lets(??, graph_let_order()) ~> arena
+  let lowered = used |> map(lowered_apart)
+  graph_holes_publish(graph_hole_drain())
+  lowered
+}
+
+fn lowered_apart(stmt) = lower_stmt(stmt) ~> arena
+
+// Whether a declaration is code that a run can reach. A type, an effect, a rule and
+// an import line are read when the program is judged, and a chain of handlers is the
+// installs it stands for.
+fn is_lowered(s) = match stmt_at(s) {
+  Some(FnStmt(_, _, _, _, _) | LetStmt(_, _, _) | HandlerDeclStmt(_, _, _, _, _, _)) => program_runs(s),
+  Some(_) | None => false,
+}
+
 // Put the module value lets of STMTS into the initialization order the
 // judgment wrote (graph_let_order), keeping every other statement in its
 // place and returning STMTS unchanged when the lets already stand in order.
@@ -7763,90 +7478,6 @@ fn replace_let_slots(stmts, order, rem, acc) = match stmts {
   },
 }
 
-fn reachable_from_main(stmts) = {
-  let ordered = order_value_lets(stmts, graph_let_order())
-  let has_main = any(stmt_is_main_fn, ordered)
-  // THE LIBRARY PATH seeds ALL decls: every stmt constructs, source
-  // order — the whole module emits (narrowing would shift the
-  // installed-effect census on programs that compile today; refused,
-  // the written decision), and every hole it carries is the gate's.
-  if !has_main {
-    let lowered = lower_stmt_list(ordered)
-    graph_holes_publish(graph_hole_drain())
-    lowered
-  } else {
-    let w =
-      {built: wmap_new(4096), holes: wmap_new(4096), reached: wmap_new(4096), rooted: wmap_new(4096)}
-    let argv_root = if main_param_count() > 0 { ["wasi_args"] } else { [] }
-    let roots = reach_enqueue(
-      w,
-      map(RefName, emit_runtime_contract() ++ argv_root ++ ["env_demand_check"]),
-      reach_push(w, [], find(stmt_is_main_fn, ordered))
-    )
-    reach_drain(w, reach_seed(ordered, 0, w, roots))
-    graph_holes_publish(reach_holes(stmts, w))
-    reach_collect(ordered, w, 0, make_list(len(ordered)), 0)
-  }
-} ~> arena
-
-// ── DAG-homed here (the import-truth sweep, 2026-07-23): each fn below
-// moved from a module DOWNSTREAM of its users so every user reaches it
-// through a forward import edge — the manifest tells the truth.
-//
-// Walks the lowered program, emitting the full WAT module structure:
-// imports, memory, globals, function table, functions, start. Every
-// output line flows through perform wat_emit.
-//
-// W7: every function is emitted with an implicit `__state` param.
-// Calls go through a function table keyed by i32 index; LMakeClosure
-// stores the index at offset 0 of the closure record; LCall loads
-// the index and uses the WAT instruction call_indirect with `$ft(N+1)` type (arity
-// includes the `__state` slot).
-//
-// The emit layer's substrate contract — every runtime fn an emit arm
-// dispatches to BY NAME as it cashes a proof ("the proof becomes the
-// dispatch": a String == mints `call $str_eq`, a perform's world walk
-// mints `call $ev_perform_node`). These references are minted at emit,
-// after reachability projected the input, so the projection seeds its
-// frontier from this set — one home, maintained beside the arms that
-// mint the calls; an arm that gains a `call $<fn>` adds the name here.
-// A name absent from the input dissolves (nothing to reach). The
-// visitor-walk projection of this set is the deeper form, gated on the
-// ev-slot seam close.
-//
-// THE WORLD WALK IS NOT IN THIS LIST, and the reason is the list's own
-// limit: seeding a NAME only reaches it if the module defining it is already
-// in the program's set. The world walk's ev_declaring_node was a lib fn with
-// zero Mentl callers, so the wheel linked it (the wheel imports memory) and a small
-// program did not — eleven frontier legs read RED on an undefined symbol for
-// programs whose only crime was being small. It is emitted into the preamble
-// now, beside the $world_push it is the dual of, and needs no reaching at
-// all. `Hβ.driver.link-is-reachability` is what makes a minted name demand
-// its module the way an import does; every name below still rides on the
-// module set already carrying it.
-fn emit_runtime_contract() = [
-  "list_concat",
-  "list_index",
-  "list_index_unchecked",
-  "list_set",
-  "make_list",
-  "make_list_sc",
-  "slice",
-  "str_compare",
-  "str_concat",
-  "str_eq",
-  "str_hash"
-]
-
-// make_list_sc is the literal allocator's SECOND face, paired with make_list:
-// emit_list_literal mints `call $make_list` for the word floor (sc 0) and
-// `call $make_list_sc` for a packed element (byte sc 1, f64 sc 2). Both are
-// always-available and tiny (each a one-line wrapper over alloc_list_sc); the
-// pairing keeps the wide literal's allocator reachable without a per-program
-// scan. What prints a number, a Float or an address is not in this list: the
-// nodes that print name it (`show_reach_names`), so a program that prints none
-// carries none.
-//
 // Find the index of a string in a list. Returns -1 if not found.
 // target: String is an Intent Boundary (SYNTAX §"The Intent Boundary Rule"):
 // the elements arrive as bare generic vars, and an unpinned `==` cannot
@@ -7856,31 +7487,12 @@ fn emit_runtime_contract() = [
 // proof; env_find(name: String) is the standing precedent.
 fn ls_find_str_local(lst, target, i) = ls_find_str_local_loop(lst, target, i, len(lst))
 
-// main's declared param count — _start must supply every declared param
-// or the call's type mismatches (mn-ev2's `fn main(q)`: the hardwired
-// $ft1 met a two-param main). A parameterized main runs with zeroed args
-// (the battery convention).
-//
-// Read from main's own DECL, through the decls column. The earlier form
-// folded the lowered tree over two decl shapes — a plain LDeclareFn and
-// the LLet-wrapped closure the wheel's own main takes — and matching
-// only the first once dropped _start's argv arg and broke the m3
-// assemble. That whole hazard is a tree-shape hazard: the authored
-// params are a PROGRAM fact, and a program node does not know which
-// shape lowering chose, so a shape it has never seen cannot mislead it.
-// A library with no main folds to zero, which is the truth — _start
-// calls nothing and has no params to supply. This is also the
-// relocation's own reader shape: a column read, no tree
-// (Hβ.lower.lowering-is-a-column).
-fn main_param_count() = fold(
-  0,
-  (acc, h) => match graph_node_body(h) {
-    NStmt(FnStmt(name, params, _ret, _effs, _body)) => if name == "main" { len(params) } else { acc },
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => acc,
-  },
-  graph_decls_at()
-)
+// How many parameters `main` declares, since the program's start hands it one
+// argument for each. A library has no `main`, and its start hands out nothing.
+fn main_param_count() = match program_main() |> and_then(stmt_at) {
+  Some(FnStmt(_, params, _, _, _)) => len(params),
+  Some(_) | None => 0,
+}
 
 fn ls_find_str_local_loop(lst, target: String, i, n) = if i >= n {
   -1

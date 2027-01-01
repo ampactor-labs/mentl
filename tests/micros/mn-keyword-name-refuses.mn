@@ -1,7 +1,6 @@
-// expect: refuse P_ExpectedToken
-// A name the grammar demands is a name: `let` in a function's name position
-// refuses at the keyword, where it was read as the empty name and the
-// program compiled.
+// check: refuse P_ExpectedToken
+// A word of the language is no name: `let` where a function's name belongs is
+// refused at the word.
 fn let(x) = x + 1
 
 fn main() = 7

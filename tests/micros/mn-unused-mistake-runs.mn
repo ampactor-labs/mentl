@@ -1,0 +1,11 @@
+// expect: 42
+// Each of the three functions above `main` has a mistake: a type that does not fit, a
+// name that nothing declares, and a clause that its body breaks. The program uses none
+// of them, so it runs. `mentl check` refuses the file for all three.
+fn added(n) = n + "a"
+
+fn named(n) = n + missing
+
+fn promised(n) with !Alloc = [n]
+
+fn main() = 42

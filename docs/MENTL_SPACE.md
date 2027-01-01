@@ -524,9 +524,8 @@ states the smallest capability set that suffices, with the cut line where the
 That is the thirty-second demo: a compile shown as an event. A map with two
 colours would misstate what is proven; the third colour is what makes the map
 accurate. Beside the bands, the map shows what `mentl query` already sorts
-into groups: the dead weight (`unreachable`: modules that carry unreached
-declarations, with their ratio, set against modules the entry links whole and
-never calls into), the ghosts (cells the parser created and the judgment never
+into groups: the dead weight (`unreachable`: each declaration that the program
+does not use, at its place), the ghosts (cells the parser created and the judgment never
 bound), and the project's manifest, which is the import closure itself. A file
 the map shows is a file the project has, and a module the entry never links is
 drawn as an island. Pointed at a running fleet, the same map shows the fleet's

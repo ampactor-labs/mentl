@@ -1,7 +1,6 @@
-// expect: refuse E_InternalInvariant
-// A module's init stores the value one binder names, so a discard at module
-// scope is refused where the program is emitted, never run without the value
-// it was written for.
+// check: refuse E_NeverRuns
+// A discard at the top of a file has no name, so nothing can lead to it and it
+// never runs. It is refused where it stands, and the program runs without it.
 import io
 
 let _ = print_string("evaluated\n")

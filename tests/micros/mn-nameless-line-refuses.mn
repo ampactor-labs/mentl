@@ -1,0 +1,8 @@
+// check: refuse E_NeverRuns
+// The call above `main` stands outside every function and has no name, so nothing can
+// lead to it and it never prints. It is refused where it stands.
+import io
+
+print_string("hi\n")
+
+fn main() = 0

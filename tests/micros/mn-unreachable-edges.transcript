@@ -1,8 +1,6 @@
 $ mentl query tests/micros/mn-unreachable-edges.mn unreachable
-  → 5 fn decl(s); 2 the entry cannot reach
-
-  DEAD — in modules the entry reaches:
-    tests/micros/mn-unreachable-edges — 2 of 5 unreached
-        helper_dead
-        shadow
-
+  → 4 declaration(s) that the program does not use
+    at tests/micros/mn-unreachable-edges:7:1-7:21  table
+    at tests/micros/mn-unreachable-edges:9:1-9:20  build
+    at tests/micros/mn-unreachable-edges:11:1-11:21  helper_dead
+    at tests/micros/mn-unreachable-edges:13:1-13:16  shadow

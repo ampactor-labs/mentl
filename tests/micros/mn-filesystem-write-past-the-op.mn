@@ -1,9 +1,7 @@
-// expect: refuse E_EffectMismatch
-// Checkpointing a branch writes its image to a file, so `!Filesystem` over a
-// function that installs the disk policy refuses. Through boot 2b5b0c6d the
-// policy's arms wrote the wire through the implementation function, past the
-// Filesystem op, so the install's row carried no Filesystem and this
-// declaration checked clean over a write to /tmp.
+// check: refuse E_EffectMismatch
+// `persist_to_disk` writes each branch to a file. `checkpoint` installs it and
+// says `!Filesystem`, so it is refused: what a handler's arms do is done where
+// the handler is installed.
 import fs
 
 import persist

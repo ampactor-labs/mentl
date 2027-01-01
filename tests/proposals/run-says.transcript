@@ -3,7 +3,8 @@ two answers that both run; one that the program is refused with, left out; one
 that leaves a claim open, alone and beside another; a program whose `main`
 never reaches its `??`; an address where no `??` stands; a program that holds a
 second `??`; a program that two answers are refused in for one error, said once;
-and one that is refused only while the `??` stands in it.
+one that is refused only while the `??` stands in it; and one with a half-written
+function that it does not use.
 
 $ mentl compile tests/proposals/run-a-stage.mn:8:18
 [module]
@@ -40,4 +41,8 @@ $ mentl compile tests/proposals/run-says.mn:8:18
 ! infer: E_TypeMismatch error: [Byte] vs Int — return of wrong → inferred from body at tests/proposals/run-says:6:1-6:27
 [exit 1]
 $ mentl compile tests/proposals/limit-handed-function.mn:11:35 kept
+[module]
+$ mentl compile tests/proposals/run-beside-a-mistake.mn:8:18
+! mentl compile: the program is refused with `draft` at the `??`:
+! infer: E_MissingVariable error: missing at tests/proposals/run-beside-a-mistake:6:19-6:26
 [module]

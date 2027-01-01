@@ -1,0 +1,14 @@
+// expect: 5
+// Nothing answers the `ask` of `asked_early`, and nothing reads the value, so the
+// question is never asked. `main` asks under a handler of its own.
+effect Ask {
+  ask() -> Int
+}
+
+handler fives {
+  ask() => resume(5),
+}
+
+let asked_early = ask()
+
+fn main() = ask() ~> fives

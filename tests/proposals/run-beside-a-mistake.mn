@@ -1,0 +1,8 @@
+// run 8:18: 10 with double
+// A half-written function that nothing uses does not stop the program from being run
+// with each answer that fits at the `??`.
+fn double(n: Int) -> Int = n * 2
+
+fn draft(n) = n + missing
+
+fn main() = 5 |> ??

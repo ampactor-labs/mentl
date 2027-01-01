@@ -27,13 +27,6 @@ fn read_path_docs() = [
 // where a compiler run in the repository finds them.
 fn read_path_root() = if fs_exists("/mentl-home/PLAN.md") { "/mentl-home/" } else { "" }
 
-// A part of a document the map lists: the document, its id (a PLAN heading's
-// own `§` number, else its place among its siblings under its parent's id:
-// SYNTAX's `S3.2`, the north star's `N3.2`, PLAN §11's step N `§11.N`), its title, its
-// depth (the document 1, a `##` 2, a `###` or a paragraph under a `##` 3),
-// the line it starts at, counted from 1, and its lines, its parts included.
-type DocSection = {depth: Int, doc: String, id: String, line: Int, text: [String], title: String}
-
 // Where a part starts, read in one pass over the lines.
 type DocMark
   // a heading: its line, its level (the count of its `#`s) and its words
@@ -147,7 +140,10 @@ fn is_digit_byte(b) with Pure = b >= 48 && b <= 57
 
 // A mark placed among the parts: a heading closes every part as deep as it
 // and opens one, a numbered paragraph is a part of the heading it stands
-// under.
+// under. A part is its document, its id (a PLAN heading's own `§` number, or its
+// place among its siblings under its parent's id, as SYNTAX's `S3.2`), its title, its
+// depth (the document 1, a `##` 2, a `###` or a paragraph under a `##` 3), the line it
+// starts at, counted from 1, and its lines, those of its own parts among them.
 fn place_mark(entry, ls, marks, placed, mark) = match mark {
   HeadingAt(at, level, words) => {
     let up = filter({ p => p.level < level }, placed.parents)

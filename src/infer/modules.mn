@@ -35,7 +35,7 @@ handler diag_quiet {
 // the program's modules on it once they are read.
 fn enter_link_root(layer) = {
   let rspan = Span(1, 0, 1, 0)
-  let link = mint_node(NLink({entry: None, layer, modules: [], prelude: None}), rspan)
+  let link = mint_node(NLink({entry: None, layer, main: None, modules: [], prelude: None}), rspan)
   graph_module_enter(link)
   link
 }
@@ -135,16 +135,6 @@ fn arm_effect(arm) = match graph_ref_decl(handler_arm_op(arm)) {
     None => [],
   },
   None => [],
-}
-
-fn handler_arms_of(h) = match graph_node_body(h) {
-  NStmt(s) => match s {
-    HandlerDeclStmt(_, _, _, _, arms, _) => arms,
-    FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _) | HandlerChainStmt(_, _)
-    | RefineStmt(_, _, _) | AliasStmt(_, _) | RowAliasStmt(_, _) | LetStmt(_, _, _) | ExprStmt(_)
-    | ImportStmt(_, _) => [],
-  },
-  NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
 }
 
 // The effects whose performs an edit of a handler moved: those that the

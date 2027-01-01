@@ -7902,7 +7902,7 @@ fn obligation_text(claim: ClaimAt) = "pending {classify_predicate(claim.pred)} {
 fn debt_in_scope(modh, ref scope) = match scope {
   ScopeAll => true,
   ScopeNone => false,
-  ScopeProject(layer) => module_layer_of_handle(modh) == layer,
+  ScopeProject(layer, _) => module_layer_of_handle(modh) == layer,
 }
 
 fn classify_predicate(pred) with Pure = match pred {

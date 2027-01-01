@@ -1,0 +1,6 @@
+// expect: 42
+// util.mn holds a half-written function and a value that prints where it is computed.
+// This program uses neither, so it runs, and prints nothing.
+import unused/util
+
+fn main() = twice(21)

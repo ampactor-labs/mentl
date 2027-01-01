@@ -22,6 +22,8 @@ import own
 
 import pipeline
 
+import reach
+
 import render
 
 import types
@@ -121,7 +123,7 @@ fn rewritten_verdict(entry, before, said, how) = match driver_link_scoped(entry,
   Some(_) => {
     let errors = diag_errors()
     if errors > 0 {
-      Some("the {how} program would report {int_to_str(errors)} error(s):\n{str_concat_all(standing_errors())}")
+      Some("the {how} program would report {int_to_str(errors)} error(s):\n{str_concat_all(standing_errors(ByNothing))}")
     } else {
       let stmts = stmts_by_file(link_modules())
       match first_moved(before, edges_over(stmts), stmts, how) {

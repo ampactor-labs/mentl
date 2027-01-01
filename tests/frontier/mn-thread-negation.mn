@@ -1,10 +1,12 @@
-// expect: refuse E_EffectMismatch
-// !Thread transitivity: worker performs Thread's spawn; f declares
-// !Thread and reaches it through a call — the refusal is transitive.
+// check: refuse E_EffectMismatch
+// `worker` starts a thread. `f` says `!Thread` and calls `worker`, so it is
+// refused: a negation holds through every call.
 import threading
 
 fn worker() = spawn(() => 1)
+
 fn f() with !Thread = match worker() {
   ThreadHandle(n) => n,
 }
+
 fn main() = 0

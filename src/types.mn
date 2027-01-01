@@ -3271,6 +3271,7 @@ type Version = {
   products: [[[[CallProduct]]]],
   program: [[[[NodeBody]]]],
   published: [[[[(Binding, Reason, SchemeKind)]]]],
+  reached: SparseCol(Option(ReachedBy)),
   rows: [[[[EffRow]]]],
   sigs_col: [[(String, EmitSig)]],
   span_index: [(Span, Int)],
@@ -3279,6 +3280,23 @@ type Version = {
   superseded: SparseCol(Int),
   verdicts: SparseCol([(ClaimAt, ClaimVerdict)]),
 }
+
+// How a program leads to one of its declarations, the strongest way last. Each
+// declaration and each operation is noted once, when the whole program is judged
+// (src/reach.mn), and every reader that asks what the program uses reads that note:
+// which of its values are computed, what is lowered, which mistakes stop a build and
+// what nothing uses.
+type ReachedBy
+  // nothing leads there
+  = ByNothing
+  // only the other declarations of the file that a person named
+  | ByFile
+  // a name in a type, in a rule or in a clause of what the program uses
+  | ByName
+  // the arm of an installed handler, whose operation nothing performs
+  | ByArm
+  // code that the program runs
+  | ByCode
 
 // Newlines in a flat string — a module's own extent, sized at its parse.
 fn count_lines(ref s) = count_lines_from(s, byte_len(s), 0, 0)
@@ -3392,10 +3410,17 @@ type ValidSpan = Span where span_valid(self)
 // inner call.
 fn caret_span(line, col) = Span(line, col, line, col + 1)
 
-fn span_contains(outer, inner) with Pure = match outer {
-  Span(osl, osc, oel, oec) => match inner {
-    Span(isl, isc, iel, iec) => (osl < isl || osl == isl && osc <= isc) && (oel > iel || oel == iel && oec >= iec),
-  },
+fn span_contains(outer, inner) with Pure = {
+  let Span(_, _, line, col) = outer
+  let Span(_, _, within, at) = inner
+  span_begins_by(outer, inner) && (line > within || line == within && col >= at)
+}
+
+// Whether a span begins where another does, or before it.
+fn span_begins_by(a, b) with Pure = {
+  let Span(line, col, _, _) = a
+  let Span(other, at, _, _) = b
+  line < other || line == other && col <= at
 }
 
 // Tokens are the lexer's output; the parser's input: a structured value
@@ -3526,10 +3551,10 @@ type Node = Int
 // What the lexer reads of a module's text in one go, and what the parser made of
 // it: the first of its lines, the line its code ends on, and its top-level
 // statements. That is one declaration, with the comments and the blank lines
-// above it. It is several where they share a line, or where a brace left open
-// makes one passage of everything after it. What follows the last declaration is
-// a passage of its own. `misread` says that something is wrong with the text
-// itself, so what the parser made of it may not be what its author meant.
+// above it. It is several where they share a line, where what follows opens no
+// declaration, or where a brace left open makes one passage of everything after
+// it. `misread` says that something is wrong with the text itself, so what the
+// parser made of it may not be what its author meant.
 type Passage = {first: Int, last: Int, misread: Bool, stmts: [Node]}
 
 fn passage_stmts(p: Passage) = p.stmts
@@ -3558,11 +3583,11 @@ type NodeBody
   // two modules.
   | NModule({file: String, imports: [(ImportLine, Option(Node))], layer: Layer, passages: [Passage], path: String, sight: SparseCol(ImportLine), text: String})
   // The link: the program a person asked for — the module they named, the
-  // prelude every module speaks without an import line, and every module
-  // the walk from the two reached, in the order the walk judged them. A
-  // report made before any module is read is the link's, and its layer is
-  // the named module's.
-  | NLink({entry: Option(Node), layer: Layer, modules: [Node], prelude: Option(Node)})
+  // function it starts at where that module has one, the prelude every module
+  // speaks without an import line, and every module the walk from the two
+  // reached, in the order the walk judged them. A report made before any module
+  // is read is the link's, and its layer is the named module's.
+  | NLink({entry: Option(Node), layer: Layer, main: Option(Node), modules: [Node], prelude: Option(Node)})
   // An authored type annotation carried live in the graph — a return's, a
   // let's, a constructor's fields, an op's result — and every name written
   // in a type, its children the names its arguments write. The source wrote
@@ -3830,11 +3855,6 @@ effect SpecTwins {
   // settle point's race walk reads before it walks: a module with none has
   // no demand chain to check and pays nothing for the rule's existence.
   threaded_site_noted() -> Bool
-  // The callees of the sequence-fanout forms the lowering built since the
-  // last drain — each form's site and the declaration the lowering chose,
-  // which construction enqueues beside the constructed decl's own references.
-  fanout_form_note([(Int, Int)])
-  fanout_form_drain() -> [(Int, Int)]
 }
 
 // EmitSite — WHERE an emit-time diagnostic is standing. A node minted after
@@ -4506,6 +4526,8 @@ effect GraphRead {
   // The module value lets of the link in initialization order: each follows
   // every module value its initializer reaches, with ties in source order.
   graph_let_order() -> [Int]
+  // How the program leads to a declaration or an operation.
+  graph_reached_by(Int) -> ReachedBy
 }
 
 // The top-level declaration that holds a position: the module node's child
@@ -4755,6 +4777,9 @@ effect GraphWrite {
   // The module value lets of the link in initialization order, written at the
   // end of judgment and read by the lowering's seed and start.
   graph_let_order_note(order: [Int])
+  // How the program leads to a declaration or to an operation, written at the end of
+  // judgment. A column of the version, as a grade is.
+  graph_reach_note(Int, ReachedBy)
 }
 
 // ─── Diagnostics as a graph projection (SYNTAX.md §Diagnostic catalog) ──
@@ -4884,6 +4909,10 @@ type DiagKind
   | ERowAliasCycle(String, Span)
   // module value initializers that reach each other (names along the cycle)
   | EModuleValueCycle([String], Span)
+  // an expression or a discard at the top of a file, which nothing can lead to
+  | ENeverRuns(Span)
+  // a module value that no run reads, whose initializer calls the host: its name
+  | WValueUnread(String, Span)
   // files that import each other: the ring's files by name, and each of its
   // import lines as it is said
   | EImportCycle([String], [String], Span)
@@ -5115,22 +5144,14 @@ effect DiagBank {
 }
 
 // Whose reports are said. `ScopeAll` says every module's, as the board and the
-// march hear them. `ScopeProject` says those of one layer, the layer of the
-// module a person named, so a person who checks a file of six lines is told
-// nothing about the library beneath it. `ScopeNone` says nothing at all: the
-// reports are kept, for a reader that says them itself. What is kept is every
-// report, whatever is said.
-type DiagScope = ScopeAll | ScopeNone | ScopeProject(Layer)
-
-// Whether a report is said under a scope. Where anything is said, an error is,
-// whichever module it stands in, since it changes what every answer is worth.
-fn report_heard(scope, report) = match scope {
-  ScopeAll => true,
-  ScopeNone => false,
-  ScopeProject(layer) => match report {
-    (diag, mh) => module_layer_of_handle(mh) == layer || diag_severity(diag) == SError,
-  },
-}
+// march hear them. `ScopeProject` is a person's. It says the notes of one layer, the
+// layer of the module the person named, so whoever checks a file of six lines is told
+// nothing about the library beneath it. Of the mistakes it says each that stands in
+// the way of what the person asked: one in what the program leads to at least as
+// strongly as the way beside the layer. `ScopeNone` says nothing at all: the reports
+// are kept, for a reader that says them itself. What is kept is every report,
+// whatever is said.
+type DiagScope = ScopeAll | ScopeNone | ScopeProject(Layer, ReachedBy)
 
 // Where a report stands: its module's name and the span its kind carries.
 fn report_place(report) = match report {
@@ -5147,10 +5168,10 @@ fn report_place(report) = match report {
 type Layer = User | Lib | Compiler
 
 // Who a command's reports are for, which it says where it asks for its program:
-// everyone who reads the whole link, the person who named a module of it, or
-// no one, when the command reads the reports itself. The link turns it into a
-// scope, since only the link knows the layer the named module was found in.
-type Audience = Census | Project | Unheard
+// everyone who reads the whole link, the person who named a module of it, with how far
+// they ask, or no one, when the command reads the reports itself. The link turns it
+// into a scope, since only the link knows the layer the named module was found in.
+type Audience = Census | Project(ReachedBy) | Unheard
 
 // The scope in force, set where a program is linked. The lines the compiler
 // says beside its reports, such as an open claim or the size of its heap, read
@@ -5166,7 +5187,7 @@ effect DiagRegister {
 // else, so two runs over the same bytes print the same line.
 fn heap_line(at: String) = match diag_scope_of() {
   ScopeAll => said("heap: {heap_mark()} byte(s) {at}\n"),
-  ScopeNone | ScopeProject(_) => (),
+  ScopeNone | ScopeProject(_, _) => (),
 }
 
 // ─── The catalog AS projections of the DiagKind constructors ───────────
@@ -5234,6 +5255,8 @@ fn diag_span(d) with Pure = match d {
   ERestOutsideDestructure(s) => s,
   ERowAliasCycle(_, s) => s,
   EModuleValueCycle(_, s) => s,
+  ENeverRuns(s) => s,
+  WValueUnread(_, s) => s,
   EImportCycle(_, _, s) => s,
   EDeclaredRowContradiction(_, s) => s,
   EMalformedNumericLiteral(_, _, s) => s,
@@ -5319,6 +5342,8 @@ fn diag_source(d) with Pure = match d {
   ERestOutsideDestructure(_) => "infer",
   ERowAliasCycle(_, _) => "effects",
   EModuleValueCycle(_, _) => "infer",
+  ENeverRuns(_) => "infer",
+  WValueUnread(_, _) => "infer",
   EImportCycle(_, _, _) => "infer",
   EDeclaredRowContradiction(_, _) => "effects",
   EMalformedNumericLiteral(_, _, _) => "parser",
@@ -5405,6 +5430,8 @@ fn diag_arm(d) with Pure = match d {
   ERestOutsideDestructure(_) => OnQuery,
   ERowAliasCycle(_, _) => OnEffects,
   EModuleValueCycle(_, _) => OnQuery,
+  ENeverRuns(_) => OnQuery,
+  WValueUnread(_, _) => OnQuery,
   EImportCycle(_, _, _) => OnQuery,
   EDeclaredRowContradiction(_, _) => OnEffects,
   EMalformedNumericLiteral(_, _, _) => OnQuery,
@@ -5490,6 +5517,8 @@ fn diag_code(d) with Pure = match d {
   ERestOutsideDestructure(_) => "E_RestOutsideDestructure",
   ERowAliasCycle(_, _) => "E_RowAliasCycle",
   EModuleValueCycle(_, _) => "E_ModuleValueCycle",
+  ENeverRuns(_) => "E_NeverRuns",
+  WValueUnread(_, _) => "W_ValueUnread",
   EImportCycle(_, _, _) => "E_ImportCycle",
   EDeclaredRowContradiction(_, _) => "E_DeclaredRowContradiction",
   EMalformedNumericLiteral(_, _, _) => "E_MalformedNumericLiteral",
@@ -5553,6 +5582,7 @@ fn diag_severity(d) with Pure = match d {
   ELambdaAsOrOr(_) => SWarning,
   ENotAKeyword(_, _) => SWarning,
   WRedundantWhere(_) => SWarning,
+  WValueUnread(_, _) => SWarning,
   WCommentRefUnresolved(_, _, _) => SWarning,
   TOverDeclared(_, _, _, _) => SWarning,
   TRowInventory(_, _, _, _) => SWarning,
@@ -5571,7 +5601,7 @@ fn diag_severity(d) with Pure = match d {
   | ENotARecordType(_, _) | EResumeOutsideArm(_) | EResumeWorldMismatch(_, _, _)
   | EUnknownArgLabel(_, _) | EZeroDelayFeedback(_) | EInitPerformsOwnOp(_, _, _, _)
   | EHandlerInexhaustive(_, _, _, _) | EResumeOfNever(_, _, _) | EComputedDelayDepth(_)
-  | ERestOutsideDestructure(_) | ERowAliasCycle(_, _) | EModuleValueCycle(_, _)
+  | ERestOutsideDestructure(_) | ERowAliasCycle(_, _) | EModuleValueCycle(_, _) | ENeverRuns(_)
   | EImportCycle(_, _, _) | EDeclaredRowContradiction(_, _) | EMalformedNumericLiteral(_, _, _)
   | ERowAliasNegation(_, _) | ERecordFieldExtra(_, _, _) | ERecordFieldMissing(_, _, _)
   | EPatternInexhaustive(_, _) | ECatchAllOverSum(_, _, _) | EPatternAlternationBindingMismatch(_, _)
@@ -5598,6 +5628,7 @@ fn diag_applicability(d) with Pure = match d {
   ERedundantBraces(_) => MachineApplicable,
   EDuplicateImport(_, _) => MachineApplicable,
   WRedundantWhere(_) => MachineApplicable,
+  WValueUnread(_, _) => MaybeIncorrect,
   WCommentRefUnresolved(_, _, _) => MaybeIncorrect,
   TOverDeclared(_, _, _, _) => MachineApplicable,
   TRowInventory(_, _, _, _) => MachineApplicable,
@@ -5644,7 +5675,7 @@ fn diag_applicability(d) with Pure = match d {
   | EEffArgNotLiteral(_) | EInternalInvariant(_, _) | EMissingVariable(_, _)
   | EMissingImport(_, _, _, _, _) | ENotARecordType(_, _) | EResumeWorldMismatch(_, _, _)
   | EUnknownArgLabel(_, _) | EZeroDelayFeedback(_) | EInitPerformsOwnOp(_, _, _, _)
-  | EComputedDelayDepth(_) | ERestOutsideDestructure(_) | ERowAliasCycle(_, _)
+  | EComputedDelayDepth(_) | ERestOutsideDestructure(_) | ERowAliasCycle(_, _) | ENeverRuns(_)
   | EModuleValueCycle(_, _) | EImportCycle(_, _, _) | EDeclaredRowContradiction(_, _)
   | EMalformedNumericLiteral(_, _, _) | ERowAliasNegation(_, _) | ERecordFieldExtra(_, _, _)
   | ERecordFieldMissing(_, _, _) | EPatternAlternationBindingMismatch(_, _) | EIfMissingElse(_)

@@ -135,6 +135,8 @@ fn diag_message(d) with !Mutate = match d {
   ERestOutsideDestructure(_) => "`...` rest element outside a destructuring parameter — rest lives in patterns (`([h, ...t]) =>`, `let [h, ...t] =`), and `++` joins lists in expressions",
   ERowAliasCycle(nm, _) => "row alias `{nm}` expands through itself — a row is a finite signed set; name the effects directly",
   EModuleValueCycle(path, _) => "module value cycle: {cycle_path_text(path)} — each initializer runs before main, so no value can read itself through another initializer",
+  ENeverRuns(_) => "this never runs: it stands outside every function and has no name, so nothing can lead to it. Write it in `main`, or give it a name with `let`",
+  WValueUnread(name, _) => "nothing that runs reads `{name}`, so what it does never happens. Write it in `main` if it should",
   EImportCycle(files, lines, _) => import_ring_text(files, lines),
   EDeclaredRowContradiction(nm, _) => "the clause asserts `{nm}` AND `!{nm}` — one row cannot both permit and forbid a name; drop one side",
   EMalformedNumericLiteral(text, why, _) => "`{text}` {why}",

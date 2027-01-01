@@ -3808,25 +3808,51 @@ A `.mn` file is a sequence of top-level statements. Each is one of:
 A `.mn` file with no `main` function is a library module: other modules import its declarations. Compiling it produces a WAT module whose `_start` exits cleanly.
 
 A `.mn` file with `fn main()` is an executable: `_start` invokes `main`.
-Its module value lets run first, so what an initializer performs belongs to
-the executable: an effect that no handler serves is refused at the let, as
-it would be in `main`, and `main`'s clause holds each initializer to what
-it says. `fn main() with !Alloc = len(table)` over `let table =
+The module values that the program reads are computed first, so what their
+initializers perform belongs to the executable: an effect that no handler serves
+is refused at the let, as it would be in `main`, and `main`'s clause holds each
+initializer to what it says. `fn main() with !Alloc = len(table)` over `let table =
 make_list(4)` is refused at the let, because the initializer allocates
 before `main` runs (tests/micros/mn-main-clause-judges-inits.mn).
 
-**What `main` does not reach cannot change the program** (`PLAN.md` §4㊷; decided,
-not built: F5k and F5l). A module value is computed only where something `main`
-reaches reads it, so importing a file runs nothing, and what a program does first is
-written in `main`. A mistake in a declaration that `main` does not reach is told, and
-stops nobody: `mentl run FILE` runs the program, and `mentl check FILE` still fails on
-a mistake anywhere in FILE. A discard or an expression at the top of a file declares
-nothing, so nothing can reach it, and it is refused where it stands.
+**What a program does not use cannot change it** (`PLAN.md` §4㊷). A program is what
+its `main` leads to: the functions it calls, the values they read, the handlers it
+installs, and the types, rules and effects that all of these name. `mentl query FILE
+unreachable` lists the rest. Three things hold of the rest, and `PLAN.md` §7 lists what
+can still go wrong.
+
+- It is not computed. A module value is computed only where something that runs reads
+  it. So importing a file runs nothing, and what a program does first is written in
+  `main`. Where the initializer of a value that nothing reads would act on the host, as
+  in `let greeting = print_string("util.mn says hello\n")`, its author meant it to
+  happen, and it is told (`W_ValueUnread`).
+- It is not compiled. A value, a function or a handler that no run can reach adds no
+  code to the module.
+- Its mistakes stop nobody. tests/frontier/unused/main.mn uses one function of a file in
+  which another one, `draft`, is half written. `mentl check
+  tests/frontier/unused/main.mn` passes, and so does `mentl run`. Each says in one line:
+
+  ```
+  mentl: `draft` in tests/frontier/unused/util.mn has a mistake, and this program does not use it. `mentl check tests/frontier/unused/util.mn` says what is wrong.
+  ```
+
+  A mistake in FILE itself always fails `mentl check FILE`, and `mentl check` with no
+  file fails on one anywhere in the project.
+
+A mistake in the text itself, such as a bracket left open, counts for every line from
+the declaration above it to the next one. The parser reads on behind it by a guess, and
+what stands there may have been meant as a part of that declaration. So it stops a
+program that uses that declaration, and no other.
+
+A line at the top of a file that declares no name, such as `print_string("hi\n")` or `let
+_ = save(x)`, is nothing that a program could use, so it never runs. It is refused where
+it stands (`E_NeverRuns`, tests/micros/mn-nameless-line-refuses.mn), and it stops no
+program that imports the file.
 
 A module value let binds every binder its pattern writes (decided, not built: the
-keystone, `PLAN.md` §11). Until then a module-scope pattern other than one binder is
-refused where the program is emitted (tests/micros/mn-module-let-discard-refuses.mn,
-mn-module-let-destructure-refuses.mn).
+keystone, `PLAN.md` §11). Until then a module-scope pattern of several binders is
+refused where the program is emitted
+(tests/micros/mn-module-let-destructure-refuses.mn).
 
 **`main` owes nothing the judgment has not decided** (`PLAN.md` §4㉛; decided,
 not built: F9d). `main` has no caller, so a row variable left in its row is a
@@ -4045,7 +4071,7 @@ holds it.
 
 The three groupings below are derived from those two axes; they are not separate rules:
 - **Format-liftable** ≡ `MachineApplicable` ∧ the redundant form has no graph node (next section).
-- **Hard error** ≡ severity=error: a substrate violation the medium cannot recover from automatically. Every hard error refuses the executable. The gate reads the count of errors the judgment reported, so a program with one is never emitted, and `mentl check` exits nonzero on it (tests/micros/mn-*-refuses.mn).
+- **Hard error** ≡ severity=error: a substrate violation the medium cannot recover from automatically. One in anything a program uses refuses the executable, so a program is never emitted over it, and `mentl check FILE` exits nonzero on every hard error in FILE (tests/micros/mn-*-refuses.mn). One in what the program does not use is told in one line (§«Top-level program structure»).
 - **Gradient narration** ≡ severity=narration: the explanations Mentl prints, which the developer accepts or dismisses.
 
 ### Format-liftable (parse-canonicalized — no graph node to "strip")
@@ -4094,7 +4120,7 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 | `E_UseAfterMove`      | a borrow read of a name that the affine ledger already moved: the read half of the affine rule, beside `E_OwnershipViolation`'s consume half. Today such a read is sound only by accident, because the heap frees memory only where an extent ends (an arena's exit, a reset), never at a `Consume`. It becomes a use-after-free once a `Consume` reclaims memory | `Unspecified` | drop the read, or restructure so the move happens after it; do not patch around it |
 | `E_HandlerInexhaustive` | a handler's arms answer some ops of an effect and not others (§«A handler is exhaustive»). An install absorbs every op of the effects its arms answer, so the missing op would escape the row and reach nothing at run time. | `HasPlaceholders` | add the arm; forward the op outward (`op(…) => resume(op(…))`); or declare the ops this handler answers as their own effect |
 | `E_ResumeOfNever` | a handler arm resumes an op declared `-> !` (§«Never-returning ops»). The never type is quantified per perform, so no value that the arm hands back is one that every performer can receive | `MaybeIncorrect` | end the arm with the value the install answers, or declare the op's result type if it does return |
-| `E_EffectUnhandled` | an effect reaches the executable root (`main`'s row, or a module value's initializer, which runs before `main` in the same world) with no install absorbing it, and its ops are not the substrate's own instructions (Memory, WASI and Cast are grounded; a row fact with no ops, such as Mutate or Arena, is grounded vacuously). It is judged at the end of the judgment, so `mentl check` refuses it wherever `mentl compile` does, and the chain names where the effect enters (tests/micros/mn-check-root-unhandled.mn, mn-check-root-unhandled-init.mn) | `MaybeIncorrect` | install a handler for it over the performing chain; the message names the handlers in scope that answer it |
+| `E_EffectUnhandled` | an effect reaches the executable root (`main`'s row, or the initializer of a module value that the program reads, which runs before `main` in the same world) with no install absorbing it, and its ops are not the substrate's own instructions (Memory, WASI and Cast are grounded; a row fact with no ops, such as Mutate or Arena, is grounded vacuously). It is judged at the end of the judgment, so `mentl check` refuses it wherever `mentl compile` does, and the chain names where the effect enters (tests/micros/mn-check-root-unhandled.mn, mn-check-root-unhandled-init.mn) | `MaybeIncorrect` | install a handler for it over the performing chain; the message names the handlers in scope that answer it |
 | `E_FootprintExceeded` | main claims a footprint (`with Footprint(bytes)`, §«Parameterized effect (first-class)») smaller than what the module's start already needs: the static data, which starts at 64 KB, and what the start function allocates before main runs. The message names the claim, the need, the byte the heap starts at and each part the start allocates. It is judged where the module is planned, and `mentl check` plans every whole executable as compile does, so check refuses it wherever compile does. A claim too small for the least journal an arena can keep is refused the same way and says so (tests/micros/mn-footprint-too-small-for-an-arena.mn) (tests/micros/mn-footprint-start-exceeds.mn) | `MaybeIncorrect` | raise the claim to the need the message names |
 | `E_InitPerformsOwnOp` | a handler's state initializer or config default, or an install's own argument, performs an effect that only that handler answers (§«Handler declarations»). Each of these runs before the install exists, so nothing can answer the perform (tests/micros/mn-refuse-init-performs-own-op.mn, mn-check-install-config-own-op.mn) | `MaybeIncorrect` | move the perform into an arm, or compute the value under a handler installed around this one |
 | `E_ThreadedBranchEffect` | under a threaded schedule, a branch's row carries an effect whose covering handler writes its state (`resume … with`), lies beyond the frame fence with no demand reaching it, or reaches such a handler through its own arms (§`><`). The covering handler is the one at the fanout's frame or, for a fanout that a caller's schedule demands, the one along the demand's chain of installs, with the callback parameter's row read at the instantiating site. The class also covers a branch that stores into memory older than itself, or reaches code that writes memory older than its own frame (`Mutate`); a sequence fanout's function is read as every branch's function | `MaybeIncorrect` | install a handler that writes no state at the fanout's frame, or install the handler inside the branch; give each branch memory it allocates |
@@ -4121,7 +4147,8 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 | `E_HandlerChainShape` | a handler chain (`handler NAME = h1 ~> h2`, §«Handler chains») with the wrong shape: a member that is not a handler or a chain, a member that leads back to the chain, on its own or through another chain, a member whose argument declares anything (a function, a handler, a type, an import), or the chain installed with arguments of its own (a chain carries no config; its members do). Each is judged at the declaration or the install, never at lowering (tests/micros/mn-handler-chain-shape-refuses.mn, mn-handler-chain-names-itself.mn) | `MaybeIncorrect` | name a handler at the member; move the declaration beside the chain; install the chain bare and give the member its config |
 | `E_OpShadowsPrimitive` | an effect op declared with a word primitive's name (`floor`, `float_to_int`, …): the primitive is the judgment's own declaration, and an op of its name would answer some calls of it and not others (§«Partiality») (tests/micros/mn-op-shadows-primitive.mn) | `MaybeIncorrect` | name the op for what it answers |
 | `E_InstantiationDepth` | a reference eight instantiations deep in a recursion whose type grows with every call, reaching a callee that reads the growing structure (a comparison, a show, a field, or a number). Monomorphization cannot specialize without bound, and the ninth level would read the structure as a word, so the settle point refuses there. A wide value that nothing reads crosses the word protocol boxed and back, and is accepted. The class also covers a value that is compared, ordered, hashed or printed and whose type holds a larger one of its own name at every level, as `type Nest = End \| Nest(a, Nest([a]))` does, since no function could read all its parts (tests/micros/mn-fold-growing-type-refuses.mn) | `Unspecified` | recurse over a type that keeps its shape, or leave the growing part unread; declare a type so that what it holds of itself has its own type |
-| `E_ModuleValueCycle` | module value initializers that reach each other along reference edges, directly or through functions they call. Every module value initializes before `main` in dependency order, so a cycle has no valid initialization order. The refusal stands at the reference that closes the cycle and names every step of the path (`a -> read_b -> b -> a`). A function that calls itself, and a value whose initializer is a function that names the value, are no cycle (tests/micros/mn-module-let-cycle-through-fn.mn, mn-module-let-cycle-refuses.mn, mn-module-let-self-cycle.mn, mn-module-let-two-name-each-other.mn, mn-module-let-names-itself.mn) | `Unspecified` | break the cycle by turning one value into a function or removing the mutual dependency |
+| `E_ModuleValueCycle` | module value initializers that reach each other along reference edges, directly or through functions they call. The module values that a program reads are computed before `main` in dependency order, so a cycle has no valid order. The refusal stands at the reference that closes the cycle and names every step of the path (`a -> read_b -> b -> a`). A function that calls itself, and a value whose initializer is a function that names the value, are no cycle (tests/micros/mn-module-let-cycle-through-fn.mn, mn-module-let-cycle-refuses.mn, mn-module-let-self-cycle.mn, mn-module-let-two-name-each-other.mn, mn-module-let-names-itself.mn) | `Unspecified` | break the cycle by turning one value into a function or removing the mutual dependency |
+| `E_NeverRuns` | a line at the top of a file that declares no name: an expression, or a `let` whose pattern binds nothing. Nothing can lead to it, so it never runs. It fails the check of its own file and stops no program that imports the file (§«Top-level program structure»; tests/micros/mn-nameless-line-refuses.mn, mn-module-let-discard-refuses.mn) | `MaybeIncorrect` | write it in `main`, or give it a name with `let` |
 
 ### Gradient narration (teaching surfaces)
 
@@ -4130,6 +4157,7 @@ which the parser builds as the pipe it is (§«`<|` — diverge»).
 | `T_OverDeclared`      | a declared bare positive name beyond the proven row (the positive half only; a negation is a proof claim and is never over-declared) | `MachineApplicable`  | `mentl tighten` writes the clause's residue |
 | `T_RowInventory`      | a declared clause whose bare positive names are all proven by the body's ground row: the projected row written out by hand, which decides nothing (§«A signature is not an inventory»). Over an open body row nothing is narrated | `MachineApplicable` | `mentl tighten` writes the residue: negations, instance pins, claims, or no clause |
 | `T_WordSlotBox`       | a wide value (a Float) boxed into a fresh cell to cross a callee's slot sized for a word, such as a list primitive's element (`list_set`), inside a unit whose row does not say `Alloc`. The cost belongs to the representation, not the program, until the slot takes the value's own width (`Hβ.value.seq-element-stride-carrier`). Reported at the settle point by the allocation audit, which refuses every allocation that is the program's own | `MaybeIncorrect` | keep the value at a word's width where the slot is one, or wait for the carrier |
+| `W_ValueUnread`       | a module value that nothing that runs reads, whose initializer would perform an operation that the host answers, as a print or a write is. It is never computed, so what its author meant to happen does not (tests/frontier/unused.transcript) | `MaybeIncorrect` | write it in `main` if it should happen |
 | `W_RedundantWhere`    | `type X = Y where true`: a vacuous predicate  | `MachineApplicable`  | drop the `where true`; the alias is transparent |
 
 ---

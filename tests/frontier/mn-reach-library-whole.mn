@@ -1,7 +1,7 @@
 // expect: 0
-// The library pin (the relocation's written decision): a module with no
-// main seeds ALL decls — every declaration constructs and emits, source
-// order, so an importer's link set is never a demand guess. beta is
-// unreferenced by alpha on purpose: the whole module emits anyway.
+// A file with no `main` is a library, and whoever imports it may call any of its
+// declarations. So each of them is compiled, and of the files it imports only what
+// they use. Nothing calls `beta`, and the gate looks for it in the module all the
+// same.
 fn alpha(x) = x + 1
 fn beta(y) = y * 2

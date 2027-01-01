@@ -1,0 +1,5 @@
+// A program that uses one helper of util.mn and neither its half-written one nor its
+// value.
+import util
+
+fn main() = twice(21) - 42

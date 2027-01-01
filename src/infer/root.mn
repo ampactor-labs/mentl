@@ -2,7 +2,7 @@
 //
 // An effect that reaches the root of an executable with no handler is refused.
 // The refusal names where the effect enters and the handlers that could answer
-// it.
+// it. What stands at the top of a file and never runs is told here as well.
 import effects
 
 import graph
@@ -19,33 +19,58 @@ import infer/installs
 
 import infer/instances
 
+import reach
+
 import render
 
 import types
 
 fn root_settle(stmts) = {
-  match env_resolve("main") {
-    Some(dh) => match graph_node_body(dh) {
-      NStmt(FnStmt(_, _, _, effs, body)) => {
-        match fun_parts(chase_ty(TVar(dh))) {
-          Some((_, _, row)) => root_row_check(row, dh, body, graph_span_of(dh)),
-          None => (),
-        }
-        root_inits_judged(effs, stmts)
-      },
-      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-      | NRow(_) | NParam(_) => (),
-    },
-    None => (),
-  }
-  each(root_init_check, stmts)
+  program_main() |> option_list |> each(main_judged(stmts, ??))
+  stmts |> each(top_judged)
 }
 
-// A module value runs before main, inside the program main's clause speaks
-// for, so an initializer is held to the clause as main's body is: `fn main()
-// with !Alloc = len(table)` over `let table = make_list(4)` checked and ran,
-// its initializer allocating before main began. The clause is read as
-// `declared_holds` reads a declaration's, from what its author wrote.
+// What `main` performs, and what is computed before it, each asked who answers it and
+// whether the clause of `main` allows it.
+fn main_judged(stmts, dh) = match stmt_at(dh) {
+  Some(FnStmt(_, _, _, effs, body)) => {
+    match fun_parts(chase_ty(TVar(dh))) {
+      Some((_, _, row)) => root_row_check(row, dh, body, graph_span_of(dh)),
+      None => (),
+    }
+    stmts |> filter(program_runs) |> root_inits_judged(effs)
+  },
+  Some(_) | None => (),
+}
+
+// What stands at the top of a file, asked what a run makes of it. A value or an
+// expression with no name never runs, since nothing can lead to it. An empty one only
+// holds the comments at the end of its file.
+fn top_judged(h) = match stmt_at(h) {
+  Some(LetStmt(_, value, _)) => if is_nameless(h) { nameless_refused(h) } else { root_init_check(h, value) },
+  Some(ExprStmt(e)) => match expr_at(e) {
+    Some(LitUnit) => (),
+    Some(_) | None => nameless_refused(h),
+  },
+  Some(_) | None => (),
+}
+
+// A statement is told its first mistake. One that is half written, or that names what
+// nothing declares, is told that.
+fn nameless_refused(h) = if diag_banked() |> any(is_mistake_in(h, ??)) {
+  ()
+} else {
+  report_at(h, ENeverRuns(graph_span_of(h)))
+}
+
+fn is_mistake_in(h, report) = report_is_error(report) && any({ s => s == h }, told_of(report))
+
+// A module value that the program reads is computed before main runs, inside the
+// program main's clause speaks for, so its initializer is held to the clause as
+// main's body is: `fn main() with !Alloc = len(table)` over `let table =
+// make_list(4)` is refused at the let. One that nothing reads is never computed, and
+// is held to nothing. The clause is read as `declared_holds` reads a declaration's,
+// from what its author wrote.
 fn root_inits_judged(effs, stmts) = if len(effs) == 0 {
   ()
 } else {
@@ -102,15 +127,23 @@ fn root_refuse(dh, body, span, eff) = report_at(
 )
 
 // A module value let is judged in no declaration's frame, so its row is the
-// charges its subtree's nodes carry, and its chain starts at the init.
-fn root_init_check(h) = match graph_node_body(h) {
-  NStmt(LetStmt(_, value, _)) => match row_of_subtree(h) {
-    Some(EfRow(present, _, _)) => each(root_init_refuse(h, value, ??), filter(root_unanswered, present)),
-    None => (),
+// charges its subtree's nodes carry, and its chain starts at the init. An effect that
+// nothing there answers is refused. A value that no run reads is never computed, so
+// where its initializer calls the host, whoever wrote it is told that it never does.
+fn root_init_check(h, value) = match row_of_subtree(h) {
+  Some(EfRow(present, _, _)) => match present |> filter(root_unanswered) {
+    [] => if !program_runs(h) && any(reaches_the_host, present) {
+      report_at(h, WValueUnread(stmt_names(h) |> join(", "), graph_span_of(h)))
+    },
+    unanswered => unanswered |> each(root_init_refuse(h, value, ??)),
   },
-  NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-  | NRow(_) | NParam(_) => (),
+  None => (),
 }
+
+// Whether an effect's operations are calls of the host, such as a write to a file or a
+// read of the clock.
+fn reaches_the_host(eff) =
+  effect_op_names(eff_name_str(eff)) |> any({ op => is_some(wasi_import_reprs(op)) })
 
 fn root_init_refuse(h, value, eff) = {
   let enters = EffectEnters(eff_name_str(eff), h, body_entry(eff, value, [h]))

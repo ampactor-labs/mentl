@@ -1,0 +1,6 @@
+// expect: 0
+// What `main` promises holds for everything that the program computes. Nothing reads
+// `table`, so it is never made, and the program allocates nothing.
+let table = make_list(100000)
+
+fn main() with !Alloc = 0

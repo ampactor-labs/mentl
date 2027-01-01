@@ -75,6 +75,8 @@ import persist
 
 import query
 
+import reach
+
 import render
 
 import roots
@@ -130,7 +132,9 @@ fn compile(entry_module) = {
 // THE GATE stands between a judged program and the first byte of its module, so
 // a program that is refused writes nothing. Four reads decide.
 //
-// An error refuses. The judgment goes on past a mistake, so one run says them
+// An error refuses where it stands in the way of what the command asks (`in_the_way`).
+// What builds a program asks about what the program uses, and the gate an agent calls
+// about everything it links. The judgment goes on past a mistake, so one run says them
 // all, and the count is read off the reports it made.
 //
 // An open hole refuses, at the place its author wrote it, where the code that
@@ -147,9 +151,9 @@ fn compile(entry_module) = {
 // (`planned_as_compiled`). This half reads the judgment, and a compile, a
 // battery and the agent gate all ask it: the first ends with the verdict, and
 // the others go on to the next program.
-fn gate_reads() = {
+fn gate_reads(way) = {
   report_verify_debt(owed_claims())
-  let refused = diag_errors()
+  let refused = errors_in_way(way)
   graph_holes_at() |> each(open_hole_reported)
   refused
 }
@@ -167,13 +171,13 @@ type Emission = Planned(p) | Withheld(Int)
 // only over a judgment they left clean, since planning a refused program
 // would narrate floors the refusal already explains. The plan's own reports
 // are then the only errors the ledger can have gained.
-fn gated_plan(lowered) = {
-  let refused = gate_reads()
-  if diag_errors() > 0 {
+fn gated_plan(way, lowered) = {
+  let refused = gate_reads(way)
+  if errors_in_way(way) > 0 {
     Withheld(refused)
   } else {
     let plan = emit_plan(lowered)
-    let settled = diag_errors()
+    let settled = errors_in_way(way)
     if settled > 0 { Withheld(settled) } else { Planned(plan) }
   }
 }
@@ -188,7 +192,7 @@ type Artifact = ArtifactRefused | ArtifactWritten(m)
 // `path` where the gate lets it through: the route of every verb that writes a
 // file of its own. The text is streamed there and never held whole, and it goes
 // through the Filesystem effect, so a filesystem kept in memory answers for it.
-fn gated_link(path) = match link_program() |> saturate_pass |> lower_program |> reachable_from_main |> gated_plan {
+fn gated_link(way, path) = match link_program() |> saturate_pass |> lower_program |> gated_plan(way) {
   Withheld(_) => ArtifactRefused,
   Planned(plan) => {
     let stream = fs_create(path)
@@ -207,12 +211,6 @@ fn gated_link(path) = match link_program() |> saturate_pass |> lower_program |> 
 // answers is all that leaves.
 fn judged_apart(module, audience, work) =
   driver_link_scoped(module, audience) |> work ~> compile_context
-
-// The scope of the program's own modules: the layer its link was entered for.
-fn own_scope() = match graph_link() {
-  Some(link) => ScopeProject(module_layer_of_handle(link)),
-  None => ScopeNone,
-}
 
 // The open claims of the program's own modules, whoever hears them, each in the
 // line that says it.
@@ -238,12 +236,10 @@ fn compile_remainder() = {
   let sat = saturate_pass(link_program())
   heap_line("when saturation ends")
   phase("lowering")
-  let pre = lower_program(sat)
-  heap_line("when the lowering pre-passes end")
-  let lowered = reachable_from_main(pre)
+  let lowered = lower_program(sat)
   heap_line("when lowering ends")
   phase("planning")
-  let gated = gated_plan(lowered)
+  let gated = gated_plan(ByName, lowered)
   step_ended()
   match gated {
     Planned(plan) => {
@@ -272,7 +268,7 @@ fn compile_remainder() = {
 fn footprint_line(start) = match diag_scope_of() {
   ScopeAll => said(footprint_text(start)),
   ScopeNone => (),
-  ScopeProject(_) => (),
+  ScopeProject(_, _) => (),
 }
 
 fn footprint_text(start) = match start.growth {
@@ -331,7 +327,7 @@ fn arena_line() = match diag_scope_of() {
     said(column_sizes_line(graph_column_sizes()))
   },
   ScopeNone => (),
-  ScopeProject(_) => (),
+  ScopeProject(_, _) => (),
 }
 
 // Where the line peak was reached: the runtime answers the address of the
@@ -376,10 +372,10 @@ fn compile_stdin() = {
 } ~> emit_context
 
 // `mentl check`: what the judgment reports, what a compile would refuse beyond
-// it, and nothing written. Answers how many errors that is. The reports heard
-// are those of the named module's own layer, each at its own module.
-fn pipeline_check(entry_module) = {
-  driver_link_scoped(entry_module, Project)
+// it, and nothing written. Answers how many errors stand in the way of what was asked:
+// of the program and the whole of one file, or of every file it links.
+fn pipeline_check(entry_module, way) = {
+  driver_link_scoped(entry_module, Project(way))
   // A claim the verifier could not prove is said here as compile says it,
   // so a refinement the program states is never left unproven in silence.
   // It is not an error: the program still builds, as compile's own report
@@ -389,19 +385,16 @@ fn pipeline_check(entry_module) = {
   // a trap, read off the traps facet, so a check that prints no claim never
   // hides a trap that no claim guards.
   traps_said(entry_module)
-  // Check refuses what compiling the executable refuses: a judgment that
-  // left no error is lowered and planned as compile plans it, so a refusal
+  // Check refuses what compiling the executable refuses: a program that no
+  // mistake stops is lowered and planned as compile plans it, so a refusal
   // the plan makes, such as a footprint claim the start exceeds, is said
   // here too. Nothing is written.
-  match env_resolve("main") {
-    Some(_) => if diag_errors() == 0 { planned_as_compiled() },
-    None => (),
-  }
-  diag_errors()
+  if is_some(program_main()) && errors_in_way(ByName) == 0 { planned_as_compiled() }
+  errors_in_way(way)
 } ~> mentl_default
 
 fn planned_as_compiled() =
-  link_program() |> saturate_pass |> lower_program |> reachable_from_main |> plan_whole ~> emit_context
+  link_program() |> saturate_pass |> lower_program |> plan_whole ~> emit_context
 
 // Check admits a hole, and a program with one is not yet an executable, so
 // only a whole program is planned. Each hole the reach kept is said as a
@@ -552,7 +545,7 @@ fn owed_site(path) = program_judged(path, owed_unjoined, owed_judged)
 fn owed_unjoined(m: String) = [(m, span_zero())]
 
 fn owed_judged() = {
-  let lowered = reachable_from_main(lower_program(saturate_pass(link_program())))
+  let lowered = link_program() |> saturate_pass |> lower_program
   if diag_errors() == 0 {
     let _ = emit_plan(lowered)
     ()
@@ -642,7 +635,7 @@ fn analyze_fns(entry_module, projection) = match named_program(entry_module) {
 
 // "-" is the program on standard input.
 fn named_program(name) =
-  if name == "-" { driver_text_scoped(read_stdin(), Project) } else { driver_link(name) }
+  if name == "-" { driver_text_scoped(read_stdin(), Project(ByFile)) } else { driver_link(name) }
 
 fn teach_project(ast) = {
   let tights = tightenables()
@@ -1250,79 +1243,6 @@ fn unref_row_is_dead(row) with Pure = match row {
   (_, _, outside) => outside == 0,
 }
 
-// The transitive face, read by module: a module with reached declarations
-// beside unreached ones carries weight, and its unreached ones are DEAD; a
-// module the entry links and never calls into is SURFACE, linked whole. The
-// ratio is the reachability walk's own, never a path convention.
-fn render_unreach_rows(rows) = {
-  let groups = unreach_groups(rows)
-  let carrying = groups |> filter(group_carries_dead)
-  let surface = groups |> filter(group_is_surface)
-  let dead_n = count(ur_row_is_dead, rows)
-  let header = "→ {int_to_str(len(rows))} fn decl(s); {int_to_str(dead_n)} the entry cannot reach\n"
-  let carrying_section = if len(carrying) == 0 {
-    ""
-  } else {
-    "\nDEAD — in modules the entry reaches:\n{carrying |> map(render_carrying_group) |> str_concat_all}"
-  }
-  let surface_section = if len(surface) == 0 {
-    ""
-  } else {
-    "\nSURFACE — {int_to_str(len(surface))} module(s) linked whole and never called into:\n{surface |> map(render_surface_group) |> str_concat_all}"
-  }
-  "{header}{carrying_section}{surface_section}"
-}
-
-// Each line arrives whole, newline included, and concatenates — never through
-// `str_join_indented`, which is for flat rows under one header. Over a nested
-// render its two-space step compounds: the module rows printed at 2, 4, 4 and
-// their decls at 6, 8, 8, which is what the first run of this projection did
-// and what renamed that helper.
-fn render_carrying_group(g) = match g {
-  (m, total, dead) => "  {m} — {int_to_str(len(dead))} of {int_to_str(total)} unreached\n{dead |> map(render_unreach_name) |> str_concat_all}",
-}
-
-fn render_unreach_name(name: String) = "      {name}\n"
-
-fn render_surface_group(g) = match g {
-  (m, total, _) => "  {m} — all {int_to_str(total)}\n",
-}
-
-// One pass over the rows, which arrive in module order because the cells do.
-// `last` / `drop_last` are the snoc end's O(1) reads, so extending the open
-// group costs nothing per row (SYNTAX §Vocabulary — the names say which end).
-fn unreach_groups(rows) = rows |> fold([], unreach_group_add)
-
-fn unreach_group_add(acc, row) = match row {
-  (m, name, reached, _) => if len(acc) == 0 {
-    [(m, 1, unreach_dead_one(name, reached))]
-  } else {
-    match last(acc) {
-      (gm, total, dead) => if same_module_path(gm, m) {
-        drop_last(acc) ++ [(gm, total + 1, dead ++ unreach_dead_one(name, reached))]
-      } else {
-        acc ++ [(m, 1, unreach_dead_one(name, reached))]
-      },
-    }
-  },
-}
-
-// The `: String` pins are the Intent Boundary the either-operand law asks
-// for: both operands arrive free out of a tuple destructure, and a bare `==`
-// on an unproven operand word-floors to pointer-eq — every group would open
-// fresh and the roster would read one module per decl.
-fn same_module_path(a, b: String) = a == b
-
-fn unreach_dead_one(name, reached) = if reached { [] } else { [name] }
-
-fn group_carries_dead(g) = match g {
-  (_, total, dead) => len(dead) > 0 && len(dead) < total,
-}
-
-fn group_is_surface(g) = match g {
-  (_, total, dead) => len(dead) > 0 && len(dead) == total,
-}
-
 fn render_unref_rows(rows) =
   "→ {int_to_str(len(rows))} declared name(s); {int_to_str(count(unref_row_is_dead, rows))} that nothing outside their own declaration references\n{str_join_indented(map(render_unref_row, filter(unref_row_is_dead, rows)))}"
 
@@ -1436,7 +1356,6 @@ fn render_query_result(result) = match result {
   QRModules(paths) => "→ {int_to_str(len(paths))} module(s) in the link\n  {str_join_indented(paths)}",
   QRImports(rows) => render_import_rows(rows),
   QRUnreferenced(rows) => render_unref_rows(rows),
-  QRUnreachable(rows) => render_unreach_rows(rows),
   QRPerforms(rows) => render_perform_rows(rows),
   QRUnwinds(rows) => render_unwind_rows(rows),
   QREnv(rows) => render_env_rows(rows),

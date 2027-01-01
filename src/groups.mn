@@ -67,9 +67,6 @@ fn led_to(s) =
 // comment as much as where it is used.
 fn users_of(stmt) = decl_links_of(stmt) |> flat_map({ (_, d) => namers_of(d) })
 
-// A module's statements in the order of its text, its import lines aside.
-fn module_stmts(mh) = decls_of(module_of(mh)) |> filter({ s => !is_import(s) })
-
 fn piece_leads(p: Piece) = p.leads
 
 fn piece_lines(p: Piece) = p.passage.last - p.passage.first + 1
@@ -298,14 +295,14 @@ type Crossing = {called: [String], cited: [String]}
 
 fn uses_between(a, b) = {
   let called =
-    module_stmts(a) |> flat_map(led_to) |> filter({ t => home_of(t) == b }) |> flat_map(first_name) |> unique
+    module_stmts(a) |> flat_map(led_to) |> filter({ t => home_of(t) == b }) |> names_of |> unique
   Crossing{
     called,
-    cited: module_stmts(b) |> filter(cited_from(a, ??)) |> flat_map(first_name) |> filter({ name => !named_in(called, name) }),
+    cited: module_stmts(b) |> filter(cited_from(a, ??)) |> names_of |> filter({ name => !named_in(called, name) }),
   }
 }
 
-fn first_name(t) = stmt_names(t) |> take(1)
+fn names_of(stmts) = stmts |> map(first_name) |> flat_map(option_list)
 
 fn named_in(names, name: String) = any({ n => n == name }, names)
 
@@ -325,9 +322,9 @@ fn file_uses_said(a, b) = {
 
 fn piece_uses_said(b, cited, p: Piece) = {
   let called =
-    p.passage.stmts |> flat_map(led_to) |> filter({ t => home_of(t) == b }) |> flat_map(first_name) |> unique
+    p.passage.stmts |> flat_map(led_to) |> filter({ t => home_of(t) == b }) |> names_of |> unique
   let cites =
-    cited |> filter(cited_under(p, ??)) |> flat_map(first_name) |> filter({ name => !named_in(called, name) })
+    cited |> filter(cited_under(p, ??)) |> names_of |> filter({ name => !named_in(called, name) })
   let names = called ++ if len(cites) > 0 { ["cites:"] ++ cites } else { [] }
   if len(names) == 0 {
     []

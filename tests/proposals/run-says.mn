@@ -1,7 +1,7 @@
 // transcript
 // What `mentl compile FILE:L:C ANSWER` says beside the module it writes. This
 // program is refused whatever stands at its `??`, since `wrong` answers text.
-fn twice(n: Int) -> Int = n + n
+fn twice(n: Int) -> Int = n + n + wrong()
 
 fn wrong() -> Int = "text"
 

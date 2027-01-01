@@ -1,0 +1,9 @@
+// expect: 42
+// One function is half written above `main`, and one below it. The program uses neither,
+// so it goes on running while a person writes them.
+fn above(n) = n +
+
+fn main() = 42
+
+fn below(n) = {
+  let half =

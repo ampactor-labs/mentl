@@ -49,6 +49,8 @@ import lexer
 
 import parser
 
+import reach
+
 import render
 
 import verify
@@ -274,8 +276,8 @@ type Question
   | QStateWrites(String)
   // "verification" — pending obligations
   | QVerifyDebt
-  // "reports" — what the program reports now, as a check prints it: every
-  // error, and each narration the register hears
+  // "reports" — what the program reports now: every mistake, and each note about
+  // its own files
   | QReports
   // "which handler provides OP"
   | QHandlerProvider(String)
@@ -399,8 +401,8 @@ type QueryResult
   // constructions from its patterns by opening each line.
   | QRRefs([(String, Span, Option(String))])
   | QRVerifyDebt([ClaimAt])
-  // The program's reports that the scope hears, in the order of the text: each
-  // is its kind and its module's node
+  // The program's mistakes and the notes about its own files, in the order of the
+  // text: each is its kind and its module's node
   | QRReports([(DiagKind, Int)])
   // THE SAME OBLIGATIONS, PROJECTED AS SMT-LIB — `mentl query <f> "smt"`.
   // One read (`owed_claims`), two renders: `QRVerifyDebt` speaks the
@@ -436,8 +438,6 @@ type QueryResult
   | QRModules([String])
   | QRImports([ImportRow])
   | QRUnreferenced([(String, String, Int)])
-  // (module, fn name, whether the entry reaches it, where it is declared)
-  | QRUnreachable([(String, String, Bool, Span)])
   // (module, effect, op count, the ops nothing performs)
   | QRPerforms([(String, String, Int, [String])])
   // each op whose perform may unwind: its name, its effect, its mark, its
@@ -599,7 +599,7 @@ fn query_answer(q) = match q {
   // by a question of their own (`census call-claims`), so this one counts
   // the obligations the board bounded before those claims were raised.
   QVerifyDebt => QRVerifyDebt(owed_claims() |> filter(raised_beside_a_call)),
-  QReports => QRReports(filter(report_heard(diag_scope_of(), ??), program_reports())),
+  QReports => QRReports(program_reports() |> filter(report_heard(own_scope(), ??))),
   // The same bank, handed to the render that speaks solver. Nothing is
   // re-derived here and nothing may be: a second walk that collected the
   // obligations again would be the violation this facet's own subject —
@@ -634,7 +634,7 @@ fn query_answer(q) = match q {
   QModules => QRModules(link_modules() |> map(module_line) |> sort),
   QImports => QRImports(import_report()),
   QUnreferenced => QRUnreferenced(unreferenced_report(module_cells())),
-  QUnreachable => QRUnreachable(reach_report(module_cells())),
+  QUnreachable => QRCensus("declaration(s) that the program does not use", unused_declarations()),
   QPerforms => QRPerforms(effect_report(module_cells())),
   QUnwinds => QRUnwinds(unwind_report(module_cells())),
   QEnv => QREnv(env_demand()),
@@ -745,10 +745,10 @@ fn sites_at(place, answer) = match answer {
   QRError(msg) => QRError(msg),
   unscoped @ (
     QRType(_, _) | QRUnresolved(_) | QREffects(_) | QROwnership(_) | QRWhy(_) | QRAbsent(_, _)
-    | QRHandlerProvider(_) | QRFlow(_, _) | QRModules(_) | QRUnreferenced(_) | QRUnreachable(_)
-    | QRPerforms(_) | QRUnwinds(_) | QREnv(_) | QROrphanClaims(_) | QRCost(_, _, _) | QRWhere(_, _)
-    | QRClaim(_, _) | QRTraps(_)
-  ) => QRError("`in` keeps the places of one module or declaration, of these questions: refs of, reads of, census, unplaced-causes, text, prose, ghosts, owed, decls, imports, verification, smt, reports"),
+    | QRHandlerProvider(_) | QRFlow(_, _) | QRModules(_) | QRUnreferenced(_) | QRPerforms(_)
+    | QRUnwinds(_) | QREnv(_) | QROrphanClaims(_) | QRCost(_, _, _) | QRWhere(_, _) | QRClaim(_, _)
+    | QRTraps(_)
+  ) => QRError("`in` keeps the places of one module or declaration, of these questions: refs of, reads of, census, unreachable, unplaced-causes, text, prose, ghosts, owed, decls, imports, verification, smt, reports"),
 }
 
 fn report_at_place(place, entry) = site_in_place(place, report_place(entry))
@@ -1013,87 +1013,20 @@ fn decl_ref_verdict(path: String, stmt, link) with !Mutate = match link {
   (name, _) => (path, name, len(name_outside_refs(stmt, link))),
 }
 
-// The functions that nothing in the program needs. `mentl query FILE unreferenced`
-// lists the ones that nothing names, so two functions that call only each other are
-// here and not there. The walk starts at `main`, at every module value, since those
-// are computed before `main` runs, and at every refinement, and it follows each name
-// that a declaration writes. A program with no `main` is a library, whose importers
-// may call any of it, so nothing of it is listed. Neither is the library beneath a
-// program: every program calls it, and the emitter calls its runtime by spelling.
-fn reach_report(cells) = {
-  let decls = list_to_flat(fold([], ur_cell_decls, cells))
-  match find(ur_is_main, decls) {
-    None => [],
-    Some(entry) => match entry {
-      (_, main_d, layer) => {
-        let roots = [main_d] ++ refine_roots(decls) ++ flat_map(ur_value_let, decls)
-        ur_rows(decls, layer, ur_walk({ _ => true }, roots, wmap_new(4096), wmap_new(1024)))
-      },
-    },
-  }
+// The declarations of the program's own files that it does not use, each where it
+// stands and by its name. `mentl query FILE unreferenced` lists the ones that nothing
+// names, so two functions that call only each other are here and not there. A file
+// with no `main` is a library, whose importers may use any of it, so nothing of it is
+// listed. Neither is the library beneath a program, since every program shares it.
+fn unused_declarations() = if is_none(program_main()) {
+  []
+} else {
+  own_files() |> flat_map(module_stmts) |> filter({ d => !is_nameless(d) && !program_uses(d) }) |> map(named_site)
 }
 
-fn ur_is_main(entry) = match entry {
-  (_, d, _) => stmt_decl_name(d) == "main",
-}
-
-// A module value let runs in the module's init before `main`, so it is a
-// root whether or not `main` names it.
-fn ur_value_let(entry) = match entry {
-  (_, d, _) => match let_stmt_parts(d) {
-    Some(_) => [d],
-    None => [],
-  },
-}
-
-// A refinement is a root whether or not anything names its type. The report lists
-// functions alone, so it would list a function that only an unused refinement's
-// rule calls, and deleting that function would leave a rule that does not check.
-fn refine_roots(decls) = decls |> flat_map(refine_root)
-
-fn refine_root(entry) = match entry {
-  (_, d, _) => match graph_node_body(d) {
-    NStmt(s) => match s {
-      RefineStmt(_, _, _) => [d],
-      LetStmt(_, _, _) | FnStmt(_, _, _, _, _) | TypeDefStmt(_, _) | EffectDeclStmt(_, _, _)
-      | HandlerDeclStmt(_, _, _, _, _, _) | HandlerChainStmt(_, _) | ImportStmt(_, _) | AliasStmt(_, _)
-      | RowAliasStmt(_, _) | ExprStmt(_) => [],
-    },
-    NExpr(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => [],
-  },
-}
-
-fn ur_cell_decls(acc, cell) = match cell {
-  (h, path, _, ds) => {
-    let layer = module_layer_of_handle(h)
-    acc ++ map((d) => (path, d, layer), ds)
-  },
-}
-
-// The rows of the entry's own layer: each fn declaration, whether the walk
-// reached it, and where it is declared.
-fn ur_rows(decls, layer, reached) = decls |> flat_map(ur_row(layer, reached, ??))
-
-fn ur_row(layer, reached, entry) = match entry {
-  (path, d, l) => if l == layer {
-    match graph_node_body(d) {
-      NStmt(FnStmt(name, _, _, _, _)) => [(path, name, is_some(wmap_get(reached, d)), span_of_node_raw(d))],
-      NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-      | NRow(_) | NParam(_) => [],
-    }
-  } else {
-    []
-  },
-}
-
-// A row the entry cannot reach — what the facet lists as dead and the board
-// bounds at zero.
-fn ur_row_is_dead(row) with Pure = match row {
-  (_, _, reached, _) => !reached,
-}
-
-fn ur_site(row) = match row {
-  (m, name, _, at) => (m, at, Some(name)),
+fn named_site(d) = {
+  let (path, at) = node_site(d)
+  (path, at, first_name(d))
 }
 
 // ─── The claims prose makes that the refs column refutes ─────────────
@@ -1520,7 +1453,6 @@ fn noted_answer(r) = match r {
     rows |> filter(brings_nothing) |> map(import_site) |> map(unnoted)
   )),
   QRUnreferenced(_) => None,
-  QRUnreachable(rows) => Some(("fn decl(s) the entry cannot reach", rows |> filter(ur_row_is_dead) |> map(ur_site))),
   QRPerforms(_) => None,
   QRUnwinds(_) => None,
   QREnv(_) => None,
@@ -1578,18 +1510,12 @@ fn census_noted(shape) with !Mutate = if shape == CsWildcardOverSum {
 // nothing, which the empty list is.
 fn census_memo(shape, next) = if shape == CsUnplaced { make_list(next) } else { [] }
 
-// The program's root, `main`, resolved once where the query layer reads it:
-// the traps facet and the root's marks both start there.
-fn program_root() with !Mutate = name_decl("main")
-
 // The root's marks, read off main's published type by the judgment's own
 // collectors of free variables, so no type is walked a second way. A
-// program the judgment refused never builds, so it has no marks, and
+// program that a mistake stops never builds, so it has no marks, and
 // neither has a program with no `main`.
-fn root_read() with !Mutate = match program_root() {
-  None => None,
-  Some(d) => if any(report_is_error, diag_banked()) { None } else { published_root(d) },
-}
+fn root_read() with !Mutate =
+  if errors_in_way(ByName) > 0 { None } else { program_main() |> and_then(published_root) }
 
 fn published_root(d) with !Mutate = match graph_published(d) {
   Some((scheme, _, _)) => match fun_parts(chase_deep(judgment_ty(scheme))) {
@@ -4001,7 +3927,7 @@ fn trap_sites() = {
   if len(sites) > 0 { sites } else { roots |> filter(decl_traps) |> map(unexplained_site) }
 }
 
-fn trap_roots() = match program_root() {
+fn trap_roots() = match program_main() {
   Some(m) => [m],
   None => decl_handles() |> filter(program_function),
 }

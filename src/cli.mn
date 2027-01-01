@@ -2,9 +2,11 @@
 // typed command. A terminal's words, a line of a session and a line of a
 // transcript are all read by `parse_cli_args`. Running the command is
 // src/main.mn's.
+import roots
+
 import strings
 
-import roots
+import types
 
 // One command, with what it was given. A command that is about a program carries
 // the program's name, which is the project's own `main` where none was written.
@@ -39,7 +41,9 @@ type EntryVerb
   // the landing pass — the mentl command's: the gates it sequences are
   // processes, which a WASI module cannot spawn
   | VLand
-  | VCheck(String)
+  // the program, and how far the check asks: about one file and what it uses, or
+  // about every file of the project
+  | VCheck(String, ReachedBy)
   // an address alone, `mentl examples/pulse/course/01-tone.mn:38:5`: the file,
   // the line, and the column, 0 where none was written
   | VAt(String, Int, Int)
@@ -91,7 +95,7 @@ fn command_about(parsed) = match parsed {
 }
 
 fn verb_about(verb) = match verb {
-  VDoc(target) | VTighten(target) | VCompile(target) | VCheck(target) | VAudit(target)
+  VDoc(target) | VTighten(target) | VCompile(target) | VCheck(target, _) | VAudit(target)
   | VQuery(target, _) | VTeach(target) | VVerify(target) | VWith(_, target) => AboutProgram(target),
   VAnswers(target, _, _, _) | VAt(target, _, _) | VRename(target, _, _, _) | VMove(target, _, _)
   | VSpace(Some(SpaceAt(target, _, _, _))) => AboutPlace(target),
@@ -135,6 +139,12 @@ fn compile_verb_args(words) = match words {
     None => Invocation(VCompile(path_to_module(at))),
   },
   [] => ParseError("compile needs a target: mentl compile <path>, or mentl compile <path>:<line>:<col> [<answer>…] at a `??`"),
+}
+
+// A check of the file its first word names, or of the whole project.
+fn check_verb_args(words) = match optional_target(words) {
+  Some(target) => Invocation(VCheck(target, ByFile)),
+  None => Invocation(VCheck(named_or_main(words), ByNothing)),
 }
 
 // A command about the program its first word names, or about the project's own.
@@ -275,8 +285,8 @@ fn verb_specs() = [
   VerbSpec(
     "check",
     "[path]",
-    program_target(VCheck, ??),
-    "diagnostics over every module of the link, no emit — no path: the project"
+    check_verb_args,
+    "what is wrong in a file and in what it uses, nothing written — no path: in the whole project"
   ),
   VerbSpec(
     "compile",

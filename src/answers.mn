@@ -29,6 +29,8 @@ import pipeline
 
 import query
 
+import reach
+
 import space
 
 import strings
@@ -47,18 +49,18 @@ type OpenHole = {choice: Span, file: String, foot: String, head: String, lead: S
 // what mends one.
 fn answers_at(target, line, col, named) = match address_node(driver_link_at_scoped(target, Unheard), target, line, col) {
   None => {
-    said(str_concat_all(standing_errors()))
+    said(str_concat_all(standing_errors(ByNothing)))
     None
   },
   Some(h) => if authored_hole(h) {
     match answers_there(h, named) {
-      [] => nothing_built("no answer is offered at {site_address(h)}", standing_errors()),
+      [] => nothing_built("no answer is offered at {site_address(h)}", standing_errors(ByNothing)),
       answers => Some((open_hole(h), answers |> enumerate |> map(trial_at(h, ??)))),
     }
   } else {
     nothing_built(
       "no `??` waits for an answer at {target}:{int_to_str(line)}:{int_to_str(col)}",
-      standing_errors()
+      standing_errors(ByNothing)
     )
   },
 }
@@ -187,17 +189,18 @@ fn judged_with(open, trials) = {
 fn attempted() = {
   diag_scope(ScopeNone)
   link_current()
-  match gated_link(answers_module()) {
+  match gated_link(ByName, answers_module()) {
     ArtifactWritten(_) => AttemptBuilt({module: fs_read_file(answers_module()), pending: own_debt()}),
     ArtifactRefused => if program_reports() |> any(refuses_answers) {
-      AttemptRefused(standing_errors())
+      AttemptRefused(standing_errors(ByName))
     } else {
-      AttemptOpen(standing_errors())
+      AttemptOpen(standing_errors(ByName))
     },
   }
 } ~> emit_context
 
-fn refuses_answers(report) = report_is_error(report) && banked_class(report) != "E_UnresolvedHole"
+fn refuses_answers(report) =
+  in_the_way(ByName, report) && banked_class(report) != "E_UnresolvedHole"
 
 // Where the module's text is kept in memory until it is written out.
 fn answers_module() = ".build/answers.wat"

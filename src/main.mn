@@ -70,6 +70,8 @@ import parser
 
 import query
 
+import reach
+
 import rename
 
 import render
@@ -139,7 +141,7 @@ fn dispatch_invocation(verb) = match verb {
   VCompileStdin => if fd_is_tty(0) { welcome_run() } else { compile_stdin() },
   VRun(target, _) => run_run(target),
   VLand => land_run(),
-  VCheck(target) => check_run(target),
+  VCheck(target, way) => check_run(target, way),
   VAt(target, line, col) => at_run(target, line, col),
   VAccept(target, line, col, named) => accept_run(target, line, col, named),
   VRename(target, line, col, name) => rename_run(target, line, col, name),
@@ -675,7 +677,7 @@ fn is_fn_decl(h) = match graph_node_body(h) {
 }
 
 fn in_project_layer(h) = match diag_scope_of() {
-  ScopeProject(layer) => module_layer_of_handle(graph_module_of(h)) == layer,
+  ScopeProject(layer, _) => module_layer_of_handle(graph_module_of(h)) == layer,
   ScopeAll | ScopeNone => true,
 }
 
@@ -709,7 +711,7 @@ fn apply_pattern_tightenings(sites) = fold(0, roster_module(sites, ??, ??), link
 // The sites of the entry's own layer: a user's `tighten` never writes the
 // library its program links, as its reports never name it (ScopeProject).
 fn project_sites(sites) = match diag_scope_of() {
-  ScopeProject(layer) => filter({ (pat, _) => module_layer_of_handle(graph_module_of(pat)) == layer }, sites),
+  ScopeProject(layer, _) => filter({ (pat, _) => module_layer_of_handle(graph_module_of(pat)) == layer }, sites),
   ScopeAll | ScopeNone => sites,
 }
 
@@ -1118,8 +1120,10 @@ fn land_run() = {
 }
 
 // ─── check_run — `mentl check`: what the judgment reports, and nothing
-// written. The verb exits 1 where an error is among them.
-fn check_run(target) = if pipeline_check(target) > 0 { 1 } else { 0 }
+// written. Given a file, the verb exits 1 where a mistake stands in that file or in
+// what it uses. Given none, it checks the project, and exits 1 where a mistake stands
+// anywhere in it.
+fn check_run(target, way) = if pipeline_check(target, way) > 0 { 1 } else { 0 }
 
 // ─── at_run — what is true at a place (`mentl <file>:L[:C]`)
 //
@@ -1217,7 +1221,7 @@ fn test_run(mode, target) = {
       }
     } else {
       match mode {
-        TestJudge => check_run(path_to_module(named)),
+        TestJudge => check_run(path_to_module(named), ByFile),
         TestWrite => {
           said("mentl test --write: writes transcripts, and {named} is neither a transcript nor a folder of them\n")
           2
@@ -1595,8 +1599,8 @@ fn battery_compile(module, wat) = judged_apart(module, Census, battery_compiled(
 // program.
 fn battery_compiled(wat, _entry) = {
   root_noted(root_read())
-  let left = gated_link(wat)
-  (left, diag_errors(), banked_classes())
+  let left = gated_link(ByName, wat)
+  (left, errors_in_way(ByName), banked_classes())
 }
 
 // What a battery counts of the roots it judges: each fixture it compiles or
@@ -1877,7 +1881,7 @@ fn battery_checked(entry) = {
 // program's.
 fn battery_pending(entry) = match entry {
   Some(mh) => {
-    let scope = ScopeProject(module_layer_of_handle(mh))
+    let scope = ScopeProject(module_layer_of_handle(mh), ByNothing)
     owed_claims() |> flat_map(heard_span(scope, ??))
   },
   None => [],
@@ -2113,7 +2117,7 @@ fn transcript_refusal(parsed) = match parsed {
 }
 
 fn verb_refusal(verb) = match verb {
-  VCheck(_) => None,
+  VCheck(_, _) => None,
   VAt(_, _, _) => None,
   VQuery(_, _) => None,
   VDoc(_) => None,
@@ -2439,7 +2443,7 @@ fn print_board_line(entry) = print(board_line(entry))
 // handler found in it by name. The command line cannot install one yet, and says
 // so with exit 1.
 fn with_run(handler_name, target) = {
-  pipeline_check(target)
+  pipeline_check(target, ByFile)
   match env_lookup(handler_name) {
     None => said("mentl --with: no handler named {handler_name} in the checked env\n"),
     Some(_) => said("mentl --with {handler_name}: found, but the command line cannot install a handler yet\n"),
@@ -2452,7 +2456,7 @@ fn with_run(handler_name, target) = {
 fn repl_run() = match read_stdin_line() {
   "" => 0,
   line => {
-    driver_text_scoped(line, Project)
+    driver_text_scoped(line, Project(ByFile))
     parse_query_string("", "type main") |> ask |> render_query_result |> print
     0
   },

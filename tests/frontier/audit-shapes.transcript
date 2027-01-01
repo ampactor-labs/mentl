@@ -21,8 +21,8 @@ $ mentl audit tests/frontier/mn-anonymity-tier.mn
   main performs no effect (Pure)
     never uses Alloc, so it is real-time safe (it never allocates memory)
 $ mentl check tests/frontier/mn-poly-teach.mn
-! graph: E_OccursCheck error: infinite type: a occurs in [a] at tests/frontier/mn-poly-teach:9:39-9:54
-! infer: T_PolyRecursionSignature Warning: the infinite type runs through 'bad''s own parameter or return — if 'bad' calls itself at a different type (polymorphic recursion), a FULL signature on 'bad' (every parameter and the return annotated) buys the poly self-call at tests/frontier/mn-poly-teach:9:39-9:54
+! graph: E_OccursCheck error: infinite type: a occurs in [a] at tests/frontier/mn-poly-teach:6:39-6:54
+! infer: T_PolyRecursionSignature Warning: the infinite type runs through 'bad''s own parameter or return — if 'bad' calls itself at a different type (polymorphic recursion), a FULL signature on 'bad' (every parameter and the return annotated) buys the poly self-call at tests/frontier/mn-poly-teach:6:39-6:54
 [exit 1]
 $ mentl check tests/frontier/mn-row-contradiction.mn
 ! effects: E_DeclaredRowContradiction error: the clause asserts `E` AND `!E` — one row cannot both permit and forbid a name; drop one side at tests/frontier/mn-row-contradiction:0:0-0:0

@@ -1,0 +1,259 @@
+// reach.mn — what a program uses
+//
+// A program is what its `main` leads to. Once the whole program is judged, each
+// declaration is noted with the strongest way in which the program leads to it
+// (`ReachedBy`). That note answers every question about what the program uses: which
+// of its values are computed, what is lowered, which mistakes stop a build, and what
+// nothing uses. So a declaration that nothing uses changes none of them.
+import arena
+
+import effects
+
+import graph
+
+import render
+
+import types
+
+// Notes how the program leads to each of its declarations. An edit changes that for a
+// few of them, and writes no more.
+fn reach_settle() = ways_changed() |> each(ways_noted)
+
+fn ways_noted(group) = {
+  let (way, hs) = group
+  hs |> each(graph_reach_note(??, way))
+}
+
+// The declarations that the program leads to in another way than the one noted, under
+// the way it does now. The walk takes the strongest way first, so each declaration is
+// followed once, by the way it is noted with. A type, a rule or a clause that code
+// writes is met as a node of its own. What those name is followed behind everything
+// that runs, and the rest of the named file last.
+fn ways_changed() = {
+  let met = handle_set(len(link_program()))
+  let runs = run_roots() |> all_led_to(met, run_leads(met, ??))
+  let waits = runs |> flat_map(waiting_leads(met, ??)) |> all_led_to(met, code_leads)
+  let named =
+    runs ++ waits |> filter({ h => !is_code(h) }) |> flat_map(written_leads) |> all_led_to(met, written_leads)
+  let beside = entry_stmts() |> all_led_to(met, written_leads)
+  let unled = link_program() |> flat_map(noted_nodes) |> filter(unmarked(met, ??))
+  [(ByCode, runs), (ByArm, waits), (ByName, named), (ByFile, beside), (ByNothing, unled)] |> map(led_anew)
+} ~> arena
+
+fn led_anew(group) = {
+  let (way, hs) = group
+  (way, hs |> filter({ h => graph_reached_by(h) != way && is_noted(h) }))
+}
+
+// Where the note of a statement is kept: at the statement, and at each operation that
+// an effect declares, since a program may perform one of them and not another.
+fn noted_nodes(s) = match stmt_at(s) {
+  Some(EffectDeclStmt(_, _, ops)) => [s] ++ map({ (_, _, _, op) => op }, ops),
+  Some(_) | None => [s],
+}
+
+fn is_noted(h) = match stmt_at(h) {
+  Some(_) => true,
+  None => is_an_op(h),
+}
+
+// Everything that some declarations lead to, those among them, in waves: what a wave
+// leads to and nothing met before is the next one.
+fn all_led_to(met, leads, work) = match work |> filter(first_met(met, ??)) {
+  [] => [],
+  wave => wave ++ all_led_to(met, leads, wave |> flat_map(leads)),
+}
+
+// Where a run starts: at `main`, and at the library's functions that the compiler
+// calls where no name of the program says so. A file with no `main` is a library, and
+// whoever imports it may call any of its declarations.
+fn run_roots() = match program_main() {
+  Some(entry) => [entry] ++ library_calls(),
+  None => entry_stmts() ++ library_calls(),
+}
+
+// Whether the program leads to a declaration at least as strongly as `way`.
+fn reached_at_least(way, d) = graph_reached_by(d) >= way
+
+// Whether a run can reach a declaration's code.
+fn program_runs(d) = reached_at_least(ByArm, d)
+
+// Whether the program uses a declaration. One that only an arm leads to, whose
+// operation nothing performs, is not used.
+fn program_uses(d) = match graph_reached_by(d) {
+  ByCode | ByName => true,
+  ByArm | ByFile | ByNothing => false,
+}
+
+// Whether a report is a mistake that stands in the way of a command. The command says
+// how far it asks. What runs or writes a program asks about what the program uses
+// (`ByName`), a check of a file about the rest of that file as well (`ByFile`), and a
+// check of a whole project about every file it links (`ByNothing`).
+fn in_the_way(way, report) = report_is_error(report) && report_way(report) >= way
+
+fn errors_in_way(way) = diag_banked() |> count(in_the_way(way, ??))
+
+// The lines of those mistakes, for a verb that says none until it has said what they
+// stand in the way of.
+fn standing_errors(way) = program_reports() |> filter(in_the_way(way, ??)) |> map(banked_line)
+
+// How the program leads to what a report is about, the strongest way where that is
+// several statements. What is about none of them belongs to its file, and every
+// program that links the file reads it.
+fn report_way(report) = match told_of(report) {
+  [] => ByCode,
+  stmts => stmts |> map(way_to) |> fold(ByNothing, max),
+}
+
+// Every program that links a file follows the file's import lines.
+fn way_to(s) = if is_import(s) { ByCode } else { graph_reached_by(s) }
+
+// The statements that a report is about. What the judgment says is about the one that
+// its place stands in. What the parser says is about every one of the passage, since it
+// reads on behind a mistake by a guess, and what stands below a declaration may be meant
+// as a part of it.
+fn told_of(report) = {
+  let (diag, mh) = report
+  if diag_source(diag) == "parser" { passage_at(diag_span(diag), mh) } else { holder_of(report) }
+}
+
+// The statement that a report stands in: the last one that begins at its place or
+// before it.
+fn holder_of(report) = {
+  let (diag, mh) = report
+  let at = diag_span(diag)
+  passage_at(at, mh) |> fold([], (held, s) => if span_begins_by(graph_span_of(s), at) { [s] } else { held })
+}
+
+// The statements of the passage that a place in a module stands in, which is the last
+// that begins at its line or before.
+fn passage_at(at, mh) = passages_at(mh) |> fold([], begun_at(at, ??, ??))
+
+fn begun_at(at, before, p: Passage) = {
+  let Span(line, _, _, _) = at
+  if p.first <= line { p.stmts } else { before }
+}
+
+// Whether a report is said under a scope.
+fn report_heard(scope, report) = match scope {
+  ScopeAll => true,
+  ScopeNone => false,
+  ScopeProject(layer, way) => {
+    let (_, mh) = report
+    if report_is_error(report) {
+      report_way(report) >= way
+    } else {
+      module_layer_of_handle(mh) == layer
+    }
+  },
+}
+
+// The scope of the program's own files, in which each of its mistakes is heard.
+fn own_scope() = match graph_link() {
+  Some(link) => ScopeProject(module_layer_of_handle(link), ByNothing),
+  None => ScopeNone,
+}
+
+// What the name at a node leads to: the declaration at module level that holds what
+// it means, and the operation itself where it means one. A lambda's parameter is held
+// by the declaration around it, which led there.
+fn leads_at(h) = match graph_ref_decl(h) {
+  Some(d) => option_list(enclosing_decl(d)) ++ if is_an_op(d) { [d] } else { [] },
+  None => [],
+}
+
+// What a node's text leads to by every name it writes. What the walk allocates is given
+// back at its end, and so it is in the walk over code below.
+fn written_leads(h) = nodes_under(h) |> flat_map(leads_at) ~> arena
+
+// What the code at a node and below it leads to. A type, a rule or a clause that stands
+// there is no code, and the code leads to that node itself.
+fn code_leads(h) = leads_below(h) ~> arena
+
+fn leads_below(h) =
+  if is_code(h) { leads_at(h) ++ flat_map(leads_below, written_children(h)) } else { [h] }
+
+// Whether a node is code, which a run can reach. What a type, a row or an effect
+// writes is read when the program is judged, and no run computes what a name there
+// means. So a value named in a clause (`with !Rate(speed)`) or in a type's rule is not
+// read there, and may be computed by the very function that names it.
+fn is_code(h) = match graph_node_body(h) {
+  NExpr(_) | NPat(_) | NHole(_) | NParam(_) => true,
+  NStmt(FnStmt(_, _, _, _, _) | LetStmt(_, _, _) | ExprStmt(_) | HandlerDeclStmt(_, _, _, _, _, _)
+  | HandlerChainStmt(_, _)) => true,
+  NStmt(TypeDefStmt(_, _) | EffectDeclStmt(_, _, _) | ImportStmt(_, _) | RefineStmt(_, _, _)
+  | AliasStmt(_, _) | RowAliasStmt(_, _)) => false,
+  NTypeAnn(_) | NRow(_) | NName(_) | NModule(_) | NLink(_) => false,
+}
+
+// What a declaration that runs leads to. An arm of a handler runs where something
+// performs its operation, so it is followed from whichever of the handler and the
+// operation is met last.
+fn run_leads(met, d) = match stmt_at(d) {
+  Some(HandlerDeclStmt(_, _, config, states, arms, clause)) => flat_map(code_leads, handler_head_nodes(config, states, clause)) ++ flat_map(arm_leads, arms_running(met, arms)),
+  Some(_) => code_leads(d),
+  None => arms_answering(met, d) |> flat_map(arm_leads),
+}
+
+fn arm_leads(arm) = [arm.op] ++ arm.args ++ [arm.body] |> flat_map(code_leads)
+
+// The arms of a handler that run. Those of a schedule, of a derivative reading and of
+// an arena are performed by the code the compiler writes for the install, where no
+// name says so.
+fn arms_running(met, arms) = match projection_of_effects(handler_effect_names(arms)) {
+  PDispatch => arms |> filter(is_performed(met, ??)),
+  PSchedule(_) | PDerivative | PArena => arms,
+}
+
+// Whether something performs the operation an arm answers. An arm whose operation no
+// effect declares is taken to run.
+fn is_performed(met, arm) = match graph_ref_decl(arm.op) {
+  Some(op) => !unmarked(met, op),
+  None => true,
+}
+
+// The arms that answer an operation, in the handlers met so far.
+fn arms_answering(met, op) = match graph_published(op) {
+  Some((_, _, EffectOpScheme(_, providers, _))) => providers |> filter({ hd => !unmarked(met, hd) }) |> flat_map(arms_for(op, ??)),
+  Some(_) | None => [],
+}
+
+fn arms_for(op, hd) = handler_arms_of(hd) |> filter({ arm => graph_ref_decl(arm.op) == Some(op) })
+
+// What the arms of a handler lead to whose operations nothing performs.
+fn waiting_leads(met, d) =
+  handler_arms_of(d) |> filter({ arm => !is_performed(met, arm) }) |> flat_map(arm_leads)
+
+// The library's functions that the compiler calls where no name of the program says
+// so. Where the program does not link the file that declares one, nothing calls it.
+fn library_calls() =
+  emit_runtime_contract() ++ printing_calls() ++ fanout_calls() ++ start_calls() |> flat_map(declared_in_library)
+
+fn declared_in_library(name) = vocabulary_decl(name) |> and_then(enclosing_decl) |> option_list
+
+// What prints a number, a Float and an address.
+fn printing_calls() = ["int_to_str", "float_to_str", "addr_to_str"]
+
+// What applies the stage of a fanout over a list, in turn and under each schedule that
+// has a way of its own.
+fn fanout_calls() = ["map", "fanout_threaded", "fanout_persisted"]
+
+// What a program's start calls before `main`: the check of the variables it reads, and
+// the arguments it was handed.
+fn start_calls() = ["env_demand_check", "wasi_args"]
+
+// What a module calls for the forms whose calls are chosen as the module is written.
+// A function that writes such a call has its name here.
+fn emit_runtime_contract() = [
+  "list_concat",
+  "list_index",
+  "list_index_unchecked",
+  "list_set",
+  "make_list",
+  "make_list_sc",
+  "slice",
+  "str_compare",
+  "str_concat",
+  "str_eq",
+  "str_hash"
+]

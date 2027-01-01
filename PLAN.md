@@ -30,9 +30,8 @@ MENTL_MEMORY.md, the memory north star, takes precedence over this document.
 
 Every landing's commit keeps this screen current.
 
-- The pin is `b06f6aa34a14` (pin 719: a function that is handed over is asked where it is
-  called), on wasmtime 36.0.17. `mentl land --quick` says
-  where the tree stands against it.
+- The pin is `56c9352eff82` (pin 720: what a program does not use cannot stop it), on
+  wasmtime 36.0.17. `mentl land --quick` says where the tree stands against it.
 - What works. The compiler compiles itself to a fixed point and assembles
   its own output. It infers types, effects, ownership and memory's extents,
   and it checks what an author states: a negation (`with !Network`), a range
@@ -58,24 +57,22 @@ Every landing's commit keeps this screen current.
   (`mentl run FILE:L:C`), and side by side in the page, where sounds play
   together and one is heard.
 - What is being built now:
-  - First, enforce Morgan's rule of 2026-12-26 that what a program does not
-    use cannot change it (§4㊷), built on one reach column and handle-keyed
-    lowering rather than filters or string mangling. Every name a declaration
-    writes stands below it in the graph since pin 712. Next, one reach column
-    on the graph records which declarations `main` reaches in code and in types,
-    and gates diagnostics, module initializers and lowering alike (`F5k`), so
-    broken unreached code never enters lowering and unused additions leave the
-    emitted module byte for byte unchanged. Unannotated parameter demands move
-    onto each declaration's own face and read only reached calls (`F5l`), so a
-    dead caller never breaks `main` and `mentl check` blames the bad call site
-    itself. Missing cases and operations block a build only when reached code
-    constructs or performs them, while keeping the final arm's runtime tag
-    check whenever declared cases are omitted (`F5m`). Mentl writes explicit
-    import lists (`F5i`). Before two files may share a declaration name or
-    rename an import, lowering and emission key locals, captures, functions,
-    globals, handlers, runtime intrinsics and specialized twins by `Node`
-    handle instead of flat strings (`K3a`). Then file-local name lookup
-    (`F5c`), renamed import entries (`F5g`), handle-keyed types and effects
+  - First, Morgan's rule of 2026-12-26 that what a program does not use cannot
+    change it (§4㊷). Since pin 720 the graph says of each declaration how the
+    program leads to it, and the checks, the values that are computed and the
+    lowering read that. So a half-written function that nothing uses stops
+    nobody, and importing a file runs nothing. Next, what a function's body
+    demands of a parameter moves onto the function's own face, and only the
+    calls that run are asked (`F5l`), so a dead caller never breaks `main` and
+    `mentl check` blames the bad call itself. A missing case or operation stops
+    a build only where code that runs constructs or performs it, and the last
+    arm keeps its check at run time wherever a declared case has no arm
+    (`F5m`). Mentl writes explicit import lists (`F5i`). Before two files may
+    share a declaration name or rename an import, lowering and emission key
+    locals, captures, functions, globals, handlers, runtime intrinsics and
+    specialized twins by `Node` handle instead of flat strings, and an unused
+    addition then leaves the module byte for byte as it was (`K3a`). Then
+    file-local name lookup (`F5c`), renamed import entries (`F5g`), handle-keyed types and effects
     (`F5d`), project-wide graph commands (`F5e`) and edge-hole proposals (`L2`)
     land, projecting the page's one-line `fn main() = print("Hello\n")`
     experience directly to `mentl run` at a terminal without mutating files on
@@ -1226,10 +1223,10 @@ list never names a constructor or an operation alone.
 sound like a good rule". He asked that it be friendly to the person who writes,
 that effects and handlers not be forgotten, and that the page's elegance project
 just as cleanly to the terminal. The form is the builder's, and he reverses any
-part by saying so; not built). Whether a program builds, what is built and what
-it does depend on the declarations its `main` reaches, and on nothing else.
-Fifteen additions that nothing uses were tried on 2026-12-26, and each changed a
-program that was right (§7). The other half of the rule stands for the most part: a
+part by saying so; its first part built 2027-01-01, pin 720). Whether a program
+builds, what is built and what it does depend on the declarations its `main`
+reaches, and on nothing else. Fifteen additions that nothing uses were tried on
+2026-12-26, and each changed a program that was right. Eleven still do (§7). The other half of the rule stands for the most part: a
 program's row says what it does to the world, `!E` proves what it never does, and it
 acts through the handlers installed in it. The exception is the host's own `WASI`
 operations, which any code can perform with no handler (⑫, R3). So a program has two
@@ -1263,16 +1260,19 @@ what stands between them.
   effect enters through another file, `mentl run` prints the path and the numbered
   proven choices (real host, recording, or pure model) just as the page does (L2).
 - Handlers. A handler counts where it is installed and nowhere else. One that nobody
-  installs changes no cost, no claim and no type (F5k, K4).
+  installs changes no cost, no claim and no type (K4).
 - Values and lowering. A module value is computed only where something `main`
   reaches reads it, so importing a file runs nothing, and what a program does first
-  is written in `main`. Lowering and emission filter to the declarations `main`
-  reaches in code from the one reach column on the graph, so broken unreached code
-  never enters lowering and adding an unused declaration produces byte-identical
-  WebAssembly (F5k).
-- Mistakes and blame. A mistake that `main` does not reach is told, and stops
-  nobody. `mentl check FILE` still fails on a mistake anywhere in FILE, and `mentl
-  check` on one anywhere in the project (F5k). A function's unannotated parameter
+  is written in `main`. Lowering takes the declarations that a run can reach and no
+  other, so unused code that is broken never enters it. Both are built (pin 720). An
+  unused addition still moves the numbers that stand in the emitted names. Once a name
+  is minted from what it names, the module comes out byte for byte the same (K3a).
+- Mistakes and blame. A mistake in what `main` does not use is told in one line, and
+  stops nobody. `mentl check FILE` still fails on a mistake anywhere in FILE, and
+  `mentl check` on one anywhere in the project (built, pin 720). A mistake in the text
+  itself, such as a bracket left open, counts for every line from the declaration above
+  it to the next one. The parser reads on behind it by a guess, and what stands there
+  may have been meant as a part of that declaration. A function's unannotated parameter
   demands belong on that function's own face, owed at each reached call site, so an
   unreached bad caller neither breaks `main` nor misplaces blame onto the callee
   under `mentl check` (F5l, K2).
@@ -1568,7 +1568,8 @@ each answer written at its `??`) · `rename` (a rename, one write at a
 declaration) · `move` (a declaration moved to another file) · `rewrite` (an
 edit judged again before it is written, shared by the two) · `order` (the walk
 that puts what is needed before what needs it) · `groups` (which declarations
-of a file belong together, and what one file uses of another) · `rings` (files
+of a file belong together, and what one file uses of another) · `reach` (how a
+program leads to each of its declarations, and so what it uses) · `rings` (files
 that import each other) · `roots` (where a module's file can stand, and how one
 file names another) · `imports` (what a program's import lines lack, and a file's
 text with it added) · `board` (the standing bounds) · `sections` (the map that
@@ -3207,25 +3208,23 @@ the landing that closes it.
   own (§11.2).
 - A type, a `Reason` and the lowered program are value trees, and lowering
   still resolves binders, declarations and twins by string spelling rather
-  than graph edges (measured on pin 714, 2026-12-27; §11.B, F5k, K3a, K3b, R9;
+  than graph edges (measured on pin 720, 2027-01-01; §11.B, K3a, K3b, R9;
   §11.2, §11.3):
-  - `src/lower.mn` (7,897 lines) builds a parallel `LowExpr` tree while
+  - `src/lower.mn` (7,503 lines) builds a parallel `LowExpr` tree while
     performing `GraphWrite`, looks up local registers and captures by source
     string in a shadow frame stack (`ls_resolve`, 8 references; `ref_resolved`,
     5 references, cross-checking `graph_ref_decl` only as a local-shadowing
     patch), keys lowered units by flat string symbol (`LFn`, 35 references
-    across `src/lower.mn` and `src/backends/wasm.mn`), seeds eleven runtime
-    functions by string (`emit_runtime_contract`, `src/lower.mn:7833`), and
-    copies a block's remaining body into `n` separate functions at `n`
-    suspension points (`capture_frame`, `src/lower.mn:4821`).
-  - Four separate reachability walks exist across the compiler: `ur_walk`
-    (`src/graph.mn:3036`), `reachable_from_main` (`src/lower.mn:7772`),
-    `plan_reached` (`src/backends/wasm.mn:2159`, keying every table and
-    specialized twin by `String`), and `reach_units` (`src/derive.mn:3346`).
-    Beside them, `effect_yield_facts` (`src/lower.mn:1503`) walks every
-    statement in the link by effect string name before `reachable_from_main`
-    runs, so uninstalled and unreached handlers alter call lowering across the
-    program.
+    across `src/lower.mn` and `src/backends/wasm.mn`), names nineteen library
+    functions that it or the emitter calls by string (`library_calls`,
+    `src/reach.mn`), and copies a block's remaining body into `n` separate
+    functions at `n` suspension points (`capture_frame`).
+  - Three walks follow what is used: the one that notes how the program leads to
+    each declaration (`reach_settle`, `src/reach.mn`), the emitter's over the
+    lowered functions and their copies, which keys every table and every copy by
+    `String` (`plan_reached`, `src/backends/wasm.mn`), and the derivative
+    reading's over the functions an extent calls (`reach_units`,
+    `src/derive.mn`).
   - `parse_arm_list` (`src/parser.mn:2553`) wraps an arm-list function literal
     `{ Pat => body, … }` in a synthetic `LambdaExpr` over a fresh `al_prefix`
     parameter and a `MatchExpr(VarRef(fresh), arms)`, so `s |> { … }` and
@@ -3275,10 +3274,9 @@ the landing that closes it.
   time and no memory (§11.7).
 - Each mechanism is built more than once. Every interprocedural fact keeps
   a ledger of its own, some keyed by spelling. Absence, the effect-enters
-  chain, the race rule, the schedule's demand, the edit cone, `refs of` and
-  `unreachable` each walk the edges in their own way. The graph has one
-  projection, the WAT emit, and no reference meaning to check it against
-  (§11.1, §11.2, §11.3).
+  chain, the race rule, the schedule's demand, the edit cone and `refs of` each
+  walk the edges in their own way. The graph has one projection, the WAT emit,
+  and no reference meaning to check it against (§11.1, §11.2, §11.3).
 - A module's init stores only what one binder names: `let (a, b) = (3, 4)`
   at module scope is refused as an internal invariant. A module value that
   holds a partial, `let inc = plus(1)`, passes the check and stops the
@@ -3331,25 +3329,18 @@ the landing that closes it.
 **What a person meets.**
 
 - What a program does not use can change it (§4㊷). Each program below is right and
-  runs to 0 on pin 711. Then a file it imports gains a declaration that nothing uses,
-  and the program is refused or does something else (2026-12-26). Fifteen additions
-  were tried and fifteen programs changed. Writing the import lines as lists changes
-  none of the answers. Behind each stands the box that owns it.
-  - Values. util.mn holds `fn twice(n) = n * 2`, and main.mn holds `import util` and
-    `fn main() with !Alloc = twice(21) - 42`. With `let table = make_list(100000)`
-    added to util.mn the program is refused, since a module value is computed before
-    `main` whether or not anything reads it. With `let ready = print_string("ran
-    first\n")` added there, a program that prints 42 prints that line before it (F5k).
-  - Mistakes. With `fn half_written(n) = n + "a"` added to util.mn the program is
-    refused for that mistake. With `fn half_written(n) = n + ??` it builds, since the
-    gate on a `??` asks only about what `main` reaches (F5k).
+  runs to 0. Then a file it imports gains a declaration that nothing uses, and the
+  program is refused, or a claim of it is left open. Of fifteen additions tried on
+  2026-12-26 these eleven still do that (pin 720, 2027-01-01). Writing the import lines
+  as lists changes none of the answers. Behind each stands the box that owns it.
   - Calls. share.mn holds `fn share(n) = 100 / n`, and main.mn imports it and holds
     `fn main() = share(5) - 20`. With `fn unused(k) = share(k - 1)` added to share.mn
     the claim inside `share` is left open, since what a parameter can be is read over
     every call in the program, reached or not (F5l).
-  - Names. With `fn count(a, b, c) = a + b + c` added to util.mn, `fn main() = ([1, 2,
-    3] |> count({ x => x > 1 })) + twice(-1)` is refused, though its `count` is the
-    library's (F5c).
+  - Names. util.mn holds `fn twice(n) = n * 2`, and main.mn imports it and holds `fn
+    main() = ([1, 2, 3] |> count({ x => x > 1 })) + twice(-1)`. With `fn count(a, b, c)
+    = a + b + c` added to util.mn it is refused, though its `count` is the library's
+    (F5c).
   - Names again. shapes.mn holds `type Shape = Dot | Line(Int)` and `fn length(s) =
     match s { Dot => 0, Line(n) => n, }`, zother.mn holds `fn helper(n) = n + 1`, and
     main.mn imports both and holds `fn main() = length(Dot) + helper(-1)`. With `type
@@ -3364,8 +3355,7 @@ the landing that closes it.
     (share() ~> fives) - 20`, `handler zeros { ask() => resume(0), }` has `share`
     refused. Where `ask() -> String` is answered by "ls" and handed to `fn exec(cmd:
     Trusted)`, `handler typed_in { ask() => resume(read_cmd()), }` has the call of
-    `exec` refused (K4). `let asked_early = ask()` added to asks.mn is refused as
-    unhandled (F5k).
+    `exec` refused (K4).
   - Missing cases. main.mn holds `fn length(s) = match s { Dot => 0, Line(n) => n, }`
     over the `Shape` of shapes.mn. With `| Box(Int, Int)` added to that type, which
     nothing builds, `length` is refused. With `ask_twice() -> Int` added to `Ask`,
@@ -3588,12 +3578,17 @@ the landing that closes it.
   position already fixes (§11.B, the oracle; §11.5).
 - The parser passes over tokens it has no place for, and nothing says so. Each
   of these checks clean on pin 703 (2026-12-23; §11.B, R8). `fn double(x) = x
-  2` is `x`. `{ 1 2 }` is 2. `print_string("hi\n")` at the top of a file is
-  never run and prints nothing. `fn f(1, 2) = 3` and `fn f(a, own) = a` are
+  2` is `x`. `{ 1 2 }` is 2. `fn f(1, 2) = 3` and `fn f(a, own) = a` are
   declarations. `+ 3 "x"` stands among a handler's arms, `+ - 3` among an
   effect's operations, `3` after `type T = A | B` and after `import io`. Match
   arms and a handler's arms need no comma between them. A handler that the end
-  of the file leaves open is closed there.
+  of the file leaves open is closed there. And `total = 5` at the top of a file is
+  told twice, that `total` is no name and that `=` stands where nothing expects it,
+  where one message would say that the `let` is missing (pin 720, 2027-01-01).
+- A file whose name holds a hyphen, or that stands in a folder whose name does,
+  cannot be imported. `import unused-demo/util` is read as `import unused` and then
+  the line `-demo / util`, and is told that no module `unused` is found and that
+  `demo` and `util` are no names (pin 720, 2027-01-01; §11.B, F5i).
 - A default arm over a sum is refused, and the refusal says to let `mentl
   tighten` write the roster. The five operators do not share one
   precedence level. A pair does not fill a two-parameter stage (§4⑩, §4⑪,
@@ -3958,10 +3953,11 @@ measured, and what must be measured before their box is exact.
 On 2026-12-24 Morgan asked that a project be thought of as one graph (§4㊵),
 and on 2026-12-26 he accepted the rule that what a program does not use cannot
 change it (§4㊷), projected with equal elegance in the page and at a terminal.
-Every name a declaration writes stands below it in the graph since pin 712. F5k builds
-the single reach column on the graph that gates
-diagnostics, module initializers and lowering alike; F5l and F5m read that column for call
-preconditions and missing cases; F5i has Mentl write explicit import lists; and K3a keys
+Since pin 720 the graph says of each declaration how the program leads to it
+(`ReachedBy`, src/types.mn, written by src/reach.mn), and the checks, the values that are
+computed and the lowering read that (SYNTAX, "What a program does not use cannot change
+it"). F5l and F5m read it for call preconditions and missing cases; F5i has Mentl write
+explicit import lists; and K3a keys
 lowering and emission by `Node` handle before F5c and F5g let two files declare the same
 name or rename an import, so no string-mangling patch is ever built. F5d, F5e and L2
 then complete whole-project graph commands and edge-hole execution in both the page and
@@ -3974,94 +3970,52 @@ own import lines name"). Since pin 711 a line may list the declarations it
 brings (SYNTAX, "Selective import"). F5c reads both: which declaration a name
 then means.
 
-- F5k. What `main` reaches is one column on the graph, written when the judgment ends,
-  and diagnostics, module initializers and lowering all read that one column.
-  - What a person sees. A half-written function in an unreached declaration stops
-    nobody. `mentl run main.mn` runs the program and reports on one line that `util.mn`
-    holds a mistake `main` does not need, naming the `mentl check` command that shows it.
-    Importing a file runs nothing, and adding an unused declaration leaves the emitted
-    WebAssembly module byte for byte unchanged.
-  - Fails today: four of §7's additions (`ready`, `table`, `half_written`,
-    `asked_early`), plus `effect_yield_facts` (`src/lower.mn:1503`) scanning every
-    statement in the link before `reachable_from_main` (`src/lower.mn:7772`) runs.
-  - The one column. The walk behind `unreachable` (`ur_walk`, `src/graph.mn:3036`) runs
-    once where the program settles and writes a reach mark per declaration handle beside
-    the module-value initialization order (`graph_let_order_note`): `ReachedCode` for
-    declarations executed at run time, `ReachedType` for declarations named only in
-    types, rules or `with` clauses (`is_code`, `src/infer/values.mn`), and unreached
-    otherwise. From `ReachedCode`, a reference in code leads to `ReachedCode` (following
-    `nodes_judged` into installed handler chains, and never into uninstalled handlers),
-    and a reference in a type, rule or clause leads to `ReachedType`. From
-    `ReachedType`, every reference leads to `ReachedType`. `unreachable` reads this
-    column directly instead of walking a second time.
-  - Lowering reads the same column. `lower_program`, `effect_yield_facts` and
-    `reachable_from_main` (`src/lower.mn`) take only `ReachedCode` statements (plus the
-    prelude runtime intrinsics resolved once as declaration handles rather than
-    `emit_runtime_contract`'s raw strings at `src/lower.mn:7833`). Unreached
-    declarations — including ones holding `TyError`, unbound names, half-written syntax
-    or `??` — never enter lowering or emission, so they cannot crash `src/lower.mn` or
-    alter yield facts, and adding an unreached declaration emits identical bytes.
-  - Values. Only `ReachedCode` module values are computed, ordered, checked against
-    `main`'s clause and checked for unhandled effects. An unreached module value whose
-    initializer performs an effect is told as unused, since its author meant an effect to
-    run. A top-level discard or bare expression declares nothing, so nothing can reach
-    it; it is refused where it stands with advice to place it in `main`.
-  - Mistakes. A diagnostic belongs to the declaration whose span holds it. Syntax errors
-    outside any declaration (a malformed import line, an unclosed top-level brace, stray
-    top-level tokens) belong to the module and refuse every importer. A build is refused
-    only by diagnostics on `ReachedCode` and `ReachedType` declarations or reached
-    module headers.
-  - Command roots. `mentl run` and `mentl compile` root the walk at the entry module's
-    own `main`. `mentl check FILE` roots it at every declaration of `FILE`, and `mentl
-    check` (and the agent gate) at every declaration of every module in the project. The
-    wheel's own gates run `mentl check` and hold the compiler at 0 errors.
-  - Proved by a battery of pairs, each program before and after an unused addition: the
-    board holds differing pairs at 0 (fifteen on pin 714), and for `compile` pairs the
-    two emitted modules must match byte for byte.
-  - Measured before the box is cut: which `DiagKind` reports carry a span outside any
-    declaration, which existing fixtures fail today only for an unreached declaration,
-    and whether `driver_warm_persist` (`src/driver.mn`) records told unreached reports
-    alongside the saved graph so a warm run repeats the one-line notice.
 - F5l. A function's unannotated parameter demands stand on its own face and are owed at
   each reached call site, never aggregated across dead callers to blame the callee.
-  - Fails today on pin 714 (§7): over `fn share(n) = 100 / n` and `fn main() = share(5)
-    - 20`, adding `fn unused(k) = share(k - 1)` opens the division claim inside `share`!
-    Today `discharge_arg` (`src/infer/claims.mn:149`) teaches an unannotated parameter a
+  - Fails today (§7, pin 720): over `fn share(n) = 100 / n` and `fn main() = share(5)
+    - 20`, adding `fn unused(k) = share(k - 1)` opens the division claim inside `share`.
+    And `fn main() with !Trap = share(5) - 20` is refused with nothing added. Today
+    `discharge_arg` (`src/infer/claims.mn`) teaches an unannotated parameter a
     `Learned` precondition onto its face when the body calls a refined function
-    (`learned_calls_owe`, `src/infer/claims.mn:97`), whereas a primitive partial
-    operation (`/`, `xs[i]`, `slice`) leaves the claim inside `share` and `or_handed`
-    (`src/verify.mn:298`, re-run by `reask_settle` at `src/verify.mn:218`) walks every
-    reference to `share` in `graph_refs_of(d)`, reached or not.
+    (`learned_calls_owe`, in the same file), whereas a primitive partial operation (`/`,
+    `xs[i]`, `slice`) leaves the claim inside `share`, and `or_handed` (`src/verify.mn`,
+    asked again by `reask_settle`) walks every reference to `share` in
+    `graph_refs_of(d)`, reached or not.
   - The unified form (connecting to `K2` and `T1b`, no second mechanism). An
     unconditional primitive demand on an unannotated parameter (`100 / n` demanding `n
     != 0`, `xs[i]` demanding `0 <= i && i < len(xs)`) publishes as a learned parameter
     precondition on the declaration's face, guarded by `guard_stood`
-    (`src/infer/rows.mn`), and any residual call-handoff reading (`or_handed`) filters
-    callers by `F5k`'s active `ReachedCode` column and attaches an open or refuted
-    handoff to the **call site** that failed it.
+    (`src/infer/rows.mn`), and any residual call-handoff reading (`or_handed`) asks only
+    the calls in code that runs (`program_runs`, `src/reach.mn`) and attaches an open or
+    refuted handoff to the **call site** that failed it. Today `reask_settle` runs before
+    the note of what runs is written (`program_settled`, `src/infer.mn`), so that note
+    comes first.
   - What a person sees. `main` calling `share(5)` proves `5 != 0` locally, pays no
     `Trap` (closing §7's open-row gap on call-proven claims for direct primitive
     demands), and is untouched by `unused(k) = share(k - 1)`. Running `mentl check` on
     `share.mn` reports the open claim at `unused`'s call `share(k - 1)`, never inside
     `share`. An edit that makes a call reachable or unreachable re-asks the claims
-    noted at that edge (`calls_reasked`, `src/verify.mn:225`).
+    noted at that edge (`calls_reasked`, `src/verify.mn`).
   - Measured before the box is cut: how many of the wheel's open obligations move from a
     helper's body to its callers' sites, and whether any mutually recursive helper group
     cycles while learning primitive preconditions.
 - F5m. A missing case or handler arm refuses a build only when reached code can
   produce it, and omitting an arm never skips the final runtime tag test (§4㊷,
   "Missing cases").
-  - The reach fact. Alongside `F5k`'s walk, record which sum constructors `ReachedCode`
-    expressions construct (constructors in patterns build nothing; `true` and `false`
-    always count as built; first-class constructor values count as built when reached)
-    and which effect operations `ReachedCode` expressions perform.
+  - The fact. The walk that notes how the program leads to each declaration
+    (`src/reach.mn`) also notes each constructor that the code it follows builds
+    (constructors in patterns build nothing; `true` and `false` always count as built;
+    a constructor named as a value counts as built). Which operations that code performs
+    is noted already, at each operation. An arm whose operation nothing performs is
+    still lowered today, with everything it leads to (`ByArm`). It is then lowered as a
+    missing arm is, and what it alone leads to is not lowered.
   - Boundaries and roots. Under `mentl check FILE` (rooted at every declaration of
     `FILE`) and in any library with no `main`, every constructor of every sum in sight
     counts as built, so adding a `fn main()` smoke test to a library module never hides
     incomplete case splits from `mentl check`. Any sum type reachable from the root
     header of `image_resume` (`lib/persist.mn`) counts all of its constructors as built,
     since a persisted heap may hold any variant.
-  - Tag-test soundness (`src/lower.mn:3996, 4039`). Today `lower_match_arms` and
+  - Tag-test soundness (`src/lower.mn`). Today `lower_match_arms` and
     `arm_pat_lowered` erase the tag test on the final arm of every multi-arm split whose
     pattern extracts no payload (`last_of_exhaustive = n > 1`). With `F5m`,
     `last_of_exhaustive` is `true` **if and only if** the written arms cover **every
@@ -4087,6 +4041,7 @@ then means.
     declaration a name meant when it was written follows from nothing in the file,
     so the entry is the one record of it, as a lock file is. §9's first law
     already calls the import block a decision that the medium maintains.
+  - Every file has a spelling. One whose name holds a hyphen has none today (§7).
   - The prelude's words need no entry. Because `F5c` resolves file declarations and
     import entries before the prelude, a word added to the prelude cannot hijack any
     file declaration or explicit import entry.
@@ -4140,15 +4095,24 @@ then means.
   of §11.2, `Hβ.lower.lowering-is-a-column`). Stands before `F5c` and `F5g` so
   file-local declarations of the same name and renamed imports never collide in
   lowering or require string-mangling patches.
-  - Fails today on pin 714 (measured 2026-12-27, §7): `ls_resolve` (8 sites in
+  - Fails today (§7, pin 720): `ls_resolve` (8 sites in
     `src/lower.mn`) and `ref_resolved` (5 sites in `src/lower.mn`) resolve locals,
     captures (`resolve_captures_outer`) and `<~` priors by source identifier string,
     patching local shadowing via `bound_locally`; `LFn` (35 sites across `src/lower.mn`
     and `src/backends/wasm.mn`), `decl_symbol`, `spec_global_name`, `spec_call_name` and
     `arm_symbol` key functions, module globals, handler records and specialized twins by
-    flat symbol string; `plan_reached` (`src/backends/wasm.mn:2159`) and `reach_units`
-    (`src/derive.mn:3346`) walk string keys; and `ls_find_str_local` searches for
-    `"main"` by string.
+    flat symbol string; `plan_reached` (`src/backends/wasm.mn`) and `reach_units`
+    (`src/derive.mn`) walk string keys; and `vocab_symbol` finds `main` and the library
+    functions that the emitter calls by their names.
+  - Fails today (pin 720): a declaration that nothing uses changes the module's bytes.
+    The names of lambdas, partials and copies hold node numbers, and an addition moves
+    those numbers. The compiler writes such a number at 236 places (`int_to_str`, 170 in
+    the emitter, 48 in the lowering, 18 in the derivative reading). Each file of the
+    link also puts its name into the string data, whether or not anything of it is
+    lowered (`project_emit_state`, `src/backends/wasm.mn`). Ten programs were compiled
+    before and after such an addition. With the numbers inside names masked, seven pairs
+    differ in four comment lines each (`;; fn lambda_N reason: …`), two in nothing, and
+    one, which adds an import line, in 218 lines.
   - What it changes.
     1. Every variable reference `h` in `src/lower.mn` reads `graph_ref_decl(h)`
        directly. Local registers, closure capture lists and feedback prior bindings in
@@ -4156,18 +4120,21 @@ then means.
        `ref_resolved` and `bound_locally` leave.
     2. Lowered units (`LFn`), module value initializers, handler state/init/arm units
        and specialized twins carry `(decl_handle: Node, twin: TwinKey)` as their
-       identity. `plan_reached` (`src/backends/wasm.mn:2159`) and `reach_units`
-       (`src/derive.mn:3346`) index units by handle and twin key through `wmap` / `pt`
+       identity. `plan_reached` (`src/backends/wasm.mn`) and `reach_units`
+       (`src/derive.mn`) index units by handle and twin key through `wmap` / `pt`
        tries rather than string lists, cutting the twin-planning memory peak named in
        §11.2.
-    3. Prelude runtime vocabulary (`emit_runtime_contract`, `src/lower.mn:7833`) and the
-       entry module's `main` resolve once to declaration handles, deleting string
-       searches such as `ls_find_str_local`.
+    3. The library functions that the compiler calls (`library_calls`, `src/reach.mn`)
+       and the program's `main` are written by their declarations' handles, and
+       `vocab_symbol` and the string searches leave.
     4. WAT `$symbol` text is minted once at the final emitter from `(decl_handle,
        twin)`, qualifying module names where two declarations in a link share a base
-       spelling so WAT symbols are deterministic, readable and collision-free.
-  - Proved by `mentl land` (`m3 == m4` transition with the string-keyed tables deleted)
-    and a two-module probe declaring two functions, two module values and two handlers
+       spelling so WAT symbols are deterministic, readable and collision-free. A name
+       tells what it stands for and holds no node's number, and only a file with a
+       lowered declaration puts its name into the string data. So an unused addition
+       leaves the module byte for byte as it was.
+  - Proved by `mentl land` (`m3 == m4` transition with the string-keyed tables deleted),
+    the ten pairs above compared byte for byte, and a two-module probe declaring two functions, two module values and two handlers
     with identical names once `F5c` opens the scope check.
 - F5c. A name means the nearest declaration of it, in three steps, and never the
   newest declaration in the whole program. A binder around the place comes
@@ -4214,13 +4181,8 @@ then means.
     by name stays the one index, since a name has one declaration in nearly every
     program. A project's folder of a thousand roots has a thousand declarations of
     `main`, and F5e measures what that costs.
-  - Eight places ask for `main` by name and take whichever file declares it:
-    `program_footprint` and `program_opens_arenas` (src/lower.mn), `growth_of`
-    (src/backends/wasm.mn), `edit_round` twice (src/driver.mn),
-    `enumerate_vocabulary_calls` (src/synth_proposer.mn), the check's plan
-    (src/pipeline.mn), `host_calls` (src/graph.mn) and `root_settle`
-    (src/infer/root.mn). The root is the entry file's own `main`, read by one
-    handle-returning helper from K3a.
+  - `main` needs nothing here. Since pin 720 the program's root is an edge of its link,
+    drawn to the entry file's own `main` (`program_main`, src/graph.mn).
   - Places that find a declaration by its letters where a node is in hand:
     an operation's cost in the lowering (`op_disc_holds`,
     `lower_perform_dispatch` and `op_answers_its_driver`, src/lower.mn), an
@@ -4268,8 +4230,8 @@ then means.
   printing reads the name there. Not yet measured: the places that build or
   take apart a `TName` or an `EffName` (`mentl query src/main.mn "refs of
   TName"`), and the places that spell an effect in a text
-  (`Hβ.modules.vocabulary-held-by-declaration`, including `effect_yield_facts` in
-  `src/lower.mn:1503`). Not yet known: how one file uses two types that share a
+  (`Hβ.modules.vocabulary-held-by-declaration`, including `effect_yield_facts`,
+  `src/lower.mn`). Not yet known: how one file uses two types that share a
   constructor's name, since no list can enter a constructor alone (§4㊶).
 - F5e. A command reads the graph its file stands in (§4㊵). The link's walk
   takes every file of the project's folder as a start (`walk_from`,
@@ -5179,8 +5141,8 @@ F17. A source file holds one subject (§4⑲). The pin serves what makes the cut
   leaves open, and 33 of those lean on nothing; 17 are `ReducibleAngle`
   claims, which wait for a Float range (§11.3).
 - T1c. An undecided stated claim refuses the build, once the count of such
-  claims in `examples/`, `lib/` and the wheel is zero. It is asked at the one gate
-  F5k builds, of the claims `main` reaches. R1b lands with it:
+  claims in `examples/`, `lib/` and the wheel is zero. It is asked where a mistake is
+  (`in_the_way`, src/reach.mn), of the claims in code that runs. R1b lands with it:
   the library's five guards that call `trap` (`make_list`'s size,
   `list_index`, `store_strided`, `list_set`, `slice`) become claims proven
   at the call. A claim at each explicit call of `make_list` proves 81 of
@@ -5194,10 +5156,10 @@ F17. A source file holds one subject (§4⑲). The pin serves what makes the cut
 - K3b. Lowering writes columns on `Node` handles, and a continuation is
   `{frame_record, resume_node}` (the second half of `K3`, §11.2; `K3a` in Stage
   1 already replaced string-keyed identities in lowering and emission with
-  `(Node handle, TwinKey)`). Lowering moves off the 7,897-line `LowExpr` second
+  `(Node handle, TwinKey)`). Lowering moves off the 7,503-line `LowExpr` second
   tree and onto columns of the judged graph, read alike by WAT emission, the
   internal evaluator and native Thumb-2 emission (`N0`). `capture_frame`
-  (`src/lower.mn:4821`), which today duplicates the rest of a block into a new
+  (`src/lower.mn`), which today duplicates the rest of a block into a new
   WebAssembly function at every multi-shot or abandoning perform site (`O(N²)`
   emitted instructions and §7's handler-config and share-under-persist capture
   failures), is replaced by a frame record in the image plus a resume-node
@@ -5205,7 +5167,7 @@ F17. A source file holds one subject (§4⑲). The pin serves what makes the cut
   become columns on their pattern binders, supporting destructuring (`let (a, b)
   = …`) and partial-application value globals (`let inc = plus(1)`). Proved by
   `m3 == m4` with `LowExpr` and the string-keyed reach walks deleted.
-- K1, the reach (§11.1(c)), whose first piece `F5k` builds; K5, the face's row
+- K1, the reach (§11.1(c)), whose first piece is src/reach.mn (pin 720); K5, the face's row
   and the primitives' faces (§11.3); K6, the whole-truth row (§11.1(b)). Each
   lands first with the answers today's separate walks give, then deletes those
   walks.
@@ -5325,8 +5287,7 @@ These share no reads with the chain, so each lands when its box is exact.
     do today. A missing comma is one error, and reading goes on as if it stood
     there. A token that can open no item is one error, and the list resumes at
     its next comma or its closer.
-  - Two things side by side on one line are refused at the second. An expression
-    at the top of a module is refused, since it never runs.
+  - Two things side by side on one line are refused at the second.
   - A line that opens with `(` or `[` starts a statement of its own, whatever
     stands above it (§7 has the two programs).
   - A statement says its first mistake, and the judgment says nothing about it
@@ -5772,9 +5733,12 @@ columns, answers absence, the effect-enters chain, the race rule, the
 schedule's demand, the edit cone, `refs of`, `unreachable` and the
 Severance Map's bands, each keyed by edge and none by spelling. Each query
 first gives the same answers as its own separate walk on the wheel and the
-batteries, and then the separate walks are deleted. Memory's question,
+batteries, and then the separate walks are deleted. `unreachable` is the first:
+since pin 720 it reads the way noted at each declaration (src/reach.mn). What a
+declaration leads to is a fact of its face, so an edit will follow only what it
+changed; today each edit follows the whole program again. Memory's question,
 which allocation a value may be, is not among them: K7 makes it a place the
-judgment writes (§4㉝). The eight queries go one landing each. The line `mentl
+judgment writes (§4㉝). The seven that are left go one landing each. The line `mentl
 check` prints about the places that can trap is a separate walk of the
 same kind: on pin 690 it takes 20.3% of the check's 1,592 profile
 samples, and every sample of `infer.carries` and `graph.row_of_child`

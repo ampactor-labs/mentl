@@ -253,14 +253,18 @@ wt_battery "$PWD/.build/probe/m2.wasm" tests/micros   # compiled, run and judged
 
 - A failed build empties `.build/m2cache/key` and leaves `.build/probe` out
   of date. Read `.build/m2cache/m2.err` before anything else.
-- `mentl check` refuses what compiling an executable refuses. An effect that
+- `mentl check FILE` refuses what compiling FILE refuses, and a mistake in any
+  other declaration of FILE as well. `mentl run` and `mentl compile` pass by a
+  mistake in what the program does not use and say so in one line. An effect that
   reaches `main`, or a module value's initializer, with no handler is
   `E_EffectUnhandled`, and the error names where the effect enters. So check
   `src/main.mn` to find a compiler effect that nothing handles. Building alone
   does not show it.
 - A fixture states what it expects on its first line. `// expect: N` is an
   exit code below 126, where 134 means a trap. Otherwise the first line names
-  the class of error that should refuse it. `mentl query src/main.mn
+  the class of error that should refuse it. Where the mistake stands in a
+  declaration that the fixture's `main` does not use, only its check is refused,
+  and the first line says so: `// check: refuse CLASS`. `mentl query src/main.mn
   "variants Expect"` lists every form a first line can take.
 - Every test directory is a battery, run by `wt_battery <compiler> <dir>`.
   `WT_BATTERIES` in tools/wt-env.sh is the one list of them, and `mentl land`

@@ -46,6 +46,8 @@ import infer/values
 
 import infer/walk
 
+import reach
+
 import types
 
 import verify
@@ -76,14 +78,15 @@ fn infer_program_once(stmts, parse_start, parse_end) = {
 } ~> judgment_core
 
 // What only the whole program decides, asked once everything an edit changed is
-// judged: the order its module values are computed in, and whether an effect
-// reaches `main` or a module value with nothing there to answer it.
+// judged: what the program uses, the order its module values are computed in, and
+// whether an effect reaches `main` or a module value with nothing there to answer it.
 //
 // It is asked of every declaration, those the edit left alone among them. An
 // edit reads again each passage that a report stands in, so a refusal made here
 // is never said twice.
 fn program_settled() = {
   let stmts = link_program()
+  reach_settle()
   module_value_order_settle(stmts)
   root_settle(stmts)
 } ~> arena
