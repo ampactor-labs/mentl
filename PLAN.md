@@ -58,10 +58,10 @@ Every landing's commit keeps this screen current.
   together and one is heard.
 - What is being built now:
   - First, each value's memory place (§4㉝, §4㊹). K7b writes the place into the
-    value's type and deletes the verifier's walk that guessed it, and K7c does the
-    same for a store and deletes the store-age walk: over 4,800 lines of walks
-    beside the judgment. K7b was built on 2026-12-17 and was held back by a count
-    whose limit could not rise. It lands with that count set at what is measured.
+    value's type and deletes the verifier's walk that guessed it. K7d gives each use
+    of a value a place of its own, so values that only meet are not made one (§4㊼).
+    K7c does the same for a store and deletes the store-age walk: over 4,800 lines of
+    walks beside the judgment.
   - Second, Morgan's rule of 2026-12-26 that what a program does not use cannot
     change it (§4㊷). Since pin 720 the graph says of each declaration how the
     program leads to it, and the checks, the values that are computed and the
@@ -1491,6 +1491,62 @@ that no call fills. 85 fixtures take a `main` parameter whose type nothing decid
 constructors (`EntryVerb`, src/cli.mn), and a function written by hand for each
 reads its words (`check_verb_args`, `run_verb_args`). What `main` answers to whoever
 ran it is still Morgan's question (the opening screen).
+
+**㊼ A use of a value has a place of its own, and the value's place flows into it**
+(the builder, 2027-01-02, at Morgan's word of that day that the session judges whether
+each mechanism is what the ultimate language would have; he reverses any part by saying
+so; not built: K7d). ㉝ joins the places of two values wherever they meet. That is the
+right rule where memory is written in place, and the wrong one where a value only meets
+another. The whole program, saved as p3.mn, on K7b's candidate (2027-01-02):
+
+```
+let shared = [9, 9]
+
+fn pick(c, xs, ys) = if c { xs } else { ys }
+
+fn main() = {
+  let a = [1, 2]
+  let b = [3, 4]
+  let n = len(pick(true, a, b))
+  let local = [5, 6]
+  let m = if n > 1 { len(local) } else { len(shared) }
+  let eq = if local == shared { 1 } else { 0 }
+  let _ = list_set(a, 0, 7)
+  let _ = list_set(local, 0, 8)
+  n + m + eq + len(b)
+}
+```
+
+The caret at `a` in its store says "Memory: made at p3:8:11, or made at p3:9:11": one
+call of `pick` made `a` and `b` one place, so a store into `a` is read as a store into
+`b`. At `local` in its store it says "made at p3:1:14, or the module value at p3:1:5, or
+made at p3:11:15": one comparison made `local` the module value's place, so a store into
+a list that `main` made is read as a store into memory older than `main`. In lesson 3,
+lesson 11, the grid controller and Wasatch, 88 to 95 of the 324 to 359 nodes that make
+memory share a place with memory from outside their function. That was counted by a
+trial question of 2027-01-02, which is not kept, because it ran out of memory on the
+compiler's own source. So:
+- A reference to a name has a place of its own, and the place of what it names flows
+  into it. The places inside, a list's elements or a record's fields, stay the ones the
+  name has.
+- Two places are joined only among uses, and where memory is written in place, since a
+  store through one name must be seen through every other. So a value that only meets
+  another is never changed by the meeting: the two uses are joined, and the two values
+  are not.
+- A place holds what flows into it, so a reader follows the flow back. Whether two
+  values can be one memory is whether what flows into them overlaps, and never whether
+  they hold one place. The readers K7b built ask it that way already.
+- A function's signature says, for each of its places, what the function made there and
+  which of its own places flow into it. Each use copies that, as it copies the
+  signature's types (㉜).
+- Any memory flows forward alone, so a value that met an unknown one stays known.
+It is the smallest rule that gives the judgment a direction: unification stays as it is,
+and only a use of a name is new. What others do, as the builder recalls it and has not
+read again for this: Das joins below the top level and keeps the direction of an
+assignment at the top ("Unification-based pointer analysis with directional
+assignments", PLDI 2000); Cyclone lets a longer-lived region stand where a shorter one
+is expected; and Rust's borrow checker solves subset constraints between the sets of
+loans that two lifetimes name. K7d's box reads them before it is built.
 
 Decisions about method are written in CLAUDE.md and not here: the work runs
 as boxes, a change that measures wrong is fixed forward, a cost ceiling
@@ -4167,7 +4223,7 @@ Morgan asked on 2026-12-23 whether everything points at the memory work, and it
 does (§4⑲). K7b was built on 2026-12-17 and did not land: it added 24 places to
 the board's count of places that can trap with no claim, and that limit could not
 rise (F11, in Stage 4, has the measurement). On 2027-01-01 Morgan said that a gate
-which holds back a replacement is changed (§4㊹), so K7b and K7c stand first. On
+which holds back a replacement is changed (§4㊹), so K7b, K7d and K7c stand first. On
 pin 721, `mentl verify` counts 33,229 values whose memory the walk after the
 judgment cannot place. The two landings delete over 4,800 lines of such walks
 (`roots_walk` to `named_reference` in `src/verify.mn`, all six
@@ -4578,16 +4634,45 @@ K7. A value's place is a part of its type, and the walks that guess it
      by the function and by the operation. Which install answers an operation is K4's.
      What is left before the landing: the count that the next item asks for, the landing
      pass, and the counts set at what it measures.
-   - Directed flow check for M8 (§11.16, item 3). Symmetric place unification
-     at a read-only comparison or branch join gives a short-lived value the
-     place of the oldest value it meets. Before `K7b` lands, the candidate
-     counts allocations on the compiler's own source and on the course whose
-     joined place is older than any place they store into or return. Where
-     that count is above near-zero, read-only branch and comparison joins emit
-     directed outlives edges (`older <= result`) rather than symmetric equality,
-     so `M8`'s destination-passing allocation never promotes a young value into
-     an outer extent solely because it was compared or branched alongside an
-     older one.
+   - The count that §11.16's third item asked for was taken on the candidate
+     (2027-01-02), and it is not near zero: about a quarter of the nodes that make
+     memory share a place with memory from outside their function (§4㊼). Joining is
+     sound, since it only adds to what a value can be, so K7b lands as built, and the
+     direction is K7d, which stands before K7c.
+
+   **K7d. A use of a value has a place of its own, and the value's place flows into
+   it** (§4㊼). Not built. Written 2027-01-02 from K7b's candidate.
+   - What a person sees. In §4㊼'s program the caret at `a` in its store says "Memory:
+     made at p3:8:11", and at `local` in its store "Memory: made at p3:11:15". In
+     tests/micros/mn-place-join.mn the caret at the `xs` that `g` answers says "made at
+     …:7:12", where K7b says "made at …:7:12, or handed in at …:6:6". `mentl query
+     src/main.mn "census unplaced"` falls from the 32,659 that K7b's candidate counts,
+     since a value that met an unknown one is no longer unknown.
+   - Fails today. The three caret lines above, each kept as a transcript, and the
+     count.
+   - What it changes.
+     - `Origin` (src/types.mn) gains the place that flows in. A reference to a local, a
+       parameter, a pattern's binder, a state, a configuration or a module value
+       (`judge_reference`, src/infer/calls.mn) gets the type of what it names with a
+       fresh outermost place, and the name's place written at it as flowing in. A name
+       whose type no one has bound yet shares its variable, as today.
+     - `origins_of` (src/places.mn) follows what flows in, and a place met again adds
+       nothing. The verifier's reader and the caret read through it
+       (`place_roots`, src/verify.mn; `memory_said`, src/space.mn).
+     - Where a module-level function is generalized (src/infer/schemes.mn), each place
+       of its signature is settled once: what was made in the function and flows into
+       it, and which places of the signature flow into it. A place older than the
+       function is kept as flowing in, never read through. `place_copy` copies that,
+       with each place of the signature mapped to its copy.
+   - Its tests beside the three: a function handed two lists where one of them is
+     stored into afterwards; a list that a nested function captured and a second name
+     wrote; two-params-one-list, whose claim stays open; and every
+     tests/micros/mn-place-*.mn transcript, read line by line for what moved.
+   - What it leaves alone: unification, what a rule writes where memory is made, the
+     places inside a value, an operation's answer (K4), and a store's own row (K7c).
+   - Not yet measured: what a place for each use costs the self-compile (the march's
+     line peak), and which uses need none, as the callee of a call does not.
+   - Proved by the transcripts, `MENTL_BOOT=<candidate> mentl verify`, and `mentl land`.
 
    **K7c. A store names the place it writes, and the store-age walk
    leaves.** The second half of MENTL_MEMORY.md's M2. An address has the place
@@ -7187,10 +7272,10 @@ program in §7 ("Memory") that shows it missing.
    systems order places instead, so an older value fits where a younger
    one is expected (Kiselyov and Shan, 2008,
    https://okmij.org/ftp/Computation/resource-aware-prog/region-io.pdf),
-   and let a recursive call choose new places (Tofte and Talpin). Before
-   K7b lands, its candidate counts the values whose joined place is older
-   than every value they came from, on the compiler's own source and on
-   the course. A count that is not near zero makes the order part of K7b.
+   and let a recursive call choose new places (Tofte and Talpin). The
+   count was taken on K7b's candidate and is not near zero, so a use of a
+   value gets a place of its own that the value's place flows into (§4㊼;
+   §11.B, K7d).
 4. Three smaller ones. A closure's type does not name what it captured,
    which let MLKit's generic code crash until 2023
    (https://melsman.github.io/pdf/gcsafe-pldi23.pdf); M6 adds the captures'
