@@ -46,16 +46,118 @@ fn is_place_handle(h) = match graph_chase(h) {
 fn not_a_place(h) = !is_place_handle(h)
 
 // What is known of where a place's values come from is written at the place's root, once.
-// A type with no place takes nothing.
-fn place_origin(p, o) = if p == place_none || origin_known(p, o) {
+// A type with no place takes nothing, and a place does not flow into itself.
+fn place_origin(p, o) = if p == place_none {
   ()
 } else {
-  graph_demand_add(graph_chase_handle(p), DemandOrigin(o))
+  let r = graph_chase_handle(p)
+  if origin_adds(r, origins_of(r), o) { graph_demand_add(r, DemandOrigin(o)) } else { () }
 }
 
-fn origin_known(p, o) = origins_of(p) |> any(same_origin(o, ??))
+// Whether an origin says something new of the place at the root `r`, where `known` is
+// written already. Every use of a module value shares the value's memory, so a place that
+// one shares lists which values share it and whether it can be any memory, and nothing
+// else: what is joined into it is read as the module value's memory.
+fn origin_adds(r, known, o) =
+  !any(same_origin(o, ??), known) && (!any(is_shared_origin, known) || shared_keeps(known, o)) && !flows_from_itself(r, o)
 
 fn same_origin(a, b) = a == b
+
+fn shared_keeps(known, o) = match o {
+  SharedBy(_) => true,
+  AnyAt(_) => !any(is_any_origin, known),
+  MadeAt(_) => false,
+  StaticAt(_) => false,
+  HandedBy(_) => false,
+  FlowsFrom(_) => false,
+}
+
+fn flows_from_itself(r, o) = match o {
+  FlowsFrom(q) => graph_chase_handle(q) == r,
+  MadeAt(_) => false,
+  StaticAt(_) => false,
+  HandedBy(_) => false,
+  SharedBy(_) => false,
+  AnyAt(_) => false,
+}
+
+// Whether an origin is a module value's memory, which every use of the value shares.
+fn is_shared_origin(o) = match o {
+  SharedBy(_) => true,
+  MadeAt(_) => false,
+  HandedBy(_) => false,
+  StaticAt(_) => false,
+  AnyAt(_) => false,
+  FlowsFrom(_) => false,
+}
+
+fn is_made_origin(o) = match o {
+  MadeAt(_) => true,
+  AnyAt(_) => false,
+  HandedBy(_) => false,
+  StaticAt(_) => false,
+  SharedBy(_) => false,
+  FlowsFrom(_) => false,
+}
+
+fn is_static_origin(o) = match o {
+  StaticAt(_) => true,
+  MadeAt(_) => false,
+  AnyAt(_) => false,
+  HandedBy(_) => false,
+  SharedBy(_) => false,
+  FlowsFrom(_) => false,
+}
+
+fn is_any_origin(o) = match o {
+  AnyAt(_) => true,
+  MadeAt(_) => false,
+  HandedBy(_) => false,
+  StaticAt(_) => false,
+  SharedBy(_) => false,
+  FlowsFrom(_) => false,
+}
+
+// Whether a module value shares the memory of the place at a root.
+fn place_is_shared(r) = any(is_shared_origin, origins_of(r))
+
+// The type of one use of a name whose value has the type `ty`: the same type with a
+// place of its own outermost, into which the name's place flows. So two values that
+// meet through their uses are not made one place: the uses are joined, and each value
+// keeps its own. The places inside, a list's elements or a tuple's parts, stay the
+// name's, since memory written through one use is read through every other. A name
+// whose type is still a variable that nothing has bound shares the variable.
+fn use_placed(ty) = match ty {
+  TAddr(p) => TAddr(flowing_from(p)),
+  TList(e, p) => TList(e, flowing_from(p)),
+  TTuple(es, p) => TTuple(es, flowing_from(p)),
+  TFun(ps, r, row, p) => TFun(ps, r, row, flowing_from(p)),
+  TName(n, args, p) => TName(n, args, flowing_from(p)),
+  TRecord(fs, p) => TRecord(fs, flowing_from(p)),
+  TRecordOpen(fs, v, p) => TRecordOpen(fs, v, flowing_from(p)),
+  TCont(i, a, d, w, p) => TCont(i, a, d, w, flowing_from(p)),
+  TAlias(n, inner) => TAlias(n, use_placed(inner)),
+  TRefined(base, pred) => TRefined(use_placed(base), pred),
+  TReprPin(w, base) => TReprPin(w, use_placed(base)),
+  TVar(h) => match graph_chase(h) {
+    GNode(NBound(t), _) => use_placed(t),
+    GNode(_, _) => ty,
+  },
+  TInt => ty,
+  TFloat => ty,
+  TUnit => ty,
+  TByte => ty,
+  TValue(_) => ty,
+}
+
+// A fresh place that the place `p` flows into. A slot with no place stays empty.
+fn flowing_from(p) = if p == place_none {
+  p
+} else {
+  let f = mint_place(Inferred("the place of one use of a name"))
+  graph_demand_add(f, DemandOrigin(FlowsFrom(graph_chase_handle(p))))
+  f
+}
 
 // The value at the node `h` is memory that `h` makes: a literal, a closure, a string
 // built there.
@@ -91,6 +193,48 @@ fn ctor_placed(ty) = {
 
 // The origins written at a place's root.
 fn origins_of(r) = graph_demands_of(graph_chase_handle(r)) |> flat_map(demand_origins)
+
+// Where the memory of a place's values can come from: what is written at the place
+// and at every place that flows into it, each origin once. A place met again adds
+// nothing.
+fn sources_of(p) = {
+  let (_, found) = sources_into(([], []), p)
+  found
+}
+
+// The places read so far and the origins found there, with the place `p` read in.
+fn sources_into(acc, p) = {
+  let (seen, found) = acc
+  let r = graph_chase_handle(p)
+  if handle_in(seen, r) { acc } else { origins_of(r) |> fold((seen ++ [r], found), source_step) }
+}
+
+// One origin of a place being read: a flow is followed, and any other is kept once.
+fn source_step(acc, o) = match o {
+  FlowsFrom(q) => sources_into(acc, q),
+  MadeAt(_) => source_kept(acc, o),
+  StaticAt(_) => source_kept(acc, o),
+  HandedBy(_) => source_kept(acc, o),
+  SharedBy(_) => source_kept(acc, o),
+  AnyAt(_) => source_kept(acc, o),
+}
+
+fn source_kept(acc, o) = {
+  let (seen, found) = acc
+  if any(same_origin(o, ??), found) { acc } else { (seen, found ++ [o]) }
+}
+
+// The places that flow into a place, as written at its root.
+fn flows_of(r) = origins_of(r) |> flat_map(origin_flow)
+
+fn origin_flow(o) = match o {
+  FlowsFrom(q) => [q],
+  MadeAt(_) => [],
+  StaticAt(_) => [],
+  HandedBy(_) => [],
+  SharedBy(_) => [],
+  AnyAt(_) => [],
+}
 
 // The origin a demand carries, where the demand is an origin.
 fn demand_origins(d) = match d {

@@ -21,9 +21,12 @@ or 0 (proceed). Three refusals:
      part of an answer decides from part of it (the user's rule of
      2026-11-05: every answer of the medium is read whole).
 
-The confession: a Bash command carrying `verb-gap: <the facet that is
-missing>` passes, and the line lands in .build/verb-gaps.log. A question no
-verb answers is the facet to grow in the same landing.
+Two doors, each logged under .build/. A Bash command carrying `verb-gap: <the
+facet that is missing>` passes a search or a filter: a question no verb answers
+is the facet to grow in the same landing. One carrying `replaced: <the mechanism
+that leaves>` passes a shell write, for deleting or rewriting at many places a
+mechanism that PLAN replaces whole. The commit gate still formats and
+drift-checks every staged .mn file.
 """
 
 import json
@@ -46,9 +49,8 @@ VERBS = """Ask the medium first:
   mentl query src/main.mn "provider of OP"   every handler with an arm for it, at the arm
   mentl doc <module>                         a module's decls with types and ledes
   mentl <file:line[:col]>                    the eight aspects at a position
-If no verb answers the question, that absence is the finding: run the search
-through Bash with `# verb-gap: <the facet that is missing>`. It is logged to
-.build/verb-gaps.log and the facet is grown in the same landing."""
+If no verb answers it, that is the finding: run the search through Bash with
+`# verb-gap: <the facet that is missing>`, and grow the facet in the same landing."""
 
 SEARCHERS = {"grep", "egrep", "fgrep", "rg", "ag", "ack"}
 WRAPPERS = {"env", "time", "timeout", "nice", "command", "xargs", "sudo"}
@@ -176,9 +178,8 @@ def bash_search(segment):
         paths, filters = search_operands(ws[1:])
         if paths:
             return any(names_mn_source(w) for w in paths)
-        # No path: a recursive search reads the working directory, which is
-        # source unless a filter keeps it to other files. A plain grep with no
-        # path reads stdin, the filter form that passes.
+        # No path: a recursive search reads the working directory. A plain
+        # grep with no path reads stdin, the filter form that passes.
         if not recursive(cmd, ws[1:]):
             return False
         if filters and not any(".mn" in f or f in ("*", "**", "**/*") for f in filters):
@@ -193,8 +194,7 @@ def bash_write(segment, command):
         return False
     cmd = os.path.basename(ws[0])
     if cmd in ("sed", "perl") and any(w.startswith("-i") or w == "-pi" for w in ws[1:]):
-        # The script is not a target: an expression that mentions a `.mn`
-        # name edits whatever files follow it, not that name.
+        # The script is not a target: it edits the files that follow it.
         targets, _ = search_operands([w for w in ws[1:] if not w.startswith("-i") and w != "-pi"])
         return any(names_mn_source(w) for w in targets)
     if cmd in ("tee", "cp", "mv", "install"):
@@ -265,12 +265,12 @@ def searches_fed_source(command):
                  and any(names_mn_source(w) for t in p[:k] for w in command_of(t)[1][1:])), None)
 
 
-def confess(command):
-    m = re.search(r"verb-gap:\s*(.+)", command)
+def confess(command, word="verb-gap", name="verb-gaps.log"):
+    m = re.search(word + r":\s*(.+)", command)
     if not m:
         return False
     os.makedirs(os.path.join(project_dir(), ".build"), exist_ok=True)
-    with open(os.path.join(project_dir(), ".build", "verb-gaps.log"), "a") as log:
+    with open(os.path.join(project_dir(), ".build", name), "a") as log:
         log.write("%s\t%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), m.group(1).strip()))
     return True
 
@@ -305,11 +305,11 @@ def main():
         command = args.get("command", "") or ""
         segs = segments(command)
         writes = [s for s in segs if bash_write(s, command)]
-        if writes:
+        if writes and not confess(command, "replaced", "replaced.log"):
             sys.stderr.write(
                 "medium-first: a shell write to .mn source (%s). Edit .mn through the Edit\n"
-                "tool, where the drift audit fires, or through a verb that writes its own\n"
-                "fixpoint (mentl fmt, tighten, accept, rename); a shell write to .md passes.\n" % writes[0][:80])
+                "tool or a verb (mentl fmt, tighten, accept, rename). To delete or rewrite a\n"
+                "mechanism PLAN replaces whole, carry `# replaced: <the mechanism that leaves>`.\n" % writes[0][:80])
             sys.exit(2)
         searched = next((s for s in segs if bash_search(s)), None) or searches_fed_source(command)
         if searched:

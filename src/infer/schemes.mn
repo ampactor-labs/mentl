@@ -7,6 +7,8 @@ import effects
 
 import graph
 
+import imap
+
 import infer/chase
 
 import infer/ctx
@@ -103,7 +105,7 @@ fn generalize_signature(decl, handle) = {
         // stay unquantified-and-shared.
         match body_ty {
           TFun(dps, ret, frow, _) => (
-            unique(free_in_params(dps) ++ free_in_ty(ret) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(frow)) ++ quantified_places(decl, body_ty)),
+            unique(free_in_params(dps) ++ free_in_ty(ret) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(frow))),
             body_ty
           ),
           // The continuation's world is a row POSITION exactly as a fn's
@@ -114,7 +116,7 @@ fn generalize_signature(decl, handle) = {
           // the former wildcard quantified a continuation's world rows
           // and silently absorbed every future variant.
           TCont(input, answer, _, world, _) => (
-            unique(free_in_ty(input) ++ free_in_ty(answer) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(world)) ++ quantified_places(decl, body_ty)),
+            unique(free_in_ty(input) ++ free_in_ty(answer) ++ filter((h) => if is_row_handle(h) { false } else { true }, free_in_row(world))),
             body_ty
           ),
           TInt => ([], body_ty),
@@ -161,14 +163,87 @@ fn generalize_signature(decl, handle) = {
 // module value's memory reaches, which every use shares. A function declared
 // inside another keeps its places, since they can be its enclosing function's.
 fn quantified_places(decl, ty) =
-  if at_module_level(decl) { places_in_ty(ty) |> filter(place_is_own) } else { [] }
+  if at_module_level(decl) { places_in_ty(ty) |> unique |> filter(place_is_own) } else { [] }
 
-fn place_is_own(r) = is_place_handle(r) && !any(is_shared_origin, origins_of(r))
+fn place_is_own(r) = is_place_handle(r) && !place_is_shared(r)
 
-fn is_shared_origin(o) = match o {
-  SharedBy(_) => true,
-  MadeAt(_) | HandedBy(_) => false,
-  StaticAt(_) | AnyAt(_) => false,
+// Where the judgment of a group of declarations ends, the places of each
+// function's signature are settled, so that a use copies what is written at
+// them and reads nothing of a body.
+fn signature_settled(decl) = match graph_published(decl) {
+  Some((scheme, _, FnScheme)) => {
+    let sig = signature_places(decl, judgment_ty(scheme))
+    sig |> each(place_settled(sig, ??))
+  },
+  Some(_) | None => (),
+}
+
+// What flows into a signature's place `s` through the places of the bodies is
+// written at the place itself: that memory is made on the way, that static data
+// or any memory reaches it, and each place of the signature or of a module value
+// that flows in. `sig` is every place of the signature.
+fn place_settled(sig, s) = {
+  let (_, found) = flows_of(s) |> fold((pt_set(pt_empty(), s, 1), []), settle_through(sig, ??, ??))
+  found |> each(place_origin(s, ??))
+}
+
+// One place that flows in, with the places read so far and what was found. A
+// place of the signature and a module value's place stay flows of their own,
+// since a use has a copy of the first and shares the second. Any other is a
+// body's, and what is written there is read in turn.
+fn settle_through(sig, acc, q) = {
+  let (seen, found) = acc
+  let r = graph_chase_handle(q)
+  if slot_present(pt_get(seen, r)) {
+    acc
+  } else if handle_in(sig, r) || place_is_shared(r) {
+    (pt_set(seen, r, 1), found_with(found, FlowsFrom(r)))
+  } else {
+    origins_of(r) |> fold((pt_set(seen, r, 1), found), settle_step(sig, ??, ??))
+  }
+}
+
+// One origin of a body's place. A use reads memory that a body makes as made by
+// the use, so one such origin says all that a use copies, and so for static data
+// and for any memory. What a binder of a body is handed is what flows into it.
+fn settle_step(sig, acc, o) = match o {
+  FlowsFrom(q) => settle_through(sig, acc, q),
+  MadeAt(_) => settle_kind(acc, o, is_made_origin),
+  StaticAt(_) => settle_kind(acc, o, is_static_origin),
+  AnyAt(_) => settle_kind(acc, o, is_any_origin),
+  HandedBy(_) => acc,
+  SharedBy(_) => acc,
+}
+
+fn settle_kind(acc, o, of_kind) = {
+  let (seen, found) = acc
+  if any(of_kind, found) { acc } else { (seen, found ++ [o]) }
+}
+
+fn found_with(found, o) = if any(same_origin(o, ??), found) { found } else { found ++ [o] }
+
+// The places of a function's type, or of a continuation's, that each use copies.
+// They are listed where a function's judgment ends and its type is kept. A function
+// still being judged, and a member of a group of functions that call each other,
+// states its type by its own cell, so every use shares its places.
+fn signature_places(decl, ty) = match ty {
+  TFun(_, _, _, _) => quantified_places(decl, ty),
+  TCont(_, _, _, _, _) => quantified_places(decl, ty),
+  TList(_, _) => [],
+  TTuple(_, _) => [],
+  TName(_, _, _) => [],
+  TRecord(_, _) => [],
+  TRecordOpen(_, _, _) => [],
+  TAddr(_) => [],
+  TAlias(_, _) => [],
+  TRefined(_, _) => [],
+  TReprPin(_, _) => [],
+  TVar(_) => [],
+  TValue(_) => [],
+  TInt => [],
+  TFloat => [],
+  TUnit => [],
+  TByte => [],
 }
 
 // What each use of a declaration takes a copy of: the variables its
@@ -265,42 +340,62 @@ fn instantiate(scheme, at) = match scheme {
 // variable (graph_fresh_ty). The mint/mint_row op split mirrors
 // graph_fresh_ty/graph_fresh_row and keeps the handler swap total (query
 // renders both as display ids). Read the domain live; never re-derive it.
-fn build_inst_mapping(qs, at) = map(inst_pair(at, ??), qs)
+fn build_inst_mapping(qs, at) = {
+  let mapping = map(inst_pair(at, ??), qs)
+  mapping |> each(copy_filled(mapping, at, ??))
+  mapping
+}
 
-// One quantified cell and its copy at the use `at`. A place is copied with
-// what is known of it, read at the use (`place_copy`). A variable is copied
-// with its gates and demands.
+// One quantified cell and its copy at the use `at`. A place's copy is a fresh
+// place, and a variable is copied with its gates and demands. What is known of
+// where each one's memory comes from is written once every cell has its copy
+// (`copy_filled`), since one place can flow into another.
 fn inst_pair(at, old) = {
   // Key by the union-find ROOT, matching subst_ty's root-keyed lookup: a
   // quantified var aliased after generalize still freshens (read the root,
   // carry the whole instance).
   let root = graph_chase_handle(old)
-  if is_place_handle(root) { place_copy(root, at) } else { var_copy(root, at) }
-}
-
-// A place that a scheme quantifies is copied at each use with what is known of
-// the original, read at that use. A place nothing said anything of is any
-// memory there.
-fn place_copy(root, at) = {
-  let fresh = mint_place(Instantiation("inst", Fresh(root)))
-  match origins_of(root) {
-    [] => place_origin(fresh, AnyAt(at)),
-    os => origins_at_use(os, at) |> each(place_origin(fresh, ??)),
+  if is_place_handle(root) {
+    (root, mint_place(Instantiation("inst", Fresh(root))))
+  } else {
+    var_copy(root, at)
   }
-  (root, fresh)
 }
 
-// A declaration's origins read at a use, each once: the memory it makes is
-// made by the use, any memory is any memory at the use, and static data stays.
-// What a binder is handed adds nothing, since the use joins its arguments into
-// the copy, and what a module value shares is never copied.
-fn origins_at_use(os, at) = os |> flat_map(origin_at_use(at, ??)) |> unique
+// What is known of a quantified cell, written at its copy as it reads at the use
+// `at`. A place nothing said anything of is any memory there.
+fn copy_filled(mapping, at, pair) = {
+  let (root, fresh) = pair
+  match origins_of(root) {
+    [] => if is_place_handle(root) { place_origin(fresh, AnyAt(at)) } else { () },
+    known => known |> each(copy_origin(mapping, at, fresh, ??)),
+  }
+}
 
-fn origin_at_use(at, o) = match o {
-  MadeAt(_) => [MadeAt(at)],
-  AnyAt(_) => [AnyAt(at)],
-  StaticAt(n) => [StaticAt(n)],
-  HandedBy(_) | SharedBy(_) => [],
+// One origin of a declaration's cell as it reads at a use. The memory the
+// declaration makes is made by the use, and any memory and static data are read
+// there in the same way. What a binder is handed adds nothing, since the use joins
+// its arguments into the copy, and what a module value shares is never copied.
+fn copy_origin(mapping, at, fresh, o) = match o {
+  MadeAt(_) => place_origin(fresh, MadeAt(at)),
+  AnyAt(_) => place_origin(fresh, AnyAt(at)),
+  StaticAt(_) => place_origin(fresh, StaticAt(at)),
+  HandedBy(_) => (),
+  SharedBy(_) => (),
+  FlowsFrom(q) => copy_flow(mapping, fresh, graph_chase_handle(q)),
+}
+
+// A flow into a declaration's place as it reads at a use. A place of the
+// signature flows in as its copy, and a module value's place as it is. A place
+// of the body was settled into the signature's place, so it adds nothing.
+fn copy_flow(mapping, fresh, r) = match find(maps_from(r, ??), mapping) {
+  Some((_, copy)) => place_origin(fresh, FlowsFrom(copy)),
+  None => if place_is_shared(r) { place_origin(fresh, FlowsFrom(r)) } else { () },
+}
+
+fn maps_from(r, pair) = {
+  let (old, _) = pair
+  old == r
 }
 
 fn var_copy(root, at) = {
@@ -320,8 +415,6 @@ fn var_copy(root, at) = {
   // carries its gates.
   gates_copy(graph_gates_of(root), fresh)
   demands_copy(graph_demands_of(root), fresh)
-  // A variable's values come from where its root's did, read at the use.
-  origins_at_use(origins_of(root), at) |> each(place_origin(fresh, ??))
   if root < inf_mint_ceiling() || root >= inf_decl_entry() {
     graph_instance_note(root, fresh)
   } else {

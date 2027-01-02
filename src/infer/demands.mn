@@ -233,7 +233,7 @@ fn demand_install(cell, d, span: ValidSpan) = match d {
   DemandCopy(_) => (),
   DemandSpill(row) => spill_install(cell, row, span),
   DemandHeld(scope) => held_mark(scope, cell),
-  DemandOrigin(_) => graph_demand_add(cell, d),
+  DemandOrigin(o) => place_origin(cell, o),
 }
 
 fn demand_shape(d) = match d {

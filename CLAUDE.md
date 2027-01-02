@@ -215,9 +215,14 @@ the way past it. No flag skips any of them.
   the saved file through `head`, `cut` or `grep` is the same filter by
   another route (Morgan, 2026-11-11). Where the whole answer is too long
   to read, ask a narrower question, such as `<question> in MODULE` or
-  `mentl why FILE FN Effect`.
+  `mentl why FILE FN Effect`. One door is open for a shell write: a command
+  that deletes or rewrites, at many places, a mechanism the plan replaces
+  whole carries `# replaced: <the mechanism that leaves>`. It is logged in
+  `.build/replaced.log`, and the commit gate still formats and drift-checks
+  each staged file (Morgan, 2027-01-02).
 - A wheel file can be edited only after a `mentl` command naming its path has
-  run in this session (`tools/consult-gate.sh`).
+  run in this session (`tools/consult-gate.sh`). A command that names
+  `src/main.mn` judged the whole compiler, so it covers every file.
 - Every edited `.mn` file is checked for drift
   (`tools/hooks/post_edit_drift.sh`).
 - A session starts by printing the map.
@@ -242,8 +247,10 @@ At commit time `.githooks/pre-commit` runs. Install it with
   `.build/frontier-stamp` to equal the boot's hash. Only a passing
   `tools/frontier-gate.sh` writes that stamp. A landing pass leaves these
   answers kept, so after one the hook takes seconds. Where it is another
-  compiler, the commit is a checkpoint of work in flight: the source builds,
-  and nothing more is asked of it.
+  compiler, or the source does not build yet, the commit is a checkpoint of
+  work in flight, and nothing more is asked of it. A checkpoint that does not
+  build is taken on the session's branch and never on main, so the final form
+  of a law that spans several boxes is kept while it is written.
 - A commit that changes only documentation runs the obey gate alone, so run
   `bash tools/doc-truth.sh` yourself.
 
@@ -379,15 +386,32 @@ order they run.
   landing's receipt is his to review, and he reverses a landing by saying
   so. A question about what the language should mean is still his.
 - A box is built exactly as written. Design happens in the box's text and
-  never during the build. A box that turns out unclear or wrong is a stop:
-  say what was found, rewrite the box and measure it again.
-- Boxes are built and landed one at a time, by the session itself (Morgan,
-  2026-12-22: "please no more sub agents, do the work yourself"; before
-  that day agents built them, PLAN §4㉖). The session writes the box, builds
-  it, runs `mentl land`, writes the receipt, commits and pushes. One
-  landing is in flight at a time, because each pin is built by the one
-  before it. The soundness chain lands in §11.B's order; a box that shares
-  no reads with it lands whenever it is ready.
+  never during the build. Where a box turns out unclear or wrong, its text is
+  rewritten and the build goes on from the new text. That is never a reason
+  to go back to the older form, or to leave the other boxes of its law
+  unwritten.
+- Boxes are built and landed by the session itself (Morgan, 2026-12-22:
+  "please no more sub agents, do the work yourself"; before that day agents
+  built them, PLAN §4㉖). The session writes the box, builds it, runs `mentl
+  land`, writes the receipt, commits and pushes. One landing is in flight at
+  a time, because each pin is built by the one before it. The soundness
+  chain lands in §11.B's order; a box that shares no reads with it lands
+  whenever it is ready.
+- The boxes of one law are written whole before any of them is judged
+  (Morgan, 2027-01-02: "write the dream code. If it doesn't work, just keep
+  writing the dream code", until "all of the final forms are written and
+  they actually all connect and it actually all works as one", and "You
+  can't … unit test your way into success with this kind of thing"). Where
+  one law spans several boxes, as a value's memory place does (K7b, K7d,
+  K7c and K4's part of it), the session writes the final form of every one
+  on its branch, each state that builds pushed as a checkpoint, and runs the
+  landing pass once they connect. They land as one. A check that fails on a
+  part is read for what it shows. It is never a reason to keep the older
+  form, to land the part alone, to add a rule that makes the part pass, or
+  to put the rest off. That day the first half of the memory design was
+  built alone and sent to a landing pass, with its second half written into
+  the plan as a later box. The pass refused it: without the second half,
+  nearly every value of the compiler had become one place.
 - A box that changes no compiler source is a host box: the page's code in
   `ide/`, an example program, a document or a picture. It needs no pin and
   reads only what the pin carries. MENTL_MEMORY.md's landings lead the
@@ -417,10 +441,13 @@ order they run.
    comes from a probe's output, a scratch `.mn` file run through
    `mentl check` and `mentl run`, never from memory.
 3. **Build the box in `.mn`, exactly as it is written,** hardest piece
-   first. If it needs something the box does not name, stop and report it:
-   the box is rewritten and measured again, and nothing is designed during the
-   build.
-4. **Prove it with `mentl land`.** It builds the candidate and checks it
+   first. If it needs something the box does not name, write that into the
+   box and go on. Where the box is one of several that make up one law, write
+   the final form of every one of them before any is judged ("Boxes"), and
+   push each state to the session's branch as a checkpoint, whether or not
+   it builds yet.
+4. **Prove it with `mentl land`,** once for a law, when all of its boxes are
+   written and connect. It builds the candidate and checks it
    cheapest first, stopping at the first failure: `mentl fmt --check src lib
    examples`, since on 2026-10-16 the boot's check passed a formatter that
    dropped every handler arm's comments; `tools/verify.sh`, which asks
@@ -548,10 +575,10 @@ The hooks and gates enforce these rules. They are not suggestions.
 
 - **A landing reaches main whole.** No first pass and no list of what remains.
   Split work too large for one landing into boxes that are each complete,
-  and write each one into PLAN §11.B. While a landing is built, each state
-  that the boot builds is committed and pushed to the session's branch as a
-  checkpoint. Its first line says which landing it is a part of, and that it
-  is not pinned.
+  and write each one into PLAN §11.B. Boxes that make up one law are one
+  landing ("Boxes"). While a landing is built, each state of it is committed
+  and pushed to the session's branch as a checkpoint. Its first line says
+  which landing it is a part of, and that it is not pinned.
 - **Build foundations first.** Before a landing starts, every fact it reads
   must already be carried by an edge from earlier work. A fact it needs that
   nothing carries yet is the landing to build first. Order the work so that

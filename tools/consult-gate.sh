@@ -1,44 +1,20 @@
 #!/usr/bin/env bash
-# THE CONSULT GATE — no write to wheel source the medium was not asked about.
+# The consult gate: a file of the compiler's source is edited only after the
+# compiler was asked about it in this session.
 #
-# The logic lives here and the wiring beside it, both tracked:
-# tools/hooks/consult.sh reads the Claude Code hook payload and calls the two
-# entry points below, and .claude/settings.json installs it — `require` before
-# every Edit|Write|MultiEdit, `record` after every Bash command that ran a
-# `mentl` verb.
+# tools/hooks/consult.sh reads the hook's payload and calls this script:
+# `require` before every Edit or Write, `record` after every Bash command that
+# ran a `mentl` verb. .claude/settings.json installs both.
 #
-#   record <command>   a medium verb ran — mark every wheel path it named
-#   require <path>     about to write <path> — exit 2 unless it was marked
+#   record <command>   mark every src/ or lib/ path the command names. A command
+#                      that names src/main.mn judged the whole compiler, so it
+#                      marks every file: a law that spans many files is asked
+#                      about once.
+#   require <path>     exit 2 unless the path is marked
+#   reset              forget every mark
 #
-# WIRED BY NOTHING UNTIL G2 (2026-10-06): the settings that call it lived in a
-# gitignored .claude/, so every fresh clone carried this law and no caller.
-# It is not on the board, because it is not a
-# gate over the tree: it is a per-edit refusal the session's hook contract
-# runs.
-#
-# THE LAW: an edit to src/**.mn or lib/**.mn is refused until a medium verb
-# has named that path this session. Any verb satisfies it — check, audit,
-# query, tighten, a cursor address — and one that answers WITH ERRORS still
-# counts, because the requirement is that the question was PUT. Demanding a
-# clean answer would deadlock a mid-refactor file that does not yet compile.
-#
-# WHY IT EXISTS: the pre-edit hook used to print the eight interrogations and
-# its own header read "never blocks — audit is POST-edit". Ten iterations
-# edited wheel files without once asking `mentl audit` what it already knew;
-# the first run answered in one command what hand-reading had not, and the
-# first `mentl tighten` exposed a verb that wrote an unresolved handle into
-# source. PLAN §0's argument — discipline in prose cannot enforce itself —
-# applied to the scaffold that was supposed to enforce it.
-#
-# PRICED BEFORE IMPOSED (2026-08-18): `mentl check` costs 0.65s/208MB on
-# types.mn, 0.73s/227MB on lexer.mn, 2.53s/725MB on infer.mn — once per file
-# per session, not per edit. Running the audit ITSELF at the edit is a
-# different question, priced at 4.91s/777MB and gated on the module image
-# (`Hβ.audit.at-the-edit-is-image-gated`).
-#
-# ITS OWN DESTINY IS DELETION, like every scaffold here: when the graph
-# persists across runs, the medium audits its own construction at the moment
-# of construction and a ledger of "was it asked" has nothing left to track.
+# Any verb counts, and so does an answer with errors, since a file in the
+# middle of a change does not compile yet.
 set -uo pipefail
 
 ledger="${CLAUDE_PROJECT_DIR:-.}/.build/consult"
@@ -56,22 +32,20 @@ case "${1:-}" in
     rel="${rel#"${CLAUDE_PROJECT_DIR:-}/"}"
     case "$rel" in
       src/*.mn|lib/*.mn) ;;
-      # tests, docs and the seed keep the reminder alone — the law is about
-      # editing the medium without asking it.
       *) exit 0 ;;
     esac
+    [ -e "$ledger/src%main.mn" ] && exit 0
     [ -e "$ledger/$(printf '%s' "$rel" | tr '/' '%')" ] && exit 0
     cat >&2 <<REFUSE
-mentl-first: edit to $rel refused — the medium has not been asked about this
-file in this session. Ask it first, then edit:
+mentl-first: the edit to $rel is refused, because the compiler has not been
+asked about this file in this session. Ask it, then edit:
 
-  mentl check $rel      diagnostics, the cheapest consult
-  mentl audit $rel      rows, severances, iteration shapes, drift shapes
-  mentl query $rel "type NAME"
-  mentl $rel:<line>     the node at a position
+  mentl check src/main.mn    the whole compiler, which covers every file
+  mentl check $rel
+  mentl query src/main.mn "refs of NAME"
+  mentl $rel:<line>
 
-A verb that answers WITH ERRORS still satisfies this — the requirement is
-that the question was put, not that the answer was clean.
+An answer with errors counts.
 REFUSE
     exit 2 ;;
 

@@ -189,6 +189,7 @@ fn trial_judge_group(stmts, members) = {
   } else {
     ()
   }
+  hs |> each(signature_settled)
   graph_late_settle()
 }
 
@@ -746,8 +747,10 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
   let scheme = match generalize_pair(handle, handle) {
     (qs, ty) => if ages_in_cycle(handle) && !poly_hint && !fn_fully_sigd(params, ret_ann) {
       Frozen(row_handles_only(qs, 0), ty)
-    } else {
+    } else if ages_in_cycle(handle) {
       Frozen(qs, ty)
+    } else {
+      Frozen(qs ++ signature_places(handle, ty), ty)
     },
   }
   graph_publish(handle, scheme, Located(span, Declared(name)), FnScheme)

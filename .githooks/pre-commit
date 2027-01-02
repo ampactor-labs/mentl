@@ -15,9 +15,11 @@
 #     The hook runs tools/verify.sh, judges every test directory with the
 #     boot, and requires the frontier gate to have passed on this boot. A
 #     landing pass keeps those answers, so after one this takes seconds.
-#   - A checkpoint of work in flight. The source builds, and the compiler it
-#     builds is not the boot. Nothing more is asked of it. It is saved on the
-#     session's branch, and .githooks/pre-push keeps it off main.
+#   - A checkpoint of work in flight. The compiler the source builds is not
+#     the boot, or the source does not build yet: the boxes of one law are
+#     written whole before any of them is judged (CLAUDE.md, "Boxes"). Nothing
+#     more is asked of it. It is saved on the session's branch, never on main,
+#     and .githooks/pre-push keeps it off main.
 #
 # Install: bash tools/setup-git-hooks.sh (git config core.hooksPath .githooks)
 set -euo pipefail
@@ -104,9 +106,15 @@ if [[ "$touches_compiler" == "true" ]]; then
              fi )
     case "$built" in
     unbuilt)
-        echo "pre-commit: the boot does not build this source, so nothing is committed."
-        echo "Read .build/m2cache/m2.err."
-        exit 1 ;;
+        branch=$(git symbolic-ref --short -q HEAD || echo detached)
+        if [[ "$branch" == main ]]; then
+            echo "pre-commit: the boot does not build this source, and main holds only pins."
+            echo "Nothing is committed. Read .build/m2cache/m2.err."
+            exit 1
+        fi
+        echo "pre-commit: a checkpoint of work in flight that the boot does not build yet."
+        echo ".build/m2cache/m2.err says why. It is saved on $branch, so that the final form"
+        echo "of a law that spans several boxes is kept while it is written." ;;
     flight)
         echo "pre-commit: a checkpoint of work in flight. The boot builds this source, and the"
         echo "compiler it builds is not the boot. Main takes it once \`mentl land\` has pinned it." ;;

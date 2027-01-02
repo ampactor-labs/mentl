@@ -858,7 +858,9 @@ placement, and the count is reported with the places that moved read.
 It writes the box, measures what makes it exact, builds it, writes the
 programs meant to break it, lands it and writes its receipt. It starts no
 agent, no workflow and no fork of itself. One landing is in flight at a
-time, because each pin is built by the one before it.
+time, because each pin is built by the one before it. The boxes of one law
+are one landing: they are written whole on the session's branch and land
+together (Morgan, 2027-01-02; CLAUDE.md, "Boxes").
 
 **㉗ A count that grows with the source it reads is held against the pin
 compiling the same source** (Morgan, 2026-12-06: "make it meet its own
@@ -4129,7 +4131,8 @@ consumes, without checking, sibling items that have no comma between them.
    `<file:line>`).
 4. Build the box exactly as written, prove and pin it with `mentl land`,
    commit and push as CLAUDE.md's working loop says, and delete the box from
-   §11.B in that commit.
+   §11.B in that commit. Where the first landing is one law written as
+   several boxes, write every one of them before the landing pass.
 5. A box starts from a written definition of done and the command that
    proves it, and every claim of progress is a command's output from this
    session, never a memory.
@@ -4208,7 +4211,10 @@ projection; H, host boxes, which change no compiler source. A pin is named
 its title outside it.
 
 **One order.** The landings run in the order they stand here, and there is
-no other order. Each reads only facts that earlier landings carry. A landing
+no other order. Boxes that one law spans are one landing: the final form of
+every one is written before any is judged, and the landing pass is run once
+they connect (Morgan, 2027-01-02). Stage 1 is such a law. Each landing reads
+only facts that earlier landings carry. A landing
 that replaces a mechanism the plan deletes stands ahead of one that adds to
 what is built on that mechanism (§4㊹). A false
 proof that a real program reaches goes first, and nothing moves ahead
@@ -4639,9 +4645,24 @@ K7. A value's place is a part of its type, and the walks that guess it
      memory share a place with memory from outside their function (§4㊼). Joining is
      sound, since it only adds to what a value can be, so K7b lands as built, and the
      direction is K7d, which stands before K7c.
+   - That was wrong, and the landing pass said so (2027-01-02). The march refused
+     K7b as built: the candidate took about three times as long, and as much memory,
+     to compile itself as pin 721 on the same source. Asked about its own source, it
+     says that the parameters `a: Ty` and `reason: Reason` of `unify_types`
+     (src/infer/unify.mn) have one place, and that this place holds 10,069 origins:
+     6,979 pieces of static data, 1,929 nodes that make memory, 915 binders, 236
+     unknowns and 9 module values (`no_mask`, src/effects.mn, and `ty_string`,
+     src/types.mn, among them). A module value that many functions answer or compare
+     with is enough to make nearly every type, reason and text of the compiler one
+     place. Each function's exit and each use then reads that list again. So the
+     direction is part of this landing: K7b and K7d land as one.
 
    **K7d. A use of a value has a place of its own, and the value's place flows into
-   it** (§4㊼). Not built. Written 2027-01-02 from K7b's candidate.
+   it** (§4㊼). Built with K7b, as one landing. Written 2027-01-02 from K7b's candidate,
+   and built that day on the session's branch (a checkpoint, not pinned). On that
+   build the two carets below say what this box asks for, and the parameter `a` of
+   `unify_types` (src/infer/unify.mn) has a place of 127 origins where K7b alone
+   gave it 10,069.
    - What a person sees. In §4㊼'s program the caret at `a` in its store says "Memory:
      made at p3:8:11", and at `local` in its store "Memory: made at p3:11:15". In
      tests/micros/mn-place-join.mn the caret at the `xs` that `g` answers says "made at
@@ -4651,19 +4672,33 @@ K7. A value's place is a part of its type, and the walks that guess it
    - Fails today. The three caret lines above, each kept as a transcript, and the
      count.
    - What it changes.
-     - `Origin` (src/types.mn) gains the place that flows in. A reference to a local, a
-       parameter, a pattern's binder, a state, a configuration or a module value
-       (`judge_reference`, src/infer/calls.mn) gets the type of what it names with a
-       fresh outermost place, and the name's place written at it as flowing in. A name
-       whose type no one has bound yet shares its variable, as today.
-     - `origins_of` (src/places.mn) follows what flows in, and a place met again adds
-       nothing. The verifier's reader and the caret read through it
-       (`place_roots`, src/verify.mn; `memory_said`, src/space.mn).
-     - Where a module-level function is generalized (src/infer/schemes.mn), each place
-       of its signature is settled once: what was made in the function and flows into
-       it, and which places of the signature flow into it. A place older than the
-       function is kept as flowing in, never read through. `place_copy` copies that,
-       with each place of the signature mapped to its copy.
+     - `Origin` (src/types.mn) gains `FlowsFrom`, the place that flows in. A reference
+       to a local, a parameter, a pattern's binder, a state, a configuration or a
+       module value (`judge_reference`, src/infer/calls.mn) gets the type of what it
+       names with a fresh outermost place, and the name's place written there as
+       flowing in. Where the name's type is still a variable that nothing has bound,
+       the reference shares the variable, as before.
+     - A reader follows what flows in (`sources_of`, src/places.mn), and a place met
+       again adds nothing. The verifier's reader and the caret read through it
+       (`place_roots`, src/verify.mn; `memory_said`, src/space.mn). What is written at
+       a place itself is read where a place is copied or joined (`origins_of`).
+     - An origin is written once (`place_origin`), also where two places join. A place
+       that a module value shares lists which value shares it and whether it can be
+       any memory, and nothing else: a value that is joined into it is read as the
+       module value's memory, at that value's own node.
+     - The members of a group that is still being judged share the places of each
+       other's signatures. A use copies a signature's places only once the group has
+       ended, as the lowering and every other reader of a live type copy none.
+     - Where the judgment of a group of declarations ends, each place of each
+       function's signature is settled once (`signature_settled`, src/infer/schemes.mn).
+       What flows into it through the places of the bodies is written at the place
+       itself, as one origin of each kind: that memory is made on the way, that
+       static data reaches it, that any memory does. A use reads each of those as
+       its own node, so one of a kind says all that a use copies, and a signature's
+       place holds a handful of origins however large the bodies are. A place of the
+       signature and a module value's stay flows of their own. A use then copies what
+       is written at each place, with each flow from a place of the signature mapped
+       to that place's copy (`copy_filled`).
    - Its tests beside the three: a function handed two lists where one of them is
      stored into afterwards; a list that a nested function captured and a second name
      wrote; two-params-one-list, whose claim stays open; and every

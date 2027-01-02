@@ -752,7 +752,7 @@ fn ring_of(view, h, pspan, v) = match view {
 // says only what is written of it.
 fn memory_said(h) = if names_memory(h) && !applied_position(h) {
   let p = place_at(h)
-  if p == place_none { "any memory" } else { origins_said(origins_of(p), is_place_handle(p)) }
+  if p == place_none { "any memory" } else { origins_said(sources_of(p), is_place_handle(p)) }
 } else {
   ""
 }
@@ -771,6 +771,7 @@ fn origin_said(o) = match o {
   HandedBy(b) => "handed in at {site_said(b)}",
   SharedBy(d) => "the module value at {site_said(d)}",
   AnyAt(n) => "any memory, said at {site_said(n)}",
+  FlowsFrom(_) => "what flows in from another place",
 }
 
 // A node's address as the caret takes it, in its own file.

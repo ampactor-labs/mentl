@@ -5537,10 +5537,7 @@ fn roots_read(memo, h) =
 // Whether a node's value names memory: it holds some, or it is an address, which has
 // the place of the value it was taken from, so a store through it is a store into that
 // value.
-fn names_memory(h) = match shape_at(TVar(h)) {
-  ShWord | ShTag(_) | ShFloat => false,
-  ShAddress | ShCode | ShOpen(_) | ShText | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => true,
-}
+fn names_memory(h) = holds_memory(h) || shape_at(TVar(h)) == ShAddress
 
 // The reading of one place through the reader's memo, a list the reader allocated whose
 // slot at a place's root holds the answer once asked. The memo is the reader's own
@@ -5555,12 +5552,12 @@ fn place_roots(memo, h, p) = if p == place_none {
     if slot_present(c) {
       c
     } else {
-      let found = origins_roots(h, origins_of(r))
+      let found = origins_roots(h, sources_of(r))
       let _ = list_set(memo, r, found)
       found
     }
   } else {
-    origins_roots(h, origins_of(r))
+    origins_roots(h, sources_of(r))
   }
 }
 
@@ -5573,13 +5570,15 @@ fn origins_roots(h, os) =
 // words, and each call of it says which memory that is there, by what the call hands
 // over (`param_flow`) and by what the function is known to store into its parameter
 // (`callee_stores`). A module value's memory is named by its binder, which stands at
-// module level, beside whatever its initializer made.
+// module level, beside whatever its initializer made. A flow from another place names
+// no node: the reader has followed it already (`sources_of`).
 fn origin_roots(o) = match o {
   MadeAt(n) => RootsAt([n]),
   StaticAt(n) => RootsAt([n]),
   AnyAt(n) => RootsBeyond(n),
   HandedBy(b) => RootsAt([b]),
   SharedBy(d) => RootsAt([d]),
+  FlowsFrom(_) => RootsAt([]),
 }
 
 fn roots_join(a, b) = match a {

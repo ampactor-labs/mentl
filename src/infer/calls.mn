@@ -135,7 +135,7 @@ fn judge_reference(name, handle, span: ValidSpan, use, scheme, reason, kind) = {
   } else if ref_is_constructor(handle) {
     ctor_placed(instantiate(scheme, handle))
   } else {
-    instantiate(scheme, handle)
+    used_here(kind, instantiate(scheme, handle))
   }
   graph_bind(handle, ty, Located(span, VarLookup(name, reason)))
   reference_origin(name, handle)
@@ -157,6 +157,25 @@ fn judge_reference(name, handle, span: ValidSpan, use, scheme, reason, kind) = {
       | RowAliasKind(_) | TypeVariants(_) | HandlerChainKind(_) | ValueScheme => (),
     },
   }
+}
+
+// The type of one use of a name. A use of a value has a place of its own, into
+// which the value's place flows (`use_placed`), so values that meet through their
+// uses stay apart. A function, an operation, a handler or a type that is named has
+// the type its declaration states.
+fn used_here(kind, ty) = match kind {
+  ValueScheme => use_placed(ty),
+  ParamScheme(_) => use_placed(ty),
+  FnScheme => ty,
+  ConstructorScheme(_, _) => ty,
+  EffectOpScheme(_, _, _) => ty,
+  PrimitiveKind(_) => ty,
+  RecordSchemeKind(_) => ty,
+  EffectDeclKind(_, _) => ty,
+  HandlerKind(_, _, _, _, _) => ty,
+  HandlerChainKind(_) => ty,
+  RowAliasKind(_) => ty,
+  TypeVariants(_) => ty,
 }
 
 // Where the value of a reference lives, written once its type is bound. Where

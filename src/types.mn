@@ -2790,10 +2790,11 @@ type TypeDemand
 // as its demands: the memory made at a node (a literal, a call of a primitive that
 // builds); the memory a binder hands in (a parameter, a handler's configuration or state
 // field); static data at a node (a string literal, a declared function named as a value);
-// a module value's memory; and any memory, said at the node where the judgment cannot see
-// it. A copy of a declaration's place, made where the declaration is used, holds the
-// declaration's origins as they read at that use.
-type Origin = MadeAt(Int) | HandedBy(Int) | StaticAt(Int) | SharedBy(Int) | AnyAt(Int)
+// a module value's memory; any memory, said at the node where the judgment cannot see it;
+// and another place, whose memory flows into this one, as a value's place flows into the
+// place of each use of its name. A copy of a declaration's place, made where the
+// declaration is used, holds the declaration's origins as they read at that use.
+type Origin = MadeAt(Int) | HandedBy(Int) | StaticAt(Int) | SharedBy(Int) | AnyAt(Int) | FlowsFrom(Int)
 
 // A record, the one made from it, and the names that the copy left out. Each use
 // of a function takes a copy of the function's relations, and `from` then says

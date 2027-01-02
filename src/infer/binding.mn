@@ -156,12 +156,24 @@ fn fold_member_cells(vs, span) = match vs {
   },
 }
 
+// The type a member of a group states once the group's judgment has ended: its
+// own, with the variables and the places that each use outside the group takes a
+// copy of. While the group is open its members share one another's places.
+fn closed_scheme(handle) = match generalize_pair(handle, handle) {
+  (qs, ty) => Frozen(qs ++ signature_places(handle, ty), ty),
+}
+
 fn group_final_publish(stmts, members, j) = if j >= len(members) {
   ()
 } else {
   let handle = stmts[members[j]]
   match graph_node_body(handle) {
-    NStmt(FnStmt(name, _, _, _, _)) => graph_publish(handle, Live(handle), Located(graph_span_of(handle), Declared(name)), FnScheme),
+    NStmt(FnStmt(name, _, _, _, _)) => graph_publish(
+      handle,
+      closed_scheme(handle),
+      Located(graph_span_of(handle), Declared(name)),
+      FnScheme
+    ),
     NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
     | NRow(_) | NParam(_) => (),
   }
