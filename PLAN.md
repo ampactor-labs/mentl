@@ -104,12 +104,10 @@ Every landing's commit keeps this screen current.
   - what the grid controller's battery should do when the frequency is high
     (§7, "Claims and proof");
   - whether Escape and then Tab should leave the page's editor, as it does
-    since 2026-11-19 so that play, stop and save can be reached by keyboard.
-  - whether the command line is `main`'s parameter list, so that `fn main(moons = 1,
-    rings = false)` is run as `orbit --moons 3 --rings` (§11.B, R4);
-  - whether a program's own code may store through an address without saying so, or
-    only the library and a file that states it (§7, the record written through its
-    address; §11.B, K7c).
+    since 2026-11-19 so that play, stop and save can be reached by keyboard;
+  - what `main` answers to whoever ran it: a number that a shell takes as the exit
+    code, as today, or any value, which each host shows in its own way (§4㊻; §11.B,
+    R4).
 
 ---
 
@@ -1417,6 +1415,83 @@ could not rise. So:
 - A box says its law in one sentence, the programs that test it and what it deletes.
   What a build teaches is written into the box before the next build.
 
+**㊺ A store through an address is a store into the value it names, and no file is
+exempt from proof** (the builder, 2027-01-02, at Morgan's word that what the most
+advanced and powerful system would want decides; he reverses any part by saying so;
+not built: K7c, and N1 for its last part). The question was whether a program's own
+code may store through an address, or only the library and a file that states it.
+Rust's `unsafe` and Blood's `std.Unsafe` take the second form: a marked part of the
+source where the compiler stops checking and a person reviews. Inside it nothing is
+known, so every proof that touches it rests on that review (§0.1). Measured on pin
+721:
+- The row already says a raw store. `fn poke(r) = store_i32(addr(r), 0)` is
+  published as `poke(ref r: a) with Cast(a) + MemoryWrite + Mutate`, and `with
+  !Mutate` and `with !MemoryWrite` each refuse it, naming the store.
+- A claim about the value does not read it. Over `let r = {den: 5}`, `poke(r)` and
+  then `100 / r.den` check with nothing said, and the run stops with "integer divide
+  by zero" (§7).
+- The compiler's whole program stores through an address at 79 places: 58 in the
+  library (lists 25, strings 11, io 11, json 6, persist 4, fs 1) and 21 in the
+  compiler (`mentl query src/main.mn "refs of store_i32"` and the four like it). It
+  makes an address from a number at 3 places and takes a value's address at 1.
+  Lesson 11, the grid controller and Wasatch name no such operation in their own
+  files, and lesson 12 names `addr` twice, for the image it saves.
+
+So:
+- No file, folder or keyword is exempt from proof, and none is privileged. What a
+  function does to memory stands in its row, as every effect does. The promise that
+  it never stores through an address is a negation, `with !MemoryWrite`, on a
+  function or on an import line (§11.4), proven through every call.
+- An address has the place of the value it was taken from (K7b). A store through it
+  is a store into that value, and every claim about the value reads it as it reads a
+  `list_set` (K7c).
+- An address made from a number names no value of the program. It is read as any
+  memory, so the claims around it stay open, and an open claim is to refuse the
+  build (T1c). Its final form is MENTL_MEMORY.md's third reading: memory outside the
+  program's values, a chip's registers or a buffer the host owns, is a memory kind
+  that a handler installs, and the program is handed a value whose place is that
+  kind. No program then writes `word_addr`. That form is settled at N1, with the
+  board attached.
+- The library's stores are where a list's header and a string's bytes are laid out
+  by hand. They are judged as any other code is, and M8 and M9 take most of them
+  away, since layout is to be a projection.
+
+**㊻ `main`'s head is the program's interface, and each host shows it in its own
+way** (the builder, 2027-01-02, at Morgan's word that what the most advanced and
+powerful system would want decides; he reverses any part by saying so; not built:
+R4). A parameter list is a product with names and defaults (SYNTAX, "Labeled call
+arguments"), and a command line is a call of `main` that a person writes at a
+shell. So `fn main(moons = 1, rings = false)` is run as `orbit --moons 3 --rings`.
+- The text follows the five kinds of value (§3). A product's field is a flag, and
+  its default is what a flag left out means. A sum's constructor is a command, as
+  `check` is in `mentl check FILE`. A list takes the words that are left, an
+  `Option` may be left out, and a `Bool` is a flag with nothing behind it. So
+  `main(argv)` is the case of one list of text, and no second form.
+- Nobody writes a parser and nothing is annotated. Reading text into a value of a
+  type is a fold over the type, the reverse of the fold that prints a value (§5.U).
+  The same fold reads JSON, so a program can be offered to an agent as a tool whose
+  schema is `main`'s head and whose row says what it can do.
+- A word that is no value of its parameter's type, a 13 for a `Month`, ends the run
+  before `main` starts. The message names the parameter and its rule, as a missing
+  environment variable is named today. This is the one test that the medium writes
+  from a type (§4⑮). It stands where text from outside becomes a value, and its
+  other arm is fixed: the run does not start.
+- `orbit --help` prints the head, with the comment on each parameter.
+- A `??` and a parameter of `main` are the same thing (§4㊲): a value chosen from
+  outside before the program's first step. A hole is a parameter that has no name
+  yet, so `mentl run FILE:L:C ANSWER` and `orbit --moons 3` are one mechanism, and
+  the page can draw a parameter that has a range as a dial (H5).
+- On the component target `main`'s head is the type of what the program exports, as
+  `main`'s row is the list of what it imports (§11.14).
+
+Measured on pin 721: that `main`, printing both values, is refused with
+E_ShapeUnprovable twice, since a default does not decide the type of a parameter
+that no call fills. 85 fixtures take a `main` parameter whose type nothing decides
+(`battery_root_bounds`, src/board.mn). The compiler's own verbs are a sum of 31
+constructors (`EntryVerb`, src/cli.mn), and a function written by hand for each
+reads its words (`check_verb_args`, `run_verb_args`). What `main` answers to whoever
+ran it is still Morgan's question (the opening screen).
+
 Decisions about method are written in CLAUDE.md and not here: the work runs
 as boxes, a change that measures wrong is fixed forward, a cost ceiling
 bends only by a dated allowance, work kept only on a session's machine is
@@ -1877,9 +1952,27 @@ the landing that closes it.
   whose target is a named fresh list or a parameter, and for the six other
   kinds of target it records nothing and marks no list as changed. The
   compiler's own module is the same under both pins, so the compiler is
-  not exposed. The first of the six (`let get = () => fresh`, then
-  `list_set(get(), 0, old)` inside the arena) builds on pin 687 and runs to
-  0 where 7 is right (§11.B, K7).
+  not exposed. The first of the six, whole, on pin 721 (2027-01-01):
+
+  ```
+  import arena
+
+  fn main() = {
+    let old = [[0]]
+    let k = {
+      let fresh = [[[9]]]
+      let get = () => fresh
+      let _ = list_set(get(), 0, old)
+      let _ = list_set(fresh[0], 0, [1, 2, 3, 4, 5, 6, 7])
+      0
+    } ~> arena
+    k + len(old[0])
+  }
+  ```
+
+  `mentl check` says nothing about the store, and the run exits 0. Without the `~>
+  arena` it exits 7, which is right: the arena gave back a list that `old` still
+  points to, and its memory reads as zero (§11.B, K7c).
 - An untrusted value reaches a trusted input through a handler, on pins
   `8a201af57d54` and `40d32798f19e` (2026-12-05). A list is handed to an
   operation whose handler answers it back, an untrusted string is stored
@@ -4476,7 +4569,9 @@ K7. A value's place is a part of its type, and the walks that guess it
      older one.
 
    **K7c. A store names the place it writes, and the store-age walk
-   leaves.** The second half of MENTL_MEMORY.md's M2. A function's row
+   leaves.** The second half of MENTL_MEMORY.md's M2. An address has the place
+   of the value it was taken from, so a store through it is a store into that
+   value, in every file alike (§4㊺). A function's row
    says `Mutate` at each place it writes that it did not make, the
    barrier and an arena's roots read that row, and `targets_of`,
    `target_of_stop`, `alloc_contents`, the store claim's memory fields,
@@ -5364,19 +5459,21 @@ F17. A source file holds one subject (§4⑲). The pin serves what makes the cut
   parameter is the host's `[String]`; a root whose result stays a variable
   is refused or decided, by the rule Morgan chooses (the opening screen).
   First measurement: how many of the 85 read it as something else.
-  A second form of the parameter is Morgan's to choose (the opening screen). A
-  parameter list is a product with names and defaults (SYNTAX, "Labeled call
-  arguments"), and a command line is a call written by a person at a shell. So `fn
-  main(moons = 1, rings = false)` would be run as `orbit --moons 3 --rings`: a label
-  is a flag, a default is what a flag left out means, a parameter's rule refuses a
-  bad value before `main` runs, and `orbit --help` prints the head with each
-  parameter's comment. The host's handler fills the product, as it checks the
-  environment's names before the program starts today. `main(argv)` stays the form
-  for a program that reads its words itself. Blood generates the same from a record
-  with `@derive(cli.Command)` (blood-lang.org, read 2027-01-01); Mentl would need no
-  second declaration. Measured on pin 721: that `main`, printing both values, is
-  refused with E_ShapeUnprovable twice, since a default does not decide the type of
-  a parameter that no call fills.
+  The command line is `main`'s parameter list (§4㊻, which has the measurements).
+  What the landing builds:
+  - a default decides the type of a parameter that no call fills;
+  - the fold that reads text into a value of a type, beside the fold that prints one
+    (src/backends/folds.mn);
+  - the start of the module, which reads the words into `main`'s product before
+    `main` runs, and ends the run with the head's own text where a word is no value
+    of its parameter, as it names a missing environment variable today;
+  - `--help`;
+  - the compiler's own verbs read by that fold, so that the functions written by hand
+    in src/cli.mn leave.
+  Not yet known: how a flag is written for a parameter whose name has two words
+  (`sample_rate`); how a sum's constructors and a list share one line; and what the
+  page and `mentl mcp` draw from the same head (H5, P8). Blood generates the same
+  from a record with `@derive(cli.Command)` (blood-lang.org, read 2027-01-01).
 
 #### Stage 8 · The gates and the loop at the keyboard, beside the stages above
 
@@ -7081,6 +7178,31 @@ program in §7 ("Memory") that shows it missing.
    function, which has no type to move along; M6's box measures both. And
    the author decides five things, not four, since `~> arena` is written
    by hand until the first item above lands.
+5. What an address is. The law says that a value is never addressed by a bare
+   pointer, and lib/memory.mn has `addr`, `word_addr` and five stores through an
+   address. §4㊺ has the sentence: an address has the place of the value it was
+   taken from, and memory outside the program's values is a memory kind that a
+   handler installs.
+
+Where the seven claims of the file's gold standard stand on pin 721 (2027-01-02):
+1. No garbage. The self-compile keeps no region at an exit: the board's limit on
+   `ArKept` is 0. 17 of the compiler's arenas have roots the judgment cannot name
+   (`census arena-unknown`), and a state that is replaced is kept (item 1 above).
+2. No dangling. Broken today by a wrong proof: §7's program, whose arena gives back a
+   list that older memory still points to, answers 0 where 7 is right. K7c deletes
+   the walk that made the proof.
+3. No serializer. Holds: lesson 12 saves by copying and goes on in a second process.
+   An image goes on only under the module that saved it, until M10.
+4. The footprint is stated. Proven only for a program that allocates nothing after
+   its start, and no lesson is one (§7).
+5. The same layout under any schedule. Not built (M7).
+6. In place where owned. Not built (M8): `++` and `push` never write in place.
+7. The residue is visible. The counters are printed, and the residue table misses a
+   list's header (§7).
+
+The file names the test that decides its first reading: once the barrier follows
+the row, the self-compile's journal count falls (M2). That test has not been passed.
+The compiler keeps every list-store barrier (§7), and K7c is what runs it.
 
 Where the file is out of date, since it cannot be edited: MLKit paid in
 leaked memory and not at run time; an ASAP was built and judged not ready

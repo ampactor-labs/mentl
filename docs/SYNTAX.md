@@ -3483,6 +3483,14 @@ with no error. A number made from an address (a pun through `addr_word`, or
 a distance added to one) remains the program's own claim, since a number
 refers to nothing an exit could read.
 
+**An address has the place of the value it was taken from** (`PLAN.md` §4㊺;
+decided, not built: K7c). A store through `addr(r)` is a store into `r`, so a claim
+about `r` is to read it as it reads a `list_set`. No file is exempt from that and
+none is privileged: what a function does to memory stands in its row, and the
+promise that it never stores through an address is `with !MemoryWrite`. Today the
+row says such a store, so `with !Mutate` refuses `fn poke(r) = store_i32(addr(r),
+0)`, and a claim about the record does not read it (`PLAN.md` §7).
+
 A raw copy carries bits, and bits carry no type, so the exit never reads a
 copy as an address. A `mem_copy` that writes memory older than an open arena
 keeps that arena's region, whatever the bytes were. A store that states what
@@ -3844,6 +3852,15 @@ is refused at the let, as it would be in `main`, and `main`'s clause holds each
 initializer to what it says. `fn main() with !Alloc = len(table)` over `let table =
 make_list(4)` is refused at the let, because the initializer allocates
 before `main` runs (tests/micros/mn-main-clause-judges-inits.mn).
+
+**`main`'s head is the program's interface** (`PLAN.md` §4㊻; decided, not built:
+R4). A command line is a call of `main` that a person writes at a shell, so `fn
+main(moons = 1, rings = false)` is to be run as `orbit --moons 3 --rings`. A field
+of the product is a flag and its default is what a flag left out means. A sum's
+constructor is a command, a list takes the words that are left, and a word that is
+no value of its parameter's type ends the run before `main` starts, naming the
+parameter. Until then `main` takes the words as one list, `main(argv)`, which stays
+the case of one list of text.
 
 **What a program does not use cannot change it** (`PLAN.md` §4㊷). A program is what
 its `main` leads to: the functions it calls, the values they read, the handlers it
