@@ -2,6 +2,7 @@ $ mentl tests/frontier/lede-demo/lede.mn:2
   Lede: The outer prose — a decl comment renders as the address's lede line.
   Query: fn compute(x) = { : (own x: Int) -> Int
   Effects: Pure when called
+  Memory: static data at tests/frontier/lede-demo/lede:2:1
   Ownership: own
   Why: ownership-resolved params of 'compute', at tests/frontier/lede-demo/lede:2
   Uses: 1 of compute
@@ -24,6 +25,7 @@ $ mentl tests/frontier/lede-demo/lede.mn:12
   Lede: the anonymous step — a lambda is a node like any other, and its line is its own
   Query: (x) => x * 3 : (x: Int) -> Int
   Effects: Alloc, and Pure when called
+  Memory: made at tests/frontier/lede-demo/lede:12:3
   Why: lambda, at tests/frontier/lede-demo/lede:12
 $ mentl doc tests/frontier/lede-demo/lede.mn
   compute(own x: Int) -> Int

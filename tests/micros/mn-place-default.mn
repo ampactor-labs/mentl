@@ -1,0 +1,8 @@
+// transcript
+// A parameter's default fills it where a call leaves it out, evaluated in
+// the function's own scope at that call. So the list the default builds is
+// memory each call of `pick` makes, and `pick` answers what either
+// parameter is handed or that list.
+fn pick(xs, extra = [1, 2]) = if len(xs) > 0 { xs } else { extra }
+
+fn main() = len(pick([]))

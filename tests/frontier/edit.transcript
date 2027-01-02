@@ -65,6 +65,7 @@ $ mentl tests/frontier/gradient-module-demo/main.mn:0
   ── tests/frontier/gradient-module-demo/main:5:1
   Query: fn add(a, b) = a + b : (own a: a, own b: a) -> a
   Effects: Pure when called
+  Memory: static data at tests/frontier/gradient-module-demo/main:5:1
   Ownership: own
   Teach: add `with !Fail` — unlocks proven never to use Fail; `main`, `quiet` stand on it
   Why: ownership-resolved params of 'add', at tests/frontier/gradient-module-demo/main:5
@@ -72,6 +73,7 @@ $ mentl tests/frontier/gradient-module-demo/main.mn:0
   ── tests/frontier/gradient-module-demo/main:3:1
   Query: fn build(n) = [n, twice(n)] : (ref n: Int) -> [Int] with Alloc
   Effects: Alloc when called
+  Memory: static data at tests/frontier/gradient-module-demo/main:3:1
   Ownership: ref
   Teach: add `with !Fail` — unlocks proven never to use Fail; `main` stands on it
   Why: ownership-resolved params of 'build', at tests/frontier/gradient-module-demo/main:3

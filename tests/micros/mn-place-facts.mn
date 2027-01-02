@@ -1,0 +1,29 @@
+// transcript
+// Four constructs and where their values' memory lives. `++` makes a list
+// that refers to both of its operands, so its answer is memory it makes or
+// what either operand is. A list pattern's rest is a view of the list taken
+// apart. A constructor that takes no fields is static data. A field read off
+// a nominal record lives in the record's memory.
+type Shape = Dot | Leaf(String)
+
+type Person = {name: String, age: Int}
+
+fn joined(a, b) = a ++ b
+
+fn rest_of(xs) = match xs {
+  [_, ...more] => more,
+  [] => xs,
+}
+
+fn dot() = Dot
+
+fn name_of(p) = p.name
+
+fn main() = {
+  let n = len(joined([1], [2])) + len(rest_of([3, 4]))
+  let s = match dot() {
+    Dot => 1,
+    Leaf(_) => 2,
+  }
+  n + s + byte_len(name_of(Person{name: "ab", age: 3}))
+}

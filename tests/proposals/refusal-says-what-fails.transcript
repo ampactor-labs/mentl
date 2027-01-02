@@ -59,6 +59,7 @@ $ mentl tests/proposals/limit-clock.mn:15:51
   Propose: plain  — inferred from the in-scope function plain — row Pure admitted by !Clock
     · refused ticks — performs Clock when applied — refused by the target row !Clock
   Effects: whatever its position permits — a hole states no row
+  Memory: any memory
   Why: the call to applied, at tests/proposals/limit-clock:15
        unification
 $ mentl tests/proposals/limit-branch-of-a-let.mn:14:24
@@ -97,6 +98,7 @@ $ mentl tests/proposals/answer-holds-its-own-type.mn:7:40
     the survivors are values in scope here — n: which one does this position mean?
     · refused rig — infinite type: a occurs in {voice: (Int) -> a with e, ...e1}
   Effects: whatever its position permits — a hole states no row
+  Memory: handed in at tests/proposals/answer-holds-its-own-type:7:10
   Why: returned from power, at tests/proposals/answer-holds-its-own-type:7
        body
        its type: returned from power

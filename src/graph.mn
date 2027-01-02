@@ -972,37 +972,6 @@ fn is_authored_hole(n) = match graph_node_body(n) {
   NExpr(_) | NStmt(_) | NPat(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) | NParam(_) => false,
 }
 
-// The nodes the calls of declaration d hand its parameter at position i,
-// one per call. Every reference to d must be applied in sight: as the callee
-// of a complete call, as a partial a pipe completes, or as a stage a pipe
-// applies. A reference held as a value (an argument, a let's value, a field)
-// answers None, since what that holder applies is not in sight, and a call
-// that hands the position nothing answers None too, and so does a
-// declaration the host calls (`host_calls`), whose call no reference records.
-// A declaration nothing refers to answers Some([]). Read after the link's
-// judgment, when every
-// reference is linked (the verifier and the census read it); during the
-// judgment the in-edge column is still being written.
-fn handed_at(d, i) = if host_calls(d) { None } else { handed_walk(i, graph_refs_of(d), []) }
-
-// A declaration the host calls has a call that no reference records: `main`,
-// which the host enters with the run's arguments however the program calls
-// it, and in a link with no `main`, a library, every declaration at module
-// level, which another program's code calls. What its parameters hold is
-// out of sight, as the lowering's own root of the host's arguments says.
-fn host_calls(d) = match program_main() {
-  Some(entry) => entry == d,
-  None => at_module_level(d),
-}
-
-fn handed_walk(i, refs, found: [Int]) = match refs {
-  [] => Some(found),
-  [r, ...more] => match applied_in_sight(r) {
-    None => None,
-    Some(args) => if 0 <= i && i < len(args) { handed_walk(i, more, push(found, args[i])) } else { None },
-  },
-}
-
 // The arguments a reference is applied to, where the application is in
 // sight: the complete call whose callee it is, the partial call a pipe
 // completes, or the pipe whose stage it is. A call the judgment linked to the
@@ -1080,25 +1049,6 @@ fn stage_named_callee(stage) = match graph_node_body(stage) {
   },
   NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
   | NRow(_) | NParam(_) => None,
-}
-
-// A parameter's declaration and position: the function whose parameter list
-// holds it. A lambda's, an op's or a handler configuration's parameter has
-// no such parent and answers None.
-fn param_position(b) = match graph_parent_of(b) {
-  Some(d) => match graph_node_body(d) {
-    NStmt(FnStmt(_, params, _, _, _)) => match find(param_at(b, ??), enumerate(params)) {
-      Some((i, _)) => Some((d, i)),
-      None => None,
-    },
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => None,
-  },
-  None => None,
-}
-
-fn param_at(b, pair) = match pair {
-  (_, p) => p == b,
 }
 
 // A declaration stands at module level when this edge runs from it to a

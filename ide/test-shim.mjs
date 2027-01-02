@@ -199,14 +199,14 @@ await leg('folder', 'a file the program no longer has leaves the compiler\'s fol
 });
 
 // ── What the page paints: `mentl space` ────────────────────────────────────
-const RING = ['query', 'propose', 'topology', 'effects', 'ownership', 'verify', 'teach', 'why'];
+const RING = ['query', 'propose', 'topology', 'effects', 'memory', 'ownership', 'verify', 'teach', 'why'];
 async function view(state, ...words) {
   const r = await s.call(['mentl', 'space', ...words], files(state));
   if (r.exit || r.trapped) throw new Error(r.trapped || r.err);
   return JSON.parse(r.out);
 }
 const isSite = (at) => !!at && [at.line, at.col, at.end_line, at.end_col].every(Number.isInteger);
-await leg('view', 'the view holds eight facts in order, and each report as the kind it is, at its own line, the errors first', async () => {
+await leg('view', 'the view holds nine facts in order, and each report as the kind it is, at its own line, the errors first', async () => {
   const v = await view('// `nothing_here` is a reference that resolves nowhere\nfn f(x: Int) = x\n\nfn main() = f("x")\n', 'main.mn:2:4');
   const kinds = v.ring.map((f) => f.kind).join(), told = v.lens.filter((f) => f.kind === 'diag').map((f) => `${f.code} ${f.severity} ${isSite(f.site) && f.site.line} ${!!f.lead}`).join();
   return kinds === RING.join() && v.at.module === 'main' && v.at.line === 2 && isSite(v.at.span) && Array.isArray(v.ledger)
@@ -260,7 +260,7 @@ await leg('canvas', 'the tokens cover the text, the strip says each line\'s fact
   const strip = new Map(canvas.strip.map((row) => [row.line, row.cells]));
   if (canvas.lines !== 24 || ![...strip.values()].every((cells) => cells.length === 8)) wrong.push(`${canvas.lines} lines, or a line without eight cells`);
   for (const [line, fact, glyph] of [[2, 'query', 'proven'], [2, 'why', 'proven'], [12, 'effects', 'open'], [17, 'effects', 'proven'], [14, 'verify', 'proven'], [22, 'verify', 'open'], [21, 'verify', 'proven'], [14, 'teach', 'open'], [19, 'topology'], [20, 'topology']]) {
-    const cell = (strip.get(line) || [])[RING.indexOf(fact)];
+    const cell = (strip.get(line) || [])[RING.filter((k) => k !== 'memory').indexOf(fact)];
     if (!cell || (glyph && cell.glyph !== glyph)) wrong.push(`line ${line}: ${fact} is ${cell ? cell.glyph : 'missing'}`);
   }
   const chain = canvas.frames.find((f) => f.verb === '|>' && f.stages.length === 3);

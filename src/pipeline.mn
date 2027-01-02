@@ -1375,7 +1375,7 @@ fn render_query_result(result) = match result {
 fn render_unplaced_causes(sites) = {
   let total = len(sites)
   if total == 0 {
-    "→ 0 value(s) whose memory the walk cannot place"
+    "→ 0 value(s) that can be any memory"
   } else {
     match unplaced_causes_breakdown(sites) {
       (cats, fns, ops) => {
@@ -1384,7 +1384,7 @@ fn render_unplaced_causes(sites) = {
           if len(fns) == 0 { "" } else { "\n  top functions:{render_cause_list(fns, "\n    ", 25, "")}" }
         let op_block =
           if len(ops) == 0 { "" } else { "\n  top effect ops:{render_cause_list(ops, "\n    ", 25, "")}" }
-        "→ {int_to_str(total)} value(s) whose memory the walk cannot place{cat_block}{fn_block}{op_block}"
+        "→ {int_to_str(total)} value(s) that can be any memory{cat_block}{fn_block}{op_block}"
       },
     }
   }

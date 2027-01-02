@@ -20,7 +20,7 @@ $ mentl session tests/micros/mn-needs-in-a-session.mn
   → 2 report(s)
   verify: E_RefinementRejected error: `n != 0`, which `share` needs at tests/micros/mn-needs-in-a-session:6:15, does not hold at tests/micros/mn-needs-in-a-session:10:13-10:21
   verify: E_RefinementRejected error: `0 < self`, the rule of `Low`, does not hold of the value at tests/micros/mn-needs-in-a-session:10:50-10:51
-! session: exit 0, 13568 bytes kept, 1 declaration(s) in 1 module(s) judged again
+! session: exit 0, 14696 bytes kept, 1 declaration(s) in 1 module(s) judged again
 [changed tests/micros/mn-needs-in-a-session.mn]
 > // transcript
 > type Low = Int where 5 < self
@@ -36,7 +36,7 @@ $ mentl session tests/micros/mn-needs-in-a-session.mn
 ! verify: E_RefinementRejected error: `5 < self`, the rule of `Low`, does not hold of the value at tests/micros/mn-needs-in-a-session:10:50-10:51
   → 1 report(s)
   verify: E_RefinementRejected error: `5 < self`, the rule of `Low`, does not hold of the value at tests/micros/mn-needs-in-a-session:10:50-10:51
-! session: exit 0, 19912 bytes kept, 5 declaration(s) in 1 module(s) judged again
+! session: exit 0, 22264 bytes kept, 5 declaration(s) in 1 module(s) judged again
 [changed tests/micros/mn-needs-in-a-session.mn]
 > // transcript
 > type Low = Int where 0 < self
@@ -50,4 +50,4 @@ $ mentl session tests/micros/mn-needs-in-a-session.mn
 > fn main() = share(5) + with_den(R{den: 9, n: 1}, 5).n - 21
 < query	tests/micros/mn-needs-in-a-session.mn	reports
   → 0 report(s)
-! session: exit 0, 13368 bytes kept, 3 declaration(s) in 1 module(s) judged again
+! session: exit 0, 13824 bytes kept, 3 declaration(s) in 1 module(s) judged again

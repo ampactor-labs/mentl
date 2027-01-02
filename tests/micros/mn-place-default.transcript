@@ -1,0 +1,9 @@
+$ mentl tests/micros/mn-place-default.mn:8:21
+  Query: pick([]) : [Int]
+  Effects: Memory + Alloc
+  Memory: made at tests/micros/mn-place-default:6:21, or made at tests/micros/mn-place-default:8:22
+  Why: the call to pick, at tests/micros/mn-place-default:8
+       result
+       its type: returned from fn, at tests/micros/mn-place-default:8
+       the call to pick
+       unification

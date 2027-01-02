@@ -801,14 +801,14 @@ function renderAll(){
   renderRing(); renderLens(); renderLedger(); renderRefs(); renderProposal();
 }
 const stub = txt => `<span class="stub">${esc(txt)}</span>`;
-// the eight aspects, in the kernel's order — the wire's kinds and the page's hues
-const ASPECTS = ["query", "propose", "topology", "effects", "ownership", "verify", "teach", "why"];
-const LABEL = { query: "graph", propose: "propose", topology: "topology", effects: "effects", ownership: "ownership", verify: "verify", teach: "teach", why: "why" };
-const HUE = { query: "graph", propose: "hand", topology: "verb", effects: "row", ownership: "own", verify: "ref", teach: "grad", why: "why" };
+// the eight aspects, in the kernel's order, and where a value's memory lives — the wire's kinds and the page's hues
+const ASPECTS = ["query", "propose", "topology", "effects", "memory", "ownership", "verify", "teach", "why"];
+const LABEL = { query: "graph", propose: "propose", topology: "topology", effects: "effects", memory: "memory", ownership: "ownership", verify: "verify", teach: "teach", why: "why" };
+const HUE = { query: "graph", propose: "hand", topology: "verb", effects: "row", memory: "own", ownership: "own", verify: "ref", teach: "grad", why: "why" };
 const DOOR = { effects: "pledger", why: "plens" };
 // what an aspect with nothing to say means at this position
 const SILENCE = { query: "—", propose: "a ?? here is where the medium proposes; a perform says which install serves it", topology: "no verb holds this node",
-  effects: "—", ownership: "inferred from use-count — unmarked", verify: "no open obligation at this node", teach: "nothing to add here", why: "—" };
+  effects: "—", memory: "this value holds no memory", ownership: "inferred from use-count — unmarked", verify: "no open obligation at this node", teach: "nothing to add here", why: "—" };
 // a note under an aspect, painted as its kind; a kind the page has not met still shows its text
 function noteHtml(n){
   switch (n.kind){

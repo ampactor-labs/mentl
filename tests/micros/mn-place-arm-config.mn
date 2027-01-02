@@ -1,0 +1,18 @@
+// transcript
+// A handler's arm that does not resume answers for the whole install. Here
+// `keeper`'s arm answers its configuration, so `f` answers the list its
+// caller hands it as `p`, or the list `[2]` the body makes. The run exits 3.
+effect Pick {
+  pick(x: [Int]) -> [Int]
+}
+
+handler keeper(prev) {
+  pick(x) => prev,
+}
+
+fn f(p) = {
+  let _ = pick([1])
+  [2]
+} ~> keeper(p)
+
+fn main() = len(f([7, 7, 7]))

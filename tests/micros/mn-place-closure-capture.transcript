@@ -1,0 +1,16 @@
+$ mentl tests/micros/mn-place-closure-capture.mn:7:13
+  Query: mk([1, 2]) : () -> [Int]
+  Effects: Alloc, and Pure when called
+  Memory: made at tests/micros/mn-place-closure-capture:7:11
+  Why: the call to mk, at tests/micros/mn-place-closure-capture:7
+       result
+       its type: returned from fn, at tests/micros/mn-place-closure-capture:7
+       the call to mk
+       unification
+$ mentl tests/micros/mn-place-closure-capture.mn:8:8
+  Query: k() : [Int]
+  Effects: Pure
+  Memory: made at tests/micros/mn-place-closure-capture:7:14
+  Why: the call to k, at tests/micros/mn-place-closure-capture:8
+       result
+       its type: list literal, at tests/micros/mn-place-closure-capture:7

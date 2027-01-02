@@ -4519,28 +4519,34 @@ K7. A value's place is a part of its type, and the walks that guess it
      called at 14 places of `src/verify.mn` and 3 of `src/query.mn`, where this
      box counts 5 and 3, since T5d and T5i ask which list a store reaches. Each
      is read again and answered by one of the four questions above.
-   - What the carry onto pin 721 taught (2027-01-01; three checkpoints on the session's
-     branch, none pinned). The judgment's half is carried: every pointer type holds a
-     place, two types that meet join theirs, each use of a module-level function copies
-     the places of its signature, and each rule that makes memory writes where the memory
-     comes from. The compiler built from that source judges its own source with the
-     answers the pin gives (429 open obligations, 1,014 places that can trap). Three
-     things differ from the text above, and each is the form to land.
+   - What the carry onto pin 721 built (2027-01-02; checkpoints on the session's branch,
+     none pinned). Every pointer type holds a place, two types that meet join theirs,
+     each use of a module-level function copies the places of its signature, and each
+     rule that makes memory writes where the memory comes from. The verifier reads a
+     value's memory off that place (`roots_read`, src/verify.mn), and the walk that
+     guessed it is deleted with the graph's edge from a parameter to its calls: 684
+     lines leave the compiler's source and 153 arrive. The caret says where a value lives on a line of its own (`memory_said`,
+     src/space.mn). On the compiler built from that source the board passes: 52 open
+     obligations, 526 places that can trap, and 32,659 values that can be any memory,
+     where pin 721 counts 33,229 on its own source. Thirteen fixtures hold what the
+     caret says for each way a value travels (tests/micros/mn-place-*.mn), and the
+     seven programs above are among them. Each difference from the text above is the
+     form that lands.
      - The table of the list primitives takes one place, the operand's (`seq_face(cname,
        elem, p)`, src/canon.mn). An answer that a primitive builds new keeps an empty
        slot, which the graph's writer fills where the type is bound, so no second place
        is minted for each call.
      - `str_slice` answers at its operand's place, as `slice` does. A view refers to the
-       buffer it was cut from, and a place covers every memory a value can be (§4㉕). The
-       build of 2026-12-17 gave it a fresh place.
-     - A parameter's memory is read as what each call hands it, by the edge the graph
-       already holds from a parameter to the arguments of its calls (`param_handed`,
-       src/graph.mn), so that function stays. The build of 2026-12-17 ended by reading a
-       parameter as the parameter itself. That reading cannot see that one list was
-       handed to two parameters. The program below is the test. On pin 721 `mentl check`
-       leaves its division open ("pending partiality xs[0] != 0 …") and the run stops at
-       the divisor's check (exit 134). A reader that proves the division from the `4`
-       the caller wrote has a false proof.
+       buffer it was cut from, and a place covers every memory a value can be (§4㉕).
+     - A parameter names the memory it was handed and nothing more (§4㉝: "a variable
+       that whoever hands the value in fills"). What a call hands is read at the call, by
+       the facts each call already has: what it hands each parameter, and what the callee
+       stores into it. A reader that went from a parameter to every argument of every
+       call ran the board out of memory, and it is not built. The program below is its
+       test. Nothing inside `f` says that its two parameters are one list, so the
+       division stays open, "pending partiality xs[0] != 0 …", on the pin and on the
+       candidate alike, and the run stops at the divisor's check (exit 134,
+       tests/micros/mn-place-two-params-one-list.mn).
 
        ```
        fn f(xs, ys) = {
@@ -4553,10 +4559,25 @@ K7. A value's place is a part of its type, and the walks that guess it
          f(a, a) - 25
        }
        ```
-     What is left: the verifier's reader (`roots_read`, src/verify.mn) answers from the
-     place, with a parameter read through `param_handed`; the walk from `roots_walk` to
-     `named_reference` leaves; the caret's Memory line; the two board bounds; the twelve
-     fixtures; and the counts set at what is measured.
+     - A parameter, a handler's configuration and a state are marked as handed in where
+       their function or handler is entered, so a claim judged inside the body reads it.
+     - A part that a pattern takes is read by its own place, which is its whole's.
+     - An address is read by its place, as a value that holds memory is, so a store
+       through one meets the reads of the value it was taken from (§4㊺).
+     - A primitive, an operation or a constructor named as a value is a record made
+       where it is named. The callee of a call and the stage of a pipe name a function
+       and are no value, so neither the census nor the caret speaks of them.
+     - The caret's line reads "Memory: made at F:L:C", "static data at", "handed in at",
+       "the module value at" or "any memory, said at", joined by "or" where a place holds
+       several. It is the ninth fact of the ring, after Effects, printed where there is
+       something to say.
+     - The two bounds on reads of the syntax are not built. K7c and the evaluator delete
+       the code whose reads they would count.
+     What the candidate leaves as any memory is mostly what a function answers where it
+     answers an operation's answer: `mentl query src/main.mn unplaced-causes` counts them
+     by the function and by the operation. Which install answers an operation is K4's.
+     What is left before the landing: the count that the next item asks for, the landing
+     pass, and the counts set at what it measures.
    - Directed flow check for M8 (§11.16, item 3). Symmetric place unification
      at a read-only comparison or branch join gives a short-lived value the
      place of the oldest value it meets. Before `K7b` lands, the candidate

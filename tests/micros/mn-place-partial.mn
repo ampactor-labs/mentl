@@ -1,0 +1,19 @@
+// transcript
+// A partial application builds a record that holds the values it was given.
+// `g` is that record, made inside the arena at line 11 and stored into an
+// older list, so its memory is the record the partial application made, not
+// the list `xs` it holds.
+import arena
+
+fn pick(p, i) = p
+
+fn f(old, xs) = {
+  let g = pick(xs, ??)
+  let _ = list_set(old, 0, g)
+  0
+} ~> arena
+
+fn main() = {
+  let keep = make_list(1)
+  f(keep, [4, 5])
+}

@@ -65,7 +65,10 @@ fn bare_reference_product(handle, ty, span: ValidSpan, use) = match ty {
     let cells = map(open_slot_cell(span, ??), ps)
     graph_product_note(handle, cells, cells, CallSuspended)
     match use {
-      RefValued => inf_add_row_at(handle, construction_row()),
+      RefValued => {
+        inf_add_row_at(handle, construction_row())
+        made_at(handle)
+      },
       RefStaged | RefCalled => (),
     }
   },
@@ -156,12 +159,12 @@ fn judge_reference(name, handle, span: ValidSpan, use, scheme, reason, kind) = {
   }
 }
 
-// Where the value of a reference lives, written once its type is bound. A
-// primitive named as a value is static code, and where the primitive builds,
-// each call of that value makes its answer. A constructor with no fields is
-// static data. Any other reference has the places of what it names.
+// Where the value of a reference lives, written once its type is bound. Where
+// a primitive builds, each call of it makes its answer. A constructor with no
+// fields is static data. Any other reference has the places of what it names,
+// and a primitive, an operation or a constructor named as a value is a record
+// made where it is named (`bare_reference_product`).
 fn reference_origin(name, handle) = if reaches_substrate(handle) {
-  static_data_at(handle)
   if face_builds(name) { built_by_calls(handle) } else { () }
 } else if ref_is_constructor(handle) {
   match graph_chase(handle) {

@@ -1,0 +1,17 @@
+// transcript
+// A list made inside an arena is stored into a module value, which outlives
+// the arena. The element `main` reads back from `table` is that list, made
+// at line 13, inside the arena.
+import arena
+
+let table = make_list(1)
+
+fn stash(x) = list_set(table, 0, x)
+
+fn main() = {
+  let n = {
+    let _ = stash([9, 9])
+    0
+  } ~> arena
+  n + len(list_index(table, 0))
+}

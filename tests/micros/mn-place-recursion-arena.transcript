@@ -1,0 +1,17 @@
+$ mentl tests/micros/mn-place-recursion-arena.mn:12:17
+! infer: W_CommentRefUnresolved Warning: comment on `the comment at line 1` references `keep`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/micros/mn-place-recursion-arena:1:1-1:14
+  Query: walk(n - 1, old) : [Int]
+  Topology: the body the ~> governs at tests/micros/mn-place-recursion-arena:11:11
+  Effects: Diverge + Mutate + Alloc + Memory + Arena + Trap + Address + MemoryWrite
+  Memory: made at tests/micros/mn-place-recursion-arena:9:3, or made at tests/micros/mn-place-recursion-arena:16:3, or handed in at tests/micros/mn-place-recursion-arena:8:12
+  Why: the call to walk, at tests/micros/mn-place-recursion-arena:12
+       result
+       its type: sequence operand, at tests/micros/mn-place-recursion-arena:14
+$ mentl tests/micros/mn-place-recursion-arena.mn:21:38
+! infer: W_CommentRefUnresolved Warning: comment on `the comment at line 1` references `keep`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/micros/mn-place-recursion-arena:1:1-1:14
+  Query: list_index(keep, 0) : [Int]
+  Effects: Trap + Memory + Address + Diverge
+  Memory: made at tests/micros/mn-place-recursion-arena:21:7
+  Verify: pending partiality 0 <= 0 && 0 < len(keep) at tests/micros/mn-place-recursion-arena:21:28-21:47
+  Why: substrate face of 'list_index', at tests/micros/mn-place-recursion-arena:21
+       its type: a list element, at tests/micros/mn-place-recursion-arena:21

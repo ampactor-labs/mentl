@@ -1,0 +1,13 @@
+// transcript
+// Two values that meet at a branch share one place: the `if` joins the
+// fresh list `xs` with the parameter `p`, so every `xs` may be the list a
+// caller hands `p`, and the store into `xs` is a store into memory a caller
+// may own.
+fn g(p, c) = {
+  let xs = [1, 2]
+  let n = len(if c { xs } else { p })
+  let _ = list_set(xs, 0, n)
+  xs
+}
+
+fn main() = len(g([3], false))

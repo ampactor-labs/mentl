@@ -9,6 +9,7 @@ $ mentl tests/frontier/caret-facets/walk.mn:15:24
   Query: (x + 1) >< (x + 2) : (Int, Int)
   Topology: the >< runs 2 branches, each owning its input, in sequence, since no schedule is installed over it, inside the source of the |> at tests/frontier/caret-facets/walk:15:14
   Effects: Alloc
+  Memory: made at tests/frontier/caret-facets/walk:15:15, or handed in at tests/frontier/caret-facets/walk:15:38
   Why: the product of the >< branches' results, each branch owning its input, at tests/frontier/caret-facets/walk:15
 $ mentl tests/frontier/caret-facets/walk.mn:17:27
   Query: inv : (own n: Positive) -> Int
@@ -28,6 +29,7 @@ $ mentl tests/frontier/caret-facets/walk.mn:13:26
   Query: prev : a
   Topology: the recurrence the <~ feeds back at tests/frontier/caret-facets/walk:13:14
   Effects: Pure
+  Memory: handed in at tests/frontier/caret-facets/walk:13:9, or handed in at tests/frontier/caret-facets/walk:13:16
   Why: prev flows in here, at tests/frontier/caret-facets/walk:13
        parameter 1 of lambda, at tests/frontier/caret-facets/walk:13
        its type: returned from ramp
@@ -57,11 +59,13 @@ $ mentl tests/frontier/caret-facets/walk.mn:25:31
 $ mentl tests/frontier/caret-facets/walk.mn:29:20
   Query: "hello world" : String
   Effects: Pure
+  Memory: static data at tests/frontier/caret-facets/walk:29:17
   Why: string literal, at tests/frontier/caret-facets/walk:29
 $ mentl tests/frontier/caret-facets/walk.mn:13:14
   Query: ((prev) => prev + x) <~ delay(1) : a
   Topology: the <~ feeds back the output 1 tick ago; its line is owned by `ramp` and allocated once
   Effects: Mutate
+  Memory: handed in at tests/frontier/caret-facets/walk:13:9, or handed in at tests/frontier/caret-facets/walk:13:16
   Why: through <~, at tests/frontier/caret-facets/walk:13
        recurrence result
        its type: returned from ramp
@@ -69,12 +73,14 @@ $ mentl tests/frontier/caret-facets/walk.mn:13:14
 $ mentl tests/frontier/caret-facets/walk.mn:32:3
   Query: let f = () => tick() : () -> Int with Tick
   Effects: Alloc, and Tick when called
+  Memory: made at tests/frontier/caret-facets/walk:32:11
   Why: let statement carries its value, at tests/frontier/caret-facets/walk:32
        its type: lambda, at tests/frontier/caret-facets/walk:32
 $ mentl tests/frontier/caret-facets/walk.mn:13:32
   Query: x : a
   Topology: the recurrence the <~ feeds back at tests/frontier/caret-facets/walk:13:14
   Effects: Pure
+  Memory: handed in at tests/frontier/caret-facets/walk:13:9, or handed in at tests/frontier/caret-facets/walk:13:16
   Why: x flows in here, at tests/frontier/caret-facets/walk:13
        parameter 1 of ramp, at tests/frontier/caret-facets/walk:13
        its type: returned from ramp

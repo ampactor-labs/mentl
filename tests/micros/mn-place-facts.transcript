@@ -1,0 +1,30 @@
+$ mentl tests/micros/mn-place-facts.mn:11:21
+  Query: a ++ b : a
+  Effects: Memory + Address + Alloc + MemoryWrite
+  Memory: handed in at tests/micros/mn-place-facts:11:14, or handed in at tests/micros/mn-place-facts:11:11, or made at tests/micros/mn-place-facts:11:19
+  Why: the operator ++, at tests/micros/mn-place-facts:11
+       concat
+       operand
+       its type: returned from joined
+       return of 'joined'
+$ mentl tests/micros/mn-place-facts.mn:14:19
+  Query: more : [a]
+  Effects: Pure
+  Memory: handed in at tests/micros/mn-place-facts:13:12
+  Why: more flows in here, at tests/micros/mn-place-facts:14
+       let more, at tests/micros/mn-place-facts:14
+       pattern
+       its type: list pattern, at tests/micros/mn-place-facts:14
+$ mentl tests/micros/mn-place-facts.mn:18:12
+  Query: Dot : Shape
+  Effects: Pure
+  Memory: static data at tests/micros/mn-place-facts:18:12
+  Why: Dot flows in here, at tests/micros/mn-place-facts:18
+       declared Dot
+$ mentl tests/micros/mn-place-facts.mn:20:19
+  Query: p.name : a
+  Effects: Pure
+  Memory: handed in at tests/micros/mn-place-facts:20:12
+  Why: field type, at tests/micros/mn-place-facts:20
+       its type: returned from name_of
+       return of 'name_of'

@@ -1,0 +1,153 @@
+$ mentl tests/micros/mn-place-carriers.mn:22:16
+  Query: [1, 2] : [Int]
+  Effects: Alloc
+  Memory: made at tests/micros/mn-place-carriers:22:16
+  Why: list literal, at tests/micros/mn-place-carriers:22
+$ mentl tests/micros/mn-place-carriers.mn:24:17
+  Query: "s" : String
+  Effects: Pure
+  Memory: static data at tests/micros/mn-place-carriers:24:17
+  Why: string literal, at tests/micros/mn-place-carriers:24
+$ mentl tests/micros/mn-place-carriers.mn:28:3
+  Query: a : [Int]
+  Effects: Pure
+  Memory: made at tests/micros/mn-place-carriers:27:11
+  Why: a flows in here, at tests/micros/mn-place-carriers:28
+       let a, at tests/micros/mn-place-carriers:27
+       pattern
+       its type: list literal, at tests/micros/mn-place-carriers:27
+$ mentl tests/micros/mn-place-carriers.mn:31:18
+  Query: xs : a
+  Effects: Pure
+  Memory: handed in at tests/micros/mn-place-carriers:31:12
+  Why: xs flows in here, at tests/micros/mn-place-carriers:31
+       parameter 1 of c_param, at tests/micros/mn-place-carriers:31
+       its type: returned from c_param
+       return of 'c_param'
+$ mentl tests/micros/mn-place-carriers.mn:34:14
+  Query: s : String
+  Effects: Pure
+  Memory: handed in at tests/micros/mn-place-carriers:33:17, or static data at tests/micros/mn-place-carriers:35:17
+  Why: s flows in here, at tests/micros/mn-place-carriers:34
+       let s, at tests/micros/mn-place-carriers:34
+       pattern
+       its type: Leaf flows in here, at tests/micros/mn-place-carriers:34
+       declared Leaf
+$ mentl tests/micros/mn-place-carriers.mn:39:14
+  Query: s : String
+  Effects: Pure
+  Memory: static data at tests/micros/mn-place-carriers:38:32, or made at tests/micros/mn-place-carriers:38:27, or static data at tests/micros/mn-place-carriers:40:17
+  Why: s flows in here, at tests/micros/mn-place-carriers:39
+       let s, at tests/micros/mn-place-carriers:39
+       pattern
+       its type: Leaf flows in here, at tests/micros/mn-place-carriers:39
+       declared Leaf
+$ mentl tests/micros/mn-place-carriers.mn:43:19
+  Query: r.name : a
+  Effects: Pure
+  Memory: handed in at tests/micros/mn-place-carriers:43:12
+  Why: field type, at tests/micros/mn-place-carriers:43
+       its type: returned from c_field
+       return of 'c_field'
+$ mentl tests/micros/mn-place-carriers.mn:45:27
+  Query: list_index(xs, 0) : a
+  Effects: Trap + Address + Memory + Diverge
+  Memory: handed in at tests/micros/mn-place-carriers:45:11
+  Verify: each caller must keep 0 < len(xs) at tests/micros/mn-place-carriers:45:17-45:34
+  Why: substrate face of 'list_index', at tests/micros/mn-place-carriers:45
+       its type: returned from c_elem
+       return of 'c_elem'
+$ mentl tests/micros/mn-place-carriers.mn:47:22
+  Query: c_fresh() : [Int]
+  Effects: Alloc
+  Memory: made at tests/micros/mn-place-carriers:47:15
+  Why: the call to c_fresh, at tests/micros/mn-place-carriers:47
+       result
+       its type: returned from fn, at tests/micros/mn-place-carriers:47
+       the call to c_fresh
+       unification
+$ mentl tests/micros/mn-place-carriers.mn:49:18
+  Query: f(1) : a
+  Effects: whatever `f` performs
+  Memory: handed in at tests/micros/mn-place-carriers:49:12
+  Why: the call to f, at tests/micros/mn-place-carriers:49
+       result
+       its type: returned from c_apply
+       return of 'c_apply'
+$ mentl tests/micros/mn-place-carriers.mn:51:21
+  Query: shape_at(1) : Shape
+  Handler: no install in this function answers shape_at; a caller's handler does
+  Topology: the perform of `shape_at` reaches no install in its function; a caller's handler answers it
+  Effects: Graph
+  Memory: any memory, said at tests/micros/mn-place-carriers:51:13
+  Why: the call to shape_at, at tests/micros/mn-place-carriers:51
+       result
+       its type: returned from fn, at tests/micros/mn-place-carriers:51
+       the call to shape_at
+       unification
+$ mentl tests/micros/mn-place-carriers.mn:53:28
+  Query: shape_at(1) ~> graph_of : Shape
+  Topology: the ~> installs `graph_of` over everything to its left, answering Graph
+  Effects: Alloc
+  Memory: made at tests/micros/mn-place-carriers:53:16
+  Why: through ~>, at tests/micros/mn-place-carriers:53
+       handler attachment
+       its type: returned from fn, at tests/micros/mn-place-carriers:53
+       the call to shape_at
+       unification
+$ mentl tests/micros/mn-place-carriers.mn:57:21
+  Query: xs |> map(dup) : [[a]]
+  Topology: the |> runs 1 stage in sequence
+  Effects: Alloc + Address + Memory + MemoryWrite + Diverge
+  Memory: made at tests/micros/mn-place-carriers:57:24
+  Why: the call to map, at tests/micros/mn-place-carriers:57
+       result
+       its type: returned from fn, at tests/micros/mn-place-carriers:57
+       the call to map
+       unification
+$ mentl tests/micros/mn-place-carriers.mn:61:20
+  Query: xs |> fold([], append_one) : [a]
+  Topology: the |> runs 1 stage in sequence
+  Effects: Alloc + Address + Memory + MemoryWrite + Diverge
+  Memory: made at tests/micros/mn-place-carriers:61:28, or made at tests/micros/mn-place-carriers:61:32, or made at tests/micros/mn-place-carriers:61:23
+  Why: the call to fold, at tests/micros/mn-place-carriers:61
+       result
+       its type: a fn argument's param meets the declared param, at tests/micros/mn-place-carriers:61
+$ mentl tests/micros/mn-place-carriers.mn:66:4
+  Query: g() : [Int]
+  Effects: Pure
+  Memory: made at tests/micros/mn-place-carriers:64:11
+  Why: the call to g, at tests/micros/mn-place-carriers:66
+       result
+       its type: list literal, at tests/micros/mn-place-carriers:64
+$ mentl tests/micros/mn-place-carriers.mn:69:17
+  Query: table : [[Int]]
+  Effects: Pure
+  Memory: made at tests/micros/mn-place-carriers:20:13, or the module value at tests/micros/mn-place-carriers:20:5
+  Why: table flows in here, at tests/micros/mn-place-carriers:69
+       let table, at tests/micros/mn-place-carriers:20
+       pattern
+       its type: list literal, at tests/micros/mn-place-carriers:20
+$ mentl tests/micros/mn-place-carriers.mn:74:13
+  Query: list_index(g, 0) : [Int]
+  Effects: Trap + Memory + Address + Diverge
+  Memory: made at tests/micros/mn-place-carriers:73:26
+  Verify: pending partiality 0 <= 0 && 0 < len(g) at tests/micros/mn-place-carriers:74:3-74:19
+  Why: substrate face of 'list_index', at tests/micros/mn-place-carriers:74
+       its type: list literal, at tests/micros/mn-place-carriers:73
+$ mentl tests/micros/mn-place-carriers.mn:77:29
+  Query: make_list(2) ~> arena : [a]
+  Topology: the ~> installs `arena` over everything to its left, answering Alloc; nothing the judgment sees can root the extent it opens, so its exit moves the result and reclaims the rest
+  Effects: Memory + Arena + Trap + Alloc + MemoryWrite + Address
+  Memory: made at tests/micros/mn-place-carriers:77:16
+  Why: through ~>, at tests/micros/mn-place-carriers:77
+       handler attachment
+       its type: substrate face of 'make_list', at tests/micros/mn-place-carriers:77
+$ mentl tests/micros/mn-place-carriers.mn:79:19
+  Query: x : a
+  Effects: Pure
+  Memory: handed in at tests/micros/mn-place-carriers:79:14
+  Why: x flows in here, at tests/micros/mn-place-carriers:79
+       parameter 1 of c_generic, at tests/micros/mn-place-carriers:79
+       its type: returned from c_generic
+       return of 'c_generic'

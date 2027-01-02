@@ -1,0 +1,21 @@
+// transcript
+// A function literal makes a fresh list each time it is called. Called inside
+// an arena, it makes the list in the arena, and `f` stores that list into the
+// list its caller hands it, so the element `main` reads back is the list the
+// literal made.
+import arena
+
+fn f(old) = {
+  let g = () => [1, 2]
+  let n = {
+    let t = g()
+    let _ = list_set(old, 0, t)
+    len(t)
+  } ~> arena
+  n
+}
+
+fn main() = {
+  let keep = make_list(1)
+  f(keep) + len(list_index(keep, 0))
+}

@@ -1,0 +1,96 @@
+// transcript
+// One function for each way a value's memory can travel to where it is used:
+// a fresh value, a string literal, a `let`, a parameter, a part of a
+// parameter or of a value built in sight, a field, an element, a call, a
+// call through a value, an operation's answer, a stage, a fold, a capture, a
+// module value, a list store read back, an arena's answer and a generic
+// identity. The caret at each function's answer says where its memory lives.
+import arena
+
+type Shape = Leaf(String) | Pair(Shape, Shape)
+
+effect Graph {
+  shape_at(h: Int) -> Shape
+}
+
+handler graph_of {
+  shape_at(h) => resume(Leaf("x")),
+}
+
+let table = [[1], [2]]
+
+fn c_fresh() = [1, 2]
+
+fn c_static() = "s"
+
+fn c_let() = {
+  let a = [1]
+  a
+}
+
+fn c_param(xs) = xs
+
+fn c_part_param(sh) = match sh {
+  Leaf(s) => s,
+  Pair(_, _) => "p",
+}
+
+fn c_part_local() = match Leaf("y") {
+  Leaf(s) => s,
+  Pair(_, _) => "p",
+}
+
+fn c_field(r) = r.name
+
+fn c_elem(xs) = list_index(xs, 0)
+
+fn c_call() = c_fresh()
+
+fn c_apply(f) = f(1)
+
+fn c_op() = shape_at(1)
+
+fn c_op_in() = shape_at(1) ~> graph_of
+
+fn dup(x) = [x, x]
+
+fn c_stage(xs) = xs |> map(dup)
+
+fn append_one(acc, x) = acc ++ [x]
+
+fn c_fold(xs) = xs |> fold([], append_one)
+
+fn c_capture() = {
+  let a = [1]
+  let g = () => a
+  g()
+}
+
+fn c_module() = table
+
+fn c_store() = {
+  let g = make_list(1)
+  let _ = list_set(g, 0, [5])
+  list_index(g, 0)
+}
+
+fn c_arena() = make_list(2) ~> arena
+
+fn c_generic(x) = x
+
+fn main() = {
+  let n1 = len(c_fresh()) + byte_len(c_static()) + len(c_let()) + len(c_param([1]))
+  let n2 = byte_len(c_part_param(Leaf("z"))) + byte_len(c_part_local())
+  let n3 = byte_len(c_field({age: 3, name: "n"})) + byte_len(c_elem(["e"])) + len(c_call())
+  let n4 = len(c_apply(dup)) + byte_len(match c_op() ~> graph_of {
+    Leaf(s) => s,
+    Pair(_, _) => "",
+  })
+  let n5 = byte_len(match c_op_in() {
+    Leaf(s) => s,
+    Pair(_, _) => "",
+  }) + len(c_stage([1, 2]))
+  let n6 = len(c_fold([1, 2])) + len(c_capture()) + len(c_module()) + len(c_store())
+  let n7 = len(c_arena()) + len(c_generic([1]))
+  n1 + n2 + n3 + n4 + n5 + n6 + n7
+}

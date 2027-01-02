@@ -534,6 +534,15 @@ The hooks and gates enforce these rules. They are not suggestions.
   that defends its form is a claim to test like any other. Take the form
   out, run the programs it was meant for and programs written to break it,
   and keep what the answers show.
+- **The session judges the design at every landing, in its own opinion.** Morgan,
+  2027-01-02: the session's role is "to constantly verify that the syntax of this
+  novel language is actually what the ultimate deterministic programming language
+  would look like in your opinion (for humans and agents alike)", and that the
+  mechanisms are how it would work "in every facet/domain". So each landing's
+  receipt says where the form it built falls short of that, with the landing that
+  closes the gap, or says that nothing better was found. A shortfall in what the
+  language means or looks like is a question for Morgan, with the alternatives
+  run.
 
 ## No unfinished work
 

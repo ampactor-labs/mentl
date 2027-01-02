@@ -1,0 +1,18 @@
+// transcript
+// A call through a function value joins its arguments with the value's
+// signature: `put`, handed to `apply2`, stores the arena's list into the
+// list `keep`, so the element `main` reads back is the list made at line 14.
+import arena
+
+fn put(box, v) = list_set(box, 0, v)
+
+fn apply2(f, a, b) = f(a, b)
+
+fn main() = {
+  let keep = make_list(1)
+  let n = {
+    let _ = apply2(put, keep, [1, 2])
+    0
+  } ~> arena
+  n + len(list_index(keep, 0))
+}

@@ -1,0 +1,18 @@
+$ mentl check tests/micros/mn-place-two-params-one-list.mn
+! verify: pending partiality xs[0] != 0 && 100 / xs[0] fits (never INT_MIN / -1) at tests/micros/mn-place-two-params-one-list:10:3-10:14
+! verify: V_Pending VerificationPending: 1 verification obligations pending at tests/micros/mn-place-two-params-one-list:10:3-10:14
+! verify: 3 place(s) can stop this program with a trap, 2 of them inside the library through the program's calls; `mentl query tests/micros/mn-place-two-params-one-list traps` lists each with its claim
+$ mentl tests/micros/mn-place-two-params-one-list.mn:10:9
+  Query: xs : [Int]
+  Effects: Pure
+  Memory: handed in at tests/micros/mn-place-two-params-one-list:8:6
+  Why: xs flows in here, at tests/micros/mn-place-two-params-one-list:10
+       parameter 1 of f, at tests/micros/mn-place-two-params-one-list:8
+       its type: subscript receiver, at tests/micros/mn-place-two-params-one-list:10
+$ mentl tests/micros/mn-place-two-params-one-list.mn:9:20
+  Query: ys : [Int]
+  Effects: Pure
+  Memory: handed in at tests/micros/mn-place-two-params-one-list:8:10
+  Why: ys flows in here, at tests/micros/mn-place-two-params-one-list:9
+       parameter 2 of f, at tests/micros/mn-place-two-params-one-list:8
+       its type: sequence operand, at tests/micros/mn-place-two-params-one-list:9

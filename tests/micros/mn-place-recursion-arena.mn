@@ -1,0 +1,22 @@
+// transcript
+// A recursive function's answer, made inside the arena its own call opens,
+// is stored into a list the caller hands in. Each call answers a list it
+// makes, so what the recursive call answers, and what `main` reads back from
+// `keep`, is a list some call of `walk` made.
+import arena
+
+fn walk(n, old) = if n == 0 {
+  [0]
+} else {
+  let k = {
+    let t = walk(n - 1, old)
+    let _ = list_set(old, 0, t)
+    len(t)
+  } ~> arena
+  [k]
+}
+
+fn main() = {
+  let keep = make_list(1)
+  len(walk(2, keep)) + len(list_index(keep, 0))
+}

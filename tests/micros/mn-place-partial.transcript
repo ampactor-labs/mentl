@@ -1,0 +1,8 @@
+$ mentl tests/micros/mn-place-partial.mn:12:27
+! infer: W_CommentRefUnresolved Warning: comment on `the comment at line 1` references `g`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/micros/mn-place-partial:1:1-1:14
+! infer: W_CommentRefUnresolved Warning: comment on `the comment at line 1` references `xs`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/micros/mn-place-partial:1:1-1:14
+  Query: list_set(old, 0, g) : [(a) -> b]
+  Topology: the body the ~> governs at tests/micros/mn-place-partial:10:17
+  Effects: Mutate + Memory + Trap + Address + MemoryWrite
+  Memory: handed in at tests/micros/mn-place-partial:10:6
+  Why: substrate face of 'list_set', at tests/micros/mn-place-partial:12

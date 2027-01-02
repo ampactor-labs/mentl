@@ -157,12 +157,11 @@ type CensusShape
   | CsArenaUnknown
   | CsArenaRooted
   | CsArenaState
-  // A value whose memory the verifier's walk cannot place (`roots_of` answers
-  // beyond a node): an expression of a type that holds memory, other than
-  // the callee of a call or the stage of a pipe. With the installs whose
-  // roots the judgment left unknown, these are the two blind spots of the
-  // readings of memory's one walk; the board holds the count, and a sharper
-  // reading may only lower it.
+  // A value that can be any memory (`roots_of` answers beyond a node): an
+  // expression of a type that holds memory, other than the callee of a call or
+  // the stage of a pipe, of whose place the judgment wrote nothing or wrote that
+  // it is any memory. The march holds the count to the pinned compiler's on the
+  // same source.
   | CsUnplaced
   // The ops of an effect whose name says it reads must read (PLAN §11.1(b)):
   // a resume that writes a handler's state in the arm of such an op is a
@@ -360,8 +359,8 @@ type Question
   // entry module, replaced by `??` and asked again: how often the proposer
   // writes the author's own text back (`written_back`)
   | QWrittenBack
-  // "unplaced-causes" — every value expression whose memory the verifier's
-  // walk cannot place, classified by what stopped the walk (`unplaced_cause_of`)
+  // "unplaced-causes" — every value expression that can be any memory, classed
+  // by the node where that was said (`unplaced_cause_of`)
   | QUnplacedCauses
   // "groups [LINES]" — which declarations of a file belong together: the parts
   // that a file longer than so many lines comes apart into (`file_parts_said`)
@@ -455,7 +454,7 @@ type QueryResult
   | QRWhere([String], [WhereSite])
   // each place that can trap, beside the verdict of the claim that guards it
   | QRTraps([(TrapSite, TrapClaim)])
-  // every value whose memory the walk cannot place, with the cause that stopped it
+  // every value that can be any memory, with the node where that was said
   | QRUnplacedCauses([(String, Span, UnplacedCause)])
   | QRError(String)
 
@@ -463,9 +462,9 @@ type QueryResult
 // writes, and whether anything it brings is named.
 type ImportRow = {file: String, name: String, span: Span, used: Bool}
 
-// What stopped the verifier's flow walk at an unplaced expression: the same
-// causes `beyond_said` names in prose, carried structurally so `unplaced-causes`
-// can tally them by kind, by callee function, and by effect operation.
+// Where a value was said to be any memory: the same causes `beyond_said` names
+// in prose, carried structurally so `unplaced-causes` can tally them by kind, by
+// callee function, and by effect operation.
 type UnplacedCause
   = UcPart
   | UcConfig
@@ -476,7 +475,6 @@ type UnplacedCause
   | UcField
   | UcElement
   | UcLabeledArg
-  | UcDeclValue
   | UcOutOfSight
 
 // A fanout site as `where` reports it: how its branches are written and how
@@ -1278,7 +1276,7 @@ fn census_label(shape) = match shape {
   CsArenaUnknown => "arena install(s) whose roots the judgment left unknown",
   CsArenaRooted => "arena install(s) a store the judgment saw may root from outside",
   CsArenaState => "arena install(s) whose stores all reach handler state",
-  CsUnplaced => "value(s) whose memory the verifier's walk cannot place",
+  CsUnplaced => "value(s) that can be any memory",
   CsReadOpWrites => "resume(s) writing a handler's state in the arm of a Read effect's op",
   CsLongFile => "file(s) longer than {int_to_str(file_lines_most)} lines",
   CsWildcardRoster => "match arm(s) listing three or more constructors with only `_` arguments",
@@ -1587,8 +1585,8 @@ fn refusal_noted(refusal) = match refusal {
 // What a site shows beside its address, read where the walk holds its memo:
 // for a prose shape, the comment line that carries the needle or the class,
 // read by the same test that admitted the comment, so the line is the one the
-// count counted; for an unplaced value, the node that stopped the verifier's
-// walk; for an unknown arena, the write the judgment could not place; nothing
+// count counted; for a value that can be any memory, the node where that was
+// said; for an unknown arena, the write the judgment could not place; nothing
 // for a shape whose site says it all. A class a single line cannot carry — a
 // decoration run across several — shows nothing rather than a line that does
 // not.
@@ -1614,11 +1612,11 @@ fn census_note(memo, shape, h) = match shape {
   | CsFieldRead(_) => None,
 }
 
-// The node that stopped the verifier's walk, in a sentence whose first words
-// name the cause, so a count by cause is a sort over the notes: a part of a
-// value taken apart out of sight, a configuration value, the answer of a call
-// whose callee's claim does not place it, a read off a value, a labelled
-// argument, a declaration held as a value, or a node the walk cannot follow.
+// The node where a value was said to be any memory, in a sentence whose first
+// words name the cause, so a count by cause is a sort over the notes: a part of
+// a value taken apart, a configuration value, the answer of a call or of the
+// declaration a reference names, a read off a value, a labelled argument, or a
+// node of whose place nothing is written.
 fn beyond_said(n) = match graph_binder_of(n) {
   Some(PartFact(f)) => "part of the value taken apart at {unplaced_line(f.whole)}",
   Some(ParamFact(_)) | Some(StateFact(_)) => "configuration value at {unplaced_line(n)}",
@@ -1631,7 +1629,10 @@ fn beyond_said(n) = match graph_binder_of(n) {
     NExpr(FieldExpr(_, _)) => "field read off a value at {unplaced_line(n)}",
     NExpr(IndexExpr(_, _)) => "element read off a value at {unplaced_line(n)}",
     NExpr(LabeledArg(_, _)) => "labelled argument at {unplaced_line(n)}",
-    NExpr(VarRef(_)) => "declaration held as a value at {unplaced_line(n)}",
+    NExpr(VarRef(_)) => match graph_ref_decl(n) {
+      Some(d) => "answer of {unplaced_member(d)} at {unplaced_line(n)}",
+      None => "out of sight at {unplaced_line(n)}",
+    },
     NPat(_) | NParam(_) => "configuration value at {unplaced_line(n)}",
     NExpr(_) | NStmt(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_) | NRow(_) => "out of sight at {unplaced_line(n)}",
   },
@@ -1693,7 +1694,7 @@ fn unplaced_cause_of(n) with !Mutate = match graph_binder_of(n) {
     NExpr(FieldExpr(_, _)) => UcField,
     NExpr(IndexExpr(_, _)) => UcElement,
     NExpr(LabeledArg(_, _)) => UcLabeledArg,
-    NExpr(VarRef(_)) => UcDeclValue,
+    NExpr(VarRef(_)) => unplaced_call_cause(n),
     NPat(_) | NParam(_) => UcConfig,
     NExpr(_) | NStmt(_) => UcOutOfSight,
     NHole(_) | NModule(_) => UcOutOfSight,
@@ -1770,7 +1771,6 @@ fn unplaced_causes_tally(sites, cats, fns, ops) = match sites {
     UcField => unplaced_causes_tally(more, tally_cat(cats, 5), fns, ops),
     UcElement => unplaced_causes_tally(more, tally_cat(cats, 6), fns, ops),
     UcLabeledArg => unplaced_causes_tally(more, tally_cat(cats, 7), fns, ops),
-    UcDeclValue => unplaced_causes_tally(more, tally_cat(cats, 8), fns, ops),
     UcConfig => unplaced_causes_tally(more, tally_cat(cats, 9), fns, ops),
     UcOutOfSight => unplaced_causes_tally(more, tally_cat(cats, 10), fns, ops),
   },
@@ -1822,7 +1822,7 @@ fn collect_op_rows(col, ks, acc) = match ks {
 
 fn unplaced_causes_breakdown(sites) = {
   let cat_specs = [
-    (0, "part of a value taken apart out of sight"),
+    (0, "part of a value taken apart"),
     (1, "answer of a named function"),
     (2, "answer of an effect op"),
     (3, "answer of a call through a value"),
@@ -1830,7 +1830,6 @@ fn unplaced_causes_breakdown(sites) = {
     (5, "field read off a value"),
     (6, "element read off a value"),
     (7, "labelled argument"),
-    (8, "declaration held as a value"),
     (9, "configuration value"),
     (10, "out of sight")
   ]
@@ -2212,9 +2211,8 @@ fn census_matches(memo, shape, h, body) = match shape {
     RootsInState => true,
     RootsUnknown(_) | RootsFree | RootedAt(_) | OpensNoArena => false,
   },
-  // A value the verifier's flow walk cannot place in any allocation
-  // (`roots_of`): an expression of a type that holds memory, other than
-  // the callee of a call or the stage of a pipe, whose roots are any memory.
+  // A value that can be any memory (`roots_of`): an expression of a type that
+  // holds memory, other than the callee of a call or the stage of a pipe.
   CsUnplaced => match body {
     NExpr(_) => holds_memory(h) && !applied_position(h) && match roots_read(memo, h) {
       RootsBeyond(_) => true,

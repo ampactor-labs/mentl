@@ -50,6 +50,8 @@ import mentl
 
 import pipeline
 
+import places
+
 import query
 
 import render
@@ -735,11 +737,46 @@ fn ring_of(view, h, pspan, v) = match view {
       []
     ),
     RingFact(AEffects(show_row_facet(row)), []),
+    RingFact(AMemory(memory_said(h)), []),
     RingFact(AOwnership(trace), []),
     RingFact(AVerify, map(obligation_note, verify)),
     teach_fact(h, teach, v.tights),
     why_fact(h, why, v)
   ],
+}
+
+// Where the memory of the value at a node lives, read off the place its type holds
+// (`place_at`): each thing the judgment wrote there, with the site it names. A value
+// that holds no memory says nothing, and neither does the callee of a call or the stage
+// of a pipe, which names a function and is no value. A value whose type no one has bound
+// says only what is written of it.
+fn memory_said(h) = if names_memory(h) && !applied_position(h) {
+  let p = place_at(h)
+  if p == place_none { "any memory" } else { origins_said(origins_of(p), is_place_handle(p)) }
+} else {
+  ""
+}
+
+fn origins_said(os, typed) = if len(os) > 0 {
+  os |> map(origin_said) |> join(", or ")
+} else if typed {
+  "any memory"
+} else {
+  ""
+}
+
+fn origin_said(o) = match o {
+  MadeAt(n) => "made at {site_said(n)}",
+  StaticAt(n) => "static data at {site_said(n)}",
+  HandedBy(b) => "handed in at {site_said(b)}",
+  SharedBy(d) => "the module value at {site_said(d)}",
+  AnyAt(n) => "any memory, said at {site_said(n)}",
+}
+
+// A node's address as the caret takes it, in its own file.
+fn site_said(n) = {
+  let (m, span) = node_site(n)
+  file_line_col(m, span)
 }
 
 // The lede — the first sentence of the node's attached prose, the read side
@@ -858,6 +895,7 @@ fn aspect_text(a) = match a {
   APropose(verdict) => offer_text(verdict),
   ATopology(s) => s,
   AEffects(s) => s,
+  AMemory(s) => s,
   AOwnership(o) => match o {
     Unmarked => "",
     Own => "own",
@@ -924,6 +962,7 @@ fn ring_line(f) = match f {
       },
       ATopology(_) => if byte_len(text) > 0 { print("Topology: {text}\n") } else { () },
       AEffects(_) => print("Effects: {text}\n"),
+      AMemory(_) => if byte_len(text) > 0 { print("Memory: {text}\n") } else { () },
       AOwnership(_) => if byte_len(text) > 0 { print("Ownership: {text}\n") } else { () },
       AVerify => each(note_line, notes),
       ATeach(_, mode) => if byte_len(text) > 0 { print("{teach_label(mode)}: {text}\n") } else { () },
@@ -1213,6 +1252,7 @@ fn aspect_kind(a) = match a {
   APropose(_) => "propose",
   ATopology(_) => "topology",
   AEffects(_) => "effects",
+  AMemory(_) => "memory",
   AOwnership(_) => "ownership",
   AVerify => "verify",
   ATeach(_, _) => "teach",
@@ -1225,6 +1265,7 @@ fn aspect_fields(a) = match a {
   APropose(verdict) => [("verdict", JStr(offer_word(verdict)))] ++ offer_fields(verdict),
   ATopology(_) => [],
   AEffects(_) => [],
+  AMemory(_) => [],
   AOwnership(o) => [
     (
       "grade",

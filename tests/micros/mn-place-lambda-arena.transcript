@@ -1,0 +1,13 @@
+$ mentl tests/micros/mn-place-lambda-arena.mn:12:29
+  Query: list_set(old, 0, t) : [[Int]]
+  Topology: the body the ~> governs at tests/micros/mn-place-lambda-arena:10:11
+  Effects: Mutate + Memory + Trap + Address + MemoryWrite
+  Memory: handed in at tests/micros/mn-place-lambda-arena:8:6
+  Why: substrate face of 'list_set', at tests/micros/mn-place-lambda-arena:12
+$ mentl tests/micros/mn-place-lambda-arena.mn:20:27
+  Query: list_index(keep, 0) : [Int]
+  Effects: Trap + Memory + Address + Diverge
+  Memory: made at tests/micros/mn-place-lambda-arena:20:3
+  Verify: pending partiality 0 <= 0 && 0 < len(keep) at tests/micros/mn-place-lambda-arena:20:17-20:36
+  Why: substrate face of 'list_index', at tests/micros/mn-place-lambda-arena:20
+       its type: a list element, at tests/micros/mn-place-lambda-arena:20

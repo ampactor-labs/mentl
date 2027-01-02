@@ -90,7 +90,7 @@ fn battery_roots_listing(entry) = match entry {
 // A count that grows with the code it reads is held to what the pinned compiler
 // counts on the same source, never to a stored number: new code moves both counts
 // alike (PLAN §4㉗). The march asks both compilers. The one held this way is of the
-// values whose memory the verifier cannot place (`roots_of`, src/verify.mn).
+// values that can be any memory (`roots_of`, src/verify.mn).
 fn boot_held() = QCensus(CsUnplaced)
 
 // Such a count as the compiler found it: its places, or an answer without places.

@@ -1,0 +1,8 @@
+$ mentl tests/micros/mn-place-join.mn:10:3
+  Query: xs : [Int]
+  Effects: Pure
+  Memory: made at tests/micros/mn-place-join:7:12, or handed in at tests/micros/mn-place-join:6:6
+  Why: xs flows in here, at tests/micros/mn-place-join:10
+       let xs, at tests/micros/mn-place-join:7
+       pattern
+       its type: list literal, at tests/micros/mn-place-join:7

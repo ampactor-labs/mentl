@@ -1,6 +1,7 @@
 $ mentl accept tests/teach/precondition-weakest.mn:12:1
   Query: fn inv(n: NonZero) = 100 / n : (own n: NonZero) -> Int
   Effects: Pure when called
+  Memory: static data at tests/teach/precondition-weakest:12:1
   Ownership: own
   Why: ownership-resolved params of 'inv', at tests/teach/precondition-weakest:12
   Uses: 2 of inv
@@ -25,6 +26,7 @@ $ mentl check tests/teach/precondition-weakest.mn
 $ mentl accept tests/teach/precondition-over-a-plain-type.mn:8:1
   Query: fn inv(n: NonZero) = 100 / n : (own n: NonZero) -> Int
   Effects: Pure when called
+  Memory: static data at tests/teach/precondition-over-a-plain-type:8:1
   Ownership: own
   Why: ownership-resolved params of 'inv', at tests/teach/precondition-over-a-plain-type:8
   Uses: 1 of inv
@@ -50,6 +52,7 @@ $ mentl accept tests/teach/precondition-ask.mn:9:1
 $ mentl accept tests/teach/precondition-ask.mn:9:1 n: Positive
   Query: fn inv(n: Positive) = 100 / n : (own n: Positive) -> Int
   Effects: Pure when called
+  Memory: static data at tests/teach/precondition-ask:9:1
   Ownership: own
   Why: ownership-resolved params of 'inv', at tests/teach/precondition-ask:9
   Uses: 1 of inv

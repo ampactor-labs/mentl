@@ -1,0 +1,8 @@
+$ mentl tests/micros/mn-place-through-value.mn:17:21
+! infer: W_CommentRefUnresolved Warning: comment on `the comment at line 1` references `keep`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/micros/mn-place-through-value:1:1-1:14
+  Query: list_index(keep, 0) : [Int]
+  Effects: Trap + Memory + Address + Diverge
+  Memory: made at tests/micros/mn-place-through-value:14:31
+  Verify: pending partiality 0 <= 0 && 0 < len(keep) at tests/micros/mn-place-through-value:17:11-17:30
+  Why: substrate face of 'list_index', at tests/micros/mn-place-through-value:17
+       its type: list literal, at tests/micros/mn-place-through-value:14

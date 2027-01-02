@@ -1,0 +1,9 @@
+// transcript
+// A function literal's record holds what it captures, and calling it answers
+// the captured value. So `k()` in `main` answers the list `main` handed `mk`.
+fn mk(p) = () => p
+
+fn main() = {
+  let k = mk([1, 2])
+  len(k())
+}

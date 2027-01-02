@@ -3101,6 +3101,9 @@ type Aspect
   | ATopology(String)
   // what running the node performs — said at every position, Pure included
   | AEffects(String)
+  // where the memory of the value lives: what made it, or who hands it in;
+  // empty for a value that holds no memory
+  | AMemory(String)
   // the grade the use-count inferred
   | AOwnership(Ownership)
   // the obligations standing open at the node — each one a note under it,

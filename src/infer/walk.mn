@@ -559,6 +559,10 @@ fn infer_fn(name, params, body_node, ret_ann, effs, handle, span: ValidSpan, pol
   if ret_ann != body_node { link_written(ret_ann) }
   effs |> written_row_nodes |> each(link_written)
   let resolved_params = declare_params(params, param_tys, judged_guards(handle, params, name))
+  // What each parameter holds is memory a caller hands in. It is said before the body
+  // is judged, so a claim in the body reads it, and again where the judgment ends, for
+  // the places the body's own uses gave the parameter's type.
+  hand_places(params)
   // THE ASSUMED SIGNATURE RIDES THE SLOT AS A VALUE — prereg's own law
   // (pre_register_fn_sig: "a value inside the record cannot be
   // class-contaminated ... a chased ret VAR reaches the obligation's own
@@ -1445,6 +1449,7 @@ fn infer_lambda(params, body_node, handle, span: ValidSpan, binder, site) = {
     BoundByCallers => declare_params(params, typed, guard_cells(params, "lambda")),
     BoundByTheCycle => typed,
   }
+  hand_places(params)
   inf_enter_fn(row_handle, span, [])
   inf_frame_params(params ++ [body_node])
   claim_param_shapes(params)
@@ -2476,6 +2481,10 @@ fn register_handler(hname, ename_parsed, config, state, arms, effs, span: ValidS
   )
   infer_handler_state_inits(state)
   bind_handler_state_names(state, arms, hname)
+  // What an install hands each configuration parameter and each state is said before
+  // the arms are judged, so a claim in an arm reads it.
+  hand_places(config)
+  state |> map(state_field_init) |> hand_places
   // The arms store into the state their install allocated, and an install
   // answers for it (`ages_install`), as it answers for the config it hands
   // the arms (`install_mutation`).

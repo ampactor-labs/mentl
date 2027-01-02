@@ -1,0 +1,7 @@
+// transcript
+// An address computed from a word names memory nothing in the program names,
+// so what `launder` answers is any memory, even though its other branch
+// answers the address of a list made here.
+fn launder(p, c) = if c { word_addr(addr_word(addr(p)) + 0) } else { addr([1]) }
+
+fn main() = load_i32(launder([5, 6], true))

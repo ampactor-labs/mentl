@@ -1,7 +1,10 @@
 $ mentl query tests/micros/mn-unplaced-causes.mn unplaced-causes in tests/micros/mn-unplaced-causes
-  → 2 value(s) whose memory the walk cannot place
-    1  answer of an effect op
+  → 5 value(s) that can be any memory
+    3  answer of a named function
     1  out of sight
+    1  answer of an effect op
+    top functions:
+      3  `use_source`
     top effect ops:
       1  `next_row`
 $ mentl query tests/micros/mn-unplaced-causes.mn claim of make_list

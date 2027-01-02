@@ -1,0 +1,16 @@
+// transcript
+// One list is handed to two parameters. The function writes a 0 through the
+// second name and divides by what it reads through the first, so the run
+// stops. Inside `f` each parameter names the memory it was handed, and
+// nothing there says that the two are one list, so the division's claim must
+// stay open. A check that proved it from the 4 its caller wrote would be
+// wrong.
+fn f(xs, ys) = {
+  let _ = list_set(ys, 0, 0)
+  100 / xs[0]
+}
+
+fn main() = {
+  let a = [4, 5]
+  f(a, a) - 25
+}

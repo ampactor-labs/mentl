@@ -1,0 +1,9 @@
+$ mentl tests/micros/mn-place-word-address.mn:7:29
+  Query: launder([5, 6], true) : Addr
+  Effects: Cast([Int]) + Address + Alloc
+  Memory: any memory, said at tests/micros/mn-place-word-address:7:22, or made at tests/micros/mn-place-word-address:7:22
+  Why: the call to launder, at tests/micros/mn-place-word-address:7
+       result
+       its type: returned from fn, at tests/micros/mn-place-word-address:7
+       the call to launder
+       unification

@@ -21,6 +21,8 @@ import graph
 
 import imap
 
+import places
+
 import render
 
 // A claim decided, and the places its reading went through whose content is
@@ -5520,71 +5522,64 @@ fn hands_back(j, b, call) = match arg_at(call, j) {
   None => false,
 }
 
-// Which allocation a value may be: the stops `stops_of` finds (src/graph.mn),
-// each read as the verifier's question asks. A let is what its value may be,
-// which every read and every store of it resolves to alike; a parameter is
-// read by `param_roots`, as what its calls hand it; a state field is itself;
-// a part read off a value and a node the walk cannot follow are any memory,
-// beyond that node; a part of another value is read by `part_roots`, a part
-// of a parameter by `param_part_roots`, and a declaration held as a value by
-// `decl_roots`. A product, a string
-// built here, a mint and a literal are the allocation they are. A call is read by
-// `call_roots`. The verifier reads the walk at every let, part and store slot
-// and remembers nothing between asks (its memo is the empty list); the census
-// of values it cannot place (`mentl query … census unplaced`) reads it at
-// every value node through a memo it allocates, one slot a node, so each
-// node's roots are walked once.
+// Which memory a value may be, read off the place its type holds (`place_at`): the nodes
+// that the judgment wrote at the place as where its memory comes from. A value whose
+// type holds no memory names none. A place that nothing has said anything of is any
+// memory, and so is a value whose type holds no place. The verifier remembers nothing
+// between asks (its memo is the empty list). The census of values that are any memory
+// (`mentl query … census unplaced`) reads every value node through a memo it allocates,
+// one slot a handle, so each place is read once.
 fn roots_of(h) = roots_read([], h)
 
-// The reading through the reader's memo, a list the reader allocated whose
-// slot at a node holds the roots once asked: a node inside it answers from its
-// slot, or is walked and written there; a node outside it is walked. The memo
-// is the reader's own memory, handed down the calls that fill it, so filling
-// it writes nothing older than the reader.
-fn roots_read(memo, h) = if 0 <= h && h < len(memo) {
-  let c = list_index(memo, h)
-  if slot_present(c) {
-    c
-  } else {
-    let r = roots_walk(memo, h)
-    let _ = list_set(memo, h, r)
-    r
-  }
+fn roots_read(memo, h) =
+  if names_memory(h) { place_roots(memo, h, place_at(h)) } else { RootsAt([]) }
+
+// Whether a node's value names memory: it holds some, or it is an address, which has
+// the place of the value it was taken from, so a store through it is a store into that
+// value.
+fn names_memory(h) = match shape_at(TVar(h)) {
+  ShWord | ShTag(_) | ShFloat => false,
+  ShAddress | ShCode | ShOpen(_) | ShText | ShSeq(_) | ShProduct(_, _, _) | ShSum(_) => true,
+}
+
+// The reading of one place through the reader's memo, a list the reader allocated whose
+// slot at a place's root holds the answer once asked. The memo is the reader's own
+// memory, handed down the calls that fill it, so filling it writes nothing older than
+// the reader.
+fn place_roots(memo, h, p) = if p == place_none {
+  RootsBeyond(h)
 } else {
-  roots_walk(memo, h)
-}
-
-fn roots_walk(memo, h) = roots_walk_stops(memo, stops_of(h), RootsAt([]))
-
-fn roots_walk_stops(memo, stops: [MemoryStop], acc) = match acc {
-  RootsBeyond(_) => acc,
-  RootsAt(_) => match stops {
-    [] => acc,
-    [s, ...more] => roots_walk_stops(memo, more, roots_join(acc, root_of_stop(memo, s))),
-  },
-}
-
-// One stop, the walk continuing where the verifier's question continues it:
-// through a let to its value, and into a call's base or returned arguments.
-fn root_of_stop(memo, stop) = match stop {
-  StopLet(b) => roots_read(memo, b),
-  StopParam(b) => param_roots(memo, b),
-  StopState(b) => RootsAt([b]),
-  StopPart(b, whole) => part_roots(memo, b, whole),
-  StopDecl(r, d) => decl_roots(memo, r, d),
-  StopCall(call, callee, args) => call_roots(memo, call, callee, args),
-  // An op's answer is memory the install answering it holds, where one
-  // stands in the function, and any memory where none does.
-  StopPerform(_, Some(install)) => RootsAt([install]),
-  StopPerform(call, None) => RootsBeyond(call),
-  StopProduct(n, _) | StopAlloc(n) | StopStatic(n) => RootsAt([n]),
-  StopWord(_) => RootsAt([]),
-  StopPartOf(n, recv) => if walking_state(n) {
-    RootsBeyond(n)
+  let r = graph_chase_handle(p)
+  if 0 <= r && r < len(memo) {
+    let c = list_index(memo, r)
+    if slot_present(c) {
+      c
+    } else {
+      let found = origins_roots(h, origins_of(r))
+      let _ = list_set(memo, r, found)
+      found
+    }
   } else {
-    part_roots_step(memo, n, recv, read_step_of(n, recv)) ~> walking_state_of(n)
-  },
-  StopBeyond(n) => RootsBeyond(n),
+    origins_roots(h, origins_of(r))
+  }
+}
+
+fn origins_roots(h, os) =
+  if len(os) == 0 { RootsBeyond(h) } else { os |> map(origin_roots) |> fold(RootsAt([]), roots_join) }
+
+// One thing known of a place, as the node it names: the node that made the memory, a
+// piece of static data, and any memory where a node said so. Memory that a binder is
+// handed is named by the binder: a function speaks of what it was handed in its own
+// words, and each call of it says which memory that is there, by what the call hands
+// over (`param_flow`) and by what the function is known to store into its parameter
+// (`callee_stores`). A module value's memory is named by its binder, which stands at
+// module level, beside whatever its initializer made.
+fn origin_roots(o) = match o {
+  MadeAt(n) => RootsAt([n]),
+  StaticAt(n) => RootsAt([n]),
+  AnyAt(n) => RootsBeyond(n),
+  HandedBy(b) => RootsAt([b]),
+  SharedBy(d) => RootsAt([d]),
 }
 
 fn roots_join(a, b) = match a {
@@ -5605,534 +5600,11 @@ fn roots_union(xs, ys) = match ys {
   [y, ...more] => roots_union(if roots_has(xs, y) { xs } else { [y] ++ xs }, more),
 }
 
-// A call's result: a constructor's is fresh, `alloc`'s is fresh, and a
-// declared function's is what its store claim says of the arguments it
-// answers back. An address op never reaches here: the walk reads its answer
-// as its first argument's (`stops_of`).
-fn call_roots(memo, call, callee, args) = if ref_is_constructor(callee) {
-  RootsAt([call])
-} else {
-  match graph_node_body(callee) {
-    NExpr(VarRef(cname)) => if cname == "alloc" { RootsAt([call]) } else { claimed_roots(memo, call, callee, args) },
-    // A join is the call of the primitive its node is linked to.
-    NExpr(BinOpExpr(BConcat, _, _)) => claimed_roots(memo, call, callee, args),
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => RootsBeyond(call),
-  }
-}
-
-// What a call of a declared function answers, by the function's store claim.
-fn claimed_roots(memo, call, callee, args) = match graph_ref_decl(callee) {
-  Some(d) => match graph_store_claim_of(d) {
-    Some(StoreClaim(s)) => match s.returns {
-      ReturnsParams(idxs, _) => slot_roots_list(memo, call, args, idxs, RootsAt([call])),
-      ReturnsPartOf(idxs, _) => slot_part_or_own_roots_list(memo, call, args, idxs, RootsAt([call])),
-      ReturnsMix(ws, ps, _) => slot_part_or_own_roots_list(
-        memo,
-        call,
-        args,
-        ps,
-        slot_roots_list(memo, call, args, ws, RootsAt([call]))
-      ),
-      ReturnsFresh | ReturnsDeepFresh => RootsAt([call]),
-      // One of the literals in the static data, or fresh at the call.
-      ReturnsStatic(ns) => RootsAt([call] ++ ns),
-      ReturnsOlder => RootsBeyond(call),
-    },
-    None => RootsBeyond(call),
-  },
-  None => RootsBeyond(call),
-}
-
-fn slot_roots_list(memo, b, args, idxs: [Int], acc) = match acc {
-  RootsBeyond(_) => acc,
-  RootsAt(_) => match idxs {
-    [] => acc,
-    [i, ...more] => slot_roots_list(memo, b, args, more, roots_join(acc, slot_roots(memo, b, args, i))),
-  },
-}
-
-fn slot_part_or_own_roots_list(memo, call, args, idxs: [Int], acc) = match acc {
-  RootsBeyond(_) => acc,
-  RootsAt(_) => match idxs {
-    [] => acc,
-    [i, ...more] => match slot_roots(memo, call, args, i) {
-      RootsBeyond(n) => RootsBeyond(n),
-      RootsAt(own_xs) => {
-        let extra = match slot_any_part_roots(memo, call, args, i) {
-          RootsAt(ys) => RootsAt(ys),
-          RootsBeyond(_) => RootsAt([]),
-        }
-        slot_part_or_own_roots_list(
-          memo,
-          call,
-          args,
-          more,
-          roots_join(acc, roots_join(RootsAt(own_xs), extra))
-        )
-      },
-    },
-  },
-}
-
-fn slot_any_part_roots_list(memo, b, args, idxs: [Int], acc) = match acc {
-  RootsBeyond(_) => acc,
-  RootsAt(_) => match idxs {
-    [] => acc,
-    [i, ...more] => slot_any_part_roots_list(
-      memo,
-      b,
-      args,
-      more,
-      roots_join(acc, slot_any_part_roots(memo, b, args, i))
-    ),
-  },
-}
-
-fn slot_any_part_roots(memo, b, args, i) = match nth_handle(args, i) {
-  Some([a]) => any_part_roots(memo, b, a),
-  None => RootsBeyond(b),
-  Some(_) => RootsBeyond(b),
-}
-
+// The memory of the argument at one slot of a call, or any memory where the call has no
+// one argument there.
 fn slot_roots(memo, call, args, i) = match nth_handle(args, i) {
   Some([a]) => roots_read(memo, a),
   None | Some(_) => RootsBeyond(call),
-}
-
-// A declaration held as a value, read at the reference `r`: a function or a
-// constructor has no memory a store can reach, so it is the allocation it is;
-// a module value is what its initializer may be, which every read and every
-// store of it resolves to alike; an op, a handler or anything else held as a
-// value is beyond the reference.
-fn decl_roots(memo, r, d) = if ref_is_constructor(r) {
-  RootsAt([d])
-} else {
-  match graph_node_body(d) {
-    NStmt(FnStmt(_, _, _, _, _)) => RootsAt([d]),
-    NStmt(LetStmt(_, value, _)) => if walking_state(d) { RootsBeyond(r) } else { roots_read(memo, value) ~> walking_state_of(d) },
-    NExpr(_) | NStmt(_) | NPat(_) | NHole(_) | NModule(_) | NLink(_) | NTypeAnn(_) | NName(_)
-    | NRow(_) | NParam(_) => RootsBeyond(r),
-  }
-}
-
-// What the calls of a parameter's declaration hand it. A claim read through
-// them stands on them, so it is noted at the declaration and asked again when a
-// call of it comes, goes or changes.
-fn param_handed(b) = match param_position(b) {
-  Some((d, i)) => {
-    walk_awaits(d)
-    handed_at(d, i)
-  },
-  None => None,
-}
-
-// A parameter is what its calls hand it: the roots of every argument the
-// declaration's calls put at its position (`param_handed`),
-// read once every reference is linked (walk_linked), with the parameter
-// itself standing for a hand-off met inside its own walk (a recursive call
-// handing it on), so the walk ends. The parameter is its own root, as it
-// was, while the judgment runs, where a reference to the declaration is
-// held as a value, where the parameter is a lambda's, an op's or a
-// configuration's, and where one of the handed arguments cannot be placed.
-fn param_roots(memo, b) = if !walk_linked() || walking_state(b) {
-  RootsAt([b])
-} else {
-  match param_handed(b) {
-    Some(args) => placed_or_self(
-      b,
-      {
-        args |> map(roots_read(memo, ??)) |> fold(RootsAt([]), roots_join)
-      } ~> walking_state_of(b)
-    ),
-    None => RootsAt([b]),
-  }
-}
-
-// The sharper answer where it places the value, else the binder itself,
-// the answer it sharpens.
-fn placed_or_self(b, roots) = match roots {
-  RootsAt(_) => roots,
-  RootsBeyond(_) => RootsAt([b]),
-}
-
-// A part of another value, bound at `b` by taking `whole` apart: a rest
-// pattern (`[x, ...more]` or `{a, ...more}`) is a fresh slice or record
-// viewing `whole`'s memory, read under `b`'s walk guard so recursive matches
-// terminate; any other part is the value put at its position where the whole
-// was built in sight (a tuple, a list literal, a record, a constructor call,
-// through a let's value and every tail of a join), and any memory beyond the
-// binder otherwise. A constructor the pattern does not name holds no such
-// part and contributes nothing.
-fn part_roots(memo, b, whole) = match graph_binder_of(b) {
-  Some(PartFact(f)) => match f.step {
-    PartRest => if walking_state(b) {
-      RootsAt([b])
-    } else {
-      roots_join(RootsAt([b]), roots_read(memo, whole)) ~> walking_state_of(b)
-    },
-    PartIndex(_) | PartField(_) | PartCtor(_, _) | PartElem | PartTypeArg(_) | PartAnswer(_)
-    | PartVar(_) => if walking_state(b) {
-      RootsBeyond(b)
-    } else {
-      part_roots_step(memo, b, whole, f.step) ~> walking_state_of(b)
-    },
-  },
-  Some(ParamFact(_)) | Some(StateFact(_)) | None => RootsBeyond(b),
-}
-
-fn part_roots_step(memo, b, whole, step) = {
-  let built = construction_stops(whole)
-  if len(built) == 0 { RootsBeyond(b) } else { part_of_stops_walk(memo, b, step, built, RootsAt([])) }
-}
-
-fn part_of_stops_walk(memo, b, step, stops: [MemoryStop], acc) = match acc {
-  RootsBeyond(_) => acc,
-  RootsAt(_) => match stops {
-    [] => acc,
-    [s, ...more] => part_of_stops_walk(memo, b, step, more, roots_join(acc, part_of_stop(memo, b, step, s))),
-  },
-}
-
-// The stops of a value continued through every let, to the constructions the
-// value may be.
-fn construction_stops(h) = stops_of(h) |> flat_map(through_let)
-
-fn through_let(stop) = match stop {
-  StopLet(b) => construction_stops(b),
-  StopParam(_) | StopState(_) | StopPart(_, _) | StopDecl(_, _) | StopCall(_, _, _)
-  | StopPerform(_, _) | StopProduct(_, _) | StopAlloc(_) | StopStatic(_) | StopWord(_)
-  | StopPartOf(_, _) | StopBeyond(_) => [stop],
-}
-
-// The part at `step` of one construction the whole may be: the value at the
-// position in a tuple, the field by name in a record, the argument of the
-// constructor the pattern names, a list literal's elements plus any stores
-// recorded in `alloc_contents`, or a call's answer parts from `StoreClaim.holds`
-// plus `alloc_contents`; a constructor the pattern does not name holds no such
-// part; anything else is beyond the binder.
-fn part_of_stop(memo, b, step, stop) = match stop {
-  StopProduct(n, parts) => match step {
-    PartIndex(i) => roots_at_slot(memo, b, parts, i),
-    PartElem => if builds_list_node(n) {
-      roots_join(roots_of_nodes(memo, parts, RootsAt([])), alloc_contents_roots(memo, b, n))
-    } else {
-      RootsBeyond(b)
-    },
-    PartField(_) => field_roots(memo, b, n, step),
-    PartCtor(_, _) | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => RootsBeyond(b),
-  },
-  StopCall(call, callee, args) => if ref_is_constructor(callee) {
-    match step {
-      PartCtor(name, i) => if named_reference(callee, name) { roots_at_slot(memo, b, args, i) } else { RootsAt([]) },
-      PartIndex(_) | PartField(_) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => RootsBeyond(b),
-    }
-  } else if named_reference(callee, "alloc") {
-    alloc_contents_roots(memo, b, call)
-  } else {
-    call_part_roots(memo, b, call, callee, args)
-  },
-  StopParam(pb) => param_part_roots(memo, b, step, pb),
-  StopDecl(_, d) => decl_part_roots(memo, b, step, d),
-  StopPart(pb, pwhole) => nested_part_roots(memo, b, step, pb, pwhole),
-  // A word has no parts, so a pattern that takes one does not match it: a
-  // whole that may be `None` hands a `Some(x)` arm nothing.
-  StopWord(_) => RootsAt([]),
-  StopLet(_) => RootsBeyond(b),
-  StopState(_) | StopPerform(_, _) => RootsBeyond(b),
-  StopAlloc(_) | StopStatic(_) => RootsBeyond(b),
-  StopPartOf(_, _) | StopBeyond(_) => RootsBeyond(b),
-}
-
-// Follow one outer destructured part (`pb` taken off `pwhole`) when every
-// construction of `pwhole` places an explicit sub-node at `pb`'s step, then
-// take `step` off each such sub-node.
-fn nested_part_roots(memo, b, step, pb, pwhole) = if walking_state(pb) {
-  RootsBeyond(b)
-} else {
-  match graph_binder_of(pb) {
-    Some(PartFact(pf)) => match part_subnodes_of(pwhole, pf.step) {
-      Some(nodes) => part_step_nodes(memo, b, step, nodes, RootsAt([])) ~> walking_state_of(pb),
-      None => RootsBeyond(b),
-    },
-    Some(ParamFact(_)) | Some(StateFact(_)) | None => RootsBeyond(b),
-  }
-}
-
-fn part_step_nodes(memo, b, step, nodes, acc) = match acc {
-  RootsBeyond(_) => acc,
-  RootsAt(_) => match nodes {
-    [] => acc,
-    [n, ...more] => part_step_nodes(memo, b, step, more, roots_join(acc, part_roots_step(memo, b, n, step))),
-  },
-}
-
-fn part_subnodes_of(whole, step) = {
-  let built = construction_stops(whole)
-  if len(built) == 0 { None } else { part_subnodes_stops(built, step, []) }
-}
-
-fn part_subnodes_stops(stops: [MemoryStop], step, acc: [Int]) = match stops {
-  [] => Some(acc),
-  [s, ...more] => match part_subnodes_stop(s, step) {
-    Some(ns) => part_subnodes_stops(more, step, acc ++ ns),
-    None => None,
-  },
-}
-
-fn part_subnodes_stop(stop, step) = match stop {
-  StopProduct(n, parts) => match step {
-    PartIndex(i) => nth_handle(parts, i),
-    PartField(_) => match graph_node_body(n) {
-      NExpr(MakeRecordExpr(fields)) | NExpr(NamedRecordExpr(_, fields)) => field_part(fields, step),
-      NExpr(RecordUpdateExpr(base, fields)) => match field_part(fields, step) {
-        Some(vs) => Some(vs),
-        None => part_subnodes_of(base, step),
-      },
-      NExpr(_) | NStmt(_) => None,
-      NPat(_) | NHole(_) => None,
-      NModule(_) | NLink(_) => None,
-      NTypeAnn(_) | NName(_) => None,
-      NRow(_) | NParam(_) => None,
-    },
-    PartElem | PartCtor(_, _) | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => None,
-  },
-  StopCall(_, callee, args) => if ref_is_constructor(callee) {
-    match step {
-      PartCtor(name, i) => if named_reference(callee, name) { nth_handle(args, i) } else { Some([]) },
-      PartIndex(_) | PartField(_) | PartElem | PartRest | PartTypeArg(_) | PartAnswer(_) | PartVar(_) => None,
-    }
-  } else {
-    None
-  },
-  StopWord(_) => Some([]),
-  StopLet(_) => None,
-  StopParam(_) | StopState(_) => None,
-  StopPart(_, _) | StopDecl(_, _) => None,
-  StopPerform(_, _) | StopAlloc(_) => None,
-  StopStatic(_) | StopPartOf(_, _) => None,
-  StopBeyond(_) => None,
-}
-
-// Whether a node is a list literal construction.
-fn builds_list_node(n) = match graph_node_body(n) {
-  NExpr(MakeListExpr(_)) => true,
-  NExpr(_) | NStmt(_) => false,
-  NPat(_) | NHole(_) => false,
-  NModule(_) | NLink(_) => false,
-  NTypeAnn(_) | NName(_) => false,
-  NRow(_) | NParam(_) => false,
-}
-
-// The roots of all values stored into an allocation, read from the sparse
-// `alloc_contents` column under a cycle guard on `alloc_h`.
-fn alloc_contents_roots(memo, b, alloc_h) = if walking_state(alloc_h) {
-  RootsAt([])
-} else {
-  alloc_contents_roots_body(memo, b, alloc_h) ~> walking_state_of(alloc_h)
-}
-
-fn alloc_contents_roots_body(memo, b, alloc_h) = match graph_alloc_contents_of(alloc_h) {
-  None => RootsAt([]),
-  Some(ContentsOf(vals, part_srcs, anon_fresh, opaque)) => if opaque {
-    RootsBeyond(b)
-  } else {
-    let base = if fresh_is_any(anon_fresh) { RootsAt([alloc_h]) } else { RootsAt([]) }
-    let r1 = roots_of_nodes(memo, vals, base)
-    any_part_roots_walk(memo, b, part_srcs, r1)
-  },
-}
-
-fn roots_of_nodes(memo, nodes, acc) = match acc {
-  RootsBeyond(_) => acc,
-  RootsAt(_) => match nodes {
-    [] => acc,
-    [n, ...more] => roots_of_nodes(memo, more, roots_join(acc, roots_read(memo, n))),
-  },
-}
-
-fn any_part_roots_walk(memo, b, nodes: [Int], acc) = match acc {
-  RootsBeyond(_) => acc,
-  RootsAt(_) => match nodes {
-    [] => acc,
-    [n, ...more] => any_part_roots_walk(memo, b, more, roots_join(acc, any_part_roots(memo, b, n))),
-  },
-}
-
-// What any part of a call's answer may be: what the callee's store claim says
-// its answer holds, joined with anything stored into the call's allocation,
-// cycle-guarded on `call`.
-fn call_part_roots(memo, b, call, callee, args) = if walking_state(call) {
-  RootsAt([])
-} else {
-  match graph_ref_decl(callee) {
-    Some(d) => match graph_store_claim_of(d) {
-      Some(StoreClaim(s)) => roots_join(holds_roots(memo, b, call, args, s.holds), alloc_contents_roots_body(memo, b, call)) ~> walking_state_of(call),
-      None => RootsBeyond(b),
-    },
-    None => RootsBeyond(b),
-  }
-}
-
-fn holds_roots(memo, b, call, args, holds) = match holds {
-  ReturnsFresh | ReturnsDeepFresh => RootsAt([call]),
-  ReturnsParams(idxs, fresh) => slot_roots_list(
-    memo,
-    b,
-    args,
-    idxs,
-    if fresh_is_any(fresh) { RootsAt([call]) } else { RootsAt([]) }
-  ),
-  ReturnsPartOf(idxs, fresh) => slot_any_part_roots_list(
-    memo,
-    b,
-    args,
-    idxs,
-    if fresh_is_any(fresh) { RootsAt([call]) } else { RootsAt([]) }
-  ),
-  ReturnsMix(ws, ps, fresh) => slot_any_part_roots_list(
-    memo,
-    b,
-    args,
-    ps,
-    slot_roots_list(memo, b, args, ws, if fresh_is_any(fresh) { RootsAt([call]) } else { RootsAt([]) })
-  ),
-  ReturnsStatic(ns) => RootsAt([call] ++ ns),
-  ReturnsOlder => RootsBeyond(b),
-}
-
-// A part of a module value declaration: read off its initializer under a cycle
-// guard on the declaration.
-fn decl_part_roots(memo, b, step, d) = match let_stmt_parts(d) {
-  Some((_, value)) => if walking_state(d) {
-    RootsBeyond(b)
-  } else {
-    part_roots_step(memo, b, value, step) ~> walking_state_of(d)
-  },
-  None => RootsBeyond(b),
-}
-
-// The roots of any part (element, field, or payload) of `whole`.
-fn any_part_roots(memo, b, whole) = if walking_state(whole) {
-  RootsAt([])
-} else {
-  let built = construction_stops(whole)
-  if len(built) == 0 {
-    RootsBeyond(b)
-  } else {
-    any_part_of_stops(memo, b, built, RootsAt([])) ~> walking_state_of(whole)
-  }
-}
-
-fn any_part_of_stops(memo, b, stops: [MemoryStop], acc) = match acc {
-  RootsBeyond(_) => acc,
-  RootsAt(_) => match stops {
-    [] => acc,
-    [s, ...more] => any_part_of_stops(memo, b, more, roots_join(acc, any_part_of_stop(memo, b, s))),
-  },
-}
-
-fn any_part_of_stop(memo, b, stop) = match stop {
-  StopProduct(n, parts) => if builds_list_node(n) {
-    roots_join(roots_of_nodes(memo, parts, RootsAt([])), alloc_contents_roots(memo, b, n))
-  } else {
-    match graph_node_body(n) {
-      NExpr(RecordUpdateExpr(base, fields)) => roots_join(
-        any_part_roots(memo, b, base),
-        roots_of_nodes(memo, record_field_values(fields), RootsAt([]))
-      ),
-      NExpr(_) | NStmt(_) => roots_of_nodes(memo, parts, RootsAt([])),
-      NPat(_) | NHole(_) => roots_of_nodes(memo, parts, RootsAt([])),
-      NModule(_) | NLink(_) => roots_of_nodes(memo, parts, RootsAt([])),
-      NTypeAnn(_) | NName(_) => roots_of_nodes(memo, parts, RootsAt([])),
-      NRow(_) | NParam(_) => roots_of_nodes(memo, parts, RootsAt([])),
-    }
-  },
-  StopCall(call, callee, args) => if ref_is_constructor(callee) {
-    roots_of_nodes(memo, args, RootsAt([]))
-  } else if named_reference(callee, "alloc") {
-    alloc_contents_roots(memo, b, call)
-  } else {
-    call_part_roots(memo, b, call, callee, args)
-  },
-  StopParam(pb) => param_any_part_roots(memo, b, pb),
-  StopDecl(_, d) => match let_stmt_parts(d) {
-    Some((_, value)) => if walking_state(d) {
-      RootsBeyond(b)
-    } else {
-      any_part_roots(memo, b, value) ~> walking_state_of(d)
-    },
-    None => RootsBeyond(b),
-  },
-  StopWord(_) => RootsAt([]),
-  StopLet(_) => RootsBeyond(b),
-  StopState(_) => RootsBeyond(b),
-  StopPart(_, _) => RootsBeyond(b),
-  StopPerform(_, _) => RootsBeyond(b),
-  StopAlloc(_) => RootsBeyond(b),
-  StopStatic(_) => RootsBeyond(b),
-  StopPartOf(_, _) => RootsBeyond(b),
-  StopBeyond(_) => RootsBeyond(b),
-}
-
-fn param_any_part_roots(memo, b, pb) = if !walk_linked() || walking_state(pb) {
-  RootsBeyond(b)
-} else {
-  match param_handed(pb) {
-    Some(args) => any_part_roots_walk(memo, b, args, RootsAt([])) ~> walking_state_of(pb),
-    None => RootsBeyond(b),
-  }
-}
-
-fn record_field_values(fields) = match fields {
-  [] => [],
-  [(_, v), ...more] => [v] ++ record_field_values(more),
-}
-
-// A part of a parameter: the part at the same step of every construction the
-// parameter's calls hand it, read once every reference is linked and under
-// the parameter's own walk, so a hand-off of the parameter's own parts back
-// to it ends the walk; any memory beyond the binder while the judgment runs,
-// where the calls are not in sight, and where the parameter is already
-// under walk.
-fn param_part_roots(memo, b, step, pb) = if !walk_linked() || walking_state(pb) {
-  RootsBeyond(b)
-} else {
-  match param_handed(pb) {
-    Some(args) => param_part_roots_args(memo, b, step, args, RootsAt([])) ~> walking_state_of(pb),
-    None => RootsBeyond(b),
-  }
-}
-
-fn param_part_roots_args(memo, b, step, args, acc) = match acc {
-  RootsBeyond(_) => acc,
-  RootsAt(_) => match args {
-    [] => acc,
-    [a, ...more] => param_part_roots_args(
-      memo,
-      b,
-      step,
-      more,
-      roots_join(acc, part_of_stops_walk(memo, b, step, construction_stops(a), RootsAt([])))
-    ),
-  },
-}
-
-fn roots_at_slot(memo, b, nodes, i) = roots_of_found(memo, b, nth_handle(nodes, i))
-
-// The field a record built in sight holds at the step's name, read as any
-// value is (`field_part`); a field an update does not name is its base's.
-fn field_roots(memo, b, n, step) = match graph_node_body(n) {
-  NExpr(MakeRecordExpr(fields)) | NExpr(NamedRecordExpr(_, fields)) => roots_of_found(memo, b, field_part(fields, step)),
-  NExpr(RecordUpdateExpr(base, fields)) => match field_part(fields, step) {
-    Some(vs) => roots_of_found(memo, b, Some(vs)),
-    None => part_roots_step(memo, b, base, step),
-  },
-  NExpr(_) | NStmt(_) => RootsBeyond(b),
-  NPat(_) | NHole(_) => RootsBeyond(b),
-  NModule(_) | NLink(_) => RootsBeyond(b),
-  NTypeAnn(_) | NName(_) => RootsBeyond(b),
-  NRow(_) | NParam(_) => RootsBeyond(b),
 }
 
 // The step a read node takes off its receiver: a field by name, an index a
@@ -6145,13 +5617,6 @@ fn read_step_of(n, recv) = match graph_node_body(n) {
   NModule(_) | NLink(_) => PartElem,
   NTypeAnn(_) | NName(_) => PartElem,
   NRow(_) | NParam(_) => PartElem,
-}
-
-// The nodes a part reader found, each read as any value is, or beyond the
-// binder where it found none.
-fn roots_of_found(memo, b, found) = match found {
-  Some(vs) => vs |> map(roots_read(memo, ??)) |> fold(RootsAt([]), roots_join),
-  None => RootsBeyond(b),
 }
 
 fn named_reference(r, name) = match graph_node_body(r) {
@@ -6262,13 +5727,13 @@ fn memory_writes(n, step) = if step_into_list(step) && holds_memory(n) {
 fn written_at(n, roots, step) = frame_writes(frame_read(n, roots), roots, step) ~> frame_alone
 
 // The memory a node names: a parameter's or a state's binder is that memory
-// itself, a part of another value is out of the roots' reach, and any other
-// node is the memory its value may be.
+// itself, and any other node, a part taken off another value among them, is
+// the memory its place names.
 fn memory_roots(n) = match graph_binder_of(n) {
   Some(fact) => match fact {
     StateFact(_) => RootsAt([n]),
     ParamFact(_) => RootsAt([n]),
-    PartFact(_) => RootsBeyond(n),
+    PartFact(_) => roots_of(n),
   },
   None => roots_of(n),
 }

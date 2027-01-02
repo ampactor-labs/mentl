@@ -1,0 +1,19 @@
+$ mentl tests/micros/mn-place-arm-config.mn:16:3
+! infer: W_CommentRefUnresolved Warning: comment on `Pick` references `p`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/micros/mn-place-arm-config:1:1-1:14
+  Query: { : [Int]
+  Topology: the ~> installs `keeper` over everything to its left, answering Pick
+  Effects: Alloc
+  Memory: made at tests/micros/mn-place-arm-config:15:3, or handed in at tests/micros/mn-place-arm-config:13:6
+  Why: through ~>, at tests/micros/mn-place-arm-config:13
+       the arm pick of handler keeper, at tests/micros/mn-place-arm-config:10
+       its type: list literal, at tests/micros/mn-place-arm-config:15
+$ mentl tests/micros/mn-place-arm-config.mn:18:18
+! infer: W_CommentRefUnresolved Warning: comment on `Pick` references `p`, which resolves nowhere — a backticked name is a reference; if this is prose, drop the backticks at tests/micros/mn-place-arm-config:1:1-1:14
+  Query: f([7, 7, 7]) : [Int]
+  Effects: Alloc
+  Memory: made at tests/micros/mn-place-arm-config:18:17, or made at tests/micros/mn-place-arm-config:18:19
+  Why: the call to f, at tests/micros/mn-place-arm-config:18
+       result
+       its type: returned from fn, at tests/micros/mn-place-arm-config:18
+       the call to f
+       unification

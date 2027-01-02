@@ -1,0 +1,7 @@
+$ mentl tests/micros/mn-place-module-store.mn:16:21
+  Query: list_index(table, 0) : [Int]
+  Effects: Trap + Memory + Address + Diverge
+  Memory: made at tests/micros/mn-place-module-store:13:19, or the module value at tests/micros/mn-place-module-store:7:5, or handed in at tests/micros/mn-place-module-store:9:10
+  Verify: pending partiality 0 <= 0 && 0 < len(table) at tests/micros/mn-place-module-store:16:11-16:31
+  Why: substrate face of 'list_index', at tests/micros/mn-place-module-store:16
+       its type: list literal, at tests/micros/mn-place-module-store:13
